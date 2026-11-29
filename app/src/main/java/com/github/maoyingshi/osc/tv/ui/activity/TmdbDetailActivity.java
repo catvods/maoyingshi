@@ -149,6 +149,9 @@ import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.setting.TmdbSitePolicy;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeProfile;
+import com.github.maoyingshi.osc.tv.theme.ThemeProfileStore;
+import com.github.maoyingshi.osc.tv.theme.ThemeResolver;
 import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.title.MediaTitleLearningExample;
@@ -560,6 +563,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private boolean tmdbMediaLoading;
     private boolean lightTheme;
     private ThemeColors lastAppliedThemeColors;
+    // DIAG-ONLY（临时诊断浮层）：详情页主题不生效第二轮诊断用。钉死原因后随真正修复一并删除。
+    // 只读内部状态并显示，不改任何主题逻辑。
+    private TextView diagOverlay;
+    private String diagRefreshState = "n/a";
     private boolean backdropSlideLoading;
     private String backdropSlideTitle = "";
     private String backdropSlidePrimary = "";
@@ -2178,6 +2185,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         setDetailAdaptersCinemaPalette(tokens);
         if (modeController.isCinemaStyle()) scheduleBackdropSlide(BACKDROP_SLIDE_DELAY_MS);
         lastAppliedThemeColors = colors;
+        updateDiagOverlay(colors);
     }
 
     private void styleSourceValue() {
@@ -11881,8 +11889,73 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         boolean freshLight = resolveLightTheme();
         ThemeColors fresh = currentThemeColors(freshLight);
         if (freshLight != lightTheme || !fresh.equals(lastAppliedThemeColors)) {
+            diagRefreshState = "APPLIED";
             applyDetailTheme();
             refreshDetailThemeDynamicViews();
+        } else {
+            // DIAG-ONLY：记录本次 onResume 因“无变化”跳过重刷，浮层上可见。
+            diagRefreshState = "SKIPPED";
+            updateDiagOverlay(lastAppliedThemeColors);
+        }
+    }
+
+    // ------------------------------------------------------------------ 诊断浮层（临时）
+    // DIAG-ONLY：把详情页主题解析的内部状态直接显示在屏幕上，供真机诊断。
+    // 钉死原因后随真正修复一并删除。只读状态，不改任何主题逻辑；全程 try/catch，
+    // 诊断代码自身绝不能影响页面。
+    private void updateDiagOverlay(ThemeColors applied) {
+        try {
+            if (diagOverlay == null) {
+                TextView overlay = new TextView(this);
+                overlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                overlay.setTypeface(android.graphics.Typeface.MONOSPACE);
+                overlay.setTextColor(0xFFFFFFFF);
+                overlay.setBackgroundColor(0xCC000000);
+                float density = getResources().getDisplayMetrics().density;
+                int pad = (int) (8 * density);
+                overlay.setPadding(pad, pad, pad, pad);
+                overlay.setClickable(false);
+                overlay.setFocusable(false);
+                overlay.setElevation(10f);
+                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM | Gravity.START);
+                int margin = (int) (12 * density);
+                int bottomMargin = (int) (96 * density);
+                params.setMargins(margin, margin, margin, bottomMargin);
+                ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+                decor.addView(overlay, params);
+                diagOverlay = overlay;
+            }
+            diagOverlay.setText(buildDiagText(applied));
+            diagOverlay.bringToFront();
+        } catch (Throwable ignored) {
+            // 诊断浮层失败不影响详情页。
+        }
+    }
+
+    private String buildDiagText(ThemeColors applied) {
+        try {
+            ThemeProfile stored = ThemeProfileStore.load();
+            ThemeProfile active = ThemeController.activeProfile();
+            ThemeTokens tokens = detailThemeTokens(lightTheme);
+            int seed = Setting.getThemeColor();
+            String storedId = stored == null ? "null" : stored.id + "/" + stored.displayName();
+            String activeId = active == null ? "null" : active.id + "/" + active.displayName();
+            return "DIAG mode=" + (lightTheme ? "LIGHT" : "DARK")
+                    + " detailTheme=" + detailThemeMode
+                    + " stored=" + Setting.getTmdbDetailTheme()
+                    + " refresh=" + diagRefreshState
+                    + "\nstoredProfile=" + storedId
+                    + "\nstaticProfile=" + activeId
+                    + "\nseed=#" + String.format("%08X", seed)
+                    + " path=" + ThemeResolver.lastDiagnostic()
+                    + "\nsurface=#" + String.format("%08X", tokens.colorSurface())
+                    + " primary=#" + String.format("%08X", tokens.colorPrimary())
+                    + " panel=#" + (applied == null ? "null" : String.format("%08X", applied.panel()));
+        } catch (Throwable error) {
+            return "DIAG error: " + error.getClass().getSimpleName();
         }
     }
 

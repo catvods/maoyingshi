@@ -833,18 +833,17 @@ public class TmdbHeaderView {
     private void addFusionChip(FlexboxLayout container, String text) {
         if (container == null || TextUtils.isEmpty(text)) return;
         boolean dark = Setting.isFusionDetailPage() ? isDarkDetailTheme() : Setting.isTmdbCinemaStyle() || Setting.isTmdbNativeStyle();
-        HeaderColors colors = headerColorsFor(!dark);
         com.google.android.material.textview.MaterialTextView chip = new com.google.android.material.textview.MaterialTextView(activity);
         chip.setText(text.trim());
-        chip.setTextColor(dark ? colors.body() : colors.primary());
+        chip.setTextColor(dark ? 0xE6FFFFFF : 0xFF12202D);
         chip.setTextSize(12);
         chip.setSingleLine(true);
         chip.setIncludeFontPadding(false);
         chip.setPadding(ResUtil.dp2px(8), ResUtil.dp2px(5), ResUtil.dp2px(8), ResUtil.dp2px(5));
         android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-        background.setColor(dark ? withAlpha(colors.primary(), 0x26) : withAlpha(colors.surfaceContainer(), 0xDD));
+        background.setColor(dark ? 0x26FFFFFF : 0xDDEAF0F5);
         background.setCornerRadius(ResUtil.dp2px(12));
-        background.setStroke(ResUtil.dp2px(1), withAlpha(colors.outline(), 0x33));
+        background.setStroke(ResUtil.dp2px(1), dark ? 0x33FFFFFF : 0x33424B57);
         chip.setBackground(background);
         FlexboxLayout.LayoutParams params = new FlexboxLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.setMargins(0, 0, ResUtil.dp2px(6), ResUtil.dp2px(6));
@@ -1585,22 +1584,20 @@ public class TmdbHeaderView {
     private void styleRatingChip(TextView chip, boolean fusion, boolean lightChrome, boolean lightSurface) {
         String color = chip.getTag() instanceof String ? (String) chip.getTag() : "#21D07A";
         chip.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT : resolveRatingChipTextColor(color, lightSurface));
-        HeaderColors colors = headerColorsFor(lightSurface);
         android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-        background.setColor(backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_BG : fusion ? (lightSurface ? withAlpha(colors.surfaceContainer(), 0xDD) : withAlpha(colors.surfaceContainer(), 0xB3)) : lightSurface ? withAlpha(colors.surfaceContainer(), 0xD9) : withAlpha(colors.primary(), 0x30));
+        background.setColor(backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_BG : fusion ? (lightSurface ? 0xDDEAF0F5 : 0xB314171C) : lightSurface ? 0xD9FFFFFF : 0x30FFFFFF);
         background.setCornerRadius(ResUtil.dp2px(6));
-        background.setStroke(ResUtil.dp2px(1), backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_STROKE : withAlpha(colors.outline(), 0x33));
+        background.setStroke(ResUtil.dp2px(1), backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_STROKE : lightSurface ? 0x33424B57 : 0x33FFFFFF);
         chip.setBackground(background);
         if (backdropSurfaceMode || fusion && !lightChrome) applyFusionTextShadow(chip);
         else clearTextShadow(chip);
     }
 
     private void styleSourceRatingChip(ViewGroup chip, boolean fusion, boolean lightChrome, boolean lightSurface) {
-        HeaderColors colors = headerColorsFor(lightSurface);
         android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-        background.setColor(backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_BG : fusion ? (lightSurface ? withAlpha(colors.surfaceContainer(), 0xDD) : withAlpha(colors.surfaceContainer(), 0xB3)) : lightSurface ? withAlpha(colors.surfaceContainer(), 0xD9) : withAlpha(colors.primary(), 0x26));
+        background.setColor(backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_BG : fusion ? (lightSurface ? 0xDDEAF0F5 : 0xB314171C) : lightSurface ? 0xD9FFFFFF : 0x26FFFFFF);
         background.setCornerRadius(ResUtil.dp2px(6));
-        background.setStroke(ResUtil.dp2px(1), backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_STROKE : withAlpha(colors.outline(), 0x33));
+        background.setStroke(ResUtil.dp2px(1), backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_STROKE : lightSurface ? 0x33424B57 : 0x33FFFFFF);
         chip.setBackground(background);
         for (int i = 0; i < chip.getChildCount(); i++) {
             View child = chip.getChildAt(i);
@@ -1608,7 +1605,7 @@ public class TmdbHeaderView {
             if (textView.getTag() instanceof String color) {
                 textView.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT : resolveRatingChipTextColor(color, lightSurface));
             } else {
-                textView.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT : lightSurface ? colors.secondary() : colors.muted());
+                textView.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT : lightSurface ? 0xCC12202D : 0xFF9AA7B4);
             }
             if (backdropSurfaceMode || fusion && !lightChrome) applyFusionTextShadow(textView);
             else clearTextShadow(textView);
@@ -1874,18 +1871,17 @@ public class TmdbHeaderView {
     }
 
     private void styleFusionMetaChips(boolean dark) {
-        HeaderColors colors = headerColorsFor(!dark);
         FlexboxLayout meta = headerRoot.findViewById(R.id.tmdbFusionMeta);
         if (meta == null) return;
         for (int i = 0; i < meta.getChildCount(); i++) {
             View child = meta.getChildAt(i);
             if (child instanceof TextView text) {
-                text.setTextColor(dark ? colors.body() : colors.primary());
+                text.setTextColor(dark ? 0xE6FFFFFF : 0xFF12202D);
             }
             android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-            background.setColor(dark ? withAlpha(colors.primary(), 0x26) : withAlpha(colors.surfaceContainer(), 0xDD));
+            background.setColor(dark ? 0x26FFFFFF : 0xDDEAF0F5);
             background.setCornerRadius(ResUtil.dp2px(12));
-            background.setStroke(ResUtil.dp2px(1), withAlpha(colors.outline(), 0x33));
+            background.setStroke(ResUtil.dp2px(1), dark ? 0x33FFFFFF : 0x33424B57);
             child.setBackground(background);
         }
     }
@@ -1895,16 +1891,15 @@ public class TmdbHeaderView {
     }
 
     private void styleFusionSectionLabel(int id, boolean dark) {
-        HeaderColors colors = headerColorsFor(!dark);
         TextView view = headerRoot.findViewById(id);
         if (view == null) return;
-        view.setTextColor(colors.primary());
+        view.setTextColor(dark ? COLOR_FUSION_BACKDROP_TEXT : 0xFF12202D);
         if (dark) applyFusionTextShadow(view);
         else clearTextShadow(view);
         android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-        background.setColor(withAlpha(colors.surfaceContainer(), dark ? 0x66 : 0xDD));
+        background.setColor(dark ? 0x6610141A : 0xDDEAF0F5);
         background.setCornerRadius(ResUtil.dp2px(12));
-        background.setStroke(ResUtil.dp2px(1), withAlpha(colors.outline(), dark ? 0x33 : 0x55));
+        background.setStroke(ResUtil.dp2px(1), dark ? 0x33FFFFFF : 0x55FFFFFF);
         view.setBackground(background);
         view.setPadding(ResUtil.dp2px(9), ResUtil.dp2px(3), ResUtil.dp2px(9), ResUtil.dp2px(3));
     }

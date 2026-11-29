@@ -749,6 +749,22 @@ public class B7HostApiImpl implements B7Messages.B7HostApi {
             case "design-vinyl": return "落日唱片";
             case "design-matrix": return "赛博矩阵";
             case "design-noir": return "黑金典藏";
+            case "design-newspaper": return "复古报纸";
+            case "design-arch": return "月幕拱廊";
+            case "design-moon": return "青瓷映月 · 刊头";
+            case "design-sunset": return "熔金落日 · 唱片";
+            case "design-obsidian": return "曜石鎏金 · 暗夜";
+            case "design-petal": return "樱落春晓 · 玫瑰";
+            case "design-starfield": return "星野蔷薇 · 极光";
+            case "design-wheat": return "秋日麦田 · 相册";
+            case "morandi-ash": return "莫兰迪·陶灰放映";
+            case "morandi-rose": return "莫兰迪·玫瑰书房";
+            case "morandi-mist": return "莫兰迪·雾蓝视窗";
+            case "morandi-wax": return "莫兰迪·粉蜡片单";
+            case "morandi-ochre": return "莫兰迪·芥末票夹";
+            case "morandi-violet": return "莫兰迪·私人放映";
+            case "morandi-album": return "莫兰迪·海雾相册";
+            case "morandi-arch": return "莫兰迪·月幕拱廊";
             default: return "默认主题";
         }
     }

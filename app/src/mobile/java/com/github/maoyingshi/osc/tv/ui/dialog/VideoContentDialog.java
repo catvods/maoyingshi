@@ -1,6 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -18,6 +19,10 @@ import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.DialogVideoContentBinding;
+import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -26,6 +31,7 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
 
     private DialogVideoContentBinding binding;
     private CharSequence content;
+    private boolean lightTheme;
 
     public static VideoContentDialog create() {
         return new VideoContentDialog();
@@ -33,6 +39,12 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
 
     public VideoContentDialog content(CharSequence content) {
         this.content = content;
+        return this;
+    }
+
+    /** 详情页亮/暗（VideoActivity.currentVideoDetailLight），弹层底色与文字跟它走。 */
+    public VideoContentDialog lightTheme(boolean light) {
+        this.lightTheme = light;
         return this;
     }
 
@@ -65,6 +77,43 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
     protected void initView() {
         binding.content.setText(content);
         binding.scroll.post(() -> binding.scroll.scrollTo(0, 0));
+    }
+
+    @Override
+    protected void initEvent() {
+        applySheetTheme();
+    }
+
+    /** 简介弹层跟详情页底色走同一口径：主题 surface 三段渐变 + 主题 onSurface 文字。
+     * 旧底是写死紫渐变（shape_player_child_sheet_panel），ThemeBinder 只改写基线角色色、碰不到它，
+     * 所以这里运行时覆盖（initEvent 在 bindDialogTheme 之后跑，显式颜色不会再被改写）。
+     * 文字用的 ?attr/webhtvColorOnWallpaper 是壁纸白字，浅底下不可读，一并改成 onSurface。 */
+    private void applySheetTheme() {
+        if (binding == null) return;
+        ThemeTokens tokens = detailThemeTokens(lightTheme);
+        GradientDrawable background = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{withAlpha(tokens.colorSurfaceContainer(), 0xE6), withAlpha(tokens.colorSurface(), 0xD6), withAlpha(tokens.colorSurfaceContainer(), 0xCC)});
+        float radius = ResUtil.dp2px(22);
+        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        background.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
+        binding.getRoot().setBackground(background);
+        binding.title.setTextColor(tokens.colorOnSurface());
+        binding.content.setTextColor(tokens.colorOnSurface());
+    }
+
+    private ThemeTokens detailThemeTokens(boolean light) {
+        int themeColor = Setting.getThemeColor();
+        ThemeSeed seed = themeColor == -1 ? ThemeSeed.NONE
+                : (themeColor == 0 ? ThemeSeed.WALLPAPER : ThemeSeed.EXPLICIT);
+        int explicit = themeColor == 0 ? 0 : themeColor;
+        return ThemeController.tokensForDetail(ThemeController.activeProfile(), seed,
+                explicit, Setting.getWallColor(), !light);
+    }
+
+    /** Replaces only the alpha of an opaque theme colour. */
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
     @Override

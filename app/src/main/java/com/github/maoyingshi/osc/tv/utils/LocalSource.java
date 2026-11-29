@@ -267,17 +267,32 @@ public class LocalSource {
         if (dir == null || !dir.isDirectory()) return 0;
         skippedLargeDir = false;
         prunedStaleCount = 0;
-        List<File> files = new ArrayList<>();
-        collect(dir, files);
-        int added = parse(files, isShowSecret());
-        prunedStaleCount = pruneStale();
-        return added;
+        try {
+            List<File> files = new ArrayList<>();
+            collect(dir, files);
+            int added = parse(files, isShowSecret());
+            prunedStaleCount = pruneStale();
+            return added;
+        } catch (Throwable e) {
+            // B8 local-source crash fix: 扫描跑在裸线程 / 执行器上，没有
+            // 兜底——这里一旦抛出来（极深目录或符号链接环导致的
+            // StackOverflowError、个别文件触发的未预期异常），默认
+            // handler 会直接杀掉整个进程。宁可这次少扫几个，也不能闪退。
+            e.printStackTrace();
+            return 0;
+        }
     }
 
     /** 扫描指定的单个文件，返回新导入的站点数（只加一个文件，不清理列表）。 */
     public static int scanFiles(List<File> files) {
         prunedStaleCount = 0;
-        return parse(files, isShowSecret());
+        try {
+            return parse(files, isShowSecret());
+        } catch (Throwable e) {
+            // 同上：单文件扫描同样跑在裸线程上，兜底不能少。
+            e.printStackTrace();
+            return 0;
+        }
     }
 
     /** 递归收集白名单后缀的文件，跳过屏蔽目录；文件超过上限的文件夹整个跳过，免得卡死。 */

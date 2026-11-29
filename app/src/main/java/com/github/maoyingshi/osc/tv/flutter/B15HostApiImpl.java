@@ -220,14 +220,45 @@ public class B15HostApiImpl implements B15Messages.B15HostApi {
 
     /** Native FileActivity.onItemClick (non-read-mode file): return the file Uri and finish. */
     private void returnFile(File file) {
-        activity.setResult(Activity.RESULT_OK, new Intent().setData(Uri.fromFile(file)));
-        activity.finish();
+        deliverPick(Uri.fromFile(file));
     }
 
     @Override
     public void returnCurrentDir(String path) {
         if (TextUtils.isEmpty(path)) return;
-        activity.setResult(Activity.RESULT_OK, new Intent().setData(Uri.fromFile(new File(path))));
+        deliverPick(Uri.fromFile(new File(path)));
+    }
+
+    /**
+     * B8 local-source crash fix (singleTop): deliver a picked file/dir.
+     *
+     * <p>The B15 page is a C1 route, not a standalone picker activity.
+     * When the browser was pushed via onNewIntent onto the caller's own
+     * (task-root) C1 instance — Settings → 特色功能 → 本地源 sheet, lab
+     * page folder icon, plugin-manager directory pick — there is no
+     * separate picker activity to finish: finishing this C1 instance
+     * empties the task and drops the user to the launcher, with no
+     * crash dialog (docs/b8-crash-singletop-fix.md, root cause A).
+     * In that case the pick is delivered in-process to the one-shot
+     * handler the launcher registered on C1ScreenActivity, and the
+     * page is left via handleRootBack (pop the /local route) instead
+     * of finish. With no handler registered the pick is dropped, but
+     * the app stays alive.
+     *
+     * <p>When C1 is not the task root (a fresh instance stacked on top
+     * of another activity, e.g. the lab page's LocalSourceDialogActivity),
+     * the old setResult + finish path is kept: the result reaches the
+     * caller's launcher and this instance goes away.
+     */
+    private void deliverPick(Uri uri) {
+        if (activity instanceof C1ScreenActivity && activity.isTaskRoot()) {
+            C1ScreenActivity.LocalBrowserPickHandler handler =
+                    C1ScreenActivity.takeLocalBrowserPickHandler();
+            if (handler != null) handler.onLocalBrowserPick(uri);
+            ((C1ScreenActivity) activity).handleRootBack();
+            return;
+        }
+        activity.setResult(Activity.RESULT_OK, new Intent().setData(uri));
         activity.finish();
     }
 

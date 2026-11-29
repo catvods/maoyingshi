@@ -11,8 +11,6 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.activity.result.ActivityResult;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
@@ -329,47 +327,79 @@ public class C1ScreenActivity extends AppCompatActivity {
     /** Per-instance ownership token for the route assertion (see {@link #assertRouteIfNeeded()}). */
     private final Object mRouteToken = new Object();
 
-    /** B19 plugin manager impl, kept so the directory-picker launcher result can reach it. */
+    /** B19 plugin manager impl, kept so the directory-picker result can reach it. */
     private B19HostApiImpl b19Impl;
 
     /**
-     * B8 B19: the directory-picker launcher for the plugin manager
-     * page. Registered as a field (same shape as
-     * PluginManagerActivity.mDirectoryLauncher): the host impl asks
-     * this Activity to launch the FileChooser directory picker, and
-     * the result is forwarded to the B19 impl, which imports the
-     * picked directory on its worker. Only the B19 page uses it.
+     * B8 local-source crash fix (singleTop): one-shot hand-off for a
+     * B15 local-browser pick.
+     *
+     * <p>The B15 page is a C1 route. When the browser is pushed via
+     * onNewIntent onto the caller's own (task-root) C1 instance there
+     * is no separate picker activity to finish, so B15HostApiImpl
+     * delivers the picked Uri here instead of setResult + finish
+     * (which would empty the task and drop the user to the launcher —
+     * docs/b8-crash-singletop-fix.md, root cause A). Every C1-hosted
+     * browser launch registers its handler first, so a pick always
+     * finds the current flow's handler; take() clears the slot, so a
+     * backed-out pick can never fire a stale handler.
      */
-    private final ActivityResultLauncher<Intent> pluginDirectoryLauncher =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
-                    (ActivityResult result) -> {
-                        if (b19Impl != null) b19Impl.onDirectoryPicked(result);
-                    });
+    public interface LocalBrowserPickHandler {
+        void onLocalBrowserPick(Uri uri);
+    }
 
-    /** Launches the FileChooser directory picker for the B19 page (native FileChooser fallback branch). */
-    public void launchPluginDirectoryPicker() {
-        FileChooser.from(pluginDirectoryLauncher).showDirectory();
+    private static LocalBrowserPickHandler sLocalBrowserPickHandler;
+
+    public static void setLocalBrowserPickHandler(LocalBrowserPickHandler handler) {
+        sLocalBrowserPickHandler = handler;
+    }
+
+    public static LocalBrowserPickHandler takeLocalBrowserPickHandler() {
+        LocalBrowserPickHandler handler = sLocalBrowserPickHandler;
+        sLocalBrowserPickHandler = null;
+        return handler;
+    }
+
+    /** Clears a previously registered handler, but only if it is still the one in the slot. */
+    public static void clearLocalBrowserPickHandler(LocalBrowserPickHandler handler) {
+        if (handler != null && sLocalBrowserPickHandler == handler) sLocalBrowserPickHandler = null;
     }
 
     /**
-     * B8 B21: the directory-picker launcher for the lab page's
-     * local-source scan (native FileChooser fallback branch, same
-     * shape as the B19 launcher above). The result is forwarded to
-     * the B21 impl bound to this engine, which runs the background
-     * scan. Only the B21 page uses it.
+     * B8 B19: launches the directory picker for the plugin manager
+     * page. The B15 browser is a C1 route pushed onto this instance
+     * (singleTop), so the pick comes back through the one-shot
+     * handler above, not through an ActivityResultLauncher (whose
+     * result would never arrive for a self-launch); the handler
+     * forwards it to the B19 impl, which imports the picked
+     * directory on its worker. Only the B19 page uses it.
      */
-    private final ActivityResultLauncher<Intent> labLocalSourceLauncher =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
-                    (ActivityResult result) -> {
-                        FlutterEngine cached = FlutterEngineCache.getInstance().get(ENGINE_ID);
-                        if (cached != null) {
-                            B21HostApiImpl.onLocalSourceDirPicked(cached.getDartExecutor(), result);
-                        }
-                    });
+    public void launchPluginDirectoryPicker() {
+        setLocalBrowserPickHandler(uri -> {
+            if (b19Impl != null) {
+                b19Impl.onDirectoryPicked(new ActivityResult(Activity.RESULT_OK,
+                        new Intent().setData(uri)));
+            }
+        });
+        startActivity(FlutterNav.localBrowserIntent(true));
+    }
 
-    /** Launches the FileChooser directory picker for the B21 page (native FileChooser fallback branch). */
+    /**
+     * B8 B21: launches the directory picker for the lab page's
+     * local-source scan. Same shape as launchPluginDirectoryPicker
+     * above: the pick comes back through the one-shot handler, which
+     * forwards it to the B21 impl bound to this engine, which runs
+     * the background scan. Only the B21 page uses it.
+     */
     public void launchLabLocalSourceDir() {
-        FileChooser.from(labLocalSourceLauncher).showDirectory();
+        setLocalBrowserPickHandler(uri -> {
+            FlutterEngine cached = FlutterEngineCache.getInstance().get(ENGINE_ID);
+            if (cached != null) {
+                B21HostApiImpl.onLocalSourceDirPicked(cached.getDartExecutor(),
+                        new ActivityResult(Activity.RESULT_OK, new Intent().setData(uri)));
+            }
+        });
+        startActivity(FlutterNav.localBrowserIntent(true));
     }
 
     /** Launches a C1/C2/B2 screen; callers check the matching flag first. */

@@ -1,6 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.content.Intent;
+import android.net.Uri;
 import android.text.TextUtils;
 import android.view.View;
 
@@ -17,6 +18,8 @@ import com.github.maoyingshi.osc.tv.bean.Config;
 import com.github.maoyingshi.osc.tv.bean.Site;
 import com.github.maoyingshi.osc.tv.databinding.DialogLocalSourceBinding;
 import com.github.maoyingshi.osc.tv.event.ConfigEvent;
+import com.github.maoyingshi.osc.tv.flutter.C1ScreenActivity;
+import com.github.maoyingshi.osc.tv.flutter.FlutterNav;
 import com.github.maoyingshi.osc.tv.impl.Callback;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.adapter.LocalSourceAdapter;
@@ -68,7 +71,40 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
 
     private final ActivityResultLauncher<Intent> launcher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
         if (result.getData() == null || result.getData().getData() == null) return;
-        String path = FileChooser.getPersistentPathFromUri(result.getData().getData());
+        onBrowserPick(result.getData().getData());
+    });
+
+    /** The one-shot pick handler registered on C1ScreenActivity (see launchDirectoryPicker); cleared in onDestroy. */
+    private C1ScreenActivity.LocalBrowserPickHandler pendingPickHandler;
+
+    /**
+     * B8 local-source crash fix (singleTop): open the directory picker.
+     *
+     * <p>When this dialog is hosted on C1ScreenActivity itself
+     * (Settings → 特色功能 → 本地源), launching the C1 browser reuses
+     * that same instance via onNewIntent — there is no separate picker
+     * activity to finish, so the pick is delivered in-process through
+     * C1ScreenActivity's one-shot handler instead of the launcher
+     * (whose result would never arrive for a self-launch). When
+     * hosted in LocalSourceDialogActivity (lab page) the launcher
+     * path is kept: a new C1 instance is created and setResult +
+     * finish returns to it.
+     */
+    private void launchDirectoryPicker() {
+        FragmentActivity host = requireActivity();
+        if (host instanceof C1ScreenActivity) {
+            pendingPickHandler = this::onBrowserPick;
+            C1ScreenActivity.setLocalBrowserPickHandler(pendingPickHandler);
+            host.startActivity(FlutterNav.localBrowserIntent(true));
+        } else {
+            FileChooser.from(launcher).showDirectory();
+        }
+    }
+
+    /** Shared by the launcher result and the C1 in-process hand-off: run the pending pick mode for the picked Uri. */
+    private void onBrowserPick(Uri uri) {
+        if (uri == null) return;
+        String path = FileChooser.getPersistentPathFromUri(uri);
         if (TextUtils.isEmpty(path)) return;
         if (pickMode == PICK_DIR) {
             LocalSource.setScanDir(path);
@@ -94,7 +130,16 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
             // 换了 PHP 根，旧 PHP 源要重载配置才生效，顺手重载一次。
             reloadConfig();
         }
-    });
+    }
+
+    @Override
+    public void onDestroy() {
+        if (pendingPickHandler != null) {
+            C1ScreenActivity.clearLocalBrowserPickHandler(pendingPickHandler);
+            pendingPickHandler = null;
+        }
+        super.onDestroy();
+    }
 
     @Override
     protected ViewBinding getBinding() {
@@ -119,11 +164,11 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
         });
         binding.pick.setOnClickListener(v -> {
             pickMode = PICK_DIR;
-            FileChooser.from(launcher).showDirectory();
+            launchDirectoryPicker();
         });
         binding.changeDir.setOnClickListener(v -> {
             pickMode = PICK_DIR_REPLACE;
-            FileChooser.from(launcher).showDirectory();
+            launchDirectoryPicker();
         });
         binding.pickFile.setOnClickListener(v -> {
             pickMode = PICK_FILE;
@@ -136,7 +181,7 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
         binding.clear.setOnClickListener(v -> clearAll());
         binding.pickPhpRoot.setOnClickListener(v -> {
             pickMode = PICK_PHP_ROOT;
-            FileChooser.from(launcher).showDirectory();
+            launchDirectoryPicker();
         });
         binding.secret.setOnClickListener(v -> toggleSecret());
         binding.scrollTop.setOnClickListener(v -> binding.sites.scrollToPosition(0));

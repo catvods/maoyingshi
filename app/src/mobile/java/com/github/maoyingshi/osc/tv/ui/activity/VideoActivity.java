@@ -3994,7 +3994,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void onContent() {
         CharSequence content = mBinding.content.getText();
         if (TextUtils.isEmpty(content)) return;
-        VideoContentDialog.create().content(content).show(this);
+        VideoContentDialog.create().content(content).lightTheme(currentVideoDetailLight()).show(this);
     }
 
     private void showQuickSearch(String keyword) {
@@ -4002,6 +4002,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mQuickSearchDialog = QuickSearchDialog.create()
                 .title(getString(R.string.detail_search, mQuickSearchKeyword))
                 .keyword(mQuickSearchKeyword)
+                .lightTheme(currentVideoDetailLight())
                 .listener(this)
                 .searchListener(this::onQuickSearch)
                 .dismissListener(this::onQuickSearchDismiss)
@@ -6206,7 +6207,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void setContextWall(String url, boolean skipLock) {
-        if (!Setting.isPlaybackArtworkWall() && !isRuntimeFusionMode() && !shouldUseTmdbBackdropSurface()) {
+        // 回退到原生详情后页面仍以海报为壁纸（applyNativeFallbackWallpaperSurface 全透明就是为它留的），
+        // 别因为 shouldUseTmdbBackdropSurface() 翻回 false 就把海报藏掉。
+        if (!Setting.isPlaybackArtworkWall() && !isRuntimeFusionMode() && !shouldUseTmdbBackdropSurface() && !mTmdbFallbackToNative) {
             mContextWallUrl = "";
             hideContextWall();
             return;
@@ -6256,7 +6259,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void restoreContextWall() {
-        if (!Setting.isPlaybackArtworkWall() && !isRuntimeFusionMode() && !shouldUseTmdbBackdropSurface()) return;
+        if (!Setting.isPlaybackArtworkWall() && !isRuntimeFusionMode() && !shouldUseTmdbBackdropSurface() && !mTmdbFallbackToNative) return;
         String wall = getContextWall();
         if (TextUtils.isEmpty(wall)) {
             hideContextWall();
@@ -9223,13 +9226,29 @@ private void checkOrientation() {
             applyFusionThemeSurface();
             return;
         }
-        if (shouldUseTmdbBackdropSurface()) {
+        if (shouldUseTmdbBackdropSurface() || isContextWallVisible()) {
+            // 海报仍在：只给 root 垫主题底色，scroll/swipe/progress/container 保持透明。
+            // run 79 回归的根子：回退后 shouldUseTmdbBackdropSurface() 为 false，else 分支把
+            // scroll 刷成不透明主题面，盖住了还在后面的海报。
             mBinding.getRoot().setBackgroundColor(enhancedBackdropBaseColor());
+            mBinding.scroll.setBackgroundColor(Color.TRANSPARENT);
+            mBinding.swipeLayout.setBackgroundColor(Color.TRANSPARENT);
+            mBinding.progressLayout.setBackgroundColor(Color.TRANSPARENT);
+            if (mBinding.nativeContentContainer != null) mBinding.nativeContentContainer.setBackgroundColor(Color.TRANSPARENT);
         } else {
             mBinding.scroll.setBackgroundColor(com.github.maoyingshi.osc.tv.ui.custom.TmdbHeaderView.getThemeBackgroundColor());
             if (mTmdbHeaderView != null) mTmdbHeaderView.refreshTheme();
         }
+        applyContextWallScrimTheme();
+        applyFusionNativeTextColors();
         noteVideoThemeApplied();
+    }
+
+    /** 海报是否正在显示（有图且可见）：决定主题重刷时能不能把 scroll 刷成不透明。 */
+    private boolean isContextWallVisible() {
+        return mBinding != null && mBinding.contextWall != null
+                && mBinding.contextWall.getVisibility() == View.VISIBLE
+                && mBinding.contextWall.getDrawable() != null;
     }
 
     private int enhancedBackdropBaseColor() {
@@ -9344,7 +9363,11 @@ private void checkOrientation() {
     private void applyContextWallScrimTheme() {
         if (mBinding.videoContextScrim == null) return;
         if (mTmdbFallbackToNative) {
-            mBinding.videoContextScrim.setBackgroundResource(R.drawable.shape_video_context_scrim);
+            // 回退到原生详情：浅色下用浅色遮罩（海报淡出但仍可见，约 45% 透出）配深色字，
+            // 深色下沿用深色遮罩配白字；都跟当前页面的亮/暗走。
+            mBinding.videoContextScrim.setBackgroundResource(currentVideoDetailLight()
+                    ? R.drawable.shape_video_context_scrim_light_wall
+                    : R.drawable.shape_video_context_scrim);
             mBinding.videoContextScrim.setVisibility(View.VISIBLE);
             return;
         }
@@ -9354,7 +9377,8 @@ private void checkOrientation() {
 
     private void applyFusionNativeTextColors() {
         if ((!isRuntimeFusionMode() && !mTmdbFallbackToNative) || mBinding.nativeContentContainer == null) return;
-        boolean light = !mTmdbFallbackToNative && isFusionLightTheme();
+        // 回退到原生详情时文字亮/暗跟当前页面走（浅色下深色字），不能像以前那样在回退态恒取深色白字。
+        boolean light = currentVideoDetailLight();
         tintFusionNativeTextTree(mBinding.nativeContentContainer, light, currentVideoThemeColors(light));
     }
 

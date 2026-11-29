@@ -2,6 +2,8 @@ package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -23,6 +25,10 @@ import androidx.viewbinding.ViewBinding;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.Vod;
 import com.github.maoyingshi.osc.tv.databinding.DialogQuickSearchBinding;
+import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.QuickAdapter;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
@@ -41,6 +47,7 @@ public class QuickSearchDialog extends BaseBottomSheetDialog implements QuickAda
     private QuickAdapter adapter;
     private String keyword;
     private String title;
+    private boolean lightTheme;
 
     public QuickSearchDialog() {
         this.pending = new ArrayList<>();
@@ -65,6 +72,12 @@ public class QuickSearchDialog extends BaseBottomSheetDialog implements QuickAda
 
     public QuickSearchDialog keyword(String keyword) {
         this.keyword = keyword;
+        return this;
+    }
+
+    /** 详情页亮/暗（VideoActivity.currentVideoDetailLight），弹层底色与文字跟它走。 */
+    public QuickSearchDialog lightTheme(boolean light) {
+        this.lightTheme = light;
         return this;
     }
 
@@ -144,6 +157,63 @@ public class QuickSearchDialog extends BaseBottomSheetDialog implements QuickAda
         binding.recycler.setAdapter(adapter = new QuickAdapter(this));
         if (!pending.isEmpty()) adapter.addAll(pending);
         binding.empty.setVisibility(View.GONE);
+    }
+
+    @Override
+    protected void initEvent() {
+        applySheetTheme();
+    }
+
+    /** 快搜弹层跟详情页底色走同一口径：主题 surface 三段渐变 + 主题 onSurface 文字。
+     * 旧底是写死紫渐变（shape_quick_search_panel），与简介弹层同一份色值，
+     * ThemeBinder 只改写基线角色色、碰不到它，所以这里运行时覆盖（initEvent 在
+     * bindDialogTheme 之后跑，显式颜色不会再被改写）。文字用的
+     * ?attr/webhtvColorOnWallpaper 是壁纸白字，浅底下不可读，一并改成 onSurface；
+     * 浅色下搜索框、搜索按钮与结果卡片也换成主题容器色（深色沿用 XML 的半透明白，配深底正好）。 */
+    private void applySheetTheme() {
+        if (binding == null) return;
+        ThemeTokens tokens = detailThemeTokens(lightTheme);
+        GradientDrawable background = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{withAlpha(tokens.colorSurfaceContainer(), 0xE6), withAlpha(tokens.colorSurface(), 0xD6), withAlpha(tokens.colorSurfaceContainer(), 0xCC)});
+        float radius = ResUtil.dp2px(22);
+        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        background.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
+        binding.getRoot().setBackground(background);
+        binding.title.setTextColor(tokens.colorOnSurface());
+        binding.keyword.setTextColor(tokens.colorOnSurface());
+        binding.keyword.setHintTextColor(tokens.colorOnSurfaceVariant());
+        binding.search.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
+        if (lightTheme) {
+            binding.keyword.setBackground(sheetFieldBackground(tokens));
+            binding.search.setBackground(sheetFieldBackground(tokens));
+            if (adapter != null) adapter.setItemTheme(tokens.colorOnSurface(), tokens.colorOnSurfaceVariant(),
+                    tokens.colorSurfaceContainerHigh(), withAlpha(tokens.colorOutline(), 0x66),
+                    withAlpha(tokens.colorOnSurface(), 0x1A));
+        }
+    }
+
+    /** 搜索框/搜索按钮的浅色底：主题容器色 + 描边，6dp 圆角（沿用 XML 形状）。 */
+    private GradientDrawable sheetFieldBackground(ThemeTokens tokens) {
+        GradientDrawable field = new GradientDrawable();
+        field.setColor(tokens.colorSurfaceContainer());
+        field.setCornerRadius(ResUtil.dp2px(6));
+        field.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
+        return field;
+    }
+
+    private ThemeTokens detailThemeTokens(boolean light) {
+        int themeColor = Setting.getThemeColor();
+        ThemeSeed seed = themeColor == -1 ? ThemeSeed.NONE
+                : (themeColor == 0 ? ThemeSeed.WALLPAPER : ThemeSeed.EXPLICIT);
+        int explicit = themeColor == 0 ? 0 : themeColor;
+        return ThemeController.tokensForDetail(ThemeController.activeProfile(), seed,
+                explicit, Setting.getWallColor(), !light);
+    }
+
+    /** Replaces only the alpha of an opaque theme colour. */
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
     @Override

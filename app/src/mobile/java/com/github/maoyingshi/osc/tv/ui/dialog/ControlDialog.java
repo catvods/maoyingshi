@@ -1,10 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
-import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -434,7 +431,6 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         boolean light = listener().isControlLightTheme();
         PanelColors colors = PanelColors.fromTokens(detailThemeTokens(light));
         applyControlPanelBackground(colors);
-        applyControlChipTheme(colors);
     }
 
     private void applyControlPanelBackground(PanelColors colors) {
@@ -445,67 +441,6 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
         background.setStroke(ResUtil.dp2px(1), withAlpha(colors.outline(), 0x66));
         binding.getRoot().setBackground(background);
-    }
-
-    private void applyControlChipTheme(PanelColors colors) {
-        ColorStateList textColors = controlChipTextColors(colors);
-        for (TextView chip : controlChips()) {
-            chip.setBackground(controlChipBackground(colors));
-            chip.setTextColor(textColors);
-        }
-    }
-
-    private java.util.List<TextView> controlChips() {
-        java.util.List<TextView> chips = new java.util.ArrayList<>();
-        if (speeds != null) chips.addAll(speeds);
-        if (displays != null) chips.addAll(displays);
-        java.util.List<TextView> singles = java.util.Arrays.asList(
-                binding.lut, binding.pictureAdjust, binding.reset, binding.repeat, binding.timer,
-                binding.immersiveAudio, binding.player, binding.decode, binding.opening, binding.ending,
-                binding.codecCapability, binding.panDiagnostic, binding.scale, binding.episodeColumn1,
-                binding.episodeColumn2, binding.compactEpisodeTitle, binding.title, binding.text,
-                binding.audio, binding.video, binding.danmaku);
-        for (TextView chip : singles) if (chip != null) chips.add(chip);
-        return chips;
-    }
-
-    /** 每个 chip 一份新的 StateListDrawable（drawable 有状态，不可多 view 共用）。 */
-    private android.graphics.drawable.Drawable controlChipBackground(PanelColors colors) {
-        float radius = ResUtil.dp2px(16);
-        GradientDrawable pressed = controlChipShape(withAlpha(colors.onSurface(), 0x66), withAlpha(colors.onSurface(), 0xD9), 2, radius);
-        GradientDrawable selected = controlChipShape(colors.primary(), withAlpha(colors.onPrimary(), 0xB3), 2, radius);
-        GradientDrawable def = controlChipShape(withAlpha(colors.onSurface(), 0x0D), withAlpha(colors.onSurface(), 0x1A), 1, radius);
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
-        states.addState(new int[]{android.R.attr.state_activated}, selected);
-        states.addState(new int[]{android.R.attr.state_selected}, selected);
-        states.addState(new int[]{}, def);
-        return new RippleDrawable(
-                ColorStateList.valueOf(withAlpha(colors.onSurface(), 0x33)), states, null);
-    }
-
-    private GradientDrawable controlChipShape(int fill, int stroke, int strokeWidthDp, float radius) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(fill);
-        shape.setCornerRadius(radius);
-        shape.setStroke(ResUtil.dp2px(strokeWidthDp), stroke);
-        return shape;
-    }
-
-    private ColorStateList controlChipTextColors(PanelColors colors) {
-        int[][] states = new int[][]{
-                new int[]{-android.R.attr.state_enabled},
-                new int[]{android.R.attr.state_activated},
-                new int[]{android.R.attr.state_selected},
-                new int[]{android.R.attr.state_focused},
-                new int[]{}};
-        int[] textColors = new int[]{
-                withAlpha(colors.onSurface(), 0x45),
-                colors.onPrimary(),
-                colors.onPrimary(),
-                colors.onSurface(),
-                withAlpha(colors.onSurface(), 0xB3)};
-        return new ColorStateList(states, textColors);
     }
 
     private void setDisplaySettings() {

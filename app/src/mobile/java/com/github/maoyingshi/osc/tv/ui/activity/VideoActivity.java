@@ -424,6 +424,15 @@ private int mAudioBackgroundRandomNonce;
     private static final String SIZE_TAG = "MPV_SIZE";
 
     private ActivityVideoBinding mBinding;
+
+    // DIAG-ONLY（临时诊断浮层）：详情页主题不生效第三轮诊断用。钉死原因后随真正修复一并删除。
+    // 只读内部状态并显示，不改任何主题逻辑。本页才是用户从首页点播进来的真正详情页
+    // （首页点播直进 VideoActivity.start，TmdbDetailActivity 只在历史/搜索等入口出现；
+    // 前两轮浮层加在 TmdbDetailActivity 上，所以用户截图里一次都没出现过）。
+    private TextView diagOverlay;
+    private boolean diagOverlayWm; // true = 挂在 WindowManager 上，false = 挂在 android.R.id.content 上
+    private String diagMountError; // 最近一次挂载失败的原因（null = 最近一次成功）
+    private int diagMountAttempts; // 挂载尝试次数
     private ViewGroup.LayoutParams mFrameParams;
     private int mFrameHeight;
     private Observer<Result> mObserveDetail;
@@ -9121,6 +9130,129 @@ private void checkOrientation() {
      * 给 root 垫一层不透明底色即可：contextWall 是首个子视图、绘制在内容之下，
      * 图到达后它自己就盖住这层底色，不需要再改回 TRANSPARENT。
      */
+    // ------------------------------------------------------------------ 诊断浮层（临时）
+    // DIAG-ONLY：把本页主题解析的内部状态直接显示在屏幕上，供真机诊断。
+    // 钉死原因后随真正修复一并删除。只读状态，不改任何主题逻辑；全程 try/catch，
+    // 诊断代码自身绝不能影响页面。
+    private void updateDiagOverlay() {
+        try {
+            ensureDiagOverlay();
+            if (diagOverlay != null) {
+                diagOverlay.setText(buildDiagText());
+                if (!diagOverlayWm) diagOverlay.bringToFront();
+            }
+        } catch (Throwable e) {
+            // 挂载失败也要留下痕迹：下一次挂载成功时浮层正文会带上它。
+            diagMountError = "update: " + e.getClass().getSimpleName();
+        }
+    }
+
+    // DIAG-ONLY：保证浮层真实挂在可见的窗口上。① 首选 android.R.id.content；
+    // ② 失败则退到 WindowManager TYPE_APPLICATION_PANEL；③ 每次刷新都校验
+    // isAttachedToWindow，掉了就重建；④ 失败原因写进浮层正文，不再静默。
+    private void ensureDiagOverlay() {
+        if (diagOverlay != null && (!diagOverlay.isAttachedToWindow() || diagOverlay.getParent() == null)) {
+            removeDiagOverlay();
+        }
+        if (diagOverlay != null) return;
+        diagMountAttempts++;
+        try {
+            ViewGroup content = findViewById(android.R.id.content);
+            if (content == null) throw new IllegalStateException("content==null");
+            TextView overlay = buildDiagView();
+            content.addView(overlay, diagContentParams());
+            diagOverlay = overlay;
+            diagOverlayWm = false;
+            diagMountError = null;
+            return;
+        } catch (Throwable e) {
+            diagMountError = "content: " + e.getClass().getSimpleName();
+        }
+        try {
+            TextView overlay = buildDiagView();
+            android.view.WindowManager.LayoutParams wp = new android.view.WindowManager.LayoutParams(
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            wp.token = getWindow().getDecorView().getWindowToken();
+            wp.gravity = Gravity.BOTTOM | Gravity.START;
+            float density = getResources().getDisplayMetrics().density;
+            wp.x = (int) (12 * density);
+            wp.y = (int) (96 * density);
+            getWindowManager().addView(overlay, wp);
+            diagOverlay = overlay;
+            diagOverlayWm = true;
+            diagMountError = null;
+        } catch (Throwable e) {
+            diagMountError += " | wm: " + e.getClass().getSimpleName();
+        }
+    }
+
+    private TextView buildDiagView() {
+        TextView overlay = new TextView(this);
+        overlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        overlay.setTypeface(android.graphics.Typeface.MONOSPACE);
+        overlay.setTextColor(0xFFFFFFFF);
+        overlay.setBackgroundColor(0xCC000000);
+        float density = getResources().getDisplayMetrics().density;
+        int pad = (int) (8 * density);
+        overlay.setPadding(pad, pad, pad, pad);
+        overlay.setClickable(false);
+        overlay.setFocusable(false);
+        overlay.setElevation(10f);
+        return overlay;
+    }
+
+    private FrameLayout.LayoutParams diagContentParams() {
+        float density = getResources().getDisplayMetrics().density;
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.START);
+        int margin = (int) (12 * density);
+        int bottomMargin = (int) (96 * density);
+        params.setMargins(margin, margin, margin, bottomMargin);
+        return params;
+    }
+
+    private void removeDiagOverlay() {
+        try {
+            if (diagOverlay == null) return;
+            if (diagOverlayWm) getWindowManager().removeView(diagOverlay);
+            else if (diagOverlay.getParent() instanceof ViewGroup parent) parent.removeView(diagOverlay);
+        } catch (Throwable ignored) {
+        } finally {
+            diagOverlay = null;
+            diagOverlayWm = false;
+        }
+    }
+
+    private String buildDiagText() {
+        try {
+            com.github.maoyingshi.osc.tv.theme.ThemeProfile stored =
+                    com.github.maoyingshi.osc.tv.theme.ThemeProfileStore.load();
+            com.github.maoyingshi.osc.tv.theme.ThemeProfile active =
+                    com.github.maoyingshi.osc.tv.theme.ThemeController.activeProfile();
+            String storedId = stored == null ? "null" : stored.id + "/" + stored.displayName();
+            String activeId = active == null ? "null" : active.id + "/" + active.displayName();
+            return "DIAG activity=" + getClass().getSimpleName()
+                    + " light=" + (isTmdbPlaybackLightTheme() ? "LIGHT" : "DARK")
+                    + " fusion=" + isRuntimeFusionMode()
+                    + " bg=#" + String.format("%08X", enhancedBackdropBaseColor())
+                    + " mount=" + (diagOverlayWm ? "wm" : "content") + "#" + diagMountAttempts
+                    + (diagMountError == null ? "" : " err=" + diagMountError)
+                    + "\nstoredProfile=" + storedId
+                    + "\nstaticProfile=" + activeId
+                    + "\nseed=#" + String.format("%08X", Setting.getThemeColor());
+        } catch (Throwable error) {
+            return "DIAG error: " + error.getClass().getSimpleName();
+        }
+    }
+
     private int enhancedBackdropBaseColor() {
         return isTmdbPlaybackLightTheme() ? 0xFFF3F6F9 : 0xFF0F141A;
     }
@@ -10375,6 +10507,8 @@ private void checkOrientation() {
     @Override
     protected void onResume() {
         super.onResume();
+        // DIAG-ONLY：进页即刷新诊断浮层（浮层首行自报当前 Activity 类名）。
+        updateDiagOverlay();
         republishPluginEpisodeContext();
         restoreContextWall();
         if (mAudioStageVisible) restorePlaybackArtwork();
@@ -10442,6 +10576,8 @@ private void checkOrientation() {
         super.onWindowFocusChanged(hasFocus);
         if (isFullscreen() && hasFocus) Util.hideSystemUI(this);
         updateDiscMenuTools();
+        // DIAG-ONLY：窗口焦点回来时重建掉线的浮层。
+        if (hasFocus) updateDiagOverlay();
     }
 
     @Override
@@ -10509,6 +10645,8 @@ private void checkOrientation() {
 
     @Override
     protected void onDestroy() {
+        // DIAG-ONLY：WindowManager 浮层必须随 activity 摘掉，否则报 WindowLeaked。
+        removeDiagOverlay();
         mDanmakuRetired = true;
         invalidateAutoDanmaku();
         if (mCustomButtonPlayer != null) {

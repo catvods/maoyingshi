@@ -12018,7 +12018,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             int seed = Setting.getThemeColor();
             String storedId = stored == null ? "null" : stored.id + "/" + stored.displayName();
             String activeId = active == null ? "null" : active.id + "/" + active.displayName();
-            return "DIAG mode=" + (lightTheme ? "LIGHT" : "DARK")
+            return "DIAG activity=" + getClass().getSimpleName() + " mode=" + (lightTheme ? "LIGHT" : "DARK")
                     + " detailTheme=" + detailThemeMode
                     + " stored=" + Setting.getTmdbDetailTheme()
                     + " refresh=" + diagRefreshState

@@ -567,6 +567,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     // 只读内部状态并显示，不改任何主题逻辑。
     private TextView diagOverlay;
     private String diagRefreshState = "n/a";
+    // DIAG-ONLY：浮层挂载跟踪。上一版只挂 window decor view 且静默吞错，真机 4 张截图
+    // 里一次都没出现，失败没有任何痕迹。本版挂载失败的原因写进浮层正文。
+    private boolean diagOverlayWm; // true = 挂在 WindowManager 上，false = 挂在 android.R.id.content 上
+    private String diagMountError; // 最近一次挂载失败的原因（null = 最近一次成功）
+    private int diagMountAttempts; // 挂载尝试次数
     private boolean backdropSlideLoading;
     private String backdropSlideTitle = "";
     private String backdropSlidePrimary = "";
@@ -11859,6 +11864,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) flushPendingManualTmdbEpisodeRebind();
+        // DIAG-ONLY：窗口焦点回来时重建掉线的浮层（窗口重建/重装后 decor view 会换）。
+        if (hasFocus) updateDiagOverlay(lastAppliedThemeColors);
     }
 
     @Override
@@ -11905,33 +11912,101 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     // 诊断代码自身绝不能影响页面。
     private void updateDiagOverlay(ThemeColors applied) {
         try {
-            if (diagOverlay == null) {
-                TextView overlay = new TextView(this);
-                overlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                overlay.setTypeface(android.graphics.Typeface.MONOSPACE);
-                overlay.setTextColor(0xFFFFFFFF);
-                overlay.setBackgroundColor(0xCC000000);
-                float density = getResources().getDisplayMetrics().density;
-                int pad = (int) (8 * density);
-                overlay.setPadding(pad, pad, pad, pad);
-                overlay.setClickable(false);
-                overlay.setFocusable(false);
-                overlay.setElevation(10f);
-                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        Gravity.BOTTOM | Gravity.START);
-                int margin = (int) (12 * density);
-                int bottomMargin = (int) (96 * density);
-                params.setMargins(margin, margin, margin, bottomMargin);
-                ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-                decor.addView(overlay, params);
-                diagOverlay = overlay;
+            ensureDiagOverlay();
+            if (diagOverlay != null) {
+                diagOverlay.setText(buildDiagText(applied));
+                if (!diagOverlayWm) diagOverlay.bringToFront();
             }
-            diagOverlay.setText(buildDiagText(applied));
-            diagOverlay.bringToFront();
+        } catch (Throwable e) {
+            // 挂载失败也要留下痕迹：下一次挂载成功时浮层正文会带上它。
+            diagMountError = "update: " + e.getClass().getSimpleName();
+        }
+    }
+
+    // DIAG-ONLY：保证浮层真实挂在可见的窗口上。上一版（commit f31c6d3f）只挂 window
+    // decor view，真机 4 张截图里一次都没出现——挂载本身就是唯一没被验证过的环节，
+    // 而外层 try/catch 把失败静默吞掉了。本版：① 首选 android.R.id.content（一定
+    // 是可见的那棵树，与 AudioMiniPlayer 同一父级）；② 失败则退到 WindowManager
+    // TYPE_APPLICATION_PANEL（挂在 activity 窗口之上的独立窗口）；③ 每次刷新都
+    // 校验 isAttachedToWindow，掉了就重建；④ 失败原因写进浮层正文，不再静默。
+    private void ensureDiagOverlay() {
+        if (diagOverlay != null && (!diagOverlay.isAttachedToWindow() || diagOverlay.getParent() == null)) {
+            removeDiagOverlay();
+        }
+        if (diagOverlay != null) return;
+        diagMountAttempts++;
+        try {
+            ViewGroup content = findViewById(android.R.id.content);
+            if (content == null) throw new IllegalStateException("content==null");
+            TextView overlay = buildDiagView();
+            content.addView(overlay, diagContentParams());
+            diagOverlay = overlay;
+            diagOverlayWm = false;
+            diagMountError = null;
+            return;
+        } catch (Throwable e) {
+            diagMountError = "content: " + e.getClass().getSimpleName();
+        }
+        try {
+            TextView overlay = buildDiagView();
+            android.view.WindowManager.LayoutParams wp = new android.view.WindowManager.LayoutParams(
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            wp.token = getWindow().getDecorView().getWindowToken();
+            wp.gravity = Gravity.BOTTOM | Gravity.START;
+            float density = getResources().getDisplayMetrics().density;
+            wp.x = (int) (12 * density);
+            wp.y = (int) (96 * density);
+            getWindowManager().addView(overlay, wp);
+            diagOverlay = overlay;
+            diagOverlayWm = true;
+            diagMountError = null;
+        } catch (Throwable e) {
+            diagMountError += " | wm: " + e.getClass().getSimpleName();
+        }
+    }
+
+    private TextView buildDiagView() {
+        TextView overlay = new TextView(this);
+        overlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        overlay.setTypeface(android.graphics.Typeface.MONOSPACE);
+        overlay.setTextColor(0xFFFFFFFF);
+        overlay.setBackgroundColor(0xCC000000);
+        float density = getResources().getDisplayMetrics().density;
+        int pad = (int) (8 * density);
+        overlay.setPadding(pad, pad, pad, pad);
+        overlay.setClickable(false);
+        overlay.setFocusable(false);
+        overlay.setElevation(10f);
+        return overlay;
+    }
+
+    private FrameLayout.LayoutParams diagContentParams() {
+        float density = getResources().getDisplayMetrics().density;
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.START);
+        int margin = (int) (12 * density);
+        int bottomMargin = (int) (96 * density);
+        params.setMargins(margin, margin, margin, bottomMargin);
+        return params;
+    }
+
+    private void removeDiagOverlay() {
+        try {
+            if (diagOverlay == null) return;
+            if (diagOverlayWm) getWindowManager().removeView(diagOverlay);
+            else if (diagOverlay.getParent() instanceof ViewGroup parent) parent.removeView(diagOverlay);
         } catch (Throwable ignored) {
-            // 诊断浮层失败不影响详情页。
+        } finally {
+            diagOverlay = null;
+            diagOverlayWm = false;
         }
     }
 
@@ -11947,6 +12022,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                     + " detailTheme=" + detailThemeMode
                     + " stored=" + Setting.getTmdbDetailTheme()
                     + " refresh=" + diagRefreshState
+                    + " mount=" + (diagOverlayWm ? "wm" : "content") + "#" + diagMountAttempts
+                    + (diagMountError == null ? "" : " err=" + diagMountError)
                     + "\nstoredProfile=" + storedId
                     + "\nstaticProfile=" + activeId
                     + "\nseed=#" + String.format("%08X", seed)
@@ -12015,6 +12092,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     @Override
     protected void onDestroy() {
+        // DIAG-ONLY：WindowManager 浮层必须随 activity 摘掉，否则报 WindowLeaked。
+        removeDiagOverlay();
         persistOriginProgress(true);
         clearRenderChunks();
         introSkipPlayback.reset();

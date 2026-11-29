@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 详情页浅色遮罩：与 shape_video_context_scrim_light 同色（#F3F6F9），但透明度降到 55%，
+     海报约 45% 透出仍可辨认，同时底色够浅、深色标题/meta/简介字可读。
+     全不透明版（#DD）会把海报洗到只剩 13%，等于海报又没了——run 80 回归不要重蹈。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#8CF3F6F9" />
+</shape>

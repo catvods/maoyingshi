@@ -1,6 +1,10 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -32,6 +36,9 @@ import com.github.maoyingshi.osc.tv.player.lut.LutPreset;
 import com.github.maoyingshi.osc.tv.setting.PlayerButtonSetting;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.activity.TmdbDetailActivity;
 import com.github.maoyingshi.osc.tv.ui.adapter.ParseAdapter;
 import com.github.maoyingshi.osc.tv.ui.base.ViewType;
@@ -205,6 +212,11 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
             }
 
             @Override
+            public boolean isControlLightTheme() {
+                return activity.isDetailLightTheme();
+            }
+
+            @Override
             public void onPlayParamsPanel() {
             }
 
@@ -286,6 +298,7 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         scrollBasePaddingBottom = binding.controlScroll.getPaddingBottom();
         setControlPadding();
         setSheetBackground();
+        applyControlPanelTheme();
         binding.decode.setText(controls.decode.getText());
         setLut();
         binding.ending.setText(controls.ending.getText());
@@ -387,6 +400,112 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
 
     private void setSheetBackground() {
         binding.sheetWall.setVisibility(View.GONE);
+    }
+
+    /**
+     * 播放器设置弹层跟随宿主详情页的全局主题（详情壳接主题的一部分）：面板用主题
+     * surface 系三段渐变（保留原来紫色玻璃面板的 315° + 22dp 顶角 + 1dp 描边结构，
+     * 只把写死紫换成主题色；alpha 阶梯 E6/D6/CC 沿用原值），chips 用主题色重建
+     * （保留原来白玻璃 selector 的 alpha/描边结构）。XML drawable
+     * （shape_dialog_control_glass_panel 等）仍是兜底，不改——这里运行时覆盖。
+     * 亮/暗取宿主详情页的亮暗模式（Listener.isControlLightTheme()），不碰切换逻辑。
+     */
+    private record PanelColors(int surface, int surfaceContainer, int surfaceContainerHigh, int onSurface, int onSurfaceVariant, int outline, int primary, int onPrimary) {
+        static PanelColors fromTokens(ThemeTokens tokens) {
+            return new PanelColors(tokens.colorSurface(), tokens.colorSurfaceContainer(), tokens.colorSurfaceContainerHigh(), tokens.colorOnSurface(), tokens.colorOnSurfaceVariant(), tokens.colorOutline(), tokens.colorPrimary(), tokens.colorOnPrimary());
+        }
+    }
+
+    /** Replaces only the alpha of an opaque theme colour. */
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
+
+    private ThemeTokens detailThemeTokens(boolean light) {
+        int themeColor = Setting.getThemeColor();
+        ThemeSeed seed = themeColor == -1 ? ThemeSeed.NONE
+                : (themeColor == 0 ? ThemeSeed.WALLPAPER : ThemeSeed.EXPLICIT);
+        int explicit = themeColor == 0 ? 0 : themeColor;
+        return ThemeController.tokensForDetail(ThemeController.activeProfile(), seed,
+                explicit, Setting.getWallColor(), !light);
+    }
+
+    private void applyControlPanelTheme() {
+        boolean light = listener().isControlLightTheme();
+        PanelColors colors = PanelColors.fromTokens(detailThemeTokens(light));
+        applyControlPanelBackground(colors);
+        applyControlChipTheme(colors);
+    }
+
+    private void applyControlPanelBackground(PanelColors colors) {
+        GradientDrawable background = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{withAlpha(colors.surfaceContainer(), 0xE6), withAlpha(colors.surface(), 0xD6), withAlpha(colors.surfaceContainer(), 0xCC)});
+        float radius = ResUtil.dp2px(22);
+        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        background.setStroke(ResUtil.dp2px(1), withAlpha(colors.outline(), 0x66));
+        binding.getRoot().setBackground(background);
+    }
+
+    private void applyControlChipTheme(PanelColors colors) {
+        ColorStateList textColors = controlChipTextColors(colors);
+        for (TextView chip : controlChips()) {
+            chip.setBackground(controlChipBackground(colors));
+            chip.setTextColor(textColors);
+        }
+    }
+
+    private java.util.List<TextView> controlChips() {
+        java.util.List<TextView> chips = new java.util.ArrayList<>();
+        if (speeds != null) chips.addAll(speeds);
+        if (displays != null) chips.addAll(displays);
+        java.util.List<TextView> singles = java.util.Arrays.asList(
+                binding.lut, binding.pictureAdjust, binding.reset, binding.repeat, binding.timer,
+                binding.immersiveAudio, binding.player, binding.decode, binding.opening, binding.ending,
+                binding.codecCapability, binding.panDiagnostic, binding.scale, binding.episodeColumn1,
+                binding.episodeColumn2, binding.compactEpisodeTitle, binding.title, binding.text,
+                binding.audio, binding.video, binding.danmaku);
+        for (TextView chip : singles) if (chip != null) chips.add(chip);
+        return chips;
+    }
+
+    /** 每个 chip 一份新的 StateListDrawable（drawable 有状态，不可多 view 共用）。 */
+    private android.graphics.drawable.Drawable controlChipBackground(PanelColors colors) {
+        float radius = ResUtil.dp2px(16);
+        GradientDrawable pressed = controlChipShape(withAlpha(colors.onSurface(), 0x66), withAlpha(colors.onSurface(), 0xD9), 2, radius);
+        GradientDrawable selected = controlChipShape(colors.primary(), withAlpha(colors.onPrimary(), 0xB3), 2, radius);
+        GradientDrawable def = controlChipShape(withAlpha(colors.onSurface(), 0x0D), withAlpha(colors.onSurface(), 0x1A), 1, radius);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{android.R.attr.state_activated}, selected);
+        states.addState(new int[]{android.R.attr.state_selected}, selected);
+        states.addState(new int[]{}, def);
+        return new RippleDrawable(
+                ColorStateList.valueOf(withAlpha(colors.onSurface(), 0x33)), states, null);
+    }
+
+    private GradientDrawable controlChipShape(int fill, int stroke, int strokeWidthDp, float radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setCornerRadius(radius);
+        shape.setStroke(ResUtil.dp2px(strokeWidthDp), stroke);
+        return shape;
+    }
+
+    private ColorStateList controlChipTextColors(PanelColors colors) {
+        int[][] states = new int[][]{
+                new int[]{-android.R.attr.state_enabled},
+                new int[]{android.R.attr.state_activated},
+                new int[]{android.R.attr.state_selected},
+                new int[]{android.R.attr.state_focused},
+                new int[]{}};
+        int[] textColors = new int[]{
+                withAlpha(colors.onSurface(), 0x45),
+                colors.onPrimary(),
+                colors.onPrimary(),
+                colors.onSurface(),
+                withAlpha(colors.onSurface(), 0xB3)};
+        return new ColorStateList(states, textColors);
     }
 
     private void setDisplaySettings() {
@@ -717,6 +836,14 @@ if (binding == null || controls == null || player == null) return;
         boolean isControlParseEnabled();
 
         boolean isControlAudioContent();
+
+        /**
+         * 播放器设置弹层跟随宿主详情页的亮/暗模式。默认深色（旧行为）；
+         * VideoActivity / TmdbDetailActivity 各自按本页亮暗模式实现。
+         */
+        default boolean isControlLightTheme() {
+            return false;
+        }
 
         void onScale(int tag);
 

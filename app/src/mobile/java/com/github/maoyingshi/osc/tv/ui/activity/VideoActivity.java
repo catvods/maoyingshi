@@ -138,6 +138,9 @@ import com.github.maoyingshi.osc.tv.ui.dialog.PlayerKernelDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.PlaybackSpeedDialog;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.PlaybackMenuScrim;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.setting.SiteHealthStore;
 import com.github.maoyingshi.osc.tv.setting.DetailRuntimeModePolicy;
 import com.github.maoyingshi.osc.tv.setting.TmdbSitePolicy;
@@ -425,14 +428,6 @@ private int mAudioBackgroundRandomNonce;
 
     private ActivityVideoBinding mBinding;
 
-    // DIAG-ONLY（临时诊断浮层）：详情页主题不生效第三轮诊断用。钉死原因后随真正修复一并删除。
-    // 只读内部状态并显示，不改任何主题逻辑。本页才是用户从首页点播进来的真正详情页
-    // （首页点播直进 VideoActivity.start，TmdbDetailActivity 只在历史/搜索等入口出现；
-    // 前两轮浮层加在 TmdbDetailActivity 上，所以用户截图里一次都没出现过）。
-    private TextView diagOverlay;
-    private boolean diagOverlayWm; // true = 挂在 WindowManager 上，false = 挂在 android.R.id.content 上
-    private String diagMountError; // 最近一次挂载失败的原因（null = 最近一次成功）
-    private int diagMountAttempts; // 挂载尝试次数
     private ViewGroup.LayoutParams mFrameParams;
     private int mFrameHeight;
     private Observer<Result> mObserveDetail;
@@ -2930,7 +2925,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         view.setText(Sniffer.buildClickable(resId > 0 ? getString(resId, text) : text, this::clickableSpan), TextView.BufferType.SPANNABLE);
         view.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         if (view == mBinding.content) setContentVisible();
-        view.setLinkTextColor(isRuntimeFusionMode() && isFusionLightTheme() ? 0xFF1D8F5A : Color.WHITE);
+        boolean detailLight = isRuntimeFusionMode() && isFusionLightTheme();
+        view.setLinkTextColor(detailLight ? currentVideoThemeColors(detailLight).accent() : Color.WHITE);
         CustomMovement.bind(view);
     }
 
@@ -5349,6 +5345,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     @Override
     public boolean isControlAudioContent() {
         return isAudioOnly() || isMusicLike();
+    }
+
+    @Override
+    public boolean isControlLightTheme() {
+        return currentVideoDetailLight();
     }
 
     @Override
@@ -9077,6 +9078,7 @@ private void checkOrientation() {
 
         // 移除 nativeContentContainer 的 padding，避免空白间隔
         if (mBinding.nativeContentContainer != null) mBinding.nativeContentContainer.setPadding(0, 0, 0, 0);
+        noteVideoThemeApplied();
     }
 
     private void applyFusionDetailChrome() {
@@ -9130,131 +9132,108 @@ private void checkOrientation() {
      * 给 root 垫一层不透明底色即可：contextWall 是首个子视图、绘制在内容之下，
      * 图到达后它自己就盖住这层底色，不需要再改回 TRANSPARENT。
      */
-    // ------------------------------------------------------------------ 诊断浮层（临时）
-    // DIAG-ONLY：把本页主题解析的内部状态直接显示在屏幕上，供真机诊断。
-    // 钉死原因后随真正修复一并删除。只读状态，不改任何主题逻辑；全程 try/catch，
-    // 诊断代码自身绝不能影响页面。
-    private void updateDiagOverlay() {
-        try {
-            ensureDiagOverlay();
-            if (diagOverlay != null) {
-                diagOverlay.setText(buildDiagText());
-                if (!diagOverlayWm) diagOverlay.bringToFront();
-            }
-        } catch (Throwable e) {
-            // 挂载失败也要留下痕迹：下一次挂载成功时浮层正文会带上它。
-            diagMountError = "update: " + e.getClass().getSimpleName();
+
+    /**
+     * 详情壳的主题色（与 TmdbDetailActivity.ThemeColors 同款映射）：背景/面板/
+     * 强调色跟全局主题走；播放器纯黑与视频层不动。亮/暗由详情页自己的亮暗模式
+     * 决定，不经过全局外观模式。
+     */
+    private record ThemeColors(int background, int panel, int control, int chip, int chipActive, int line, int lineStrong, int primary, int secondary, int muted, int body, int accent, int play, int onPlay, int backdropShade) {
+
+        static ThemeColors fromTokens(ThemeTokens tokens, boolean light) {
+            int surface = tokens.colorSurface();
+            int surfaceContainer = tokens.colorSurfaceContainer();
+            int surfaceContainerHigh = tokens.colorSurfaceContainerHigh();
+            int onSurface = tokens.colorOnSurface();
+            return new ThemeColors(
+                    surface,
+                    withAlpha(surfaceContainer, light ? 0xAF : 0xA6),
+                    surfaceContainerHigh,
+                    light ? surfaceContainer : withAlpha(surfaceContainerHigh, 0x33),
+                    withAlpha(tokens.colorSuccessContainer(), light ? 0xFF : 0x66),
+                    withAlpha(tokens.colorOutline(), light ? 0x33 : 0x26),
+                    withAlpha(tokens.colorOutline(), light ? 0x66 : 0x4D),
+                    onSurface,
+                    withAlpha(onSurface, 0xCC),
+                    tokens.colorOnSurfaceVariant(),
+                    withAlpha(onSurface, 0xE6),
+                    tokens.colorPrimary(),
+                    tokens.colorPrimary(),
+                    tokens.colorOnPrimary(),
+                    withAlpha(surface, light ? 0x00 : 0x18)
+            );
         }
     }
 
-    // DIAG-ONLY：保证浮层真实挂在可见的窗口上。① 首选 android.R.id.content；
-    // ② 失败则退到 WindowManager TYPE_APPLICATION_PANEL；③ 每次刷新都校验
-    // isAttachedToWindow，掉了就重建；④ 失败原因写进浮层正文，不再静默。
-    private void ensureDiagOverlay() {
-        if (diagOverlay != null && (!diagOverlay.isAttachedToWindow() || diagOverlay.getParent() == null)) {
-            removeDiagOverlay();
+    /** Replaces only the alpha of an opaque theme colour. */
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    private ThemeColors lastAppliedVideoThemeColors;
+    private boolean lastAppliedVideoLight;
+
+    /**
+     * 详情页自己的亮/暗模式：融合模式跟亮暗切换按钮（Setting 1/2），其余模式
+     * 跟页头（TmdbHeaderView）的亮暗。播放器设置弹层也读这个值。
+     */
+    private boolean currentVideoDetailLight() {
+        return isRuntimeFusionMode() ? isFusionLightTheme() : isTmdbPlaybackLightTheme();
+    }
+
+    /** Resolves the active global theme's tokens for the given detail light/dark mode. */
+    private ThemeColors currentVideoThemeColors(boolean light) {
+        return ThemeColors.fromTokens(detailThemeTokens(light), light);
+    }
+
+    private ThemeTokens detailThemeTokens(boolean light) {
+        int themeColor = Setting.getThemeColor();
+        ThemeSeed seed = themeColor == -1 ? ThemeSeed.NONE
+                : (themeColor == 0 ? ThemeSeed.WALLPAPER : ThemeSeed.EXPLICIT);
+        int explicit = themeColor == 0 ? 0 : themeColor;
+        return ThemeController.tokensForDetail(ThemeController.activeProfile(), seed,
+                explicit, Setting.getWallColor(), !light);
+    }
+
+    /** Records the page-light theme colours just painted, for the onResume change check. */
+    private void noteVideoThemeApplied() {
+        lastAppliedVideoLight = currentVideoDetailLight();
+        lastAppliedVideoThemeColors = currentVideoThemeColors(lastAppliedVideoLight);
+    }
+
+    /**
+     * Repaints the detail shell when the global theme changed while this page was in
+     * the back stack. Applying a merged theme only saves the profile — no theme
+     * event is posted — so without this the page would keep the old colours until
+     * it was recreated. Only colours are re-applied; content and playback state
+     * are untouched.
+     */
+    private void refreshVideoDetailThemeIfChanged() {
+        if (mBinding == null) return;
+        ThemeController.applyFromPreferences(this);
+        boolean freshLight = currentVideoDetailLight();
+        ThemeColors fresh = currentVideoThemeColors(freshLight);
+        if (freshLight != lastAppliedVideoLight || !fresh.equals(lastAppliedVideoThemeColors)) {
+            applyVideoDetailTheme();
         }
-        if (diagOverlay != null) return;
-        diagMountAttempts++;
-        try {
-            ViewGroup content = findViewById(android.R.id.content);
-            if (content == null) throw new IllegalStateException("content==null");
-            TextView overlay = buildDiagView();
-            content.addView(overlay, diagContentParams());
-            diagOverlay = overlay;
-            diagOverlayWm = false;
-            diagMountError = null;
+    }
+
+    private void applyVideoDetailTheme() {
+        if (isRuntimeFusionMode()) {
+            applyFusionThemeSurface();
             return;
-        } catch (Throwable e) {
-            diagMountError = "content: " + e.getClass().getSimpleName();
         }
-        try {
-            TextView overlay = buildDiagView();
-            android.view.WindowManager.LayoutParams wp = new android.view.WindowManager.LayoutParams(
-                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
-                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
-                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
-                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                            | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    android.graphics.PixelFormat.TRANSLUCENT);
-            wp.token = getWindow().getDecorView().getWindowToken();
-            wp.gravity = Gravity.BOTTOM | Gravity.START;
-            float density = getResources().getDisplayMetrics().density;
-            wp.x = (int) (12 * density);
-            wp.y = (int) (96 * density);
-            getWindowManager().addView(overlay, wp);
-            diagOverlay = overlay;
-            diagOverlayWm = true;
-            diagMountError = null;
-        } catch (Throwable e) {
-            diagMountError += " | wm: " + e.getClass().getSimpleName();
+        if (shouldUseTmdbBackdropSurface()) {
+            mBinding.getRoot().setBackgroundColor(enhancedBackdropBaseColor());
+        } else {
+            mBinding.scroll.setBackgroundColor(com.github.maoyingshi.osc.tv.ui.custom.TmdbHeaderView.getThemeBackgroundColor());
+            if (mTmdbHeaderView != null) mTmdbHeaderView.refreshTheme();
         }
-    }
-
-    private TextView buildDiagView() {
-        TextView overlay = new TextView(this);
-        overlay.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        overlay.setTypeface(android.graphics.Typeface.MONOSPACE);
-        overlay.setTextColor(0xFFFFFFFF);
-        overlay.setBackgroundColor(0xCC000000);
-        float density = getResources().getDisplayMetrics().density;
-        int pad = (int) (8 * density);
-        overlay.setPadding(pad, pad, pad, pad);
-        overlay.setClickable(false);
-        overlay.setFocusable(false);
-        overlay.setElevation(10f);
-        return overlay;
-    }
-
-    private FrameLayout.LayoutParams diagContentParams() {
-        float density = getResources().getDisplayMetrics().density;
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.START);
-        int margin = (int) (12 * density);
-        int bottomMargin = (int) (96 * density);
-        params.setMargins(margin, margin, margin, bottomMargin);
-        return params;
-    }
-
-    private void removeDiagOverlay() {
-        try {
-            if (diagOverlay == null) return;
-            if (diagOverlayWm) getWindowManager().removeView(diagOverlay);
-            else if (diagOverlay.getParent() instanceof ViewGroup parent) parent.removeView(diagOverlay);
-        } catch (Throwable ignored) {
-        } finally {
-            diagOverlay = null;
-            diagOverlayWm = false;
-        }
-    }
-
-    private String buildDiagText() {
-        try {
-            com.github.maoyingshi.osc.tv.theme.ThemeProfile stored =
-                    com.github.maoyingshi.osc.tv.theme.ThemeProfileStore.load();
-            com.github.maoyingshi.osc.tv.theme.ThemeProfile active =
-                    com.github.maoyingshi.osc.tv.theme.ThemeController.activeProfile();
-            String storedId = stored == null ? "null" : stored.id + "/" + stored.displayName();
-            String activeId = active == null ? "null" : active.id + "/" + active.displayName();
-            return "DIAG activity=" + getClass().getSimpleName()
-                    + " light=" + (isTmdbPlaybackLightTheme() ? "LIGHT" : "DARK")
-                    + " fusion=" + isRuntimeFusionMode()
-                    + " bg=#" + String.format("%08X", enhancedBackdropBaseColor())
-                    + " mount=" + (diagOverlayWm ? "wm" : "content") + "#" + diagMountAttempts
-                    + (diagMountError == null ? "" : " err=" + diagMountError)
-                    + "\nstoredProfile=" + storedId
-                    + "\nstaticProfile=" + activeId
-                    + "\nseed=#" + String.format("%08X", Setting.getThemeColor());
-        } catch (Throwable error) {
-            return "DIAG error: " + error.getClass().getSimpleName();
-        }
+        noteVideoThemeApplied();
     }
 
     private int enhancedBackdropBaseColor() {
-        return isTmdbPlaybackLightTheme() ? 0xFFF3F6F9 : 0xFF0F141A;
+        return currentVideoThemeColors(currentVideoDetailLight()).background();
     }
 
     private void applyOriginalEnhancedBackdropLayout() {
@@ -9344,9 +9323,10 @@ private void checkOrientation() {
         // 顺序有意义：TMDB 未匹配回退要透出 App 壁纸，必须优先于 backdrop surface 判定。
         // 其次是原生增强(backdrop surface)：垫不透明底色而非 TRANSPARENT，否则 backdrop 图到达前
         // 会露出窗口动态取色。contextWall 是首个子视图、绘制在 root 底色之上，图到达后自然盖住。
+        ThemeColors colors = currentVideoThemeColors(light);
         int base = mTmdbFallbackToNative ? Color.TRANSPARENT
                 : shouldUseTmdbBackdropSurface() ? enhancedBackdropBaseColor()
-                : light ? 0xFFF3F6F9 : 0xFF0F141A;
+                : colors.background();
         mBinding.getRoot().setBackgroundColor(base);
         mBinding.scroll.setBackgroundColor(Color.TRANSPARENT);
         mBinding.swipeLayout.setBackgroundColor(Color.TRANSPARENT);
@@ -9358,6 +9338,7 @@ private void checkOrientation() {
         applyFusionNativeTextColors();
         styleTmdbSourceInFlagTitle();
         applyTmdbPlaybackControlColors();
+        noteVideoThemeApplied();
     }
 
     private void applyContextWallScrimTheme() {
@@ -9373,36 +9354,38 @@ private void checkOrientation() {
 
     private void applyFusionNativeTextColors() {
         if ((!isRuntimeFusionMode() && !mTmdbFallbackToNative) || mBinding.nativeContentContainer == null) return;
-        tintFusionNativeTextTree(mBinding.nativeContentContainer, !mTmdbFallbackToNative && isFusionLightTheme());
+        boolean light = !mTmdbFallbackToNative && isFusionLightTheme();
+        tintFusionNativeTextTree(mBinding.nativeContentContainer, light, currentVideoThemeColors(light));
     }
 
-    private void tintFusionNativeTextTree(View view, boolean light) {
+    private void tintFusionNativeTextTree(View view, boolean light, ThemeColors colors) {
         if (view instanceof RecyclerView) return;
         if (view instanceof TextView textView) {
-            textView.setTextColor(light ? 0xFF12202D : 0xFFFFFFFF);
-            textView.setLinkTextColor(light ? 0xFF1D8F5A : Color.WHITE);
+            textView.setTextColor(colors.primary());
+            textView.setLinkTextColor(colors.accent());
             if (light) textView.setShadowLayer(0, 0, 0, 0);
             else textView.setShadowLayer(ResUtil.dp2px(2), 0, ResUtil.dp2px(1), 0xB0000000);
         }
         if (!(view instanceof ViewGroup group)) return;
-        for (int i = 0; i < group.getChildCount(); i++) tintFusionNativeTextTree(group.getChildAt(i), light);
+        for (int i = 0; i < group.getChildCount(); i++) tintFusionNativeTextTree(group.getChildAt(i), light, colors);
     }
 
     private void applyTmdbPlaybackControlColors() {
         if (mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
         boolean light = !shouldUseTmdbBackdropSurface() && isTmdbPlaybackLightTheme();
+        ThemeColors colors = currentVideoThemeColors(light);
         int color = shouldUseTmdbBackdropSurface() ? Color.WHITE : tmdbPlaybackControlColor(light);
         if (mFlagAdapter != null) mFlagAdapter.setTmdbLight(light);
-        tintFusionPlaybackTextTree(mBinding.flagTitleBar, color, light);
-        tintFusionPlaybackTextTree(mBinding.episodeTitleBar, color, light);
-        tintFusionPlaybackText(mBinding.qualityText, color, light);
+        tintFusionPlaybackTextTree(mBinding.flagTitleBar, color, light, colors);
+        tintFusionPlaybackTextTree(mBinding.episodeTitleBar, color, light, colors);
+        tintFusionPlaybackText(mBinding.qualityText, color, light, colors);
         tintFusionPlaybackIcon(mBinding.reverse, color);
         if (mBinding.episodeDownload != null) tintFusionPlaybackIcon(mBinding.episodeDownload, color);
         if (mBinding.episodeFileName != null) tintFusionPlaybackIcon(mBinding.episodeFileName, color);
         tintFusionPlaybackIcon(mBinding.episodeViewMode, color);
         tintFusionPlaybackIcon(mBinding.more, color);
         boolean playerOverlay = isFullscreen() || mBinding.control.action.getRoot().getParent() == mBinding.control.bottom;
-        tintFusionPlaybackTextTree(mBinding.control.action.getRoot(), playerOverlay ? Color.WHITE : color, !playerOverlay && light);
+        tintFusionPlaybackTextTree(mBinding.control.action.getRoot(), playerOverlay ? Color.WHITE : color, !playerOverlay && light, colors);
     }
 
     private boolean isTmdbPlaybackLightTheme() {
@@ -9411,20 +9394,20 @@ private void checkOrientation() {
 
     private int tmdbPlaybackControlColor(boolean light) {
         if (mTmdbHeaderView != null) return mTmdbHeaderView.getFusionSectionTitleColor();
-        return light ? 0xFF12202D : Color.WHITE;
+        return currentVideoThemeColors(light).primary();
     }
 
-    private void tintFusionPlaybackTextTree(View view, int color, boolean light) {
+    private void tintFusionPlaybackTextTree(View view, int color, boolean light, ThemeColors colors) {
         if (view == null || view instanceof RecyclerView) return;
-        if (view instanceof TextView textView) tintFusionPlaybackText(textView, color, light);
+        if (view instanceof TextView textView) tintFusionPlaybackText(textView, color, light, colors);
         if (!(view instanceof ViewGroup group)) return;
-        for (int i = 0; i < group.getChildCount(); i++) tintFusionPlaybackTextTree(group.getChildAt(i), color, light);
+        for (int i = 0; i < group.getChildCount(); i++) tintFusionPlaybackTextTree(group.getChildAt(i), color, light, colors);
     }
 
-    private void tintFusionPlaybackText(TextView textView, int color, boolean light) {
+    private void tintFusionPlaybackText(TextView textView, int color, boolean light, ThemeColors colors) {
         if (textView == null) return;
         textView.setTextColor(color);
-        textView.setLinkTextColor(light ? 0xFF1D8F5A : Color.WHITE);
+        textView.setLinkTextColor(light ? colors.accent() : Color.WHITE);
         if (light) textView.setShadowLayer(0, 0, 0, 0);
         else textView.setShadowLayer(ResUtil.dp2px(2), 0, ResUtil.dp2px(1), 0xB0000000);
     }
@@ -10507,8 +10490,7 @@ private void checkOrientation() {
     @Override
     protected void onResume() {
         super.onResume();
-        // DIAG-ONLY：进页即刷新诊断浮层（浮层首行自报当前 Activity 类名）。
-        updateDiagOverlay();
+        refreshVideoDetailThemeIfChanged();
         republishPluginEpisodeContext();
         restoreContextWall();
         if (mAudioStageVisible) restorePlaybackArtwork();
@@ -10576,8 +10558,6 @@ private void checkOrientation() {
         super.onWindowFocusChanged(hasFocus);
         if (isFullscreen() && hasFocus) Util.hideSystemUI(this);
         updateDiscMenuTools();
-        // DIAG-ONLY：窗口焦点回来时重建掉线的浮层。
-        if (hasFocus) updateDiagOverlay();
     }
 
     @Override
@@ -10645,8 +10625,6 @@ private void checkOrientation() {
 
     @Override
     protected void onDestroy() {
-        // DIAG-ONLY：WindowManager 浮层必须随 activity 摘掉，否则报 WindowLeaked。
-        removeDiagOverlay();
         mDanmakuRetired = true;
         invalidateAutoDanmaku();
         if (mCustomButtonPlayer != null) {

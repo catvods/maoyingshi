@@ -3111,6 +3111,8 @@
     <string name="lab_local_source_imported">已匯入 %1$d 個本地源</string>
     <string name="lab_local_source_pruned">已清理 %1$d 個失效源</string>
     <string name="lab_local_source_too_many_files">檔案過多，請選擇子資料夾</string>
+    <string name="lab_local_source_empty_dir">該資料夾下沒有可匯入的來源檔案</string>
+    <string name="lab_local_source_no_new">已掃描 %1$d 個來源檔案，沒有新增</string>
     <string name="lab_local_source_deleted">已刪除 %1$d 個本地源</string>
     <string name="setting_gitcloud_sub">雲端同步帳號</string>
     <string name="setting_onekey_sub">一鍵同步觀看記錄</string>

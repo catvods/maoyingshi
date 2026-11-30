@@ -262,14 +262,25 @@ public class LocalSource {
         return pruned;
     }
 
+    /** 上次扫描收集到的白名单后缀文件数（读一次就清掉，供 0 导入时说明原因）。 */
+    private static volatile int foundFilesCount;
+
+    public static int takeFoundCount() {
+        int found = foundFilesCount;
+        foundFilesCount = 0;
+        return found;
+    }
+
     /** 扫描一个目录（递归），返回新导入的站点数；顺带清掉源文件已不在的条目。 */
     public static int scan(File dir) {
         if (dir == null || !dir.isDirectory()) return 0;
         skippedLargeDir = false;
         prunedStaleCount = 0;
+        foundFilesCount = 0;
         try {
             List<File> files = new ArrayList<>();
             collect(dir, files);
+            foundFilesCount = files.size();
             int added = parse(files, isShowSecret());
             prunedStaleCount = pruneStale();
             return added;
@@ -286,6 +297,7 @@ public class LocalSource {
     /** 扫描指定的单个文件，返回新导入的站点数（只加一个文件，不清理列表）。 */
     public static int scanFiles(List<File> files) {
         prunedStaleCount = 0;
+        foundFilesCount = files == null ? 0 : files.size();
         try {
             return parse(files, isShowSecret());
         } catch (Throwable e) {

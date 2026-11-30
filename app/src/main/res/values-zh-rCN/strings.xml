@@ -3268,6 +3268,8 @@
     <string name="lab_local_source_imported">已导入 %1$d 个本地源</string>
     <string name="lab_local_source_pruned">已清理 %1$d 个失效源</string>
     <string name="lab_local_source_too_many_files">文件过多，请选择子文件夹</string>
+    <string name="lab_local_source_empty_dir">该文件夹下没有可导入的源文件</string>
+    <string name="lab_local_source_no_new">已扫描 %1$d 个源文件，没有新增</string>
     <string name="lab_local_source_deleted">已删除 %1$d 个本地源</string>
     <string name="setting_gitcloud_sub">云端同步账号</string>
     <string name="setting_onekey_sub">一键同步观看记录</string>

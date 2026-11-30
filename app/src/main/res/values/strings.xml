@@ -3277,6 +3277,8 @@
     <string name="lab_local_source_imported">Imported %1$d local sources</string>
     <string name="lab_local_source_pruned">Cleaned up %1$d stale sources</string>
     <string name="lab_local_source_too_many_files">Too many files, please choose a subfolder</string>
+    <string name="lab_local_source_empty_dir">No importable source files in this folder</string>
+    <string name="lab_local_source_no_new">Scanned %1$d source files, nothing new</string>
     <string name="lab_local_source_deleted">Deleted %1$d local sources</string>
     <string name="setting_gitcloud_sub">Cloud sync accounts</string>
     <string name="setting_onekey_sub">One-tap sync of watch records</string>

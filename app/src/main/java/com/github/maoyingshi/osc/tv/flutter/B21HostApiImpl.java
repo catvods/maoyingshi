@@ -976,9 +976,16 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
                 LocalSource.invalidate();
                 boolean skippedLarge = LocalSource.takeSkippedLargeDir();
                 int pruned = LocalSource.takePrunedCount();
+                int found = LocalSource.takeFoundCount();
                 if (act != null) {
                     if (skippedLarge) {
                         listPickMessage = act.getString(R.string.lab_local_source_too_many_files);
+                    } else if (count == 0 && found == 0) {
+                        // 树里一个白名单后缀文件都没有：不是扫描坏了，是文件夹里没源。
+                        listPickMessage = act.getString(R.string.lab_local_source_empty_dir);
+                    } else if (count == 0) {
+                        // 扫到了文件，但一个没新增（已在列表里，或被名字标签滤掉）。
+                        listPickMessage = act.getString(R.string.lab_local_source_no_new, found);
                     } else {
                         listPickMessage = act.getString(R.string.lab_local_source_imported, count);
                     }
@@ -1002,7 +1009,16 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
         if (site == null) return;
         VodConfig.get().setHome(site);
         ConfigEvent.vod();
-        act.finish();
+        // B8 local-source fix: 实验室页是 C1 里的一条路由，不是独立 activity。
+        // 这里 finish 掉的是唯一的 C1 实例，任务栈一空就直接回桌面（和 #155
+        // 审计时漏掉的同类点一样——审计只盯 start-then-finish，没发现纯 finish
+        // 在 C1 宿主上本身就是错的；B15 选目录那条 f22acbc70 已是前例）。
+        // 改走应用内返回：回到首页；非 C1 宿主才保留原来的 finish。
+        if (act instanceof C1ScreenActivity) {
+            ((C1ScreenActivity) act).handleRootBack();
+        } else {
+            act.finish();
+        }
     }
 
     @Override

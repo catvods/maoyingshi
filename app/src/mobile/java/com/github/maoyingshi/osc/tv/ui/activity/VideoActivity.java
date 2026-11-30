@@ -6241,6 +6241,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                 mBinding.contextWall.setImageDrawable(resource);
                 mBinding.contextWall.setVisibility(View.VISIBLE);
                 android.util.Log.d("VideoActivity", "setContextWall: 图片加载完成");
+                // 首次进详情页时 initTmdbMode 的 else 分支已把 scroll 刷成不透明主题色
+                // （那时墙图还没加载完），而 onResume 的重刷因主题未变会跳过、
+                // setDetail 又因适配器未就绪取消了 15s 回退，所以墙图到达后若不重刷，
+                // 海报会一直被盖在不透明 scroll 后面，直到换主题或下次进页面才恢复。
+                // 墙图到达即重刷一次，首次进即收敛到再进时的状态；Fusion 的
+                // applyFusionThemeSurface 本来就把 scroll 置透明，不需要这一步。
+                if (!isRuntimeFusionMode()) applyVideoDetailTheme();
             }
 
             @Override

@@ -33,10 +33,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 /**
  * 设置里的“模块”页：列出模块（名称、大小、版本、状态），操作是在线下载 / 本地导入 /
@@ -66,9 +64,8 @@ public class ModuleActivity extends AppCompatActivity {
     private ModuleManager modules;
     private ModuleAdapter adapter;
 
-    /** 下载中：模块 id → 进度百分比（-1 表示未知）；同时作为“有下载在跑”的 guard。 */
-    private final Map<String, Integer> downloading = new HashMap<>();
-    private final Map<String, ModuleProgress.CancellationToken> tokens = new HashMap<>();
+    /** 进行中的下载状态：应用级单例（见 ModuleDownloadState），Activity 重建不丢进度。 */
+    private final ModuleDownloadState downloadState = ModuleDownloadState.get();
 
     /** 本地导入：SAF 文件选择器选 zip（照 LabActivity 的 launcher 抄）。 */
     private final ActivityResultLauncher<Intent> importLauncher = registerForActivityResult(
@@ -127,7 +124,7 @@ public class ModuleActivity extends AppCompatActivity {
             return true;
         }
         if (item.getItemId() == R.id.action_import) {
-            if (!downloading.isEmpty()) {
+            if (!downloadState.isEmpty()) {
                 Notify.show(R.string.module_busy);
                 return true;
             }
@@ -151,7 +148,7 @@ public class ModuleActivity extends AppCompatActivity {
     }
 
     private void refresh() {
-        binding.downloadAll.setEnabled(downloading.isEmpty());
+        binding.downloadAll.setEnabled(downloadState.isEmpty());
         adapter.setRows(buildRows());
     }
 
@@ -163,10 +160,10 @@ public class ModuleActivity extends AppCompatActivity {
                     ? null : modules.installedManifest(definition.id);
             long size = status == ModuleStatus.NOT_INSTALLED
                     ? definition.approxSizeBytes : modules.installedSizeBytes(definition.id);
-            Integer percent = downloading.get(definition.id);
+            ModuleDownloadState.State state = downloadState.snapshot(definition.id);
             // 总包下载时进度记在 "all" 键上，各行都显示同一进度。
-            if (percent == null) percent = downloading.get("all");
-            rows.add(new Row(definition, status, manifest, size, percent,
+            if (state == null) state = downloadState.snapshot("all");
+            rows.add(new Row(definition, status, manifest, size, state,
                     modules.isEnabled(definition.id)));
         }
         return rows;
@@ -178,15 +175,21 @@ public class ModuleActivity extends AppCompatActivity {
         final ModuleManifest manifest;
         final long sizeBytes;
         final Integer downloadingPercent;
+        final long downloadDone;
+        final long downloadTotal;
+        final ModuleProgress.Stage downloadStage;
         final boolean enabled;
 
         Row(ModuleDefinition definition, ModuleStatus status, ModuleManifest manifest,
-            long sizeBytes, Integer downloadingPercent, boolean enabled) {
+            long sizeBytes, ModuleDownloadState.State state, boolean enabled) {
             this.definition = definition;
             this.status = status;
             this.manifest = manifest;
             this.sizeBytes = sizeBytes;
-            this.downloadingPercent = downloadingPercent;
+            this.downloadingPercent = state == null ? null : state.percent;
+            this.downloadDone = state == null ? 0L : state.done;
+            this.downloadTotal = state == null ? 0L : state.total;
+            this.downloadStage = state == null ? null : state.stage;
             this.enabled = enabled;
         }
     }
@@ -258,16 +261,16 @@ public class ModuleActivity extends AppCompatActivity {
     }
 
     private void cancelDownload(ModuleDefinition definition) {
-        ModuleProgress.CancellationToken token = tokens.get(definition.id);
+        ModuleProgress.CancellationToken token = downloadState.token(definition.id);
         // 总包下载时令牌记在 "all" 键上。
-        if (token == null) token = tokens.get("all");
+        if (token == null) token = downloadState.token("all");
         if (token != null) token.cancel();
     }
 
     // ---------- 在线下载 ----------
 
     private void onDownloadAll() {
-        if (!downloading.isEmpty()) {
+        if (!downloadState.isEmpty()) {
             Notify.show(R.string.module_busy);
             return;
         }
@@ -284,6 +287,11 @@ public class ModuleActivity extends AppCompatActivity {
                 }
 
                 @Override
+                public void onStage(ModuleProgress.Stage stage) {
+                    postStage("all", stage);
+                }
+
+                @Override
                 public void onFinished(List<ModuleInstaller.InstallResult> results,
                                        String downloadError) {
                     unregisterDownload("all");
@@ -294,7 +302,7 @@ public class ModuleActivity extends AppCompatActivity {
     }
 
     private void startOnlineDownload(ModuleDefinition definition) {
-        if (!downloading.isEmpty()) {
+        if (!downloadState.isEmpty()) {
             Notify.show(R.string.module_busy);
             return;
         }
@@ -310,6 +318,11 @@ public class ModuleActivity extends AppCompatActivity {
                 @Override
                 public void onProgress(long done, long total) {
                     postProgress(definition.id, done, total);
+                }
+
+                @Override
+                public void onStage(ModuleProgress.Stage stage) {
+                    postStage(definition.id, stage);
                 }
 
                 @Override
@@ -336,26 +349,34 @@ public class ModuleActivity extends AppCompatActivity {
     }
 
     private void registerDownload(String key, ModuleProgress.CancellationToken token) {
-        synchronized (downloading) {
-            downloading.put(key, 0);
-            tokens.put(key, token);
-        }
+        downloadState.register(key, token);
         App.post(this::refresh);
     }
 
     private void unregisterDownload(String key) {
-        synchronized (downloading) {
-            downloading.remove(key);
-            tokens.remove(key);
-        }
+        downloadState.unregister(key);
     }
 
     private void postProgress(String key, long done, long total) {
-        int percent = total > 0 ? (int) (done * 100L / total) : -1;
-        synchronized (downloading) {
-            if (downloading.containsKey(key)) downloading.put(key, percent);
-        }
+        downloadState.updateProgress(key, done, total);
         App.post(this::refresh);
+    }
+
+    private void postStage(String key, ModuleProgress.Stage stage) {
+        downloadState.updateStage(key, stage);
+        App.post(this::refresh);
+    }
+
+    /** 当前下载阶段：代理 host / 直连，第 2 次尝试起标第几次重试。 */
+    private String stageText(ModuleProgress.Stage stage) {
+        String text = stage.kind == ModuleProgress.Stage.Kind.DIRECT
+                ? getString(R.string.module_download_stage_direct)
+                : getString(R.string.module_download_stage_proxy, stage.host);
+        if (stage.attempt > 1) {
+            text += " · " + getString(R.string.module_download_stage_retry,
+                    stage.attempt - 1, stage.maxAttempts - 1);
+        }
+        return text;
     }
 
     private void onDownloadFinished(List<ModuleInstaller.InstallResult> results,
@@ -449,6 +470,16 @@ public class ModuleActivity extends AppCompatActivity {
             if (row.downloadingPercent != null) {
                 subtitle = getString(R.string.module_downloading,
                         Math.max(0, row.downloadingPercent));
+                if (row.downloadTotal > 0) {
+                    subtitle += " · " + getString(R.string.module_downloading_size,
+                            formatSize(row.downloadDone), formatSize(row.downloadTotal));
+                } else if (row.downloadDone > 0) {
+                    subtitle += " · " + getString(R.string.module_downloading_size_unknown,
+                            formatSize(row.downloadDone));
+                }
+                if (row.downloadStage != null) {
+                    subtitle += " · " + stageText(row.downloadStage);
+                }
             }
             holder.binding.subtitle.setText(subtitle);
             holder.binding.status.setText(statusText(row.status));

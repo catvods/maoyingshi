@@ -3262,6 +3262,11 @@
     <string name="module_status_corrupt">Corrupted</string>
     <string name="module_disabled_hint">Module is off. Turn the switch on to use it.</string>
     <string name="module_downloading">Downloading %1$d%%</string>
+    <string name="module_downloading_size">Downloaded %1$s of %2$s</string>
+    <string name="module_downloading_size_unknown">Downloaded %1$s</string>
+    <string name="module_download_stage_proxy">Proxy %1$s</string>
+    <string name="module_download_stage_direct">Direct</string>
+    <string name="module_download_stage_retry">Retry %1$d of %2$d</string>
     <string name="module_mobile_confirm">You are on mobile data. Download about %1$s. Continue?</string>
     <string name="module_install_success">Module installed</string>
     <string name="module_install_failed">Install failed: %1$s</string>

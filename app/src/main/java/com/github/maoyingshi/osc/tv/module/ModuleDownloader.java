@@ -8,7 +8,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.URI;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import okhttp3.Response;
@@ -22,14 +25,25 @@ import okhttp3.Response;
  * 直连也失败才报下载失败。本地导入是本地文件，不走代理、不受影响；代理配成直连（DIRECT）
  * 时 {@code GithubProxy.apply} 原样返回源 URL，下载即直连。
  * 调用方保证在工作线程执行；不做 UI。
+ *
+ * <p>弱网修法（2026-12-02，run 82 用户报总包下载 0% 卡住、动了又冻住）：同一 URL 失败后
+ * 按 Range 断点续传重试（指数退避），代理源按配置列表轮询、轮完再回退直连；读超时从 5 分钟
+ * 缩到 90 秒——连接“没断、只是不来字节”时更快认失败、更快重试/换源；进度 256KB 或 500ms
+ * 推一次，并上报当前阶段（代理 host / 直连、第几次重试），界面不再长时间 0% 无反馈。
  */
 public final class ModuleDownloader {
 
-    /** 与 NodeLib 相同的传输超时（5 分钟）：大模块弱网下不断在中途。 */
-    private static final long TIMEOUT_MS = 5 * 60 * 1000L;
+    /** 传输超时：90 秒无字节即算 stall、走重试/换源（原 5 分钟，弱网下用户要干等数分钟）。 */
+    private static final long TIMEOUT_MS = 90 * 1000L;
     private static final int BUFFER_SIZE = 64 * 1024;
-    /** 进度回调节流：每 1MB 推一次，结束时再推一次（照 NodeLib.download）。 */
-    private static final long PROGRESS_STEP_BYTES = 1024 * 1024L;
+    /** 进度回调节流：收到 256KB 或距上次推送 500ms 即推一次，结束时再推一次（原每 1MB）。 */
+    private static final long PROGRESS_STEP_BYTES = 256 * 1024L;
+    private static final long PROGRESS_INTERVAL_MS = 500L;
+    /** 同一 URL 失败后的断点续传重试次数（不含首次尝试）：2 次，退避 5s、15s。 */
+    private static final int MAX_RETRIES_PER_URL = 2;
+    private static final long[] RETRY_BACKOFF_MS = {5 * 1000L, 15 * 1000L};
+    /** HTTP 状态码类错误的返回前缀：这类错误不重试同一 URL，直接换下一个候选源。 */
+    private static final String HTTP_ERROR_PREFIX = "下载失败 HTTP ";
 
     private ModuleDownloader() {
     }
@@ -43,21 +57,107 @@ public final class ModuleDownloader {
                                   ModuleProgress.CancellationToken cancel) {
         if (originUrl == null || originUrl.isEmpty()) return "下载地址为空";
         if (target == null) return "下载目标不可用";
-        return downloadWithFallback(GithubProxy.apply(originUrl), originUrl, target, progress, cancel);
+        return downloadFromCandidates(GithubProxy.candidates(originUrl), target, progress, cancel);
     }
 
     /** 代理优先、失败回退直连（包内可见，供 MockWebServer 单元测试）。 */
     static String downloadWithFallback(String firstUrl, String fallbackUrl, File target,
                                        ModuleProgress.Listener progress,
                                        ModuleProgress.CancellationToken cancel) {
-        String error = downloadWithResume(firstUrl, target, progress, cancel);
-        if (error == null) return null;
-        if (cancel != null && cancel.isCancelled()) return error;
-        if (fallbackUrl != null && !fallbackUrl.equals(firstUrl)) {
-            // 代理本身失效（挂了、限流）时退回直连，好过整个功能不可用（照 NodeLib.fetch）。
-            return downloadWithResume(fallbackUrl, target, progress, cancel);
+        List<String> candidates = new ArrayList<>();
+        candidates.add(firstUrl);
+        if (fallbackUrl != null && !fallbackUrl.equals(firstUrl)) candidates.add(fallbackUrl);
+        return downloadFromCandidates(candidates, target, progress, cancel);
+    }
+
+    /**
+     * 按候选地址顺序下载：每个地址先断点续传重试耗尽，再换下一个；HTTP 状态码错误不重试
+     * 同一地址，直接换下一个。全部候选都失败返回最后一次错误。
+     */
+    private static String downloadFromCandidates(List<String> candidates, File target,
+                                                 ModuleProgress.Listener progress,
+                                                 ModuleProgress.CancellationToken cancel) {
+        String lastError = null;
+        for (String url : candidates) {
+            lastError = downloadWithRetries(url, target, progress, cancel);
+            if (lastError == null) return null;
+            if (cancel != null && cancel.isCancelled()) return "已取消下载";
+        }
+        return lastError;
+    }
+
+    /**
+     * 同一 URL 上断点续传重试：IOException（超时、断流）后按 Range 从断点续，
+     * 最多重试 MAX_RETRIES_PER_URL 次（退避 RETRY_BACKOFF_MS）；HTTP 状态码错误
+     * 不重试（调用方换下一个候选源）。每次尝试前上报当前阶段。
+     */
+    private static String downloadWithRetries(String url, File target,
+                                              ModuleProgress.Listener progress,
+                                              ModuleProgress.CancellationToken cancel) {
+        String error = null;
+        int maxAttempts = MAX_RETRIES_PER_URL + 1;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            if (cancel != null && cancel.isCancelled()) return "已取消下载";
+            if (attempt > 1) {
+                // 退避等待：可被取消打断（等待中取消不等满退避时间）。
+                if (!sleepBackoff(RETRY_BACKOFF_MS[attempt - 2], cancel)) {
+                    return "已取消下载";
+                }
+            }
+            reportStage(progress, url, attempt, maxAttempts);
+            error = downloadWithResume(url, target, progress, cancel);
+            if (error == null) return null;
+            if (cancel != null && cancel.isCancelled()) return "已取消下载";
+            if (isHttpError(error)) return error;
         }
         return error;
+    }
+
+    /** 退避等待：返回 false 表示等待中被取消。 */
+    private static boolean sleepBackoff(long millis, ModuleProgress.CancellationToken cancel) {
+        long deadline = System.currentTimeMillis() + millis;
+        while (true) {
+            if (cancel != null && cancel.isCancelled()) return false;
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0) return true;
+            try {
+                Thread.sleep(Math.min(remaining, 200L));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
+    private static boolean isHttpError(String error) {
+        return error != null && error.startsWith(HTTP_ERROR_PREFIX);
+    }
+
+    /** 上报当前阶段：代理 host / 直连 + 本 URL 第几次尝试（供界面显示“代理 x · 重试 1/2”）。 */
+    private static void reportStage(ModuleProgress.Listener progress, String url,
+                                    int attempt, int maxAttempts) {
+        if (progress == null) return;
+        if (isProxiedUrl(url)) {
+            progress.onStage(new ModuleProgress.Stage(
+                    ModuleProgress.Stage.Kind.PROXY, hostOf(url), attempt, maxAttempts));
+        } else {
+            progress.onStage(new ModuleProgress.Stage(
+                    ModuleProgress.Stage.Kind.DIRECT, null, attempt, maxAttempts));
+        }
+    }
+
+    /** 与 GithubProxy.isProxied 同义：URL 里又嵌了一层 http(s):// 即走了代理。 */
+    private static boolean isProxiedUrl(String url) {
+        return url != null && url.matches("https?://[^/]+/https?://.*");
+    }
+
+    private static String hostOf(String url) {
+        try {
+            String host = new URI(url).getHost();
+            return host != null ? host : url;
+        } catch (Exception e) {
+            return url;
+        }
     }
 
     /** 单次下载：支持 Range 断点续传（包内可见，供 MockWebServer 单元测试）。 */
@@ -81,7 +181,7 @@ public final class ModuleDownloader {
                 return downloadWithResume(url, target, progress, cancel, true);
             }
             if (!response.isSuccessful() || response.body() == null) {
-                return "下载失败 HTTP " + response.code();
+                return HTTP_ERROR_PREFIX + response.code();
             }
             boolean resume = response.code() == 206;
             // 服务端忽略 Range 返回 200 时从头写：已传字节数清零，否则进度会虚高。
@@ -92,14 +192,20 @@ public final class ModuleDownloader {
                  OutputStream out = new FileOutputStream(target, resume)) {
                 byte[] buffer = new byte[BUFFER_SIZE];
                 int length;
-                long lastPost = done;
+                long lastPostBytes = done;
+                long lastPostTime = System.currentTimeMillis();
                 while ((length = in.read(buffer)) != -1) {
                     if (cancel != null && cancel.isCancelled()) return "已取消下载";
                     out.write(buffer, 0, length);
                     done += length;
-                    if (progress != null && done - lastPost >= PROGRESS_STEP_BYTES) {
-                        lastPost = done;
-                        progress.onProgress(done, total);
+                    if (progress != null) {
+                        long now = System.currentTimeMillis();
+                        if (done - lastPostBytes >= PROGRESS_STEP_BYTES
+                                || now - lastPostTime >= PROGRESS_INTERVAL_MS) {
+                            lastPostBytes = done;
+                            lastPostTime = now;
+                            progress.onProgress(done, total);
+                        }
                     }
                 }
             }

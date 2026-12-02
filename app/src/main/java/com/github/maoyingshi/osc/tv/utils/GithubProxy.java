@@ -39,6 +39,27 @@ public final class GithubProxy {
         return isEmpty(proxy) ? url : normalize(proxy) + url;
     }
 
+    /**
+     * 全部候选下载地址：按配置顺序逐个代理源拼出的 URL，最后是源 URL 直连
+     * （供下载失败时轮询：代理源逐个试，轮完再回退直连）。代理关闭、非 GitHub
+     * 下载地址或 URL 已是代理地址时只含源 URL。首个候选与 {@link #apply(String)}
+     * 的结果一致（即默认行为不变）。
+     */
+    public static List<String> candidates(String url) {
+        List<String> result = new ArrayList<>();
+        if (!Setting.isGithubProxyEnabled() || !isGithubDownload(url) || isProxied(url)) {
+            result.add(url);
+            return result;
+        }
+        for (String source : sources(Setting.getGithubProxy())) {
+            String proxied = normalize(source) + url;
+            if (!result.contains(proxied)) result.add(proxied);
+        }
+        if (result.isEmpty()) result.add(url);
+        result.add(url);
+        return result;
+    }
+
     public static Config config() {
         return config(Setting.getGithubProxy(), Setting.getGithubProxyMode(), Setting.isGithubProxyEnabled());
     }

@@ -33,7 +33,8 @@ import okhttp3.Response;
  * App 升级后旧模块判为 {@link ModuleStatus#OUTDATED}，首次使用时重新下载。
  * 加载：{@link #ensureLoaded} 按 {@link ModuleDefinition#loadOrder} 用 {@code System.load(绝对路径)}
  * 预载；加载失败记 loadError 并返回 false，绝不抛到调用方（回落逻辑在调用处）。
- * 下载：见 {@link ModuleDownloader}（走 GitHub 代理 + 断点续传 + 代理失败回退直连）。
+ * 下载：见 {@link ModuleDownloader}（走 GitHub 代理 + 断点续传 + 同一 URL 失败重试 +
+ * 代理源轮询、轮完回退直连 + 进度与阶段回调）。
  * 本类所有方法（除特别注明）都可能做文件 IO / 网络，调用方保证在工作线程执行。
  */
 public final class ModuleManager {
@@ -54,6 +55,10 @@ public final class ModuleManager {
     /** 下载回调（调用线程即工作线程，UI 侧自行 post 到主线程）。 */
     public interface DownloadCallback {
         void onProgress(long done, long total);
+
+        /** 当前下载阶段（代理 host / 直连、第几次尝试）：默认不关心，可不实现。 */
+        default void onStage(ModuleProgress.Stage stage) {
+        }
 
         /** downloadError 非空表示下载失败（此时 results 为空）；否则看每个模块的安装结果。 */
         void onFinished(List<ModuleInstaller.InstallResult> results, String downloadError);
@@ -273,8 +278,8 @@ public final class ModuleManager {
     }
 
     /**
-     * 下载并安装一个模块的分包（同步，调用方在工作线程执行；断点续传、进度回调、
-     * 代理失败回退直连见 ModuleDownloader；下载成功后临时 zip 删除）。
+     * 下载并安装一个模块的分包（同步，调用方在工作线程执行；断点续传、失败重试、
+     * 代理源轮询、进度与阶段回调见 ModuleDownloader；下载成功后临时 zip 删除）。
      */
     public void downloadAndInstall(ModuleDefinition definition,
                                    ModuleProgress.CancellationToken cancel,
@@ -288,7 +293,7 @@ public final class ModuleManager {
         downloads.mkdirs();
         File target = new File(downloads, definition.zipName(abi(), appVersionCode()));
         String error = ModuleDownloader.download(zipUrl(definition, tag), target,
-                callback::onProgress, cancel);
+                listenerFor(callback), cancel);
         if (error != null) {
             callback.onFinished(new ArrayList<>(), error);
             return;
@@ -311,7 +316,7 @@ public final class ModuleManager {
         File target = new File(downloads,
                 ModuleDefinition.totalBundleName(abi(), appVersionCode()));
         String error = ModuleDownloader.download(totalBundleUrl(tag), target,
-                callback::onProgress, cancel);
+                listenerFor(callback), cancel);
         if (error != null) {
             callback.onFinished(new ArrayList<>(), error);
             return;
@@ -319,6 +324,21 @@ public final class ModuleManager {
         List<ModuleInstaller.InstallResult> results = installZip(target);
         target.delete();
         callback.onFinished(results, null);
+    }
+
+    /** 把 DownloadCallback 转成下载器要的 Listener：进度与阶段都透传。 */
+    private static ModuleProgress.Listener listenerFor(DownloadCallback callback) {
+        return new ModuleProgress.Listener() {
+            @Override
+            public void onProgress(long done, long total) {
+                callback.onProgress(done, total);
+            }
+
+            @Override
+            public void onStage(ModuleProgress.Stage stage) {
+                callback.onStage(stage);
+            }
+        };
     }
 
     /** 兜底：BuildConfig 里没有 tag 时查 GitHub API 取最新（含预发布）release 的 tag。 */

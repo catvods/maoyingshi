@@ -3253,6 +3253,11 @@
     <string name="module_status_corrupt">已损坏</string>
     <string name="module_disabled_hint">模块已关闭，打开开关后可用</string>
     <string name="module_downloading">下载中 %1$d%%</string>
+    <string name="module_downloading_size">已下 %1$s / 共 %2$s</string>
+    <string name="module_downloading_size_unknown">已下 %1$s</string>
+    <string name="module_download_stage_proxy">代理 %1$s</string>
+    <string name="module_download_stage_direct">直连</string>
+    <string name="module_download_stage_retry">重试 %1$d/%2$d</string>
     <string name="module_mobile_confirm">当前为移动网络，下载约 %1$s，继续吗？</string>
     <string name="module_install_success">模块安装成功</string>
     <string name="module_install_failed">安装失败：%1$s</string>

@@ -42,9 +42,6 @@ import java.util.Map;
  * 设置里的“模块”页：列出模块（名称、大小、版本、状态），操作是在线下载 / 本地导入 /
  * 删除 / 重新下载；顶部有“下载全部（总包）”。
  *
- * <p>fork 注：fork 无 VLC 内核，页面只列其余 7 个模块（见 {@link #visibleDefinitions()}）；
- * {@link ModuleDefinition} 里的 VLC 定义仅为格式/测试兼容保留，不在此展示、不可下载。
- *
  * <p>在线下载走 GitHub 代理（见 ModuleDownloader），移动网络下先弹确认；下载中有进度、可取消，
  * 失败可重试。本地导入照实验室导入抄：SAF 选 zip → 拷缓存 → 同一套校验/安装，分包与总包都能导。
  * 手机端与 TV 端共用同一页（TV 上由“请到模块里面下载”提示的按钮进来；TV 设置页本身
@@ -148,13 +145,9 @@ public class ModuleActivity extends AppCompatActivity {
         return -1;
     }
 
-    /** 页面实际列出的模块：fork 无 VLC 内核，过滤掉 VLC 行（其定义仅作格式/测试兼容保留）。 */
+    /** 页面实际列出的模块：全部 8 个（含 VLC）。 */
     private static List<ModuleDefinition> visibleDefinitions() {
-        List<ModuleDefinition> visible = new ArrayList<>();
-        for (ModuleDefinition definition : ModuleDefinition.ALL) {
-            if (definition != ModuleDefinition.VLC) visible.add(definition);
-        }
-        return visible;
+        return new ArrayList<>(ModuleDefinition.ALL);
     }
 
     private void refresh() {

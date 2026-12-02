@@ -23,13 +23,14 @@ public class PlayerSetting {
     public static final int IJK = 1;
     public static final int SYSTEM = 2;
     public static final int MPV = 3;
+    public static final int VLC = 4;
     public static final int NONE = -1;
     /**
-     * 内核优先级顺序：EXO → IJK → MPV → 系统。下标是位次，元素是内核常量。
+     * 内核优先级顺序：EXO → IJK → MPV → 系统 → VLC。下标是位次，元素是内核常量。
      * 常量数值本身是持久化值（也是 select_player_kernel 等数组的下标），不能重排，
      * 所以顺序只在这张表里表达：选择菜单按它排列，播放失败的内核回退也按它推进。
      */
-    public static final int[] KERNEL_ORDER = {EXO, IJK, MPV, SYSTEM};
+    public static final int[] KERNEL_ORDER = {EXO, IJK, MPV, SYSTEM, VLC};
     public static final int RENDER_SURFACE = 0;
     public static final int RENDER_TEXTURE = 1;
     public static final int MPV_RENDER_OPENGL = 0;
@@ -189,7 +190,7 @@ public class PlayerSetting {
     }
 
     public static boolean isPlayer(int player) {
-        return player == EXO || player == IJK || player == SYSTEM || player == MPV;
+        return player == EXO || player == IJK || player == SYSTEM || player == MPV || player == VLC;
     }
 
     public static int sanitizePlayer(int player) {
@@ -201,7 +202,7 @@ public class PlayerSetting {
     }
 
     /**
-     * 内核是否可用：EXO/系统内核随包走恒可用；IJK/MPV 既要装了对应模块，也要模块开关开着。
+     * 内核是否可用：EXO/系统内核随包走恒可用；IJK/MPV/VLC 既要装了对应模块，也要模块开关开着。
      * 模块未安装或开关关掉时切到该内核会走回落（resolveAvailablePlayer/resolveManualPlayer），
      * 设置页与播放器内切内核的“请到模块里面下载”提示也在调用处判断它。
      * 注意：sanitizePlayer 只校验常量合法性，不查模块——设置页对话框要如实显示
@@ -209,26 +210,27 @@ public class PlayerSetting {
      * <p>fork 过渡期适配（上游无此项）：P4 把 .so 移出 APK 之前，ijk 的 .so 还在
      * jniLibs、mpv 的 .so 还在 assets，模块未安装时按“包内副本可用”判可用，
      * 避免接线先行把现内核误判不可用；P4 之后包内副本不存在，探测自然为
-     * false，回到纯模块判定。fork 无 VLC 内核，上游的 VLC 分支不落。
+     * false，回到纯模块判定。VLC 无包内副本，纯模块判定。
      */
     public static boolean isPlayerAvailable(int player) {
         return switch (player) {
             case IJK -> isIjkAvailable();
             case MPV -> isMpvAvailable();
+            case VLC -> isVlcAvailable();
             default -> true;
         };
     }
 
     /**
-     * 内核的模块开关是否开着（默认开）：EXO/系统随包走恒开；IJK/MPV 读
+     * 内核的模块开关是否开着（默认开）：EXO/系统随包走恒开；IJK/MPV/VLC 读
      * {@code module_enabled_<id>}。开关关掉只影响“可用”，不改已存的默认内核选择——
      * 再打开就恢复，不用重新选；App 未初始化时按开处理，不改变旧行为。
-     * fork 注：无 VLC 内核常量，上游的 VLC 分支不落。
      */
     public static boolean isKernelEnabled(int player) {
         return switch (player) {
             case IJK -> isModuleEnabled(ModuleDefinition.IJK.id);
             case MPV -> isModuleEnabled(ModuleDefinition.MPV.id);
+            case VLC -> isModuleEnabled(ModuleDefinition.VLC.id);
             default -> true;
         };
     }
@@ -249,21 +251,22 @@ public class PlayerSetting {
                 && (isModuleInstalled(ModuleDefinition.MPV.id) || isBundledMpvPresent());
     }
 
+    public static boolean isVlcAvailable() {
+        return isKernelEnabled(VLC) && isModuleInstalled(ModuleDefinition.VLC.id);
+    }
+
     private static boolean isModuleInstalled(String moduleId) {
         App app = App.get();
         if (app == null) return false;
         return ModuleManager.getInstance(app).isInstalled(moduleId);
     }
 
-    /**
-     * 内核对应的模块（EXO/系统随包走，无模块）；供“请到模块里面下载”提示的 call site 用。
-     * fork 无 VLC 内核常量，上游的 VLC 映射不落：{@link ModuleDefinition#VLC} 仅作
-     * 格式/测试兼容保留，没有任何内核常量能映射到它。
-     */
+    /** 内核对应的模块（EXO/系统随包走，无模块）；供“请到模块里面下载”提示的 call site 用。 */
     public static ModuleDefinition moduleForPlayer(int player) {
         return switch (player) {
             case IJK -> ModuleDefinition.IJK;
             case MPV -> ModuleDefinition.MPV;
+            case VLC -> ModuleDefinition.VLC;
             default -> null;
         };
     }
@@ -394,7 +397,7 @@ public class PlayerSetting {
 
     /**
      * 回退用：从优先级顺序开头扫描，跳过已试过的内核（当前内核由调用方先标记）。
-     * 所以无论从哪个内核失败，回退都按 EXO → IJK → MPV → 系统 推进，只是跳过自身。
+     * 所以无论从哪个内核失败，回退都按 EXO → IJK → MPV → 系统 → VLC 推进，只是跳过自身。
      */
     public static int firstUntriedPlayer(boolean[] tried) {
         if (tried == null) return kernelAt(0);
@@ -416,7 +419,7 @@ public class PlayerSetting {
     }
 
     public static boolean useNativeVideoOutput(int player) {
-        return player == IJK || player == SYSTEM || player == MPV;
+        return player == IJK || player == SYSTEM || player == MPV || player == VLC;
     }
 
     public static void putRender(int render) {

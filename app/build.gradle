@@ -135,13 +135,14 @@ android {
         checkReleaseBuilds = !fastRelease
     }
 
-    // 模块化（单元⑤）：7 个模块的 .so 不再打进 APK，随模块 zip 分发（VLC 不在 fork 范围内）。
-    // 只排除这 9 个文件（×2 ABI）：其余 .so（libexo_ass.so、FFmpeg、Chaquopy、Node 等）留在基础包。
+    // 模块化（单元⑤）：8 个模块的 .so 不再打进 APK，随模块 zip 分发。
+    // 只排除这 11 个文件（×2 ABI）：其余 .so（libexo_ass.so、FFmpeg、Chaquopy、Node 等）留在基础包。
     // 安全依据（2026-11-26 对 b8-c0-40 的 mobile 两个 APK 内全部 .so 做 DT_NEEDED 全量核查）：
-    // lib/ 里的 libc++_shared.so 唯一使用方是 mpv-libs 里的 libmpv/libmvcodec/libplayer，
-    // 它们随 mpv 模块走、模块自带同名文件并按 loadOrder 先预载；ijk 三件的消费者只在模块
-    // 内部互相引用；sherpa 与 DV 两件无 DT_NEEDED 消费者（DV 靠运行时 dlopen + 按名加载，
-    // 两件同在 dovi 模块内）。assets/lab 里另有一份 libc++_shared.so 是实验室的，不在此列。
+    // lib/ 里的 libc++_shared.so 使用方是 mpv-libs 里的 libmpv/libmvcodec/libplayer 与
+    // libvlc.so：mpv 模块自带同名文件并按 loadOrder 先预载，VLC 模块自带 AAR 里的那份
+    // （arm64 约 9.3MB，与 libvlc.so 同一套 NDK STL 构建的配对文件）并先预载；ijk 三件的
+    // 消费者只在模块内部互相引用；sherpa 与 DV 两件无 DT_NEEDED 消费者（DV 靠运行时 dlopen
+    // + 按名加载，两件同在 dovi 模块内）。assets/lab 里另有一份 libc++_shared.so 是实验室的，不在此列。
     // 迅雷两件（P6，2026-11-27）：唯一使用方是 Thunder 提取器（XLTaskHelper），
     // 它先经 ModuleManager.ensureLoaded(THUNDER) 预载，Java 绑定仍由 thunder AAR 留基础包。
     packaging {
@@ -158,6 +159,10 @@ android {
                     "lib/armeabi-v7a/libijkplayer.so",
                     "lib/arm64-v8a/libc++_shared.so",
                     "lib/armeabi-v7a/libc++_shared.so",
+                    "lib/arm64-v8a/libvlc.so",
+                    "lib/armeabi-v7a/libvlc.so",
+                    "lib/arm64-v8a/libvlcjni.so",
+                    "lib/armeabi-v7a/libvlcjni.so",
                     "lib/arm64-v8a/libexo_dovi_renderer.so",
                     "lib/armeabi-v7a/libexo_dovi_renderer.so",
                     "lib/arm64-v8a/libdovi_android.so",
@@ -196,8 +201,8 @@ androidComponents {
 }
 
 configurations {
-    // 模块打包专用：只解析 exoplayerhdrutils 一个 AAR，从中取 libdovi_android.so 打 zip；
-    // 不参与编译与打包（该依赖仍由 implementation 引入，Java 绑定留基础包）。
+    // 模块打包专用：只解析 VLC 与 exoplayerhdrutils 两个 AAR，从中取 .so 打 zip；
+    // 不参与编译与打包（那两个依赖仍由 implementation 引入，Java 绑定留基础包）。
     moduleAar {
         canBeConsumed = false
         canBeResolved = true
@@ -225,7 +230,9 @@ dependencies {
     implementation libs.media
     implementation libs.bundles.media3
     implementation libs.exoplayer.hdr.utils
+    implementation libs.libvlc.all
     moduleAar libs.exoplayer.hdr.utils
+    moduleAar libs.libvlc.all
     implementation libs.nextlib.media3ext
     implementation libs.palette
     implementation libs.recyclerview
@@ -281,10 +288,10 @@ dependencies {
 }
 
 // ---- 模块打包（单元⑤）----
-// 把 7 个模块的 .so/资产移出 APK 后（VLC 不在 fork 范围内），按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
-// 再加一个总包 modules-all-<abi>-<versionCode>.zip（7 个分包 + total-manifest.json）。
+// 把 8 个模块的 .so/资产移出 APK 后，按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
+// 再加一个总包 modules-all-<abi>-<versionCode>.zip（8 个分包 + total-manifest.json）。
 // 分包 zip 根目录：manifest.json + 模块文件（平铺，文件名与 ModuleDefinition.files 一致）；
-// 总包根目录：7 个分包 zip + total-manifest.json（{modules:[{file,module,size,sha256}]}，
+// 总包根目录：8 个分包 zip + total-manifest.json（{modules:[{file,module,size,sha256}]}，
 // 总包本身不重复放 .so，只做分包的容器；校验以总清单内各分包 sha256 为准）。
 // 确定性：ZipOutputStream 写固定时间戳（1980-01-01）+ 固定条目顺序（manifest 在首位，
 // 其余按 ModuleDefinition.files / 模块表顺序）；manifest 内容不含时间戳。
@@ -296,10 +303,11 @@ dependencies {
 
 def moduleAbis = ["arm64-v8a": "arm64_v8a", "armeabi-v7a": "armeabi_v7a"]
 
-def moduleOrder = ["mpv", "sherpa", "dovi", "ijk", "lut", "thunder", "fonts"]
+def moduleOrder = ["mpv", "vlc", "sherpa", "dovi", "ijk", "lut", "thunder", "fonts"]
 
 def moduleUpstreamVersions = [
         mpv    : mpvSourceRevisions,
+        vlc    : "libvlc-all 3.7.8",
         sherpa : "sherpa-onnx 1.13.4",
         dovi   : "exo-dv5-native",
         ijk    : "ijkplayer",
@@ -313,6 +321,7 @@ def moduleFiles = [
         mpv   : ["libc++_shared.so", "libmvutil.so", "libmwresample.so", "libmwscale.so",
                  "libmvcodec.so", "libmvformat.so", "libmvfilter.so", "libmvdevice.so",
                  "libmpv.so", "libplayer.so"],
+        vlc   : ["libc++_shared.so", "libvlc.so", "libvlcjni.so"],
         sherpa: ["libsherpa-onnx-jni.so"],
         dovi  : ["libdovi_android.so", "libexo_dovi_renderer.so"],
         ijk   : ["libijkffmpeg.so", "libijksdl.so", "libijkplayer.so"],
@@ -438,13 +447,17 @@ def packageModulesAction = { String abi, String flavor ->
     project.delete(stageRoot)
     stageRoot.mkdirs()
 
-    // AAR 依赖：exoplayerhdrutils（DV 的 libdovi_android.so 从这里抽；该 AAR 同时由
-    // implementation 引入、Java 绑定留基础包，这里只借它的 jni/ 产物打模块 zip）。
+    // AAR 依赖：libvlc-all（VLC 的 3 个 .so，含 VLC 自带的 libc++_shared.so）与
+    // exoplayerhdrutils（DV 的 libdovi_android.so）。VLC 不用基础包的 libc++_shared.so：
+    // AAR 里那份（arm64 约 9.3MB）才是与 libvlc.so 同一套 NDK STL 构建的配对文件。
     def aarByName = [:]
     configurations.moduleAar.files.each { f -> aarByName[f.name] = f }
+    def vlcAar = aarByName.find { k, v -> k.startsWith("libvlc-all-") }?.value
     def hdrAar = aarByName.find { k, v -> k.startsWith("exoplayerhdrutils-") }?.value
+    if (vlcAar == null) throw new GradleException("moduleAar 里找不到 libvlc-all AAR")
     if (hdrAar == null) throw new GradleException("moduleAar 里找不到 exoplayerhdrutils AAR")
     def aarStage = new File(stageRoot, ".aar")
+    extractAarJni(vlcAar, abi, new File(aarStage, "vlc"), moduleFiles["vlc"])
     extractAarJni(hdrAar, abi, new File(aarStage, "hdr"), ["libdovi_android.so"])
 
     // 迅雷：本地 AAR（app/libs/thunder-release.aar），只取它的 jni/ 两件 .so 打 zip；
@@ -467,6 +480,9 @@ def packageModulesAction = { String abi, String flavor ->
             switch (moduleId) {
                 case "mpv":
                     source = new File(projectDir, "src/${flavor}/mpv-libs/${abi}/${name}")
+                    break
+                case "vlc":
+                    source = new File(aarStage, "vlc/${name}")
                     break
                 case "sherpa":
                 case "ijk":

@@ -27,11 +27,7 @@ public final class ModuleDefinition {
                     "libmvcodec.so", "libmvformat.so", "libmvfilter.so", "libmvdevice.so",
                     "libmpv.so", "libplayer.so"));
 
-    /**
-     * VLC 内核：libvlc.so + libvlcjni.so，另自带一份 libc++_shared.so（见下）。
-     * fork 注：fork 尚无 VLC 内核，本定义仅为格式/测试兼容而保留；模块页不列 VLC、
-     * 打包不产 VLC 分包（P3/P4 处理），在此之前 VLC 模块不可下载、不可加载。
-     */
+    /** VLC 内核：libvlc.so + libvlcjni.so，另自带一份 libc++_shared.so（见下）。 */
     public static final ModuleDefinition VLC = new ModuleDefinition(
             "vlc", "VLC",
             46_000_000L,

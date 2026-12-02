@@ -51,6 +51,7 @@ import com.github.maoyingshi.osc.tv.player.engine.PlaySpec;
 import com.github.maoyingshi.osc.tv.player.engine.PlayerCacheState;
 import com.github.maoyingshi.osc.tv.player.engine.PlayerEngine;
 import com.github.maoyingshi.osc.tv.player.engine.SystemPlayerEngine;
+import com.github.maoyingshi.osc.tv.player.engine.VlcPlayerEngine;
 import com.github.maoyingshi.osc.tv.player.audio.PlaybackMediaClock;
 import com.github.maoyingshi.osc.tv.player.audio.PlaybackMediaSessionController;
 import com.github.maoyingshi.osc.tv.player.audio.PlaybackMediaSignalHub;
@@ -1354,6 +1355,10 @@ public class PlayerManager implements ParseCallback {
 
     public boolean isExo() {
         return playerType == PlayerSetting.EXO;
+    }
+
+    public boolean isVlc() {
+        return playerType == PlayerSetting.VLC;
     }
 
     public boolean requiresTextureRenderForLut() {
@@ -6422,10 +6427,11 @@ public void resetTrack(int type) {
                 case PlayerSetting.IJK -> new IjkPlayerEngine(decode, listener);
                 case PlayerSetting.SYSTEM -> new SystemPlayerEngine(decode, listener);
                 case PlayerSetting.MPV -> new MpvPlayerEngine(decode, lutAllowed, listener, this::onMpvVideoSizeProbed);
+                case PlayerSetting.VLC -> new VlcPlayerEngine(decode, listener);
                 default -> new ExoPlayerEngine(decode, listener, mediaSignals, mediaClock);
             };
         } catch (Throwable error) {
-            // 模块化后 IJK/MPV 的原生库随模块走：模块未安装/损坏时引擎构造可能抛
+            // 模块化后 IJK/MPV/VLC 的原生库随模块走：模块未安装/损坏时引擎构造可能抛
             // IllegalStateException 或 UnsatisfiedLinkError。正常切换前
             // resolveManualPlayer/resolveAvailablePlayer 已用 isPlayerAvailable 拦过，
             // 但构造时仍可能遇到竞态（切核后删模块）或同尺寸损坏文件；调用处在

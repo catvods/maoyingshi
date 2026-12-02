@@ -400,12 +400,13 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     }
 
     /**
-     * 播放器设置弹层跟随宿主详情页的全局主题（详情壳接主题的一部分）：面板用主题
-     * surface 系三段渐变（保留原来紫色玻璃面板的 315° + 22dp 顶角 + 1dp 描边结构，
-     * 只把写死紫换成主题色；alpha 阶梯 E6/D6/CC 沿用原值），chips 用主题色重建
-     * （保留原来白玻璃 selector 的 alpha/描边结构）。XML drawable
+     * 播放器设置弹层跟随全局主题（详情壳接主题的一部分）：面板用主题 surface 系
+     * 三段渐变（保留原来紫色玻璃面板的 315° + 22dp 顶角 + 1dp 描边结构，只把写死紫
+     * 换成主题色；alpha 阶梯 E6/D6/CC 沿用原值）。XML drawable
      * （shape_dialog_control_glass_panel 等）仍是兜底，不改——这里运行时覆盖。
-     * 亮/暗取宿主详情页的亮暗模式（Listener.isControlLightTheme()），不碰切换逻辑。
+     * 亮/暗取全局主题的亮/暗模式（ThemeController.isNight）：之前取详情页自己的亮/暗
+     * 开关（Listener.isControlLightTheme()），那个开关默认深色，浅色全局主题下也把
+     * 面板刷成深色。chips 沿用 XML 白玻璃 selector（run 80 回退，选中白底深字）。
      */
     private record PanelColors(int surface, int surfaceContainer, int surfaceContainerHigh, int onSurface, int onSurfaceVariant, int outline, int primary, int onPrimary) {
         static PanelColors fromTokens(ThemeTokens tokens) {
@@ -428,7 +429,10 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     }
 
     private void applyControlPanelTheme() {
-        boolean light = listener().isControlLightTheme();
+        // 只跟全局主题的亮/暗走：ThemeController.isNight 是全局外观的唯一可信源
+        // （Activity 配置已反映强制 theme_mode）。详情页自己的亮/暗开关默认深色，
+        // 不能再用它决定面板。
+        boolean light = !ThemeController.isNight(getActivity());
         PanelColors colors = PanelColors.fromTokens(detailThemeTokens(light));
         applyControlPanelBackground(colors);
     }

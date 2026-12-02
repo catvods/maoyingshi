@@ -1943,6 +1943,7 @@
         <item>IJK</item>
         <item>系统</item>
         <item>MPV</item>
+        <item>VLC</item>
     </string-array>
 
     <string-array name="select_decode">

@@ -2265,7 +2265,13 @@ private boolean runtimeSourceOnly;
     }
 
     private void setPlayerButton() {
-        mBinding.control.action.player.setText(service() == null ? ResUtil.getStringArray(R.array.select_player)[PlayerSetting.getActivePlayer()] : player().getPlayerText());
+        if (service() != null) {
+            mBinding.control.action.player.setText(player().getPlayerText());
+            return;
+        }
+        String[] players = ResUtil.getStringArray(R.array.select_player);
+        int player = PlayerSetting.getActivePlayer();
+        mBinding.control.action.player.setText(player >= 0 && player < players.length ? players[player] : players[PlayerSetting.EXO]);
     }
 
     private void updateDiscMenuButton() {

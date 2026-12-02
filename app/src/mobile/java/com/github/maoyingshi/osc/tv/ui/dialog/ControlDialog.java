@@ -1,7 +1,10 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -406,7 +409,9 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
      * （shape_dialog_control_glass_panel 等）仍是兜底，不改——这里运行时覆盖。
      * 亮/暗取全局主题的亮/暗模式（ThemeController.isNight）：之前取详情页自己的亮/暗
      * 开关（Listener.isControlLightTheme()），那个开关默认深色，浅色全局主题下也把
-     * 面板刷成深色。chips 沿用 XML 白玻璃 selector（run 80 回退，选中白底深字）。
+     * 面板刷成深色。深色下 chips 沿用 XML 白玻璃 selector（run 80 回退，选中白底深字）；
+     * 浅色下标题与未选中 chips 另取 onSurface 系（见 applyControlLightTextTheme），
+     * 选中 chips 保持白底深字原样。
      */
     private record PanelColors(int surface, int surfaceContainer, int surfaceContainerHigh, int onSurface, int onSurfaceVariant, int outline, int primary, int onPrimary) {
         static PanelColors fromTokens(ThemeTokens tokens) {
@@ -435,6 +440,86 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         boolean light = !ThemeController.isNight(getActivity());
         PanelColors colors = PanelColors.fromTokens(detailThemeTokens(light));
         applyControlPanelBackground(colors);
+        if (light) applyControlLightTextTheme(colors);
+    }
+
+    /**
+     * 浅色下才补文字色：背景变浅后，固定白字（标题 #CCFFFFFF、未选中 chips
+     * #B3FFFFFF）落浅底约 1.2–1.3:1 看不清。深色下 XML 白玻璃 selector 与
+     * #CCFFFFFF 标题本来就可读，不动。
+     * 选中 chips 保持白底深字原样（与 XML selector 选中态逐值一致：#80FFFFFF
+     * 填 + #B3FFFFFF 描边 + #FF000000 字），不碰粉底。
+     */
+    private void applyControlLightTextTheme(PanelColors colors) {
+        for (TextView title : controlTitles()) title.setTextColor(colors.onSurface());
+        ColorStateList textColors = controlChipTextColors(colors);
+        for (TextView chip : controlChips()) {
+            chip.setBackground(controlChipBackground(colors));
+            chip.setTextColor(textColors);
+        }
+    }
+
+    private java.util.List<TextView> controlTitles() {
+        java.util.List<TextView> titles = new java.util.ArrayList<>();
+        java.util.List<TextView> all = java.util.Arrays.asList(
+                binding.playText, binding.parseText, binding.osdText, binding.speedText,
+                binding.scaleText, binding.episodeColumnText, binding.trackText);
+        for (TextView title : all) if (title != null) titles.add(title);
+        return titles;
+    }
+
+    private java.util.List<TextView> controlChips() {
+        java.util.List<TextView> chips = new java.util.ArrayList<>();
+        if (speeds != null) chips.addAll(speeds);
+        if (displays != null) chips.addAll(displays);
+        java.util.List<TextView> singles = java.util.Arrays.asList(
+                binding.lut, binding.pictureAdjust, binding.reset, binding.repeat, binding.timer,
+                binding.immersiveAudio, binding.player, binding.decode, binding.opening, binding.ending,
+                binding.codecCapability, binding.panDiagnostic, binding.scale, binding.episodeColumn1,
+                binding.episodeColumn2, binding.compactEpisodeTitle, binding.title, binding.text,
+                binding.audio, binding.video, binding.danmaku);
+        for (TextView chip : singles) if (chip != null) chips.add(chip);
+        return chips;
+    }
+
+    /** 每个 chip 一份新的 StateListDrawable（drawable 有状态，不可多 view 共用）。 */
+    private android.graphics.drawable.Drawable controlChipBackground(PanelColors colors) {
+        float radius = ResUtil.dp2px(16);
+        GradientDrawable pressed = controlChipShape(withAlpha(colors.onSurface(), 0x66), withAlpha(colors.onSurface(), 0xD9), 2, radius);
+        // 选中保持白底深字原样：与 XML selector 选中态逐值一致，不碰粉底。
+        GradientDrawable selected = controlChipShape(0x80FFFFFF, 0xB3FFFFFF, 2, radius);
+        GradientDrawable def = controlChipShape(withAlpha(colors.onSurface(), 0x0D), withAlpha(colors.outline(), 0x1A), 1, radius);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{android.R.attr.state_activated}, selected);
+        states.addState(new int[]{android.R.attr.state_selected}, selected);
+        states.addState(new int[]{}, def);
+        return new RippleDrawable(
+                ColorStateList.valueOf(withAlpha(colors.onSurface(), 0x33)), states, null);
+    }
+
+    private GradientDrawable controlChipShape(int fill, int stroke, int strokeWidthDp, float radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setCornerRadius(radius);
+        shape.setStroke(ResUtil.dp2px(strokeWidthDp), stroke);
+        return shape;
+    }
+
+    private ColorStateList controlChipTextColors(PanelColors colors) {
+        int[][] states = new int[][]{
+                new int[]{-android.R.attr.state_enabled},
+                new int[]{android.R.attr.state_activated},
+                new int[]{android.R.attr.state_selected},
+                new int[]{android.R.attr.state_focused},
+                new int[]{}};
+        int[] textColors = new int[]{
+                withAlpha(colors.onSurface(), 0x45),
+                0xFF000000,
+                0xFF000000,
+                colors.onSurface(),
+                withAlpha(colors.onSurface(), 0xB3)};
+        return new ColorStateList(states, textColors);
     }
 
     private void applyControlPanelBackground(PanelColors colors) {

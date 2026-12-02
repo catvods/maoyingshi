@@ -44,6 +44,7 @@
                 android:valueTo="5" />
 
             <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/playText"
                 style="@style/ControlSheetTitle"
                 android:text="@string/play" />
 
@@ -146,6 +147,7 @@
                 tools:visibility="visible" />
 
             <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/osdText"
                 style="@style/ControlSheetTitle"
                 android:text="@string/player_osd" />
 
@@ -205,6 +207,7 @@
             </androidx.appcompat.widget.LinearLayoutCompat>
 
             <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/speedText"
                 style="@style/ControlSheetTitle"
                 android:text="@string/control_speed" />
 
@@ -284,6 +287,7 @@
             </androidx.appcompat.widget.LinearLayoutCompat>
 
             <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/scaleText"
                 style="@style/ControlSheetTitle"
                 android:text="@string/control_scale" />
 

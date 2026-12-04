@@ -20,6 +20,7 @@ import com.github.maoyingshi.osc.tv.setting.LiveSetting;
 import com.github.maoyingshi.osc.tv.setting.PlaybackPerformanceSetting;
 import com.github.maoyingshi.osc.tv.setting.PlayerButtonSetting;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
+import com.github.maoyingshi.osc.tv.setting.PreloadSetting;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.ui.dialog.ChoiceDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.LutDialog;
@@ -40,7 +41,7 @@ import is.xyz.mpv.MPVLib;
  * (SettingPlayerFragment, mobile source set) as a member of the
  * `/settings` family. See docs/b8-b6-player.md.
  *
- * <p>One snapshot ({@link #getPlayerSettings}) carries all 23 visible
+ * <p>One snapshot ({@link #getPlayerSettings}) carries all 24 visible
  * rows plus the host-computed visibility flags (pad-only, MPV-kernel
  * only, caption availability). The 16 performance rows the native page
  * hides via hidePerformanceRows() are not in the snapshot; they are
@@ -127,6 +128,10 @@ public class B6HostApiImpl implements B6Messages.B6HostApi {
                 .setOsdText(getOsdText())
                 .setOsdMediaBadgePositionTitle(activity.getString(R.string.osd_media_badge_position))
                 .setOsdMediaBadgePositionText(getBadgePositionText(badgePosition))
+                .setNextEpisodePreloadVisible(PlayerSetting.getPlayer() == PlayerSetting.EXO
+                        || PlayerSetting.getPlayer() == PlayerSetting.MPV)
+                .setNextEpisodePreloadTitle(activity.getString(R.string.player_next_episode_preload))
+                .setNextEpisodePreloadText(getSwitch(PreloadSetting.isNextEpisodePreload()))
                 .setAutoPlayTitle(activity.getString(R.string.player_auto_play))
                 .setAutoPlayText(getSwitch(PlayerSetting.isAutoPlay()))
                 .setAutoChangeTitle(activity.getString(R.string.player_auto_change))
@@ -163,6 +168,11 @@ public class B6HostApiImpl implements B6Messages.B6HostApi {
     @Override
     public void toggleCaption() {
         PlayerSetting.putCaption(!PlayerSetting.isCaption());
+    }
+
+    @Override
+    public void toggleNextEpisodePreload() {
+        PreloadSetting.putNextEpisodePreload(!PreloadSetting.isNextEpisodePreload());
     }
 
     @Override

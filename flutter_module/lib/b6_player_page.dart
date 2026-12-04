@@ -12,7 +12,9 @@ import 'ui_glass.dart';
 /// family (plan §4.4). Row order mirrors fragment_setting_player.xml;
 /// only the 23 rows the native page leaves visible are rendered — the
 /// 16 performance rows hidden by hidePerformanceRows() are managed
-/// through the exo4kCompat performance dialog instead.
+/// through the exo4kCompat performance dialog instead — except the
+/// next-episode preload row, which is surfaced here as its own switch
+/// (same EXO/MPV-only rule as leanback).
 ///
 /// Every row's title, value text and visibility comes from the host
 /// snapshot; Dart never hard-codes locale strings. Dialogs stay native
@@ -173,6 +175,15 @@ class _PlayerSettingsViewState extends State<PlayerSettingsView>
           showChevron: true,
           onTap: () => afterDialog(api.openOsdMediaBadgePosition()),
         ),
+        if (info.nextEpisodePreloadVisible)
+          SettingsRow(
+            icon: Icons.skip_next_outlined,
+            iconBackground: Colors.green,
+            title: info.nextEpisodePreloadTitle,
+            value: info.nextEpisodePreloadText,
+            showChevron: false,
+            onTap: () => act(() => api.toggleNextEpisodePreload()),
+          ),
         SettingsRow(
           icon: Icons.play_circle_outlined,
           iconBackground: Colors.green,

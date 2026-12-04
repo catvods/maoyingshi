@@ -19,7 +19,7 @@ import 'package:pigeon/pigeon.dart';
 @HostApi()
 abstract class B6HostApi {
   /// One snapshot of the mobile player settings page
-  /// (SettingPlayerFragment): all 23 visible rows plus the visibility
+  /// (SettingPlayerFragment): all 24 visible rows plus the visibility
   /// flags the host computes (pad-only, MPV-kernel-only, caption
   /// availability). The 16 performance rows the native page hides via
   /// hidePerformanceRows() are not in this snapshot — they are managed
@@ -31,6 +31,7 @@ abstract class B6HostApi {
   /// Each mirrors the native row's click handler exactly.
   void toggleBlurayMenu();
   void toggleCaption();
+  void toggleNextEpisodePreload();
   void toggleAutoPlay();
   void toggleAutoChange();
   void toggleDeferFlagSwitch();
@@ -113,6 +114,9 @@ class B6PlayerSettings {
     required this.osdText,
     required this.osdMediaBadgePositionTitle,
     required this.osdMediaBadgePositionText,
+    required this.nextEpisodePreloadVisible,
+    required this.nextEpisodePreloadTitle,
+    required this.nextEpisodePreloadText,
     required this.autoPlayTitle,
     required this.autoPlayText,
     required this.autoChangeTitle,
@@ -186,6 +190,13 @@ class B6PlayerSettings {
 
   String osdMediaBadgePositionTitle;
   String osdMediaBadgePositionText;
+
+  /// True when the current kernel is EXO or MPV; gates the
+  /// next-episode preload row (same rule as leanback
+  /// SettingPlayerActivity.setNextEpisodePreloadText()).
+  bool nextEpisodePreloadVisible;
+  String nextEpisodePreloadTitle;
+  String nextEpisodePreloadText;
 
   String autoPlayTitle;
   String autoPlayText;

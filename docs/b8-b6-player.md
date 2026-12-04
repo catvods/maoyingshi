@@ -123,6 +123,7 @@
 | 字幕 | `player_caption` | `select_caption[isCaption() ? 1 : 0]` | `hasCaption()` | 点取反 → `toggleCaption`；长按 → `openSystemCaptioning` |
 | 屏幕显示 | `player_osd` | 勾选项 ` / ` 连接；无勾选 `setting_off` | 总是 | 弹窗 → `openOsd` |
 | 媒体角标位置 | `osd_media_badge_position` | `select_media_badge_position[choice]`，越界 `setting_off` | 总是 | 弹窗 → `openOsdMediaBadgePosition` |
+| 下一集预载 | `player_next_episode_preload` | 开/关 | 内核 = EXO/MPV | 取反 → `toggleNextEpisodePreload` |
 | 自动播放 | `player_auto_play` | 开/关 | 总是 | 取反 → `toggleAutoPlay` |
 | 自动换源 | `player_auto_change` | 开/关 | 总是 | 取反 → `toggleAutoChange` |
 | 延后切换标志 | `player_defer_flag_switch` | 开/关 | 总是 | 取反 → `toggleDeferFlagSwitch` |
@@ -137,10 +138,11 @@
 
 ## §4 逐项对照清单（Wei 真机验收用）
 
-### 4.1 23 行
+### 4.1 24 行
 
 - 实验屏开 B6 后，从设置主屏点“播放器设置”进 Flutter 页：行顺序、标题、值与原生页逐行一致；16 个性能行不出现（与原生 `hidePerformanceRows()` 一致）。
 - 每个开关行点按后值立即变（开/关翻转）；pad 行在 Wei 的手机上不出现（非 pad）。
+- 下一集预载行只在 EXO/MPV 内核时出现（与 leanback 同规则）；点按开/关立即翻转，打开后切下一集应近乎秒开。
 - 每个弹窗行点按后打开对应的原生弹窗，确认后值更新；取消后值不变、无卡住。
 - 内核切到 MPV 后，mpv 配置 / mpv 渲染器 / 蓝光菜单三行出现；切回 Exo/Ijk 后三行消失（快照重取）。
 - 字幕行：点按在 Default/System 间切换；长按打开系统字幕设置（仅 caption 开时；关时常按无反应）。

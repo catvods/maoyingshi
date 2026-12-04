@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'pigeon/b14_following_messages.g.dart';
 import 'ui_glass.dart';

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'b14_calendar_page.dart';
 import 'pigeon/b14_following_messages.g.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'ui_glass.dart';
@@ -775,6 +776,11 @@ class _B14FollowingPageState extends State<B14FollowingPage>
                           onPressed:
                               _importBusy ? null : _showImportDialog,
                           child: Text(screen.serverImportLabel),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context)
+                              .pushNamed('/following/calendar'),
+                          child: Text(screen.calendarLabel),
                         ),
                       ],
                     ),

@@ -65,6 +65,11 @@ abstract class B3HostApi {
   @async
   void togglePersonalRecommendation();
 
+  /// Flips the dice AI-reason switch (喜好摇片 AI 理由与找相似):
+  /// DiceFragment reads Setting.isAiDiceReason(). Dart re-fetches
+  /// getAiSettings() afterwards.
+  void toggleAiDiceReason();
+
   /// Opens the native recommendation-feedback dialog (mobile-only class,
   /// opened reflectively by the host). Async: completes when the dialog
   /// reports a change; closing it without a change completes nothing,
@@ -194,6 +199,8 @@ class B3AiSettings {
     required this.personalText,
     required this.feedbackTitle,
     required this.feedbackText,
+    required this.diceReasonTitle,
+    required this.diceReasonText,
     required this.subtitleGroupTitle,
     required this.subtitleAiSettingsVisible,
     required this.realtimeModelTitle,
@@ -214,6 +221,8 @@ class B3AiSettings {
   String personalText;
   String feedbackTitle;
   String feedbackText;
+  String diceReasonTitle;
+  String diceReasonText;
   String subtitleGroupTitle;
   bool subtitleAiSettingsVisible;
   String realtimeModelTitle;

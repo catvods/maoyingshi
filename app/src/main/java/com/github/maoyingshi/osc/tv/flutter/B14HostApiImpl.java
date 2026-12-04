@@ -17,6 +17,12 @@ import com.github.maoyingshi.osc.tv.bean.History;
 import com.github.maoyingshi.osc.tv.bean.TmdbItem;
 import com.github.maoyingshi.osc.tv.following.AlistSubscriptionImporter;
 import com.github.maoyingshi.osc.tv.following.Following;
+import com.github.maoyingshi.osc.tv.following.FollowingCalendarPolicy;
+import com.github.maoyingshi.osc.tv.following.FollowingCalendarPolicy.Entry;
+import com.github.maoyingshi.osc.tv.following.FollowingCalendarPolicy.LocalRecord;
+import com.github.maoyingshi.osc.tv.following.FollowingCalendarRepository;
+import com.github.maoyingshi.osc.tv.following.FollowingCalendarRepository.CalendarSnapshot;
+import com.github.maoyingshi.osc.tv.ui.adapter.FollowingCalendarEntryAdapter;
 import com.github.maoyingshi.osc.tv.following.FollowingAgenda;
 import com.github.maoyingshi.osc.tv.following.FollowingIdentity;
 import com.github.maoyingshi.osc.tv.following.FollowingMetadataSnapshot;
@@ -40,6 +46,9 @@ import com.github.maoyingshi.osc.tv.utils.Task;
 import com.github.maoyingshi.osc.tv.utils.TmdbProxy;
 import com.permissionx.guolindev.PermissionX;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -90,6 +99,15 @@ import java.util.Map;
  * following_* strings), so direct R references are leanback-safe.
  * {@code dialog_close} / {@code dialog_negative} /
  * {@code error_play_timeout} are main-res too.
+ *
+ * <p>FOLLOW-4 calendar: {@code getCalendar} / {@code openCalendarEntry}
+ * reuse the native {@code FollowingCalendarRepository} /
+ * {@code FollowingCalendarPolicy} projection and the
+ * {@code FollowingCalendarEntryAdapter} display rules verbatim, so the
+ * Flutter page renders the same lines as the native calendar page.
+ * {@code FollowingCalendar*} are all main-source-set, so direct
+ * references are safe; the {@code following_calendar_*} strings are
+ * main-res.
  */
 public class B14HostApiImpl implements B14Messages.B14HostApi {
 
@@ -105,6 +123,8 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
     /** Server-import fetch (network) / import (local DB). */
     private static final long IMPORT_FETCH_TIMEOUT_MS = 60_000L;
     private static final long IMPORT_TIMEOUT_MS = 30_000L;
+    /** Calendar snapshot: two season fetches in parallel, no native timeout. */
+    private static final long CALENDAR_TIMEOUT_MS = 90_000L;
     /** Permission dialog wait in toggleNotify (see class doc). */
     private static final long NOTIFY_TIMEOUT_MS = 120_000L;
 
@@ -358,6 +378,249 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
     }
 
     @Override
+    public void getCalendar(Boolean refresh, B14Messages.Result<B14Messages.B14CalendarScreen> result) {
+        boolean force = refresh != null && refresh;
+        Completion<B14Messages.B14CalendarScreen> completion =
+                new Completion<>(result, CALENDAR_TIMEOUT_MS, calendarErrorScreen());
+        Task.execute(() -> {
+            List<Following> items = FollowingStore.list();
+            FollowingCalendarRepository repository = new FollowingCalendarRepository();
+            // Watchdog completion also ends the fetch: close the pool so
+            // a timed-out call cannot keep its two threads after Dart
+            // gave up. Closing after a successful completion is a no-op.
+            handler.postDelayed(repository::close, CALENDAR_TIMEOUT_MS + 1000);
+            repository.load(items, force, snapshot -> {
+                if (snapshot == null || snapshot.loading) return;
+                App.post(() -> {
+                    if (completion.isDone()) return;
+                    completion.complete(buildCalendarScreen(snapshot));
+                    repository.close();
+                });
+            });
+        });
+    }
+
+    @Override
+    public void openCalendarEntry(String identityKey) {
+        // Same chain as the native calendar tap
+        // (FollowingCalendarActivity.onEntryIdentity): reconcile +
+        // history -> VideoActivity, else TmdbDetailActivity.
+        // continuePlay already implements exactly that; the Flutter
+        // page stays underneath and refetches on resumed.
+        continuePlay(identityKey);
+    }
+
+    private B14Messages.B14CalendarScreen calendarErrorScreen() {
+        return new B14Messages.B14CalendarScreen.Builder()
+                .setTitle(activity.getString(R.string.following_calendar_entry))
+                .setTodayIso(LocalDate.now().toString())
+                .setTotalSeasons(0L)
+                .setCompletedSeasons(0L)
+                .setFailedSeasons(0L)
+                .setLoading(false)
+                .setStatusLabel("")
+                .setEmptyLabel(activity.getString(R.string.following_calendar_empty))
+                .setEmptyWeekLabel(activity.getString(R.string.following_calendar_empty_week))
+                .setEmptyMonthLabel(activity.getString(R.string.following_calendar_empty_month))
+                .setEmptyDayLabel(activity.getString(R.string.following_calendar_empty_day))
+                .setModeWeekLabel(activity.getString(R.string.following_calendar_mode_week))
+                .setModeMonthLabel(activity.getString(R.string.following_calendar_mode_month))
+                .setPrevLabel(activity.getString(R.string.following_calendar_prev))
+                .setNextLabel(activity.getString(R.string.following_calendar_next))
+                .setTodayLabel(activity.getString(R.string.following_calendar_today))
+                .setRefreshLabel(activity.getString(R.string.following_calendar_refresh))
+                .setHintLabel(activity.getString(R.string.following_calendar_hint))
+                .setAttributionLabel(activity.getString(R.string.following_calendar_attribution))
+                .setUndatedHeader("")
+                .setLocalHeader("")
+                .setRetryLabel(activity.getString(R.string.following_calendar_retry))
+                .setErrorText(activity.getString(R.string.error_play_timeout))
+                .setDays(new ArrayList<>())
+                .setUndated(new ArrayList<>())
+                .setLocal(new ArrayList<>())
+                .build();
+    }
+
+    /** One settled snapshot, mirroring FollowingCalendarActivity.render + statusText. */
+    private B14Messages.B14CalendarScreen buildCalendarScreen(CalendarSnapshot snapshot) {
+        LocalDate today = LocalDate.now();
+        FollowingCalendarPolicy.CalendarProjection projection = snapshot.project(today);
+        List<B14Messages.B14CalendarDay> days = new ArrayList<>();
+        for (Map.Entry<LocalDate, List<Entry>> day : projection.days.entrySet()) {
+            List<B14Messages.B14CalendarEntry> entries = new ArrayList<>();
+            for (Entry entry : day.getValue()) entries.add(toCalendarEntry(entry));
+            days.add(new B14Messages.B14CalendarDay.Builder()
+                    .setDateIso(day.getKey().toString())
+                    .setHeader(FollowingCalendarEntryAdapter.sectionDayTitle(activity, day.getKey(), day.getValue().size(), today))
+                    .setEntries(entries)
+                    .build());
+        }
+        List<B14Messages.B14CalendarEntry> undated = new ArrayList<>();
+        for (Entry entry : projection.undated) undated.add(toCalendarEntry(entry));
+        List<B14Messages.B14CalendarEntry> local = new ArrayList<>();
+        for (LocalRecord record : projection.localRecords) local.add(toLocalEntry(record));
+        long now = System.currentTimeMillis();
+        String status;
+        if (snapshot.retryAtMillis > now) {
+            status = activity.getString(R.string.following_calendar_status_rate,
+                    Math.max(1L, (snapshot.retryAtMillis - now) / 1000L));
+        } else if (snapshot.loading) {
+            status = activity.getString(R.string.following_calendar_status_loading,
+                    snapshot.completedSeasons, snapshot.totalSeasons);
+        } else if (snapshot.failedSeasons > 0) {
+            int loaded = Math.max(0, snapshot.completedSeasons - snapshot.failedSeasons);
+            status = activity.getString(R.string.following_calendar_status_idle,
+                    snapshot.totalSeasons, loaded, snapshot.failedSeasons);
+        } else {
+            status = "";
+        }
+        return new B14Messages.B14CalendarScreen.Builder()
+                .setTitle(activity.getString(R.string.following_calendar_entry))
+                .setTodayIso(today.toString())
+                .setTotalSeasons((long) snapshot.totalSeasons)
+                .setCompletedSeasons((long) snapshot.completedSeasons)
+                .setFailedSeasons((long) snapshot.failedSeasons)
+                .setLoading(snapshot.loading)
+                .setStatusLabel(status)
+                .setEmptyLabel(activity.getString(R.string.following_calendar_empty))
+                .setEmptyWeekLabel(activity.getString(R.string.following_calendar_empty_week))
+                .setEmptyMonthLabel(activity.getString(R.string.following_calendar_empty_month))
+                .setEmptyDayLabel(activity.getString(R.string.following_calendar_empty_day))
+                .setModeWeekLabel(activity.getString(R.string.following_calendar_mode_week))
+                .setModeMonthLabel(activity.getString(R.string.following_calendar_mode_month))
+                .setPrevLabel(activity.getString(R.string.following_calendar_prev))
+                .setNextLabel(activity.getString(R.string.following_calendar_next))
+                .setTodayLabel(activity.getString(R.string.following_calendar_today))
+                .setRefreshLabel(activity.getString(R.string.following_calendar_refresh))
+                .setHintLabel(activity.getString(R.string.following_calendar_hint))
+                .setAttributionLabel(activity.getString(R.string.following_calendar_attribution))
+                .setUndatedHeader(activity.getString(R.string.following_calendar_section_undated, undated.size()))
+                .setLocalHeader(activity.getString(R.string.following_calendar_section_local, local.size()))
+                .setRetryLabel(activity.getString(R.string.following_calendar_retry))
+                .setErrorText("")
+                .setDays(days)
+                .setUndated(undated)
+                .setLocal(local)
+                .build();
+    }
+
+    /** One episode row, mirroring FollowingCalendarEntryAdapter.entryRow. */
+    private B14Messages.B14CalendarEntry toCalendarEntry(Entry entry) {
+        PicParts pic = resolvePic(entry.title, entry.poster);
+        StringBuilder episode = new StringBuilder(activity.getString(
+                R.string.following_calendar_episode, entry.seasonNumber, entry.episodeNumber));
+        if (!TextUtils.isEmpty(entry.name)) episode.append(" · ").append(entry.name);
+        return calendarEntry(entry.identityKey, entry.title, episode.toString(),
+                calendarEntryStatus(entry), pic, false);
+    }
+
+    /** One local-record row, mirroring FollowingCalendarEntryAdapter.recordRow. */
+    private B14Messages.B14CalendarEntry toLocalEntry(LocalRecord record) {
+        PicParts pic = resolvePic(record.title, record.poster);
+        String episode = activity.getString(R.string.following_calendar_local_summary,
+                record.seasonNumber, record.watchedEpisode, record.releasedEpisodes, record.totalEpisodes);
+        String status = calendarReasonLabel(record.reason);
+        if (!TextUtils.isEmpty(record.sanitizedError)) status += " · " + record.sanitizedError;
+        return calendarEntry(record.identityKey, record.title, episode, status, pic, true);
+    }
+
+    private B14Messages.B14CalendarEntry calendarEntry(String identityKey, String title,
+            String episodeLine, String statusLine, PicParts pic, boolean isLocal) {
+        return new B14Messages.B14CalendarEntry.Builder()
+                .setIdentityKey(text(identityKey))
+                .setTitle(text(title))
+                .setEpisodeLine(episodeLine)
+                .setStatusLine(statusLine)
+                .setPicUrl(pic.url)
+                .setPicReferer(pic.referer)
+                .setPicCookie(pic.cookie)
+                .setPicUserAgent(pic.userAgent)
+                .setPicExtraHeadersJson(pic.extraHeadersJson)
+                .setFallbackPicUrl(pic.fallbackUrl)
+                .setPlaceholderText(pic.placeholderText)
+                .setPlaceholderColor((long) pic.placeholderColor)
+                .setIsLocal(isLocal)
+                .build();
+    }
+
+    /** Mirrors FollowingCalendarEntryAdapter.entryRow's status composition. */
+    private String calendarEntryStatus(Entry entry) {
+        StringBuilder status = new StringBuilder();
+        if (entry.temporalState != FollowingCalendarPolicy.TemporalState.PAST) {
+            status.append(activity.getString(
+                    FollowingCalendarEntryAdapter.temporalLabelResource(entry.temporalState)));
+        }
+        int watchLabel = FollowingCalendarEntryAdapter.watchLabelResource(entry.temporalState, entry.watched);
+        if (watchLabel != 0) {
+            if (status.length() > 0) status.append(" · ");
+            status.append(activity.getString(watchLabel, entry.episodeNumber));
+        }
+        String source = calendarSourceLabel(entry);
+        if (!source.isEmpty()) {
+            if (status.length() > 0) status.append(" · ");
+            status.append(source);
+        }
+        if (!TextUtils.isEmpty(entry.sanitizedError)) {
+            if (status.length() > 0) status.append(" · ");
+            status.append(entry.sanitizedError);
+        }
+        return status.toString();
+    }
+
+    /** Mirrors FollowingCalendarEntryAdapter.sourceLabel (private there). */
+    private String calendarSourceLabel(Entry entry) {
+        String label;
+        switch (entry.source == null ? FollowingCalendarPolicy.Source.NONE : entry.source) {
+            case NETWORK:
+                label = activity.getString(R.string.following_calendar_source_network);
+                break;
+            case FRESH_CACHE:
+                label = activity.getString(R.string.following_calendar_source_cache);
+                break;
+            case STALE_CACHE:
+                label = activity.getString(R.string.following_calendar_source_stale);
+                break;
+            default:
+                return "";
+        }
+        if (entry.cachedAtMillis <= 0) return label;
+        LocalDate today = LocalDate.now();
+        LocalDate cachedAt = Instant.ofEpochMilli(entry.cachedAtMillis)
+                .atZone(ZoneId.systemDefault()).toLocalDate();
+        String dated = activity.getString(R.string.following_calendar_cached_at,
+                FollowingCalendarEntryAdapter.dayLabel(activity, cachedAt, today));
+        if (entry.source == FollowingCalendarPolicy.Source.FRESH_CACHE
+                || entry.source == FollowingCalendarPolicy.Source.STALE_CACHE) {
+            return entry.source == FollowingCalendarPolicy.Source.STALE_CACHE
+                    ? label + " " + dated : dated;
+        }
+        return label + " · " + dated;
+    }
+
+    /** Mirrors FollowingCalendarEntryAdapter.reasonLabel (private there). */
+    private String calendarReasonLabel(FollowingCalendarPolicy.LocalReason reason) {
+        if (reason == null) return "";
+        switch (reason) {
+            case NO_IDENTITY:
+                return activity.getString(R.string.following_calendar_reason_no_identity);
+            case UNSUPPORTED:
+                return activity.getString(R.string.following_calendar_reason_unsupported);
+            case NO_CONFIG:
+                return activity.getString(R.string.following_calendar_reason_no_config);
+            case LOADING:
+                return activity.getString(R.string.following_calendar_reason_loading);
+            case FAILED:
+                return activity.getString(R.string.following_calendar_reason_failed);
+            case EMPTY:
+                return activity.getString(R.string.following_calendar_reason_empty);
+            case INVALID_DATA:
+                return activity.getString(R.string.following_calendar_reason_invalid);
+            default:
+                return activity.getString(R.string.following_calendar_reason_rate);
+        }
+    }
+
+    @Override
     public void openDetail(String identityKey, B14Messages.Result<B14Messages.B14ActionResult> result) {
         Completion<B14Messages.B14ActionResult> completion =
                 new Completion<>(result, DIALOG_TIMEOUT_MS, action(false, "", ""));
@@ -587,6 +850,7 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
                     .setCheckAllLabel(activity.getString(R.string.following_check_all))
                     .setReadAllLabel(activity.getString(R.string.following_read_all))
                     .setServerImportLabel(activity.getString(R.string.following_server_import))
+                .setCalendarLabel(activity.getString(R.string.following_calendar_entry))
                     .setContinueLabel(activity.getString(R.string.following_continue))
                     .setCheckLabel(activity.getString(R.string.following_check))
                     .setReadLabel(activity.getString(R.string.following_read))
@@ -627,6 +891,7 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
                 .setCheckAllLabel(activity.getString(R.string.following_check_all))
                 .setReadAllLabel(activity.getString(R.string.following_read_all))
                 .setServerImportLabel(activity.getString(R.string.following_server_import))
+                .setCalendarLabel(activity.getString(R.string.following_calendar_entry))
                 .setContinueLabel(activity.getString(R.string.following_continue))
                 .setCheckLabel(activity.getString(R.string.following_check))
                 .setReadLabel(activity.getString(R.string.following_read))
@@ -663,6 +928,7 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
                 .setCheckAllLabel(activity.getString(R.string.following_check_all))
                 .setReadAllLabel(activity.getString(R.string.following_read_all))
                 .setServerImportLabel(activity.getString(R.string.following_server_import))
+                .setCalendarLabel(activity.getString(R.string.following_calendar_entry))
                 .setContinueLabel(activity.getString(R.string.following_continue))
                 .setCheckLabel(activity.getString(R.string.following_check))
                 .setReadLabel(activity.getString(R.string.following_read))

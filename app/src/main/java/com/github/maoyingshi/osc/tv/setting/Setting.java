@@ -1191,6 +1191,19 @@ public class Setting {
         return AiConfig.objectFrom(getAiConfig()).isReady();
     }
 
+    /**
+     * 喜好摇片 AI 理由与找相似（P0 功能 2，上游 9435fc86）：默认关。
+     * BYOK-only：只在 BYOK 的 AiConfig 已就绪时发请求，无上游中转降级；
+     * 开关放在手机端 Flutter B3 的 AI 设置页（leanback 电视端无喜好选片入口，不另设行）。
+     */
+    public static boolean isAiDiceReason() {
+        return Prefers.getBoolean("ai_dice_reason", false);
+    }
+
+    public static void putAiDiceReason(boolean enabled) {
+        Prefers.put("ai_dice_reason", enabled);
+    }
+
     public static boolean isAiTitleExtraction() {
         return Prefers.getBoolean("ai_title_extraction", false);
     }

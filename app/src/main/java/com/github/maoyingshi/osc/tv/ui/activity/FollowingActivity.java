@@ -188,6 +188,8 @@ public class FollowingActivity extends AppCompatActivity implements FollowingAda
             load();
         });
         binding.alistImport.setOnClickListener(view -> showServerImportDialog());
+        // 日历里点某集会直接续播或打开详情，不再把身份回传到本页，所以这里只要普通启动。
+        binding.calendar.setOnClickListener(view -> startActivity(FollowingCalendarActivity.intent(this)));
         // 日期 Tab 与日期条只在手机端布局里可见：TV 布局里是 gone 的同名占位，findViewById 能拿到但不启用。
         View agendaTabs = findViewById(R.id.agendaTabs);
         agendaEnabled = agendaTabs != null && agendaTabs.getVisibility() == View.VISIBLE;

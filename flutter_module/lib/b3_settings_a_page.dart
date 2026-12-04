@@ -616,6 +616,14 @@ class _AiSettingsViewState extends State<_AiSettingsView>
           showChevron: true,
           onTap: () => afterDialog(api.openRecommendationFeedback()),
         ),
+        SettingsRow(
+          icon: Icons.casino_outlined,
+          iconBackground: Colors.purple,
+          title: info.diceReasonTitle,
+          value: info.diceReasonText,
+          showChevron: true,
+          onTap: () => act(() => api.toggleAiDiceReason()),
+        ),
         SettingsGroupHeader(title: info.subtitleGroupTitle),
         if (info.subtitleAiSettingsVisible) ...[
           SettingsRow(

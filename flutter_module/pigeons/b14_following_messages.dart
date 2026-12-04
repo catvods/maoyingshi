@@ -118,6 +118,25 @@ abstract class B14HostApi {
   /// ("已导入 X，更新 Y"). 30s watchdog. Completes exactly once.
   @async
   B14ActionResult importServerCandidates();
+
+  /// FOLLOW-4 calendar snapshot (one-shot, settled): the host loads
+  /// FollowingStore.list() through FollowingCalendarRepository and
+  /// completes when the snapshot stops loading (all seasons answered
+  /// or failed), so Dart renders one settled screen. The host formats
+  /// every display line (status / section headers / episode + status
+  /// lines) with the native FollowingCalendarEntryAdapter rules; Dart
+  /// only renders and does the week/month grid math. 90s watchdog
+  /// (two season fetches in parallel, no native timeout); the host
+  /// closes the repository on the watchdog so no threads leak.
+  /// Completes exactly once.
+  @async
+  B14CalendarScreen getCalendar(bool refresh);
+
+  /// Open one calendar entry: the same chain as continuePlay
+  /// (reconcile + history -> VideoActivity.startFromFollowingHistory,
+  /// else TmdbDetailActivity). Fire-and-forget; Dart refetches on
+  /// resumed when the player/detail returns.
+  void openCalendarEntry(String identityKey);
 }
 
 /// Following-list snapshot, in native display order. All display strings
@@ -133,6 +152,7 @@ class B14FollowingScreen {
     required this.checkAllLabel,
     required this.readAllLabel,
     required this.serverImportLabel,
+    required this.calendarLabel,
     required this.continueLabel,
     required this.checkLabel,
     required this.readLabel,
@@ -183,6 +203,10 @@ class B14FollowingScreen {
   String readAllLabel;
   String serverImportLabel;
 
+  /// following_calendar_entry: the calendar button label on the
+  /// following page header row (opens /following/calendar).
+  String calendarLabel;
+
   /// Row action labels (same for every row): following_continue,
   /// following_check, following_read, following_change_source,
   /// following_cancel (the unfollow action — native labels the 5th
@@ -232,6 +256,163 @@ class B14FollowingScreen {
   String agendaUnscheduledLabel;
   String agendaTodayShortLabel;
   String agendaCountFormat;
+}
+
+/// FOLLOW-4 calendar snapshot. All display strings are host
+/// formatted (native FollowingCalendarActivity / EntryAdapter rules);
+/// Dart only renders, slices days by its week/month grid, and keeps
+/// the selected day + anchor.
+class B14CalendarScreen {
+  B14CalendarScreen({
+    required this.title,
+    required this.todayIso,
+    required this.totalSeasons,
+    required this.completedSeasons,
+    required this.failedSeasons,
+    required this.loading,
+    required this.statusLabel,
+    required this.emptyLabel,
+    required this.emptyWeekLabel,
+    required this.emptyMonthLabel,
+    required this.emptyDayLabel,
+    required this.modeWeekLabel,
+    required this.modeMonthLabel,
+    required this.prevLabel,
+    required this.nextLabel,
+    required this.todayLabel,
+    required this.refreshLabel,
+    required this.hintLabel,
+    required this.attributionLabel,
+    required this.undatedHeader,
+    required this.localHeader,
+    required this.retryLabel,
+    required this.errorText,
+    required this.days,
+    required this.undated,
+    required this.local,
+  });
+
+  /// Page title (following_calendar_entry, same label as the
+  /// following page's calendar button).
+  String title;
+
+  /// LocalDate.now() at snapshot time, ISO yyyy-MM-dd.
+  String todayIso;
+
+  int totalSeasons;
+  int completedSeasons;
+  int failedSeasons;
+
+  /// True while seasons are still loading (only set on the error
+  /// fallback screen; a settled snapshot always has false).
+  bool loading;
+
+  /// following_calendar_status_* formatted by the host; empty when
+  /// settled with no failures and no rate limit.
+  String statusLabel;
+
+  /// following_calendar_empty / _empty_week / _empty_month /
+  /// _empty_day (host strings, Dart picks by state).
+  String emptyLabel;
+  String emptyWeekLabel;
+  String emptyMonthLabel;
+  String emptyDayLabel;
+
+  /// Mode + navigation labels (following_calendar_mode_* / _prev /
+  /// _next / _today / _refresh / _hint / _attribution).
+  String modeWeekLabel;
+  String modeMonthLabel;
+  String prevLabel;
+  String nextLabel;
+  String todayLabel;
+  String refreshLabel;
+  String hintLabel;
+  String attributionLabel;
+
+  /// following_calendar_section_undated / _section_local headers for
+  /// the current counts (empty list when the section is empty).
+  String undatedHeader;
+  String localHeader;
+
+  /// following_calendar_retry and the whole-snapshot error text
+  /// (error_play_timeout on the watchdog fallback). Empty means no
+  /// error; Dart shows its error/retry state when non-empty.
+  String retryLabel;
+  String errorText;
+
+  /// Dated days in ascending date order (projection.days). Dart
+  /// slices these by its week/month grid range.
+  List<B14CalendarDay> days;
+
+  /// Undated entries (projection.undated), in native order.
+  List<B14CalendarEntry> undated;
+
+  /// Local records (projection.localRecords) as rows, in native order.
+  List<B14CalendarEntry> local;
+}
+
+/// One dated calendar day: the host-formatted section header plus
+/// that day's entries in native order.
+class B14CalendarDay {
+  B14CalendarDay({
+    required this.dateIso,
+    required this.header,
+    required this.entries,
+  });
+
+  /// ISO yyyy-MM-dd.
+  String dateIso;
+
+  /// following_calendar_section_day for this day.
+  String header;
+  List<B14CalendarEntry> entries;
+}
+
+/// One calendar row: an episode entry, or a local record (isLocal).
+/// Episode + status lines are host-formatted with the native
+/// EntryAdapter rules; the PicSpec image field group mirrors
+/// B14FollowingItem so Dart renders posters with PicImage.
+class B14CalendarEntry {
+  B14CalendarEntry({
+    required this.identityKey,
+    required this.title,
+    required this.episodeLine,
+    required this.statusLine,
+    required this.picUrl,
+    required this.picReferer,
+    required this.picCookie,
+    required this.picUserAgent,
+    required this.picExtraHeadersJson,
+    required this.fallbackPicUrl,
+    required this.placeholderText,
+    required this.placeholderColor,
+    required this.isLocal,
+  });
+
+  String identityKey;
+  String title;
+
+  /// Episode: "S<n> · E<m>[ · name]" (following_calendar_episode);
+  /// local record: following_calendar_local_summary.
+  String episodeLine;
+
+  /// Temporal + watched + source + error line (episode), or the
+  /// LocalReason label + error (local record).
+  String statusLine;
+
+  String picUrl;
+  String picReferer;
+  String picCookie;
+  String picUserAgent;
+  String picExtraHeadersJson;
+  String fallbackPicUrl;
+  String placeholderText;
+  int placeholderColor;
+
+  /// True for a LocalRecord row (no TMDB schedule); tapping it still
+  /// opens the entry via openCalendarEntry (same as native: the
+  /// adapter hands the identity back and the host resolves it).
+  bool isLocal;
 }
 
 /// One following row. Every line is host-computed with the native

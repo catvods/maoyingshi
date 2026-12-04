@@ -1387,7 +1387,8 @@ public class PersonalRecommendationService {
         return !isBlank(subject.id) ? "douban:" + subject.id : "douban-title:" + normalizeTitle(subject.title);
     }
 
-    static String normalizeTitle(String text) {
+    // item2: public，原因见 MANIFEST——DiceFragment（ui.fragment 包）要调它；上游同款即 public。
+    public static String normalizeTitle(String text) {
         return Objects.toString(text, "").replaceAll("[\\s·•・._\\-/\\\\|()（）\\[\\]【】《》<>:：,，.。]+", "").trim().toLowerCase(Locale.ROOT);
     }
 

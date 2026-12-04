@@ -143,6 +143,13 @@ class _B21LabListViewState extends State<_B21LabListView>
   List<B21LabPackage> _packages = <B21LabPackage>[];
   List<B21LabSite> _localSources = <B21LabSite>[];
   List<B21LabSite> _miniappSites = <B21LabSite>[];
+
+  /// "本地源弹窗" switch (Setting.isLocalSourceDialog(), default
+  /// true), from the latest list snapshot. Defaults to true so the
+  /// first paint before the first snapshot matches the Setting
+  /// default; _applyList() refreshes it on every snapshot (the 2s
+  /// poll included).
+  bool _isLocalSourceDialog = true;
   String _currentGroup = 'all';
   bool _loading = true;
   bool _busy = false;
@@ -290,6 +297,7 @@ class _B21LabListViewState extends State<_B21LabListView>
       _packages = list.packages;
       _localSources = list.localSources;
       _miniappSites = list.miniappSites;
+      _isLocalSourceDialog = list.isLocalSourceDialog;
       _errorText = list.loadErrorText.isEmpty ? null : list.loadErrorText;
       if (list.groups.isNotEmpty &&
           !list.groups.any((B21LabGroup g) => g.id == _currentGroup)) {
@@ -993,28 +1001,47 @@ class _B21LabListViewState extends State<_B21LabListView>
         ),
       );
     } else if (_isLocalSourceGroup) {
-      body = _localSources.isEmpty
-          ? Center(child: Text(shell?.localSourceEmptyText ?? ''))
-          : ListView.builder(
-              itemCount: _localSources.length,
-              itemBuilder: (BuildContext context, int index) {
-                final B21LabSite site = _localSources[index];
-                return ListTile(
-                  title: Text(site.name),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    tooltip: shell?.deleteLabel,
-                    onPressed:
-                        _busy ? null : () => _deleteLocalSource(site),
-                  ),
+      // 本地源弹窗开关开（默认开）：只留一行入口，点行开弹窗——
+      // 原生 LabActivity.showLocalSourceEntry() 的等价物；0 个源时
+      // 入口行照样显示（原生亦然，空态文案不出现）。开关关则沿用
+      // 下面的页内列表不变。工具栏 "+" 不走这里（_onAddPressed
+      // 恒定开弹窗，不受开关门控，与原生一致），不要动它。
+      body = _isLocalSourceDialog
+          ? ListView(
+              children: <Widget>[
+                ListTile(
+                  title: Text(shell?.localSourceLabel ?? ''),
+                  trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     try {
-                      _api.setLabLocalSourceHome(site.key);
+                      _api.openLabLocalSourceDialog();
                     } catch (_) {}
                   },
+                ),
+              ],
+            )
+          : _localSources.isEmpty
+              ? Center(child: Text(shell?.localSourceEmptyText ?? ''))
+              : ListView.builder(
+                  itemCount: _localSources.length,
+                  itemBuilder: (BuildContext context, int index) {
+                    final B21LabSite site = _localSources[index];
+                    return ListTile(
+                      title: Text(site.name),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        tooltip: shell?.deleteLabel,
+                        onPressed:
+                            _busy ? null : () => _deleteLocalSource(site),
+                      ),
+                      onTap: () {
+                        try {
+                          _api.setLabLocalSourceHome(site.key);
+                        } catch (_) {}
+                      },
+                    );
+                  },
                 );
-              },
-            );
     } else if (_isMiniappGroup) {
       body = _miniappSites.isEmpty
           ? Center(child: Text(shell?.miniappEmptyText ?? ''))

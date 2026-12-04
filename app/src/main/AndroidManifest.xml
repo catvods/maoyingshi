@@ -56,6 +56,13 @@
             android:exported="false"
             android:launchMode="singleTop" />
 
+        <!-- 只读追剧日历：独立页，按当前所追季逐集排期；点某集直接续播或开详情（见 FollowingCalendarActivity.onEntryIdentity）。 -->
+        <activity
+            android:name=".ui.activity.FollowingCalendarActivity"
+            android:exported="false"
+            android:label="@string/following_calendar_entry"
+            android:theme="@style/Theme.App" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.provider"

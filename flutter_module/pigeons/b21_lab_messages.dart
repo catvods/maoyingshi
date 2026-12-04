@@ -508,6 +508,7 @@ class B21LabList {
     required this.pickEpoch,
     required this.pickMessage,
     required this.isHkMiniapp,
+    required this.isLocalSourceDialog,
   });
 
   /// Groups in native render() order: all, local source (mobile
@@ -554,6 +555,13 @@ class B21LabList {
   /// True when the Hk miniapp switch is on (the miniapp group is
   /// shown only then, exactly like native render()).
   bool isHkMiniapp;
+
+  /// True when the "本地源弹窗" switch is on
+  /// (Setting.isLocalSourceDialog(), default true): the
+  /// local-source group shows a single entry row that opens the
+  /// local-source dialog; false shows the in-page file list,
+  /// exactly like native LabActivity.render() / refreshLocalSourceGroup().
+  bool isLocalSourceDialog;
 }
 
 /// One lab package detail snapshot (native LabDetailActivity.bind +

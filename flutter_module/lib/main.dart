@@ -10,6 +10,7 @@ import 'global_theme.dart';
 import 'home_theme.dart';
 import 'merged_theme.dart';
 import 'theme_library_page.dart';
+import 'b14_calendar_page.dart';
 import 'b14_following_page.dart';
 import 'b15_local_page.dart';
 import 'b16_report_page.dart';
@@ -208,6 +209,10 @@ final Map<String, WidgetBuilder> _c0Routes = {
   // B8 B14: the mobile following page; only this literal route is
   // added, the entries above are untouched.
   '/following': (context) => const B14FollowingPage(),
+  // FOLLOW-4: the mobile following-calendar page (Flutter对照 of the
+  // native FollowingCalendarActivity); only this literal route is
+  // added, the entries above are untouched.
+  '/following/calendar': (context) => const B14CalendarPage(),
   // B8 B15: the app-branding page; only this literal route is
   // added, the entries above are untouched.
   '/branding': (context) => const B15BrandingPage(),

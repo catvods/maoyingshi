@@ -453,6 +453,7 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
                 .setPickEpoch(listPickEpoch)
                 .setPickMessage(listPickMessage)
                 .setIsHkMiniapp(false)
+                .setIsLocalSourceDialog(Setting.isLocalSourceDialog())
                 .build();
     }
 
@@ -468,6 +469,7 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
                 .setPickEpoch(listPickEpoch)
                 .setPickMessage(listPickMessage)
                 .setIsHkMiniapp(false)
+                .setIsLocalSourceDialog(Setting.isLocalSourceDialog())
                 .build();
     }
 

@@ -256,6 +256,8 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
                 .setPersonalText(getSwitch(Setting.isPersonalRecommendation()))
                 .setFeedbackTitle(activity.getString(R.string.setting_recommendation_feedback))
                 .setFeedbackText(getRecommendationFeedbackText())
+                .setDiceReasonTitle(activity.getString(R.string.setting_ai_dice_reason))
+                .setDiceReasonText(getSwitch(Setting.isAiDiceReason()))
                 .setSubtitleGroupTitle(activity.getString(R.string.setting_ai_group_subtitle))
                 .setSubtitleAiSettingsVisible(Setting.isAiConfigReady()
                         && ModuleManager.getInstance(activity).isEnabled(ModuleDefinition.SHERPA.id))
@@ -519,6 +521,11 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
     @Override
     public void toggleAiAdDetection() {
         Setting.putAiAdDetection(!Setting.isAiAdDetection());
+    }
+
+    @Override
+    public void toggleAiDiceReason() {
+        Setting.putAiDiceReason(!Setting.isAiDiceReason());
     }
 
     @Override

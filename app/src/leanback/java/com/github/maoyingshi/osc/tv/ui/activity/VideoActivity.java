@@ -2319,7 +2319,14 @@ private boolean runtimeSourceOnly;
     }
 
     private void setDecode() {
-        mBinding.control.action.decode.setText(player().getDecodeText());
+        var button = mBinding.control.action.decode;
+        String label = player().getDecodeText();
+        if (!TextUtils.equals(button.getText(), label)) button.setText(label);
+    }
+
+    private void refreshMpvDecodeText() {
+        var button = mBinding.control.action.decode;
+        if (service() != null && player().isMpv() && button.isShown() && button.isEnabled()) setDecode();
     }
 
     private void setPlayerKernel() {
@@ -6007,6 +6014,7 @@ private boolean runtimeSourceOnly;
         showTopInfo();
         setPlayParamsState();
         mBinding.control.getRoot().setVisibility(View.VISIBLE);
+        refreshMpvDecodeText();
         updateCustomButtonVisibility();
         if (mOsd != null) mOsd.setControlsVisible(true);
         PlayerControlFocusHelper.ensureFocus(mBinding.control.getRoot(), view);
@@ -6487,6 +6495,10 @@ private boolean runtimeSourceOnly;
         }
         if (exit && service() != null) PlaybackEventCollector.get().onStop(player());
         if (!canSavePlaybackHistory(mHistory)) return;
+        saveHistorySnapshot(exit);
+    }
+
+    private void saveHistorySnapshot(boolean exit) {
         History history = mHistory.copy();
         Task.execute(() -> {
             if (history.getDuration() > 0) history.merge().save();
@@ -6506,6 +6518,10 @@ private boolean runtimeSourceOnly;
     }
 
     private void updateHistory(Episode item) {
+        updateHistory(item, true);
+    }
+
+    private void updateHistory(Episode item, boolean sampleCurrent) {
         // 换线路或源站刷新时同一集的 URL、集名格式可能变化，统一按播放恢复规则识别。
         Episode historyEpisode = withSourceSeasonEpisodeIdentity(item);
         // 历史里那集的 URL 仍能定位到当前线路条目时（同集多版本并存）才启用版本消歧；
@@ -6514,7 +6530,7 @@ private boolean runtimeSourceOnly;
         boolean sameEpisode = historyEpisode.matchesPlayback(mHistory.getEpisode(), versionAware);
         boolean sameFlag = TextUtils.equals(mHistory.getVodFlag(), getFlag().getFlag());
         if (!sameEpisode || !sameFlag) mIntroSkipPlayback.reset();
-        if ((!sameEpisode || !sameFlag) && service() != null) {
+        if (sampleCurrent && (!sameEpisode || !sameFlag) && service() != null) {
             if (!tmdbHistoryResumePending) {
                 // 播放位置缓存继续使用源站集名，History 仅负责展示刮削后的标题。
                 String cacheName = getCurrentHistoryEpisodeCacheName();
@@ -7070,6 +7086,7 @@ private boolean runtimeSourceOnly;
                 showProgress();
                 break;
             case Player.STATE_READY:
+                mClock.setCallback(this);
                 if (mPlaybackRequestActive && !mPlaybackPlayerStarted) break;
                 mPlaybackRequestActive = false;
                 mPlaybackPlayerStarted = false;
@@ -7093,7 +7110,13 @@ private boolean runtimeSourceOnly;
                     scheduleShortDramaEndedFallback();
                     break;
                 }
+                boolean terminalFullscreen = isFullscreen() && !isInPictureInPictureMode() && !mAudioStageVisible
+                        && mEpisodeAdapter.getItemCount() > 0 && !hasNextEpisode();
                 checkEnded(true);
+                if (terminalFullscreen) {
+                    showControl(getFocus2());
+                    App.removeCallbacks(mR1);
+                }
                 break;
         }
     }
@@ -7220,6 +7243,7 @@ private boolean runtimeSourceOnly;
     public void onTimeChanged(long time) {
         android.util.Log.d("VideoActivity", "onTimeChanged: isOwner=" + isOwner() + " mHistory=" + (mHistory != null));
         if (!isOwner() || mHistory == null) return;
+        refreshMpvDecodeText();
         long position, duration;
         mHistory.setCreateTime(time);
         if (hasDiscNavigationTimeline()) {
@@ -13067,7 +13091,7 @@ private long resolveInitialPlaybackPosition() {
     }
 
 private boolean hasNextEpisode() {
-        Episode item = mHistory.isRevPlay() ? mEpisodeAdapter.getPrev() : mEpisodeAdapter.getNext();
+        Episode item = mHistory.isRevPlay() ? getAdjacentEpisode(-1) : getAdjacentEpisode(1);
         return !item.isSelected();
     }
 

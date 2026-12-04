@@ -11,7 +11,9 @@ import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.bean.Site;
 import com.github.maoyingshi.osc.tv.exception.ExtractException;
+import com.github.maoyingshi.osc.tv.playback.vod.VodEpisodeQueue;
 import com.github.maoyingshi.osc.tv.player.karaoke.KaraokeResult;
+import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.setting.SiteBlockSetting;
 import com.github.maoyingshi.osc.tv.setting.SiteHealthStore;
@@ -130,8 +132,9 @@ public class SiteViewModel extends ViewModel {
     public SiteViewModel init() {
         search.setValue(null);
         searchProgress.setValue(null);
+        cancelDetailContent();
         result.setValue(null);
-        player.setValue(null);
+        cancelPlayerContent();
         action.setValue(null);
         return this;
     }
@@ -156,6 +159,13 @@ public class SiteViewModel extends ViewModel {
         execute(TaskType.RESULT, result, () -> SiteApi.detailContent(key, id, refresh));
     }
 
+    /** 详情请求作废：只取消在途 RESULT 任务，不动 PLAYER 取流。 */
+    public void cancelDetailContent() {
+        Objects.requireNonNull(taskIds.get(TaskType.RESULT)).incrementAndGet();
+        ListenableFuture<?> future = futures.remove(TaskType.RESULT);
+        if (future != null) future.cancel(true);
+    }
+
     public void playerContent(String key, String flag, String id) {
         execute(TaskType.PLAYER, player, () -> SiteApi.playerContent(key, flag, id));
     }
@@ -163,6 +173,36 @@ public class SiteViewModel extends ViewModel {
     /** 按指定内核取播放地址：取址要按内核区分线路，所以内核必须显式传入而不是读全局默认。 */
     public void playerContent(String key, String flag, String id, int playerType) {
         execute(TaskType.PLAYER, player, () -> SiteApi.playerContent(key, flag, id, playerType));
+    }
+
+    /**
+     * 用已预载的取流结果直接播放：沿用同一 PLAYER 执行路径（代际号 + 超时 + 取消语义
+     * 与普通取流一致），只把解析结果换成预载时拿到的那一份。
+     * 上游同款走 VodPlaybackController/VodPlayRequest 去重；fork 没有那套控制器，
+     * 这里用 execute() 的 taskIds 代际号做等价的过期结果丢弃。
+     */
+    public void playerContent(String key, String flag, String id, SiteApi.PreparedVodPlayer prepared) {
+        execute(TaskType.PLAYER, player, () -> SiteApi.playerContent(key, flag, id,
+                PlayerSetting.getActivePlayer(), prepared));
+    }
+
+    /**
+     * 接管预载好的 EXO 播放列表：把已准备好的下一集交到播放器，切集时不再重新取流。
+     * 只取消在途 PLAYER 任务（不置空 player 值、不碰代际号），随后在 playerExecutor
+     * 上提交播放源切换，最后把预载结果发给播放页。
+     * 上游同款还调 playback.invalidate()（VodPlaybackController）；fork 没有该控制器，
+     * 其作用（作废旧的取流请求）已由下面的取消在途任务覆盖。
+     */
+    public void adoptVodPlaylistResult(Result result, VodEpisodeQueue.SourceHandoff handoff) {
+        if (handoff == null) return;
+        ListenableFuture<?> old = futures.remove(TaskType.PLAYER);
+        if (old != null) old.cancel(true);
+        try {
+            futures.put(TaskType.PLAYER, playerExecutor.submit(() -> SiteApi.commitExoPlaylistSource(handoff)));
+        } catch (RejectedExecutionException cleared) {
+            // ViewModel 已清理：播放页随即销毁，提交无意义。
+        }
+        player.setValue(result);
     }
 
     /**

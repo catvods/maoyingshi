@@ -3,6 +3,7 @@ package com.github.maoyingshi.osc.tv.ui.base;
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,9 +19,12 @@ import androidx.fragment.app.FragmentActivity;
 import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.event.RefreshEvent;
+import com.github.maoyingshi.osc.tv.flutter.FlutterNav;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.ui.activity.PlaybackActivity;
 import com.github.maoyingshi.osc.tv.ui.audio.AudioMiniPlayer;
+import com.github.maoyingshi.osc.tv.ui.audio.VideoAudioMiniPlayer;
 import com.github.maoyingshi.osc.tv.ui.custom.CustomWallView;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.color.DynamicColors;
@@ -30,9 +34,13 @@ import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
 import org.greenrobot.eventbus.ThreadMode;
 
+import java.lang.ref.WeakReference;
+
 public abstract class BaseActivity extends AppCompatActivity {
 
+    private static WeakReference<BaseActivity> lastBrowser = new WeakReference<>(null);
     private AudioMiniPlayer audioMiniPlayer;
+    private VideoAudioMiniPlayer videoAudioMiniPlayer;
 
     protected abstract ViewBinding getBinding();
 
@@ -150,18 +158,36 @@ public abstract class BaseActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (audioMiniPlayer != null) audioMiniPlayer.onResume();
+        if (!(this instanceof PlaybackActivity)) {
+            lastBrowser = new WeakReference<>(this);
+            if (audioMiniPlayer == null) audioMiniPlayer = new AudioMiniPlayer(this);
+            audioMiniPlayer.onResume();
+            if (videoAudioMiniPlayer == null) videoAudioMiniPlayer = new VideoAudioMiniPlayer(this);
+            videoAudioMiniPlayer.onResume();
+        }
+    }
+
+    protected void showLastBrowser() {
+        BaseActivity browser = lastBrowser.get();
+        if (browser != null && browser.getTaskId() == getTaskId() && !browser.isDestroyed() && !browser.isFinishing()) {
+            startActivity(new Intent(this, browser.getClass()).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            return;
+        }
+        // Fork has no HomeActivity (home is Flutter); fall back to the Flutter home intent.
+        startActivity(FlutterNav.homeIntent(this).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }
 
     @Override
     protected void onPause() {
         if (audioMiniPlayer != null) audioMiniPlayer.onPause();
+        if (videoAudioMiniPlayer != null) videoAudioMiniPlayer.onPause();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         if (audioMiniPlayer != null) audioMiniPlayer.onDestroy();
+        if (videoAudioMiniPlayer != null) videoAudioMiniPlayer.onPause();
         EventBus.getDefault().unregister(this);
         super.onDestroy();
     }

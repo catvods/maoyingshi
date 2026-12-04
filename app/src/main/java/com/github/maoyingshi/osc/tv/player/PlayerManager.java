@@ -160,6 +160,8 @@ import java.util.regex.Pattern;
 public class PlayerManager implements ParseCallback {
 
     public static final String RELOAD_LUT_WARMUP = "__webhtv_lut_warmup_reload__";
+    public static final String RELOAD_PREPARED_REFUSED = "reload-prepared-refused";
+    public static final String RELOAD_VOD_QUEUE_REFUSED = "reload-vod-queue-refused";
     static final int FALLBACK_NONE = 0;
     static final int FALLBACK_DECODE = 1;
     static final int FALLBACK_PLAYER = 2;
@@ -567,6 +569,47 @@ public class PlayerManager implements ParseCallback {
 
     public MediaItem getCurrentMediaItem() {
         return player.getCurrentMediaItem();
+    }
+
+    public PlaySpec appendPreparedVod(Result result, String mediaId, MediaMetadata metadata,
+                                      @Nullable androidx.media3.mpvplayer.VodMpvQueueTransport transport,
+                                      @Nullable androidx.media3.mpvplayer.MpvPlayer.VodQueueListener mpvListener) {
+        if (spec == null || engine == null || result == null || mediaId == null) return null;
+        // Item-owned recovery needs normal prepare to restore the next item’s engine config.
+        if (engine instanceof MpvPlayerEngine
+                && (mpvSoftwareFallback.ownsSoftwareMode() || mpvVulkanOpenGlFallbackForItem)) return null;
+        PlaySpec next = PlaySpec.from(result, spec.getKey(), metadata);
+        next.setHeaders(new java.util.HashMap<>(next.getHeaders()));
+        next.checkUa();
+        next.setPlaybackTraceId(playbackTrace.current());
+        if (engine instanceof com.github.maoyingshi.osc.tv.player.engine.MpvPlayerEngine mpv) {
+            return transport != null && mpvListener != null
+                    && mpv.appendProtectedVod(next, mediaId, transport.playbackUrl(), transport, mpvListener) ? next : null;
+        }
+        return transport == null && engine.appendVodPlaylistItem(next, mediaId) ? next : null;
+    }
+
+    public boolean commitPreparedVod(PlaySpec next, String mediaId) {
+        if (engine == null || next == null) return false;
+        boolean committed = engine instanceof com.github.maoyingshi.osc.tv.player.engine.MpvPlayerEngine mpv ? mpv.commitProtectedVod(next, mediaId)
+                : engine.commitVodPlaylistItem(next, mediaId);
+        if (!committed) return false;
+        if (engine instanceof MpvPlayerEngine) mpvSoftwareFallback.beginItem();
+        spec = next;
+        bindPlaybackTrace();
+        initTrack = false;
+        applySubtitleStyle();
+        return true;
+    }
+
+    public void cancelPreparedVod(Player expected) {
+        if (engine == null || expected == null || engine.getPlayer() != expected) return;
+        if (engine instanceof com.github.maoyingshi.osc.tv.player.engine.MpvPlayerEngine mpv) mpv.cancelProtectedVod();
+        else engine.cancelVodPlaylistItem();
+    }
+
+    public boolean isCurrentVodResult(Result result) {
+        return result != null && spec != null && spec.getParseResult() == result;
     }
 
     public String getPlaybackTraceId() {
@@ -5885,7 +5928,11 @@ public void resetTrack(int type) {
     }
 
     private boolean rebuildAndRestartMpv(Boolean surfaceDirectOverride, String reason) {
-        if (!isMpv() || spec == null || TextUtils.isEmpty(spec.getUrl()) || !(engine instanceof MpvPlayerEngine mpv)) return false;
+        if (!isMpv() || spec == null || TextUtils.isEmpty(spec.getUrl()) || !(engine instanceof com.github.maoyingshi.osc.tv.player.engine.MpvPlayerEngine mpv)) return false;
+        if (com.github.maoyingshi.osc.tv.api.SiteApi.usesPreparedTransport(spec.getParseResult()) && !mpv.hasProtectedVodLease(spec)) {
+            callback.onReload(RELOAD_PREPARED_REFUSED);
+            return true;
+        }
         long position = MpvSoftwareFallbackPolicy.resumePositionMs(
                 player.getCurrentPosition(), pendingInitialStartPositionMs);
         pendingInitialStartPositionMs = C.TIME_UNSET;
@@ -9256,6 +9303,17 @@ public void resetTrack(int type) {
             if (retryMpvSurfaceDirectFailure(e)) return;
             if (retryMpvVulkanBackendFailure(e)) return;
             if (retryMpvVulkanOutputFailure(e)) return;
+            if (engine.claimVodQueueRefusal(e)) {
+                callback.onReload(RELOAD_VOD_QUEUE_REFUSED);
+                return;
+            }
+            MediaItem currentVod = player == null ? null : player.getCurrentMediaItem();
+            if (spec != null && currentVod != null
+                    && com.github.maoyingshi.osc.tv.api.SiteApi.isPreparedTransportRefusalFor(e, currentVod.mediaId)
+                    && com.github.maoyingshi.osc.tv.api.SiteApi.claimPreparedTransportRefusal(spec.getParseResult(), e)) {
+                callback.onReload(RELOAD_PREPARED_REFUSED);
+                return;
+            }
             PlaybackErrorClassifier.Failure failure = PlaybackErrorClassifier.classify(e, getEffectivePlaybackRoute());
             PlayerEngine.ErrorAction action = engine.handleError(e);
             int statusCode = httpStatus(e);

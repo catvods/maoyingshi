@@ -207,6 +207,7 @@ import com.github.maoyingshi.osc.tv.ui.helper.TmdbSeasonResolver;
 import com.github.maoyingshi.osc.tv.history.TmdbSeasonSourceAggregator;
 import com.github.maoyingshi.osc.tv.playback.origin.OriginHistoryPlayback;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeMatcher;
+import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeManualMatch;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbMatchPolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbMatcher;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbRecommendationRows;
@@ -383,6 +384,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private final List<View> cardRowOrder = new ArrayList<>();
     private final List<View> cardRowTitleOrder = new ArrayList<>();
     private TmdbDetailModeController modeController;
+    private com.github.maoyingshi.osc.tv.ui.dialog.TmdbEpisodeMatchDialog.Session manualEpisodeSession;
     private Vod vod;
     private String sourceVodName;
     private History history;
@@ -844,6 +846,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         tmdbCredentialScope = SubscriptionTmdbCredentialStore.currentScope();
         initialTmdbItem = getIntentTmdbItem();
         vod = null;
+        if(manualEpisodeSession!=null)manualEpisodeSession.discard(); manualEpisodeSession=null;
         matchedTmdbItem = null;
         matchedTmdbDetail = null;
         // 换源/换片会在同一个 Activity 里清空身份：不跟着撤回，插件在这段空窗里点开会读到上一部剧。
@@ -998,7 +1001,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             @Override
             public void onItemLongClick(View anchor, Episode episode, int episodeNumber, TmdbEpisode tmdbEpisode) {
                 anchor.setPressed(false);
-                showTmdbEpisodeDetail(episode, episodeNumber, tmdbEpisode, binding.episodeContainer);
+                showEpisodeMatchMenu(episode, episodeNumber, tmdbEpisode, binding.episodeContainer);
             }
         });
         episodeAdapter.setNativeEnhanced(true);
@@ -5288,6 +5291,43 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         }
     }
 
+    private com.github.maoyingshi.osc.tv.bean.TmdbEpisodeMatchCache.Scope manualEpisodeScope() {
+        return new com.github.maoyingshi.osc.tv.bean.TmdbEpisodeMatchCache.Scope(VodConfig.getCid(),getKeyText(),getIdText(),
+            sourceVodName == null ? "" : sourceVodName,selectedSeasonFlagKey());
+    }
+
+    private boolean prepareManualEpisodeSession() {
+        if(matchedTmdbItem==null || !matchedTmdbItem.isTv() || selectedFlag==null
+                || selectedFlag.getEpisodes()==null || selectedFlag.getEpisodes().isEmpty() || seasonNumbers.isEmpty()) {
+            if(manualEpisodeSession!=null)manualEpisodeSession.discard(); manualEpisodeSession=null; return false;
+        }
+        var scope=manualEpisodeScope();
+        if(manualEpisodeSession==null || !manualEpisodeSession.matches(scope,selectedFlag,matchedTmdbItem)) {
+            if(manualEpisodeSession!=null)manualEpisodeSession.discard();
+            Flag flag=selectedFlag; TmdbItem media=matchedTmdbItem; int generation=loadGeneration;
+            manualEpisodeSession=new com.github.maoyingshi.osc.tv.ui.dialog.TmdbEpisodeMatchDialog.Session(this,scope,flag,media,
+                new HashMap<>(seasonEpisodeCounts),TmdbEpisodeMatcher.isVariety(matchedTmdbDetail),
+                season->{
+                    List<TmdbEpisode> cached=tmdbSeasonEpisodes.get(season);
+                    if(cached!=null && !cached.isEmpty())return List.copyOf(cached);
+                    if(!isTmdbNetworkAllowed())return List.of();
+                    return tmdbService.episodes(tmdbService.season(media,season,tmdbConfig),tmdbConfig,media.getTmdbId(),season);
+                },()->loadGeneration==generation && selectedFlag==flag && matchedTmdbItem==media,
+                ()->{clearSeasonResolutionCache(); visibleEpisodeSource=null; renderEpisodes();});
+        }
+        return true;
+    }
+
+    private void refreshManualEpisodeMatches() {
+        if(prepareManualEpisodeSession())manualEpisodeSession.refresh();
+    }
+
+    private void showEpisodeMatchMenu(Episode episode,int number,TmdbEpisode metadata,RecyclerView recycler) {
+        if(prepareManualEpisodeSession() && manualEpisodeSession.showMenu(episode,()->selectInlineEpisode(episode),
+                ()->showTmdbEpisodeDetail(episode,number,episode.getTmdbEpisode()!=null?episode.getTmdbEpisode():metadata,recycler)))return;
+        showTmdbEpisodeDetail(episode,number,metadata,recycler);
+    }
+
     /** 选集行下载按钮：仅下载开关打开且有选集时显示（排序图标左边）。 */
     private void refreshDownloadButton() {
         if (binding == null) return;
@@ -6468,6 +6508,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             for (TmdbEpisode episode : episodes) tmdbEpisodes.put(episode.getNumber(), episode);
         }
         bindTmdbEpisodes(sourceEpisodes, tmdbSeason);
+        refreshManualEpisodeMatches();
         clearSeasonResolutionCache();
         bindSeasonTmdbMedia(tmdbSeason);
         fetchSeasonIfNeeded(tmdbSeason);
@@ -6486,7 +6527,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 boolean mapped = tmdbEpisode != null && episode.getNumber() > 0 && episode.getNumber() != position.number();
                 boolean valid = mapped
                         ? TmdbEpisodeMatcher.shouldApplyMapped(episode, tmdbEpisode, position.season(), position.number())
-                        : TmdbEpisodeMatcher.shouldApply(episode, tmdbEpisode, position.number());
+                        : TmdbEpisodeMatcher.shouldApplyAutomatic(episode, tmdbEpisode, position.number());
                 if (valid && mapped) episode.setMappedTmdbEpisode(tmdbEpisode);
                 else episode.setTmdbEpisode(valid ? tmdbEpisode : null);
             }
@@ -6622,7 +6663,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (episode == null) return -1;
         int sourceSeason = explicitSourceSeasonNumber(episode);
         if (sourceSeason >= 0) return sourceSeason;
-        TmdbEpisode tmdbEpisode = episode.getTmdbEpisode();
+        TmdbEpisode tmdbEpisode = episode.getAutomaticTmdbEpisode();
         return tmdbEpisode != null && tmdbEpisode.getNumber() > 0 && tmdbEpisode.getSeasonNumber() >= 0
                 ? tmdbEpisode.getSeasonNumber()
                 : -1;
@@ -7221,6 +7262,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         int seasonNumber = detailSeasonNumber;
         int requestEpisodeNumber = detailEpisodeNumber;
         TmdbItem item = matchedTmdbItem;
+        Flag requestFlag = selectedFlag;
+        boolean requestManual = episode != null && episode.isManualTmdbEpisode();
         JsonObject baseDetail = matchedTmdbDetail;
         TmdbConfig config = tmdbConfig;
         detailTasks.submit(Task.largeExecutor(), () -> {
@@ -7235,7 +7278,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                         return;
                     }
                     binding.loading.setVisibility(View.GONE);
-                    if (!isTmdbEpisodeDetailSeasonCurrent(displaySeasonNumber)) return;
+                    if (selectedFlag != requestFlag || !isTmdbEpisodeDetailTargetCurrent(episode, boundTmdbEpisode, displaySeasonNumber, requestManual)) return;
                     // 复用 EpisodeDetailDialog，传入已拉取的 photos/guests 避免重复 API 请求
                     com.github.maoyingshi.osc.tv.ui.dialog.EpisodeDetailDialog.show(this, episode, boundTmdbEpisode, getSite(), photos, guests, dismissListener);
                 });
@@ -7247,12 +7290,26 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                         return;
                     }
                     binding.loading.setVisibility(View.GONE);
-                    if (!isTmdbEpisodeDetailSeasonCurrent(displaySeasonNumber)) return;
+                    if (selectedFlag != requestFlag || !isTmdbEpisodeDetailTargetCurrent(episode, boundTmdbEpisode, displaySeasonNumber, requestManual)) return;
                     // API 失败也保留详情弹窗，至少让用户看到源集名称，而不是把长按吞掉。
                     com.github.maoyingshi.osc.tv.ui.dialog.EpisodeDetailDialog.show(this, episode, boundTmdbEpisode, getSite(), null, null, dismissListener);
                 });
             }
         });
+    }
+
+    private boolean isTmdbEpisodeDetailTargetCurrent(Episode episode, TmdbEpisode target, int seasonNumber, boolean requestManual) {
+        if (requestManual) {
+            return isManualEpisodeDetailTargetCurrent(episode, target, seasonNumber,
+                    selectedFlag == null ? List.of() : selectedFlag.getEpisodes());
+        }
+        return isTmdbEpisodeDetailSeasonCurrent(seasonNumber);
+    }
+
+    private static boolean isManualEpisodeDetailTargetCurrent(Episode episode, TmdbEpisode target, int seasonNumber, List<Episode> episodes) {
+        return episode != null && episode.isManualTmdbEpisode() && episodes.contains(episode)
+                && episode.getTmdbEpisode() == target && target != null
+                && target.getSeasonNumber() == seasonNumber;
     }
 
     private boolean isTmdbEpisodeDetailSeasonCurrent(int seasonNumber) {
@@ -7894,6 +7951,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private String historyEpisodeTitle(Episode episode) {
+        if(episode!=null)episode=episode.playbackIdentity();
         int number = episodeNumberForHistory(episode);
         String label = number > 0 ? String.valueOf(number) : episode.getDisplayName();
         String title = tmdbEpisodeTitle(number);
@@ -7917,7 +7975,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void refreshCurrentHistoryEpisodeTitle() {
-        if (selectedEpisode == null || history == null || Setting.isIncognito()) return;
+        if (selectedEpisode == null || selectedEpisode.isManualTmdbEpisode() || history == null || Setting.isIncognito()) return;
         History saved = History.find(getHistoryKey());
         if (saved == null || !isHistoryEpisode(selectedEpisode, saved)) return;
         String title = historyEpisodeTitle(selectedEpisode);
@@ -7998,6 +8056,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private boolean setHistoryTmdbEpisodePosition(History item, Episode episode) {
         if (item == null || episode == null) return false;
+        episode=episode.playbackIdentity();
         if (episode.getTmdbEpisode() != null) return item.setTmdbEpisodePosition(episode);
         // 历史身份可使用当前 TMDB 列表映射；展示层仍保留 TmdbEpisodeMatcher 的保守绑定规则。
         EpisodePosition position = historyEpisodePosition(episode);
@@ -9923,7 +9982,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
             @Override
             public boolean onItemLongClick(MaterialButton button, Episode episode) {
-                Notify.show(inlineEpisodeTitle(episode));
+                showEpisodeMatchMenu(episode, episode.getNumber(), episode.getTmdbEpisode(), recycler);
                 return true;
             }
         });
@@ -10070,7 +10129,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             @Override
             public void onItemLongClick(View anchor, Episode episode, int episodeNumber, TmdbEpisode tmdbEpisode) {
                 anchor.setPressed(false);
-                showTmdbEpisodeDetail(episode, episodeNumber, tmdbEpisode, recycler);
+                showEpisodeMatchMenu(episode, episodeNumber, tmdbEpisode, recycler);
             }
         });
         adapter.setLight(lightTheme);
@@ -10345,6 +10404,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private String inlineEpisodeTitle(Episode episode, List<Episode> episodes) {
+        if(episode != null && episode.isManualTmdbEpisode())return EpisodeAdapter.getTitle(episode);
         EpisodePosition position = episodePosition(episode, episodes);
         String title = tmdbEpisodeTitle(position.season(), position.number());
         if (TextUtils.isEmpty(title) || !TmdbEpisodeMatcher.shouldApply(episode, position.number(), title)) return EpisodeAdapter.getTitle(episode);
@@ -11865,6 +11925,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     @Override
     protected void onResume() {
         super.onResume();
+        refreshManualEpisodeMatches();
         refreshDetailThemeIfChanged();
         // PluginEpisodeContext 是全局单槽：播放页发布后本页的快照已被覆盖，而返回本页
         // 不触发任何重新装载。不在这里认领，用户走过一次「详情页 → 播放页 → 返回详情页」，

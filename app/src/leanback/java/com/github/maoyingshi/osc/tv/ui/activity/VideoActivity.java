@@ -87,6 +87,7 @@ import com.github.maoyingshi.osc.tv.player.exo.NextEpisodePreload;
 import com.github.maoyingshi.osc.tv.playback.PlaybackEventCollector;
 import com.github.maoyingshi.osc.tv.playback.HistoryResumePayload;
 import com.github.maoyingshi.osc.tv.playback.SubtitleRestoreCoordinator;
+import com.github.maoyingshi.osc.tv.playback.vod.EpisodeNavigator;
 import com.github.maoyingshi.osc.tv.player.IntroSkipKinds;
 import com.github.maoyingshi.osc.tv.player.IntroSkipPlayback;
 import com.github.maoyingshi.osc.tv.player.PlaybackAutoContext;
@@ -5561,9 +5562,10 @@ private boolean runtimeSourceOnly;
         Flag flag = getFlag();
         List<Episode> episodes = flag.getEpisodes();
         if (episodes.isEmpty()) return new Episode();
-        int position = getSelectedEpisodePosition(episodes);
-        position = Math.max(0, Math.min(position + offset, episodes.size() - 1));
-        return episodes.get(position);
+        // 综艺/混合源按 EpisodeNavigator 的轨道走（期号/上下期/季消歧）；普通剧集
+        // 在非混合列表上退化为与原来完全相同的下标夹取；轨道到头返回当前集。
+        Episode episode = EpisodeNavigator.relative(episodes, getSelectedEpisodePosition(episodes), offset);
+        return episode == null ? new Episode() : episode;
     }
 
     private void onScale() {

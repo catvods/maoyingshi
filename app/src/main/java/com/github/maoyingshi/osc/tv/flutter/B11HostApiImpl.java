@@ -117,8 +117,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * compile for both flavors. Mobile-only classes are never referenced
  * directly: SiteDialog / HistoryDialog / LocalSourceDialog are opened
  * reflectively through a headless host fragment (B7/B9 pattern);
- * ShortDramaActivity / HkSearchActivity / ShortcutReceiver are opened
- * reflectively; HkStore.isMiniapp / titleOf and DramaSites.isDramaSite
+ * ShortDramaActivity / DiceActivity / HkSearchActivity /
+ * ShortcutReceiver are opened reflectively; HkStore.isMiniapp / titleOf and DramaSites.isDramaSite
  * are replicated below (plan §4.8招3, drift warnings inline);
  * HomeActivity / LiveActivity / HistoryActivity / KeepActivity exist in
  * BOTH flavors with identical signatures, so direct references are safe
@@ -145,6 +145,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
     private static final String DIALOG_LINK = "com.github.maoyingshi.osc.tv.ui.dialog.LinkDialog";
     private static final String FRAGMENT_FAB_HOST = "com.github.maoyingshi.osc.tv.flutter.B11FabHostFragment";
     private static final String SHORT_DRAMA_ACTIVITY_CLASS = "com.github.maoyingshi.osc.tv.ui.activity.ShortDramaActivity";
+    private static final String DICE_ACTIVITY_CLASS = "com.github.maoyingshi.osc.tv.ui.activity.DiceActivity";
     private static final String HK_SEARCH_ACTIVITY_CLASS = "com.github.maoyingshi.osc.tv.ui.hk.HkSearchActivity";
     private static final String SHORTCUT_RECEIVER_CLASS = "com.github.maoyingshi.osc.tv.receiver.ShortcutReceiver";
 
@@ -312,6 +313,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 .setSearchHint(mobileString("menu_search", R.string.danmaku_search_title))
                 .setHistoryTooltip(mobileString("app_history", R.string.setting_home_history))
                 .setMoreTooltip(mobileString("control_other", R.string.home_filter_title))
+                .setDiceEntryVisible(Setting.isDiceEntry())
                 .setTabs(tabs)
                 .setErrorToast(toast)
                 .setEmptyTitle(empty ? activity.getString(R.string.home_empty_title) : "")
@@ -992,6 +994,20 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
         // (plan §4.4); the router carries the TV fallback and the
         // start-then-finish finish rule (see docs/b8-b11-home.md V11).
         FlutterNav.openHistory(activity);
+    }
+
+    @Override
+    public void openDice() {
+        // DiceActivity is mobile-only (app/src/mobile), so it is opened
+        // reflectively like ShortDramaActivity (same "start(Activity)"
+        // signature); a direct reference would break the TV flavor
+        // build. No-op on TV (ClassNotFoundException -> printStackTrace).
+        try {
+            java.lang.Class<?> clazz = java.lang.Class.forName(DICE_ACTIVITY_CLASS);
+            clazz.getMethod("start", Activity.class).invoke(null, activity);
+        } catch (Throwable e) {
+            e.printStackTrace();
+        }
     }
 
     @Override

@@ -908,8 +908,9 @@ class _B11HomePageState extends State<B11HomePage>
   }
 
   /// Native search pill (searchBar in fragment_vod.xml, 40dp): tap to
-  /// search, long-press to search the current site, history icon opens
-  /// history, overflow opens the ⋮ menu.
+  /// search, long-press to search the current site, dice icon opens
+  /// 喜好选片 (shown only when the host snapshot says the entry is
+  /// visible), history icon opens history, overflow opens the ⋮ menu.
   Widget _buildSearchPill(B11HomeScreen screen) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -942,6 +943,11 @@ class _B11HomePageState extends State<B11HomePage>
                 ),
               ),
             ),
+            if (screen.diceEntryVisible)
+              IconButton(
+                icon: const Icon(Icons.casino_outlined, size: 20),
+                onPressed: () => _b11Api.openDice(),
+              ),
             IconButton(
               icon: const Icon(Icons.history, size: 20),
               tooltip: screen.historyTooltip,

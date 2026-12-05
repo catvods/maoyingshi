@@ -66,6 +66,11 @@ abstract class B11HostApi {
   /// HistoryActivity.
   void openHistory();
 
+  /// Dice icon tap (home search pill, left of the history icon — the
+  /// same spot as native VodFragment.searchDice in fragment_vod.xml):
+  /// open the 喜好选片 page (mobile-only DiceActivity).
+  void openDice();
+
   /// Overflow menu item tap. itemId is one of "keep", "search", "sync",
   /// "enhance" (refresh is handled in Dart by re-calling getHomeShell).
   /// keep -> B2 /keep or native KeepActivity; sync -> OneKeySyncDialog
@@ -188,6 +193,7 @@ class B11HomeScreen {
     required this.searchHint,
     required this.historyTooltip,
     required this.moreTooltip,
+    required this.diceEntryVisible,
     required this.tabs,
     required this.errorToast,
     required this.emptyTitle,
@@ -221,6 +227,13 @@ class B11HomeScreen {
 
   /// Overflow menu icon tooltip (control_other).
   String moreTooltip;
+
+  /// Dice entry button (喜好选片) in the search pill, left of the
+  /// history icon: visible when Setting.isDiceEntry() is on (key
+  /// dice_entry, default true). Host-resolved; there is no switch UI
+  /// for it in Flutter (the B4 enhance page has none), so it is
+  /// effectively always visible unless the native setting was flipped.
+  bool diceEntryVisible;
 
   /// Category tabs from Result.getTypes(), in native order. Empty when
   /// the home load produced no types (no-config / empty site).

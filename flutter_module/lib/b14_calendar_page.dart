@@ -31,10 +31,15 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     with WidgetsBindingObserver {
   final B14HostApi _b14Api = B14HostApi();
   final ScrollController _scrollController = ScrollController();
+  final TextEditingController _traktIdController = TextEditingController();
   B14CalendarScreen? _screen;
   String? _error;
   bool _loading = false;
   bool _month = false;
+  // Resolved CalendarSource name (FOLLOWING / TMDB / BANGUMI / TRAKT /
+  // ALL). Empty on first load: the host resolves the persisted choice
+  // and echoes it on the snapshot.
+  String _source = '';
   late DateTime _anchor;
   DateTime? _selected;
 
@@ -56,6 +61,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
+    _traktIdController.dispose();
     super.dispose();
   }
 
@@ -66,14 +72,17 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     if (state == AppLifecycleState.resumed) _load();
   }
 
-  Future<void> _load({bool refresh = false}) async {
+  Future<void> _load({bool refresh = false, String? source}) async {
     if (_loading) return;
+    if (source != null) _source = source;
     setState(() => _loading = true);
     try {
-      final B14CalendarScreen screen = await _b14Api.getCalendar(refresh);
+      final B14CalendarScreen screen =
+          await _b14Api.getCalendar(_source, refresh);
       if (!mounted) return;
       setState(() {
         _screen = screen;
+        if (screen.source.isNotEmpty) _source = screen.source;
         _error = null;
         _loading = false;
       });
@@ -140,6 +149,9 @@ class _B14CalendarPageState extends State<B14CalendarPage>
         _selected = _anchor;
       }
     });
+    if (_source == 'TMDB' || _source == 'TRAKT' || _source == 'ALL') {
+      _load();
+    }
   }
 
   void _selectToday() {
@@ -148,6 +160,56 @@ class _B14CalendarPageState extends State<B14CalendarPage>
       _anchor = today;
       _selected = today;
     });
+    if (_source == 'TMDB' || _source == 'TRAKT' || _source == 'ALL') {
+      _load();
+    }
+  }
+
+  /// Pill tap (native bindSourceButtons / selectCalendarSource): the
+  /// host persists the choice; TRAKT without a configured Client ID
+  /// prompts for it instead of silently loading nothing.
+  Future<void> _selectSource(String source) async {
+    await _load(refresh: true, source: source);
+    if (!mounted) return;
+    final B14CalendarScreen? screen = _screen;
+    if (source == 'TRAKT' &&
+        screen != null &&
+        !screen.traktClientIdConfigured) {
+      _promptTraktClientId();
+    }
+  }
+
+  Future<void> _promptTraktClientId() async {
+    _traktIdController.text = '';
+    final bool? save = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text(_screen?.traktClientIdTitle ?? ''),
+        content: TextField(
+          controller: _traktIdController,
+          decoration: InputDecoration(
+            hintText: _screen?.traktClientIdHint ?? '',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(_screen?.cancelLabel ?? ''),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(_screen?.okLabel ?? ''),
+          ),
+        ],
+      ),
+    );
+    if (save != true || !mounted) return;
+    try {
+      await _b14Api.setTraktClientId(_traktIdController.text.trim());
+    } catch (_) {
+      // Fire-and-forget host call; the next load shows the result.
+    }
+    _load(refresh: true);
   }
 
   void _selectDay(DateTime day) {
@@ -167,13 +229,89 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     });
   }
 
-  Future<void> _openEntry(String identityKey) async {
+  Future<void> _openEntry(B14CalendarEntry entry) async {
     try {
-      await _b14Api.openCalendarEntry(identityKey);
+      if (entry.isDiscovery) {
+        final String keyword = entry.searchKeyword.isNotEmpty
+            ? entry.searchKeyword
+            : entry.title;
+        await _b14Api.searchCalendarEntry(keyword);
+      } else {
+        await _b14Api.openCalendarEntry(entry.identityKey);
+      }
     } catch (_) {
       // Fire-and-forget host call; a channel break surfaces on the
       // next resume reload either way.
     }
+  }
+
+  /// Long-press details (native onEntryLongClick, ffd16256): original
+  /// title / year / air date / episode line / overview, then the same
+  /// action as a tap (search for discovery rows, open for local rows).
+  Future<void> _showEntryDetails(
+      BuildContext context, B14CalendarEntry entry, String? dateIso) async {
+    final B14CalendarScreen? screen = _screen;
+    if (screen == null) return;
+    String fill(String format, String value) =>
+        format.replaceFirst('%1\$s', value);
+    final List<String> lines = <String>[];
+    if (entry.originalTitle.isNotEmpty && entry.originalTitle != entry.title) {
+      lines.add(fill(screen.detailOriginalFormat, entry.originalTitle));
+    }
+    if (entry.year.isNotEmpty) {
+      lines.add(fill(screen.detailYearFormat, entry.year));
+    }
+    if (dateIso != null && dateIso.isNotEmpty) {
+      lines.add(fill(screen.detailAirDateFormat, dateIso));
+    }
+    if (entry.episodeLine.isNotEmpty) lines.add(entry.episodeLine);
+    if (lines.isNotEmpty) lines.add('');
+    lines.add(entry.overview.isNotEmpty
+        ? entry.overview
+        : screen.detailNoOverviewLabel);
+    final bool? go = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text(entry.title),
+        content: Text(lines.join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(screen.cancelLabel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(entry.isDiscovery
+                ? screen.detailSearchLabel
+                : screen.detailOpenLabel),
+          ),
+        ],
+      ),
+    );
+    if (go == true) _openEntry(entry);
+  }
+
+  /// Nearest scheduled day to the anchor (native
+  /// FollowingCalendarViewModel.nearestScheduledDay): ties go to the
+  /// later day.
+  DateTime? _nearestDay(B14CalendarScreen screen) {
+    if (screen.days.isEmpty) return null;
+    DateTime? floor;
+    DateTime? ceiling;
+    for (final B14CalendarDay day in screen.days) {
+      final DateTime date = _parseDay(day.dateIso);
+      if (date.isAtSameMomentAs(_anchor)) return date;
+      if (date.isBefore(_anchor)) {
+        if (floor == null || date.isAfter(floor)) floor = date;
+      } else {
+        if (ceiling == null || date.isBefore(ceiling)) ceiling = date;
+      }
+    }
+    if (floor == null) return ceiling;
+    if (ceiling == null) return floor;
+    final int floorDist = _anchor.difference(floor).inDays.abs();
+    final int ceilDist = ceiling.difference(_anchor).inDays.abs();
+    return ceilDist <= floorDist ? ceiling : floor;
   }
 
   @override
@@ -234,7 +372,8 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     final Map<String, B14CalendarDay> byDate = <String, B14CalendarDay>{
       for (final B14CalendarDay day in screen.days) day.dateIso: day,
     };
-    final bool hasFollowings = screen.totalSeasons > 0;
+    final bool hasFollowings =
+        screen.totalSeasons > 0 || screen.source != 'FOLLOWING';
     final List<Widget> sections = <Widget>[];
     bool hasDaySection = false;
     for (final DateTime cell in cells) {
@@ -243,19 +382,19 @@ class _B14CalendarPageState extends State<B14CalendarPage>
       hasDaySection = true;
       sections.add(_buildSectionHeader(day.header, _iso(cell)));
       for (final B14CalendarEntry entry in day.entries) {
-        sections.add(_buildEntry(context, entry));
+        sections.add(_buildEntry(context, entry, _iso(cell)));
       }
     }
     if (screen.undated.isNotEmpty) {
       sections.add(_buildSectionHeader(screen.undatedHeader, null));
       for (final B14CalendarEntry entry in screen.undated) {
-        sections.add(_buildEntry(context, entry));
+        sections.add(_buildEntry(context, entry, null));
       }
     }
     if (screen.local.isNotEmpty) {
       sections.add(_buildSectionHeader(screen.localHeader, null));
       for (final B14CalendarEntry entry in screen.local) {
-        sections.add(_buildEntry(context, entry));
+        sections.add(_buildEntry(context, entry, null));
       }
     }
     final String selectedIso =
@@ -304,6 +443,19 @@ class _B14CalendarPageState extends State<B14CalendarPage>
                 onPressed: () => setState(() => _month = true),
                 child: Text(screen.modeMonthLabel),
               ),
+            ],
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            children: [
+              _buildSourcePill('FOLLOWING', screen.sourceFollowingLabel),
+              _buildSourcePill('TMDB', screen.sourceTmdbLabel),
+              _buildSourcePill('BANGUMI', screen.sourceBangumiLabel),
+              _buildSourcePill('TRAKT', screen.sourceTraktLabel),
+              _buildSourcePill('ALL', screen.sourceAllLabel),
             ],
           ),
         ),
@@ -379,9 +531,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
         else if (sections.isEmpty)
           Expanded(
             child: Center(
-              child: Text(
-                _month ? screen.emptyMonthLabel : screen.emptyWeekLabel,
-              ),
+              child: _buildEmptyRange(screen),
             ),
           )
         else
@@ -428,9 +578,47 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     );
   }
 
-  Widget _buildEntry(BuildContext context, B14CalendarEntry entry) {
+  Widget _buildSourcePill(String source, String label) {
+    final bool selected = _source == source;
+    if (selected) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: FilledButton(
+          onPressed: _loading ? null : () => _selectSource(source),
+          child: Text(label),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: OutlinedButton(
+        onPressed: _loading ? null : () => _selectSource(source),
+        child: Text(label),
+      ),
+    );
+  }
+
+  /// Empty week/month with a scheduled day elsewhere: show the nearest
+  /// date and jump to it on tap (native empty_range_nearest).
+  Widget _buildEmptyRange(B14CalendarScreen screen) {
+    final String base =
+        _month ? screen.emptyMonthLabel : screen.emptyWeekLabel;
+    final DateTime? nearest = _nearestDay(screen);
+    if (nearest == null) return Text(base);
+    final String label = screen.emptyRangeNearestFormat
+        .replaceFirst('%1\$s', base)
+        .replaceFirst('%2\$s', '${nearest.month}/${nearest.day}');
+    return TextButton(
+      onPressed: () => _selectDay(nearest),
+      child: Text(label),
+    );
+  }
+
+  Widget _buildEntry(
+      BuildContext context, B14CalendarEntry entry, String? dateIso) {
     return InkWell(
-      onTap: () => _openEntry(entry.identityKey),
+      onTap: () => _openEntry(entry),
+      onLongPress: () => _showEntryDetails(context, entry, dateIso),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(

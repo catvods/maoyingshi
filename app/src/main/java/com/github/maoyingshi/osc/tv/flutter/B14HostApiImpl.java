@@ -378,8 +378,14 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
     }
 
     @Override
-    public void getCalendar(Boolean refresh, B14Messages.Result<B14Messages.B14CalendarScreen> result) {
+    public void getCalendar(String source, Boolean refresh, B14Messages.Result<B14Messages.B14CalendarScreen> result) {
         boolean force = refresh != null && refresh;
+        // Multi-source: empty source means "use the persisted choice".
+        String requested = source == null ? "" : source.trim();
+        FollowingCalendarPolicy.CalendarSource calendarSource = requested.isEmpty()
+                ? FollowingCalendarPolicy.CalendarSource.fromName(Setting.getCalendarSource())
+                : FollowingCalendarPolicy.CalendarSource.fromName(requested);
+        Setting.putCalendarSource(calendarSource.name());
         Completion<B14Messages.B14CalendarScreen> completion =
                 new Completion<>(result, CALENDAR_TIMEOUT_MS, calendarErrorScreen());
         Task.execute(() -> {
@@ -389,7 +395,7 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
             // a timed-out call cannot keep its two threads after Dart
             // gave up. Closing after a successful completion is a no-op.
             handler.postDelayed(repository::close, CALENDAR_TIMEOUT_MS + 1000);
-            repository.load(items, force, snapshot -> {
+            repository.load(items, calendarSource, LocalDate.now(), force, snapshot -> {
                 if (snapshot == null || snapshot.loading) return;
                 App.post(() -> {
                     if (completion.isDone()) return;
@@ -398,6 +404,24 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
                 });
             });
         });
+    }
+
+    @Override
+    public void searchCalendarEntry(String keyword) {
+        // Same chain as the native calendar's onDiscoveryEntry:
+        // aggregate search by keyword (FlutterNav.direct mirrors
+        // SearchActivity.direct on both flavors).
+        if (keyword == null || keyword.isEmpty()) return;
+        try {
+            FlutterNav.direct(activity, keyword);
+        } catch (Throwable error) {
+            Notify.show(error.getMessage());
+        }
+    }
+
+    @Override
+    public void setTraktClientId(String clientId) {
+        Setting.putTraktClientId(clientId);
     }
 
     @Override
@@ -438,6 +462,24 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
                 .setDays(new ArrayList<>())
                 .setUndated(new ArrayList<>())
                 .setLocal(new ArrayList<>())
+                .setSource(FollowingCalendarPolicy.CalendarSource.fromName(Setting.getCalendarSource()).name())
+                .setSourceFollowingLabel(activity.getString(R.string.following_calendar_provider_following))
+                .setSourceTmdbLabel(activity.getString(R.string.following_calendar_provider_tmdb))
+                .setSourceBangumiLabel(activity.getString(R.string.following_calendar_provider_bangumi))
+                .setSourceTraktLabel(activity.getString(R.string.following_calendar_provider_trakt))
+                .setSourceAllLabel(activity.getString(R.string.following_calendar_provider_all))
+                .setTraktClientIdConfigured(!Setting.getTraktClientId().isEmpty())
+                .setTraktClientIdTitle(activity.getString(R.string.following_calendar_trakt_client_id_title))
+                .setTraktClientIdHint(activity.getString(R.string.following_calendar_trakt_client_id_hint))
+                .setEmptyRangeNearestFormat(activity.getString(R.string.following_calendar_empty_range_nearest))
+                .setDetailOriginalFormat(activity.getString(R.string.following_calendar_detail_original))
+                .setDetailYearFormat(activity.getString(R.string.following_calendar_detail_year))
+                .setDetailAirDateFormat(activity.getString(R.string.following_calendar_detail_air_date))
+                .setDetailOpenLabel(activity.getString(R.string.following_calendar_detail_open))
+                .setDetailSearchLabel(activity.getString(R.string.following_calendar_detail_search))
+                .setDetailNoOverviewLabel(activity.getString(R.string.following_calendar_detail_no_overview))
+                .setCancelLabel(activity.getString(android.R.string.cancel))
+                .setOkLabel(activity.getString(android.R.string.ok))
                 .build();
     }
 
@@ -467,6 +509,18 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
         } else if (snapshot.loading) {
             status = activity.getString(R.string.following_calendar_status_loading,
                     snapshot.completedSeasons, snapshot.totalSeasons);
+        } else if (snapshot.discoveryError != null && !snapshot.discoveryError.isEmpty()) {
+            boolean tmdbMissing = snapshot.discoveryError.contains("TMDB API key not configured");
+            boolean traktMissing = snapshot.discoveryError.contains("Trakt Client ID not configured");
+            if (tmdbMissing && traktMissing) {
+                status = activity.getString(R.string.following_calendar_sources_config_required);
+            } else if (tmdbMissing) {
+                status = activity.getString(R.string.following_calendar_tmdb_config_required);
+            } else if (traktMissing) {
+                status = activity.getString(R.string.following_calendar_trakt_client_id_required);
+            } else {
+                status = snapshot.discoveryError;
+            }
         } else if (snapshot.failedSeasons > 0) {
             int loaded = Math.max(0, snapshot.completedSeasons - snapshot.failedSeasons);
             status = activity.getString(R.string.following_calendar_status_idle,
@@ -501,17 +555,49 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
                 .setDays(days)
                 .setUndated(undated)
                 .setLocal(local)
+                .setSource(snapshot.calendarSource.name())
+                .setSourceFollowingLabel(activity.getString(R.string.following_calendar_provider_following))
+                .setSourceTmdbLabel(activity.getString(R.string.following_calendar_provider_tmdb))
+                .setSourceBangumiLabel(activity.getString(R.string.following_calendar_provider_bangumi))
+                .setSourceTraktLabel(activity.getString(R.string.following_calendar_provider_trakt))
+                .setSourceAllLabel(activity.getString(R.string.following_calendar_provider_all))
+                .setTraktClientIdConfigured(!Setting.getTraktClientId().isEmpty())
+                .setTraktClientIdTitle(activity.getString(R.string.following_calendar_trakt_client_id_title))
+                .setTraktClientIdHint(activity.getString(R.string.following_calendar_trakt_client_id_hint))
+                .setEmptyRangeNearestFormat(activity.getString(R.string.following_calendar_empty_range_nearest))
+                .setDetailOriginalFormat(activity.getString(R.string.following_calendar_detail_original))
+                .setDetailYearFormat(activity.getString(R.string.following_calendar_detail_year))
+                .setDetailAirDateFormat(activity.getString(R.string.following_calendar_detail_air_date))
+                .setDetailOpenLabel(activity.getString(R.string.following_calendar_detail_open))
+                .setDetailSearchLabel(activity.getString(R.string.following_calendar_detail_search))
+                .setDetailNoOverviewLabel(activity.getString(R.string.following_calendar_detail_no_overview))
+                .setCancelLabel(activity.getString(android.R.string.cancel))
+                .setOkLabel(activity.getString(android.R.string.ok))
                 .build();
     }
 
     /** One episode row, mirroring FollowingCalendarEntryAdapter.entryRow. */
     private B14Messages.B14CalendarEntry toCalendarEntry(Entry entry) {
         PicParts pic = resolvePic(entry.title, entry.poster);
+        if (entry.discovery) {
+            StringBuilder episode = new StringBuilder();
+            if (entry.weekly) {
+                episode.append(activity.getString(R.string.following_calendar_provider_weekly));
+            } else if (entry.episodeNumber > 0) {
+                episode.append(activity.getString(R.string.following_calendar_episode, entry.seasonNumber, entry.episodeNumber));
+            }
+            if (!TextUtils.isEmpty(entry.name)) {
+                if (episode.length() > 0) episode.append(" · ");
+                episode.append(entry.name);
+            }
+            return calendarEntry(entry.identityKey, entry.title, episode.toString(),
+                    calendarDiscoveryStatus(entry), pic, false, entry);
+        }
         StringBuilder episode = new StringBuilder(activity.getString(
                 R.string.following_calendar_episode, entry.seasonNumber, entry.episodeNumber));
         if (!TextUtils.isEmpty(entry.name)) episode.append(" · ").append(entry.name);
         return calendarEntry(entry.identityKey, entry.title, episode.toString(),
-                calendarEntryStatus(entry), pic, false);
+                calendarEntryStatus(entry), pic, false, entry);
     }
 
     /** One local-record row, mirroring FollowingCalendarEntryAdapter.recordRow. */
@@ -526,6 +612,11 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
 
     private B14Messages.B14CalendarEntry calendarEntry(String identityKey, String title,
             String episodeLine, String statusLine, PicParts pic, boolean isLocal) {
+        return calendarEntry(identityKey, title, episodeLine, statusLine, pic, isLocal, null);
+    }
+
+    private B14Messages.B14CalendarEntry calendarEntry(String identityKey, String title,
+            String episodeLine, String statusLine, PicParts pic, boolean isLocal, Entry entry) {
         return new B14Messages.B14CalendarEntry.Builder()
                 .setIdentityKey(text(identityKey))
                 .setTitle(text(title))
@@ -540,7 +631,34 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
                 .setPlaceholderText(pic.placeholderText)
                 .setPlaceholderColor((long) pic.placeholderColor)
                 .setIsLocal(isLocal)
+                .setIsDiscovery(entry != null && entry.discovery)
+                .setOriginalTitle(entry == null ? "" : text(entry.originalTitle))
+                .setOverview(entry == null ? "" : text(entry.overview))
+                .setYear(entry == null ? "" : text(entry.year))
+                .setSearchKeyword(entry == null ? "" : text(entry.searchKeyword))
                 .build();
+    }
+
+    /** Mirrors FollowingCalendarEntryAdapter.entryRow's discovery branch. */
+    private String calendarDiscoveryStatus(Entry entry) {
+        StringBuilder status = new StringBuilder();
+        if (entry.temporalState != FollowingCalendarPolicy.TemporalState.PAST) {
+            status.append(activity.getString(
+                    FollowingCalendarEntryAdapter.temporalLabelResource(entry.temporalState)));
+        }
+        String providerName;
+        if (entry.provider == FollowingCalendarPolicy.Provider.BANGUMI) {
+            providerName = activity.getString(R.string.following_calendar_provider_bangumi);
+        } else if (entry.provider == FollowingCalendarPolicy.Provider.TRAKT) {
+            providerName = activity.getString(R.string.following_calendar_provider_trakt);
+        } else {
+            providerName = activity.getString(R.string.following_calendar_source_network);
+        }
+        if (!providerName.isEmpty()) {
+            if (status.length() > 0) status.append(" · ");
+            status.append(providerName);
+        }
+        return status.toString();
     }
 
     /** Mirrors FollowingCalendarEntryAdapter.entryRow's status composition. */

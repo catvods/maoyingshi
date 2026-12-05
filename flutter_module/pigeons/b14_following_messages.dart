@@ -129,8 +129,27 @@ abstract class B14HostApi {
   /// (two season fetches in parallel, no native timeout); the host
   /// closes the repository on the watchdog so no threads leak.
   /// Completes exactly once.
+  ///
+  /// Multi-source (2a8226ac / 168c490a / ffd16256): `source` is a
+  /// FollowingCalendarPolicy.CalendarSource name (FOLLOWING / TMDB /
+  /// BANGUMI / TRAKT / ALL); empty means "use the persisted
+  /// Setting.following_calendar_source". The snapshot echoes the
+  /// resolved source plus the five pill labels, so Dart never
+  /// hard-codes a source name or a locale string. Discovery rows
+  /// (Bangumi / Trakt / TMDB public) are read-only overlays on the
+  /// same projection: they never touch local following data.
   @async
-  B14CalendarScreen getCalendar(bool refresh);
+  B14CalendarScreen getCalendar(String source, bool refresh);
+
+  /// Search one discovery (Bangumi / Trakt / TMDB public) calendar
+  /// entry by keyword: the native aggregate search (the same chain as
+  /// the native calendar's onDiscoveryEntry). Fire-and-forget; Dart
+  /// refetches on resumed when the search returns.
+  void searchCalendarEntry(String keyword);
+
+  /// Persist the user-pasted Trakt API Client ID (Setting
+  /// trakt_client_id). Fire-and-forget; Dart refetches after.
+  void setTraktClientId(String clientId);
 
   /// Open one calendar entry: the same chain as continuePlay
   /// (reconcile + history -> VideoActivity.startFromFollowingHistory,
@@ -290,6 +309,24 @@ class B14CalendarScreen {
     required this.days,
     required this.undated,
     required this.local,
+    required this.source,
+    required this.sourceFollowingLabel,
+    required this.sourceTmdbLabel,
+    required this.sourceBangumiLabel,
+    required this.sourceTraktLabel,
+    required this.sourceAllLabel,
+    required this.traktClientIdConfigured,
+    required this.traktClientIdTitle,
+    required this.traktClientIdHint,
+    required this.emptyRangeNearestFormat,
+    required this.detailOriginalFormat,
+    required this.detailYearFormat,
+    required this.detailAirDateFormat,
+    required this.detailOpenLabel,
+    required this.detailSearchLabel,
+    required this.detailNoOverviewLabel,
+    required this.cancelLabel,
+    required this.okLabel,
   });
 
   /// Page title (following_calendar_entry, same label as the
@@ -349,6 +386,45 @@ class B14CalendarScreen {
 
   /// Local records (projection.localRecords) as rows, in native order.
   List<B14CalendarEntry> local;
+
+  /// Resolved CalendarSource name for this snapshot (FOLLOWING / TMDB /
+  /// BANGUMI / TRAKT / ALL).
+  String source;
+
+  /// Pill labels (following_calendar_provider_*), host strings.
+  String sourceFollowingLabel;
+  String sourceTmdbLabel;
+  String sourceBangumiLabel;
+  String sourceTraktLabel;
+  String sourceAllLabel;
+
+  /// True when Setting trakt_client_id is non-empty.
+  bool traktClientIdConfigured;
+
+  /// following_calendar_trakt_client_id_title / _hint, for the
+  /// Trakt Client ID prompt shown when TRAKT is picked unconfigured.
+  String traktClientIdTitle;
+  String traktClientIdHint;
+
+  /// following_calendar_empty_range_nearest ("%1$s · 最近排期：%2$s…").
+  /// Dart fills it with the empty-week/month label and the nearest
+  /// day's "M/d" label.
+  String emptyRangeNearestFormat;
+
+  /// following_calendar_detail_original / _year / _air_date formats
+  /// ("%1$s") and the long-press dialog action labels
+  /// (following_calendar_detail_open / _search /
+  /// _detail_no_overview).
+  String detailOriginalFormat;
+  String detailYearFormat;
+  String detailAirDateFormat;
+  String detailOpenLabel;
+  String detailSearchLabel;
+  String detailNoOverviewLabel;
+
+  /// android.R.string.cancel / android.R.string.ok, for dialogs.
+  String cancelLabel;
+  String okLabel;
 }
 
 /// One dated calendar day: the host-formatted section header plus
@@ -387,6 +463,11 @@ class B14CalendarEntry {
     required this.placeholderText,
     required this.placeholderColor,
     required this.isLocal,
+    required this.isDiscovery,
+    required this.originalTitle,
+    required this.overview,
+    required this.year,
+    required this.searchKeyword,
   });
 
   String identityKey;
@@ -413,6 +494,21 @@ class B14CalendarEntry {
   /// opens the entry via openCalendarEntry (same as native: the
   /// adapter hands the identity back and the host resolves it).
   bool isLocal;
+
+  /// True for a public-discovery row (Bangumi / Trakt / TMDB public).
+  /// Tapping it searches by searchKeyword instead of openCalendarEntry;
+  /// long-press shows the details dialog.
+  bool isDiscovery;
+
+  /// Long-press details (following_calendar_detail_*): original title,
+  /// synopsis, year. Empty when the source did not return them.
+  String originalTitle;
+  String overview;
+  String year;
+
+  /// Keyword for searchCalendarEntry (discovery rows). For local rows
+  /// it is the title.
+  String searchKeyword;
 }
 
 /// One following row. Every line is host-computed with the native

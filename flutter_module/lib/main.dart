@@ -20,6 +20,7 @@ import 'b19_plugin_page.dart';
 import 'b20_hk_page.dart';
 import 'b21_lab_page.dart';
 import 'b22_drama_page.dart';
+import 'b23_profile_page.dart';
 import 'b2_keep_page.dart';
 import 'b3_settings_a_page.dart';
 import 'b8_category_page.dart';
@@ -213,6 +214,11 @@ final Map<String, WidgetBuilder> _c0Routes = {
   // native FollowingCalendarActivity); only this literal route is
   // added, the entries above are untouched.
   '/following/calendar': (context) => const B14CalendarPage(),
+  // B8 B23: the mobile "我的" page (upstream ProfileActivity +
+  // ProfileFragment); the profile cards moved here out of B5
+  // (b5_personal_page.dart). Only this literal route is added, the
+  // entries above are untouched.
+  '/profile': (context) => const B23ProfilePage(),
   // B8 B15: the app-branding page; only this literal route is
   // added, the entries above are untouched.
   '/branding': (context) => const B15BrandingPage(),

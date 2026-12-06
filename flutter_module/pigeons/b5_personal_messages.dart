@@ -169,12 +169,22 @@ abstract class B5HostApi {
   /// count are NOT here either — Dart reads them from the existing
   /// C2HistoryScreen (getHistory, filtered to in-progress, max 4) and
   /// B2KeepScreen (getKeep, items.length). One host pass over
-  /// History.getForDisplay() + FollowingStore + KeepDao, synchronous
-  /// like getProfileHistoryStats; Dart only lays the numbers out.
+  /// History.getForDisplay() + FollowingStore + KeepDao; Dart only
+  /// lays the numbers out. Async, not sync like
+  /// getProfileHistoryStats: the pass reads FollowingStore (Room
+  /// FollowingDatabase, built WITHOUT allowMainThreadQueries), so
+  /// running it on the platform thread throws
+  /// IllegalStateException ("Cannot access database on the main
+  /// thread") — that is what blanked B23 with "加载失败" in run 91,
+  /// while the sync history-stats call stays fine because AppDatabase
+  /// is built WITH allowMainThreadQueries. The host runs the pass on
+  /// Task.execute (B14 getFollowing precedent) and completes on the
+  /// main thread; Dart awaits it exactly like a sync call.
   /// All labels are resolved by the host; Dart never hard-codes locale
   /// strings. The three *Format fields are host-resolved templates
   /// with upstream's %1$d / %2$s slots; Dart substitutes them in
   /// order (see b5_profile_cards.dart formatProfile).
+  @async
   B5ProfileStats getProfileStats();
 
   /// Card layout: saved order + hidden set + watching tile mode

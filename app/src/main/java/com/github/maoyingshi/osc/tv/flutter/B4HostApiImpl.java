@@ -32,6 +32,7 @@ import com.github.maoyingshi.osc.tv.ui.dialog.LoginStateLearnDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.ManagePageDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.NovelSourceDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.OneKeySyncDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.RemotePlayerPanel;
 import com.github.maoyingshi.osc.tv.ui.dialog.RemoteTrustDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.ShellProxyDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.ShortDramaSourceDialog;
@@ -510,6 +511,14 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
                 result.error(e);
             }
         }
+    }
+
+    @Override
+    public void openRemotePlayerPanel() {
+        // 长按“远程托管”行：打开手机遥控面板（上游 3849cadd 把同一入口挂在
+        // 原生 SettingEnhanceFragment 的 remoteTrust 长按上；fork 手机设置页
+        // 是 Flutter B4，故经 Pigeon 接入，面板走 FragmentActivity 重载）。
+        RemotePlayerPanel.show(activity);
     }
 
     @Override

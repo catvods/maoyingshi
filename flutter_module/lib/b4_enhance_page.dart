@@ -132,6 +132,8 @@ class _EnhanceSettingsViewState extends State<EnhanceSettingsView>
         act(() => api.clearWebHomeExtension());
       case 'smbBrowser':
         act(() => api.toggleSmbBrowser());
+      case 'remoteTrust':
+        api.openRemotePlayerPanel();
     }
   }
 
@@ -307,7 +309,8 @@ bool _chevronFor(String key) {
 bool _hasLongPress(String key) {
   return key == 'siteHealthSort' ||
       key == 'webHomeExtension' ||
-      key == 'smbBrowser';
+      key == 'smbBrowser' ||
+      key == 'remoteTrust';
 }
 
 /// Member-view helpers, copied from the B3 family shell's

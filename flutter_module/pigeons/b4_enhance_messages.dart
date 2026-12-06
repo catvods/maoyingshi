@@ -123,6 +123,13 @@ abstract class B4HostApi {
   @async
   void openRemoteTrust();
 
+  /// Opens the native remote-player panel (long-press the remote-trust
+  /// row, mirroring upstream 3849cadd's SettingEnhanceFragment wiring;
+  /// fork's mobile settings page is Flutter B4, so this goes through
+  /// Pigeon instead). Fire-and-forget: it opens a chooser / action
+  /// dialog and reports nothing back.
+  void openRemotePlayerPanel();
+
   /// Opens the native Git cloud dialog. Async: completes when the dialog
   /// reports; Dart does not await.
   @async

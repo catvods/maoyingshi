@@ -17,7 +17,7 @@
 - 工具栏（`menu_lab`）：帮助（about 对话框）、`+`（按当前分组：本地源分组开本地源弹窗、海阔分组开小程序管理页、其余开导入包对话框）、设置（配置源对话框）、扫描目录（仅本地源分组可见）。
 - 导入包：粘贴对话框（`VodPlusLabConfig://` 前缀 base64 解码，否则原文；无效 toast“无效的导入数据”并不关框）+ 文件选择（`PermissionUtil.requestFile` + `ACTION_OPEN_DOCUMENT` → 拷到 cache + `LabEnv.importPackage` 后台线程）。
 - 配置源对话框：本地/URL 下拉 + URL 或本地路径（只读，文件夹按钮 `ACTION_OPEN_DOCUMENT`，`REQUEST_LOCAL_CONFIG`，`takePersistableUriPermission` 失败则拷到 `lab_local_config.json`，随后 `setSource(SOURCE_LOCAL)`、关框、reload）+ 根目录覆盖 + 前台/电池/全局代理开关（代理端口默认 7890）+ 保存后 `LabProcManager.updateService()` + reload。前台开时要通知权限，电池开时跳系统电池优化设置。
-- 本地源分组：`LocalSource.getSites()` 去掉小程序；点一条设为 home 站源 + `finish()`；行末删除只删一条 + `reloadLocalConfig()`（`VodConfig.load` + `ConfigEvent.vod()`）；扫描目录用 `FileChooser` 目录选择器 + 后台 `LocalSource.scan`（跳过大文件夹只提示一句，pruned 数第二句提示）。
+- 本地源分组：`LocalSource.getSites()` 去掉小程序；顶部“本地源弹窗”开关行（拨 `local_source_dialog`，默认开；开 = 只留一行入口点行开弹窗，关 = 页内列表）；点一条设为 home 站源 + `finish()`；行末删除只删一条 + `reloadLocalConfig()`（`VodConfig.load` + `ConfigEvent.vod()`）；扫描目录用 `FileChooser` 目录选择器 + 后台 `LocalSource.scan`（跳过大文件夹只提示一句，pruned 数第二句提示）。
 - 小程序分组：`LocalSource.getSites()` 过滤 `LocalSource.isMiniapp`；点一条开 `.hk_list` 隐式 intent（带 `LocalSource.miniappTitle`）；删除同本地源。
 - 手机独占手势：内容区左右滑动切分组（fling 优先，位移阈值 120dp 与 1/4 屏宽取大者）、悬浮 tune 按钮开分组面板；TV 上不挂手势、不显示按钮。
 - `onResume`：Hk 开关变了重渲染；小程序分组时刷新内嵌列表。
@@ -100,7 +100,7 @@
 
 ### 2.4 Pigeon 合约（`flutter_module/pigeons/b21_lab_messages.dart`）
 
-- `B21HostApi` 34 个方法 + 16 个扁平数据类（`B21LabShell` / `B21LabGroup` / `B21LabPackage` / `B21LabSite` / `B21LabList` / `B21LabDetail` / `B21LabCommand` / `B21LabDetailState` / `B21LabCommandState` / `B21LabSettings` / `B21LabSettingsInput` / `B21LabSettingsForm` / `B21LabSettingRow` / `B21LabSettingOption` / `B21LabSettingValue` / `B21LabImportDecode`）。
+- `B21HostApi` 33 个方法 + 16 个扁平数据类（`B21LabShell` / `B21LabGroup` / `B21LabPackage` / `B21LabSite` / `B21LabList` / `B21LabDetail` / `B21LabCommand` / `B21LabDetailState` / `B21LabCommandState` / `B21LabSettings` / `B21LabSettingsInput` / `B21LabSettingsForm` / `B21LabSettingRow` / `B21LabSettingOption` / `B21LabSettingValue` / `B21LabImportDecode`）。
 - `@async` 一次性快照，回调每条路径恰好完成一次：加载配置的三类调用（`getLabList` / `reloadLabList` / `getLabDetail`，以及同样触发 reload 的 `saveLabSettings` / `importLabPackage` / `refreshLabCommands`）用 **60s watchdog**（源可能是网络 URL）；只读缓存快照（`deleteLabLocalSource` / `deleteLabMiniapp` / `saveLabSettingsForm`）用 **35s watchdog**（规划 §4.6 约定）。
 - 文件/目录选择不进 watchdog：`requestLabImportFile` / `requestLabLocalConfigFile` / `pickLabLocalSourceDir` / `requestLabSettingDirectory` 皆 fire-and-forget，Dart 按 B19 同款 500ms 轮询 `pickState` / `pickEpoch`（10 分钟上限）；取消时 host 仍 bump epoch、消息留空（原生同样静默，轮询能及时停表，见 §5 V7）。
 - 列表页与详情页 mounted 期间都 2 秒轮询（原生详情页 `updateButtons` 的节奏；列表页多这一轮是因为 host 无 EventChannel，自动安装对话框与后台安装会让“未安装”行过期，见 §5 V1）。
@@ -108,7 +108,7 @@
 ### 2.5 Dart 页（`flutter_module/lib/b21_lab_page.dart`）
 
 - `B21LabPage`：family 壳（`PopScope canPop:false` + 内 `Navigator`，B3 同款）；返回先弹内页，再 `closeScreen()`。
-- 列表页：shell 加载 → `getLabList` + 2 秒轮询 + resumed 重取 + 下拉刷新（`reloadLabList`）；分组 chips + 滑动切分组（速度 ±500 px/s 近似，原生 fling/位移阈值的简化）+ FAB 分组面板；工具栏按分组走（帮助 → 关于对话框、+ → 导入/本地源弹窗/小程序管理、扫描图标仅本地源分组、齿轮 → 配置源对话框）；导入对话框（粘贴 + 解码 + 选文件链接）；配置源对话框（源下拉、URL/本地路径字段 + 文件夹按钮 + 500ms 轮询、根目录、3 个开关、代理开时端口与 no-proxy 字段）；包卡片（`Image.network` + 占位、标题/信息/版本/大小/状态 chip + 更新角标，点/长按 → 详情）；本地源行（点 → 设 home，删除按钮）；小程序行（点 → 原生列表，删除按钮）；错误态重试；忙时线性进度。
+- 列表页：shell 加载 → `getLabList` + 2 秒轮询 + resumed 重取 + 下拉刷新（`reloadLabList`）；分组 chips + 滑动切分组（速度 ±500 px/s 近似，原生 fling/位移阈值的简化）+ FAB 分组面板；工具栏按分组走（帮助 → 关于对话框、+ → 导入/本地源弹窗/小程序管理、扫描图标仅本地源分组、齿轮 → 配置源对话框）；导入对话框（粘贴 + 解码 + 选文件链接）；配置源对话框（源下拉、URL/本地路径字段 + 文件夹按钮 + 500ms 轮询、根目录、3 个开关、代理开时端口与 no-proxy 字段）；包卡片（`Image.network` + 占位、标题/信息/版本/大小/状态 chip + 更新角标，点/长按 → 详情）；本地源分组顶部“本地源弹窗”开关行（`toggleLocalSourceDialog()`，拨 `local_source_dialog`，默认开；此前 `putLocalSourceDialog` 除定义外无调用方，开关只能读不能拨）；本地源行（点 → 设 home，删除按钮）；小程序行（点 → 原生列表，删除按钮）；错误态重试；忙时线性进度。
 - 详情页：头（图标/版本/信息/状态 chip）、下载/卸载按钮、命令区（终端/添加/刷新图标按钮，命令行运行圆点 + 运行/停止按钮，点 → sheet，长按 → 编辑）、无命令文案；包设置表单对话框（text / number / select / switch / directory 五种行，目录行文件夹按钮 + 500ms 轮询）；2 秒 `pollLabDetail` 按 id 合并；`found=false` → 弹回列表。
 
 ### 2.6 Host 实现（`B21HostApiImpl.java`，main 源集）
@@ -167,7 +167,7 @@
 - [ ] 分组：全部 / 本地源 / 海阔小程序（Hk 开关开时才有）/ lab.json 分组顺序与原生一致；各分组包数一致。
 - [ ] 包卡片：标题、版本、大小、状态文案、更新角标与原生一致；点/长按进详情。
 - [ ] 下拉刷新重载；切分组、滑动切分组、FAB 面板切分组与原生一致。
-- [ ] 本地源分组：列表、点行设 home（回首页）、删除、扫描目录（选目录后扫出新源并提示条数）。
+- [ ] 本地源分组：顶部“本地源弹窗”开关行（拨后入口行/页内列表立即切换，工具栏 `+` 不受影响）、列表、点行设 home（回首页）、删除、扫描目录（选目录后扫出新源并提示条数）。
 - [ ] 小程序分组：列表、点行进原生小程序列表页、删除。
 - [ ] 工具栏：帮助对话框、`+`（各分组行为）、设置对话框、扫描图标只在本地源分组出现。
 - [ ] 配置源对话框：本地/URL 切换、选本地文件后路径填入并切到本地、保存后生效（前台/电池/代理开关同原生）。

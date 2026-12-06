@@ -8187,7 +8187,8 @@ public void resetTrack(int type) {
     private boolean allowsMpvVideoRecovery(MpvPlayerEngine mpv) {
         return mpv.isHard() && PlaybackPerformanceSetting.isDecoderFallbackEnabled()
                 && !isDv7NativeAttemptRequested() && !mpv.isDv7P81Active() && !mpv.isDv7FelOutputEnabled()
-                && !mpvHlsManagedReload;
+                && !mpvHlsManagedReload && player instanceof MpvPlayer mpvPlayer
+                && mpvPlayer.canRecoverVideoDecode();
     }
 
     private boolean recoverMpvDecoderInitialization(PlaybackException error) {
@@ -8196,18 +8197,19 @@ public void resetTrack(int type) {
                 || error.getMessage() == null || !error.getMessage().startsWith(MpvPlayer.ERROR_VIDEO_DECODE_RECOVERY)) return false;
         boolean eligible = allowsMpvVideoRecovery(mpv) && player.getPlayWhenReady();
         if (!mpvVideoOutputRecovery.claimDecoderFailure(spec, eligible, mpv.hasSubmittedVideoFrame())) return false;
-        recoverMpvSoftwareOutput(mpv, "terminal-video-decoder-init");
-        return true;
+        return recoverMpvSoftwareOutput(mpv, "terminal-video-decoder-init");
     }
 
-    private void recoverMpvSoftwareOutput(MpvPlayerEngine mpv, String reason) {
+    private boolean recoverMpvSoftwareOutput(MpvPlayerEngine mpv, String reason) {
+        if (!mpvSoftwareFallback.claim()) return false;
         App.removeCallbacks(mpvVideoOutputRunnable);
         hardDecodeSwitchRetryArmed = false;
         softDecodeFallbackAttempted = true;
         PlaybackTrace.log("switch-decode", playbackTrace.current(),
                 "auto software mode: reason=%s preserve media position=%d", reason, getPosition());
-        mpv.setDecode(PlayerEngine.SOFT);
+        mpv.beginAutomaticSoftwareRecovery();
         rebuildAndRestartMpv(false, reason);
+        return true;
     }
 
     private void scheduleMpvVideoOutputCheck() {

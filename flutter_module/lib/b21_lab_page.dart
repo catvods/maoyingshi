@@ -148,8 +148,17 @@ class _B21LabListViewState extends State<_B21LabListView>
   /// true), from the latest list snapshot. Defaults to true so the
   /// first paint before the first snapshot matches the Setting
   /// default; _applyList() refreshes it on every snapshot (the 2s
-  /// poll included).
+  /// poll included). The switch row at the top of the local-source
+  /// group flips it through toggleLocalSourceDialog(): before that
+  /// row existed, Setting.putLocalSourceDialog had no caller at all
+  /// and the switch was read-only (stuck at the default on).
   bool _isLocalSourceDialog = true;
+
+  /// Host-resolved title / on-off text of the switch row
+  /// (R.string.setting_local_source_dialog, R.string.setting_on /
+  /// R.string.setting_off), from the latest list snapshot.
+  String _localSourceDialogTitle = '';
+  String _localSourceDialogText = '';
   String _currentGroup = 'all';
   bool _loading = true;
   bool _busy = false;
@@ -298,6 +307,8 @@ class _B21LabListViewState extends State<_B21LabListView>
       _localSources = list.localSources;
       _miniappSites = list.miniappSites;
       _isLocalSourceDialog = list.isLocalSourceDialog;
+      _localSourceDialogTitle = list.localSourceDialogTitle;
+      _localSourceDialogText = list.localSourceDialogText;
       _errorText = list.loadErrorText.isEmpty ? null : list.loadErrorText;
       if (list.groups.isNotEmpty &&
           !list.groups.any((B21LabGroup g) => g.id == _currentGroup)) {
@@ -890,6 +901,21 @@ class _B21LabListViewState extends State<_B21LabListView>
     );
   }
 
+  Future<void> _toggleLocalSourceDialog() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _api.toggleLocalSourceDialog();
+      if (!mounted) return;
+      await _reload();
+    } catch (_) {
+      // Toggle failure leaves the switch as the last snapshot
+      // reported it; a _reload failure surfaces via _errorText.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _deleteLocalSource(B21LabSite site) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -1006,7 +1032,9 @@ class _B21LabListViewState extends State<_B21LabListView>
       // 入口行照样显示（原生亦然，空态文案不出现）。开关关则沿用
       // 下面的页内列表不变。工具栏 "+" 不走这里（_onAddPressed
       // 恒定开弹窗，不受开关门控，与原生一致），不要动它。
-      body = _isLocalSourceDialog
+      // 顶部的开关行就是这个开关的写入口：此前
+      // Setting.putLocalSourceDialog 除定义外没有任何调用方。
+      final Widget sourceBody = _isLocalSourceDialog
           ? ListView(
               children: <Widget>[
                 ListTile(
@@ -1042,6 +1070,17 @@ class _B21LabListViewState extends State<_B21LabListView>
                     );
                   },
                 );
+      body = Column(
+        children: <Widget>[
+          SwitchListTile(
+            title: Text(_localSourceDialogTitle),
+            subtitle: Text(_localSourceDialogText),
+            value: _isLocalSourceDialog,
+            onChanged: _busy ? null : (_) => _toggleLocalSourceDialog(),
+          ),
+          Expanded(child: sourceBody),
+        ],
+      );
     } else if (_isMiniappGroup) {
       body = _miniappSites.isEmpty
           ? Center(child: Text(shell?.miniappEmptyText ?? ''))

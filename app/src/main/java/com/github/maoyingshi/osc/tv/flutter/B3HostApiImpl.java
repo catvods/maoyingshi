@@ -482,6 +482,7 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
     public B3Messages.B3AdSettings getAdSettings() {
         String[] introSkipModes = ResUtil.getStringArray(R.array.select_auto_skip_intro_outro);
         RowText adblock = safeRow(() -> getSwitch(Setting.isAdblock()));
+        RowText adBlockNotice = safeRow(() -> getSwitch(Setting.isAdBlockNotice()));
         RowText aiAdDetection = safeRow(() -> getSwitch(Setting.isAiAdDetection()));
         RowText ruleManage = safeRow(() -> activity.getString(R.string.ad_rule_count_with_pending,
                 UserAdRuleStore.load().size() + RuleConfig.get().getDefaultRules().size(),
@@ -494,6 +495,9 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
                 .setAdblockTitle(activity.getString(R.string.setting_ad_master))
                 .setAdblockText(adblock.text)
                 .setAdblockError(adblock.error)
+                .setAdBlockNoticeTitle(activity.getString(R.string.setting_ad_notice))
+                .setAdBlockNoticeText(adBlockNotice.text)
+                .setAdBlockNoticeError(adBlockNotice.error)
                 .setAiAdDetectionTitle(activity.getString(R.string.setting_ai_ad_detection))
                 .setAiAdDetectionText(aiAdDetection.text)
                 .setAiAdDetectionVisible(Setting.isAiConfigReady())
@@ -516,6 +520,11 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
     @Override
     public void toggleAdblock() {
         Setting.putAdblock(!Setting.isAdblock());
+    }
+
+    @Override
+    public void toggleAdBlockNotice() {
+        Setting.putAdBlockNotice(!Setting.isAdBlockNotice());
     }
 
     @Override

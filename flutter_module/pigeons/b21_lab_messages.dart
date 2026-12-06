@@ -156,6 +156,13 @@ abstract class B21HostApi {
   /// on top of the Flutter lab page.
   void openLabLocalSourceDialog();
 
+  /// Flips the "本地源弹窗" switch (Setting key
+  /// `local_source_dialog`, default on; same key the native
+  /// LabActivity row and this page's entry-row/list branch read).
+  /// Dart re-fetches the list afterwards: the 2s poll would pick
+  /// it up anyway, but the toggle must reflect immediately.
+  void toggleLocalSourceDialog();
+
   /// One-shot snapshot of one lab package's detail page (native
   /// LabDetailActivity.reload: LabConfig.reload + findItem by name
   /// + applyCommandOverrides + bind). Runs on the host's single lab
@@ -509,6 +516,8 @@ class B21LabList {
     required this.pickMessage,
     required this.isHkMiniapp,
     required this.isLocalSourceDialog,
+    required this.localSourceDialogTitle,
+    required this.localSourceDialogText,
   });
 
   /// Groups in native render() order: all, local source (mobile
@@ -562,6 +571,14 @@ class B21LabList {
   /// local-source dialog; false shows the in-page file list,
   /// exactly like native LabActivity.render() / refreshLocalSourceGroup().
   bool isLocalSourceDialog;
+
+  /// Title of the "本地源弹窗" switch row (R.string
+  /// .setting_local_source_dialog), resolved by the host.
+  String localSourceDialogTitle;
+
+  /// On/off value text of the switch row (R.string.setting_on /
+  /// R.string.setting_off), resolved by the host.
+  String localSourceDialogText;
 }
 
 /// One lab package detail snapshot (native LabDetailActivity.bind +

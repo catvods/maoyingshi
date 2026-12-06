@@ -454,6 +454,8 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
                 .setPickMessage(listPickMessage)
                 .setIsHkMiniapp(false)
                 .setIsLocalSourceDialog(Setting.isLocalSourceDialog())
+                .setLocalSourceDialogTitle(localSourceDialogTitle())
+                .setLocalSourceDialogText(localSourceDialogText())
                 .build();
     }
 
@@ -470,7 +472,21 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
                 .setPickMessage(listPickMessage)
                 .setIsHkMiniapp(false)
                 .setIsLocalSourceDialog(Setting.isLocalSourceDialog())
+                .setLocalSourceDialogTitle(localSourceDialogTitle())
+                .setLocalSourceDialogText(localSourceDialogText())
                 .build();
+    }
+
+    /** Null-safe host strings for the "本地源弹窗" switch row: the list builders also run on timeout / no-activity paths. */
+    private String localSourceDialogTitle() {
+        AppCompatActivity act = activity;
+        return act == null ? "" : act.getString(R.string.setting_local_source_dialog);
+    }
+
+    private String localSourceDialogText() {
+        AppCompatActivity act = activity;
+        if (act == null) return "";
+        return act.getString(Setting.isLocalSourceDialog() ? R.string.setting_on : R.string.setting_off);
     }
 
     /** Native LabActivity.reload(): sync assets + reload config + auto-install (per-Activity attempted set). */
@@ -1095,6 +1111,11 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
         Intent intent = new Intent(App.get().getPackageName() + ".local_source_dialog");
         intent.addCategory(Intent.CATEGORY_DEFAULT);
         if (intent.resolveActivity(act.getPackageManager()) != null) act.startActivity(intent);
+    }
+
+    @Override
+    public void toggleLocalSourceDialog() {
+        Setting.putLocalSourceDialog(!Setting.isLocalSourceDialog());
     }
 
     // ------------------------------------------------------------------

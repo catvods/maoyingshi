@@ -51,7 +51,7 @@
 | --- | --- | --- | --- |
 | TMDB 设置 | `SettingTmdbFragment` 147 行（mobile） | 6 行：TMDB 源（已配置/未配置）、详情打开方式（5 选 1 单选弹窗）、详情主题（3 选 1，`isTmdbMode` 时可见）、TMDB 匹配模式（点按循环）、剧集文件大小开关、历史聚合开关（`isTmdbReady` 时可见，写后发 `RefreshEvent.history()`） | 源弹窗 `TmdbSourceDialog`（main）；打开方式/主题弹窗是 fragment 内联的单选弹窗，无可复用入口 |
 | AI 设置 | `SettingAiFragment` 188 行（mobile） | 6 行：AI 推荐（关/已配置/未配置，`AiConfig`）、个性化推荐（开有关闭确认弹窗）、推荐反馈（条数）、实时字幕模型（状态文案 + 下载/删除流）、AI 字幕最大并发（数字弹窗 1–8）、AI 字幕分块数（数字弹窗 1–32）；字幕 AI 组 `isAiConfigReady` 时可见 | `AiConfigDialog`（main）；反馈弹窗 `RecommendationFeedbackDialog`（mobile-only）；模型弹窗 `SubtitleSettingsDialog.showRealtimeModel`（main）+ 数字弹窗 `showNumber`（main） |
-| 广告设置 | `SettingAdFragment` 169 行（mobile） | 6 行：去广告总开关、AI 广告检测（`isAiConfigReady` 时可见）、广告规则管理（规则数 + 待处理数）、广告拦截统计（无值文案）、自动跳过片头片尾（循环）、跳过类型（多选弹窗摘要）；每行摘要计算包在 `safeRun` 里，失败显示错误态 | 规则管理 `AdRuleManageDialog`（mobile-only）、统计 `AdBlockStatsDialog`（mobile-only）、跳过类型 `IntroSkipKinds.show`（main） |
+| 广告设置 | `SettingAdFragment` 169 行（mobile） | 7 行：去广告总开关、去广告成功提示（默认开）、AI 广告检测（`isAiConfigReady` 时可见）、广告规则管理（规则数 + 待处理数）、广告拦截统计（无值文案）、自动跳过片头片尾（循环）、跳过类型（多选弹窗摘要）；每行摘要计算包在 `safeRun` 里，失败显示错误态 | 规则管理 `AdRuleManageDialog`（mobile-only）、统计 `AdBlockStatsDialog`（mobile-only）、跳过类型 `IntroSkipKinds.show`（main） |
 | 弹幕设置 | `SettingDanmakuFragment` 105 行（mobile） | 4 行：弹幕加载开关、弹幕源（有/无，`load` 时可见）、自动加载开关（`load && (有有效 API \|\| 包内源)` 时可见）、蜘蛛优先开关（`load && 有有效 API && 自动` 时可见）；四级条件显隐链 | 弹幕源弹窗 `DanmakuApiDialog`（mobile-only，`show(Fragment)` + `DanmakuListener` 回调） |
 
 - **移动端限定**：Flutter 入口只接在手机端 `SettingFragment` 的 4 行与
@@ -137,6 +137,7 @@ abstract class B3HostApi {
   @async void setSubtitleAiChunkCount();
   B3AdSettings getAdSettings();
   void toggleAdblock();
+  void toggleAdBlockNotice();
   void toggleAiAdDetection();
   @async void openAdRuleManage();
   void openAdBlockStats();
@@ -154,8 +155,8 @@ abstract class B3HostApi {
 - 快照类（各页一个）：`B3TmdbSettings`（屏标题 + 6 行的标题/值文案 + 2 个
   可见性布尔值）、`B3AiSettings`（屏标题 + 2 个组标题 + 6 行的标题/值文案 +
   字幕 AI 组可见性 + 实时模型下载中/删除中布尔值 + 并发数/分块数 int）、
-  `B3AdSettings`（屏标题 + 3 个组标题 + 6 行的标题/值文案 + 1 个可见性布尔值
-  + 5 个错误布尔值，见 §2.8）、`B3DanmakuSettings`（屏标题 + 4 行的标题/值
+  `B3AdSettings`（屏标题 + 3 个组标题 + 7 行的标题/值文案 + 1 个可见性布尔值
+  + 6 个错误布尔值，见 §2.8）、`B3DanmakuSettings`（屏标题 + 4 行的标题/值
   文案 + 3 个可见性布尔值，见 §2.6）。
 - 开关/循环写回是同步方法（host 直接写 Setting，Dart 调后重取快照）；
   弹窗类方法是 `@async`（见 §2.5 的弹窗契约）。
@@ -231,7 +232,7 @@ EventChannel，收不到进度推送。B3 的做法（规划 §4.6 的轮询机�
 B3 在 host 侧镜像：`getAdSettings()` 里每行摘要计算包在 `safeRow()` 里，
 失败时返回错误文案 + 对应 `*Error` 布尔值；Dart 侧 `SettingsRow(isError:
 true)` 把值文案染红（近似原生错误色；深底未复刻，见 §2.10 V7）。
-涉及 5 行：去广告、AI 广告检测、规则管理、自动跳过、跳过类型。拦截统计行
+涉及 6 行：去广告、去广告成功提示、AI 广告检测、规则管理、自动跳过、跳过类型。拦截统计行
 无值文案，不参与。
 
 ### 2.9 mobile-only 类与资源：反射四招 + 全量核查
@@ -343,10 +344,10 @@ impl 在 main 源码集（leanback 构建也要编译它），4 个弹窗只在 
 
 ### 4.3 广告设置页
 
-- [ ] 6 行顺序与原生一致：去广告总开关 / AI 广告检测 / 广告规则管理 / 广告
+- [ ] 7 行顺序与原生一致：去广告总开关 / 去广告成功提示 / AI 广告检测 / 广告规则管理 / 广告
       拦截统计 / 自动跳过片头片尾 / 跳过类型；三组标题与原生一致。
 - [ ] AI 广告检测行只在 AI 已配置就绪时出现。
-- [ ] 去广告 / AI 检测行点后开/关翻转。
+- [ ] 去广告 / 去广告成功提示 / AI 检测行点后开/关翻转。
 - [ ] 规则管理行点后出现原生规则管理弹窗，改完关闭后行内“规则数 + 待处理数”
       已更新。
 - [ ] 拦截统计行点后出现原生统计弹窗（无值文案，只标题 + 箭头）。

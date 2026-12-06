@@ -717,6 +717,15 @@ class _AdSettingsViewState extends State<_AdSettingsView>
           isError: info.adblockError,
           onTap: () => act(() => api.toggleAdblock()),
         ),
+        SettingsRow(
+          icon: Icons.notifications_outlined,
+          iconBackground: Colors.orange,
+          title: info.adBlockNoticeTitle,
+          value: info.adBlockNoticeText,
+          showChevron: false,
+          isError: info.adBlockNoticeError,
+          onTap: () => act(() => api.toggleAdBlockNotice()),
+        ),
         if (info.aiAdDetectionVisible)
           SettingsRow(
             icon: Icons.psychology_outlined,

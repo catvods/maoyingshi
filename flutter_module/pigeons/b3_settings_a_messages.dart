@@ -106,6 +106,11 @@ abstract class B3HostApi {
   /// Flips the adblock switch. Dart re-fetches afterwards.
   void toggleAdblock();
 
+  /// Flips the ad-block success notice switch (Setting key
+  /// `ad_block_notice`, default on; same key as the leanback
+  /// SettingAdActivity row). Dart re-fetches afterwards.
+  void toggleAdBlockNotice();
+
   /// Flips the AI ad-detection switch. Dart re-fetches afterwards.
   void toggleAiAdDetection();
 
@@ -242,6 +247,9 @@ class B3AdSettings {
     required this.adblockTitle,
     required this.adblockText,
     required this.adblockError,
+    required this.adBlockNoticeTitle,
+    required this.adBlockNoticeText,
+    required this.adBlockNoticeError,
     required this.aiAdDetectionTitle,
     required this.aiAdDetectionText,
     required this.aiAdDetectionVisible,
@@ -265,6 +273,9 @@ class B3AdSettings {
   String adblockTitle;
   String adblockText;
   bool adblockError;
+  String adBlockNoticeTitle;
+  String adBlockNoticeText;
+  bool adBlockNoticeError;
   String aiAdDetectionTitle;
   String aiAdDetectionText;
   bool aiAdDetectionVisible;

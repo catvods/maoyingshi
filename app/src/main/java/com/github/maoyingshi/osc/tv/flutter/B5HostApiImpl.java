@@ -6,6 +6,7 @@ import android.text.TextUtils;
 import androidx.fragment.app.FragmentActivity;
 
 import com.github.catvod.utils.Prefers;
+import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.AiConfig;
 import com.github.maoyingshi.osc.tv.bean.History;
@@ -29,6 +30,7 @@ import com.github.maoyingshi.osc.tv.ui.dialog.SliderNumberDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SpeedSettingDialog;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.PermissionUtil;
+import com.github.maoyingshi.osc.tv.utils.Task;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.github.maoyingshi.osc.tv.viewing.ViewingReport;
 import com.github.maoyingshi.osc.tv.viewing.ViewingReportGenerator;
@@ -264,17 +266,41 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
     // + ProfileLayout, ProfileFragment at upstream HEAD 5e3a1ab8e6).
     // Same source and caliber as the history page (C2) and the
     // tracking page (B14): History.getForDisplay() — global-history
-    // switch + cross-season aggregation — aggregated once here,
-    // synchronously like getProfileHistoryStats; Dart only lays the
-    // numbers out. Slices owned elsewhere are NOT computed here:
-    // dailyHours / todayHourly / today totals live in
+    // switch + cross-season aggregation — aggregated once here; Dart
+    // only lays the numbers out. Slices owned elsewhere are NOT
+    // computed here: dailyHours / todayHourly / today totals live in
     // getProfileHistoryStats, tracking rows live in B14's
     // getFollowing(0); watching items / keep count are read by Dart
     // from the existing C2/B2 snapshots instead.
+    //
+    // getProfileStats is ASYNC, unlike the sync
+    // getProfileHistoryStats: this pass also reads FollowingStore
+    // (Room FollowingDatabase, built WITHOUT allowMainThreadQueries),
+    // so running it on the platform thread throws
+    // IllegalStateException ("Cannot access database on the main
+    // thread") — that is what blanked B23 with "加载失败" in run 91
+    // (B14 reads the same store on Task.execute, and the sync
+    // history-stats call stays fine because AppDatabase IS built
+    // WITH allowMainThreadQueries). The aggregation runs on
+    // Task.execute and completes on the main thread (B14 getFollowing
+    // precedent); a failure completes result.error so Dart's await
+    // throws instead of hanging.
     // ------------------------------------------------------------------
 
     @Override
-    public B5Messages.B5ProfileStats getProfileStats() {
+    public void getProfileStats(B5Messages.Result<B5Messages.B5ProfileStats> result) {
+        Task.execute(() -> {
+            try {
+                B5Messages.B5ProfileStats stats = buildProfileStats();
+                App.post(() -> result.success(stats));
+            } catch (Throwable t) {
+                App.post(() -> result.error(t));
+            }
+        });
+    }
+
+    /** Pure aggregation for {@link #getProfileStats}; runs off the main thread. */
+    private B5Messages.B5ProfileStats buildProfileStats() {
         ZoneId zone = ZoneId.systemDefault();
         LocalDate today = LocalDate.now(zone);
         long now = System.currentTimeMillis();

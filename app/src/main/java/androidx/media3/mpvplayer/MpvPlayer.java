@@ -175,6 +175,12 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
 
     private final Context context;
     private final MpvPlayerConfig config;
+    private Map<String, String> decoderOptions = Map.of();
+    private Map<String, String> preparedVodDecoderOptions = Map.of();
+    private Map<String, String> activeLoadDecoderOptions = Map.of();
+    private String requestedHwdec;
+    private boolean configuredVideoDisabled;
+    private boolean configuredSoftwareFallbackDisabled;
     private final Handler mainHandler;
     private final Object propertyEventLock;
     private final Map<String, Object> coalescedPropertyEvents;
@@ -221,6 +227,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     private final java.util.concurrent.atomic.AtomicLong propertyGeneration =
             new java.util.concurrent.atomic.AtomicLong();
     private record PropertyUpdate(long generation, Object value, long receivedNanos) {}
+    private boolean pendingQueuedSubtitles;
     private final MpvCacheTimeState cacheTimeState;
     private final MpvSeekPositionState seekPositionState;
     private final MpvMediaReplacementCoordinator mediaReplacementCoordinator;
@@ -271,6 +278,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     private record DeferredVodEnd(int reason, int error, String detail) {}
 
     private static final class VodQueueSlot {
+        Map<String, String> decoderOptions = Map.of();
         final MediaItem item;
         final String protectedUri;
         final MpvVodQueueRelay relay;
@@ -487,6 +495,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         super(Looper.getMainLooper());
         this.context = context.getApplicationContext();
         this.config = config;
+        this.requestedHwdec = config.hwdec();
         mainHandler = new Handler(Looper.getMainLooper());
         propertyEventLock = new Object();
         coalescedPropertyEvents = new LinkedHashMap<>();
@@ -646,8 +655,10 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         availableVideoTrackDiagnostics = VideoTrackDiagnostics.empty();
         resetAudioPlaybackDiagnostics();
         pendingSurfaceLoadGeneration = C.INDEX_UNSET;
-        osdSurfaceUsedForCurrentMedia = initialOsdSurfaceRequested;
-        setOsdSurfaceRequested(initialOsdSurfaceRequested);
+        osdSurfaceUsedForCurrentMedia = initialOsdSurfaceRequested
+                || mediaItem != null && mediaItem.localConfiguration != null
+                && !mediaItem.localConfiguration.subtitleConfigurations.isEmpty();
+        setOsdSurfaceRequested(osdSurfaceUsedForCurrentMedia);
         mainHandler.removeCallbacks(initialTrackSelectionGateTimeoutRunnable);
         initialTrackSelectionGateActive = mediaItem != null
                 && initialTrackSelectionGateRequested;
@@ -672,8 +683,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         resetFailureSignals();
         videoOutputRecovery.begin(-1);
         recoveryVideoTrack = false;
-        recoveryVideoDisabled = false;
-        recoverySoftwareFallbackDisabled = false;
+        refreshVideoRecoveryConstraints();
         recoverySeeking = false;
         recentLogs.clear();
         playerError = null;
@@ -2031,13 +2041,53 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 || protectedUri == null || !protectedUri.matches("http://127\\.0\\.0\\.1:[0-9]{1,5}/mpv-vod-queue/[a-f0-9-]{36}/index\\.(m3u8|mp4|media)")) return false;
         var slot = new VodQueueSlot(next, protectedUri, listener, propertyGeneration.get(),
                 cachedPositionMs, cachedDurationMs, mediaRequested, evidence);
+        slot.decoderOptions = preparedVodDecoderOptions;
         vodQueue = slot;
-        if (queueMessage("webhtv-arm", Long.toString(slot.relay.epoch()), protectedUri) < 0) {
+        if (queueMessage("webhtv-arm", Long.toString(slot.relay.epoch()), protectedUri,
+                slot.decoderOptions.isEmpty() ? "" : new org.json.JSONObject(slot.decoderOptions).toString()) < 0) {
             vodQueue = null;
             return false;
         }
         armVodQueueTimeout(2000);
         return true;
+    }
+
+    public boolean canStartPreparedVod() {
+        return !released && Looper.myLooper() == mainHandler.getLooper();
+    }
+
+    public void failPreparedVodStart(RuntimeException error, Runnable releaseLeases) {
+        // Deliver only after the caller has committed the accepted ownership transaction.
+        long generation = mediaReplacementCoordinator.generation();
+        mainHandler.post(() -> {
+            try {
+                if (!released && mediaReplacementCoordinator.isCurrent(generation)) {
+                    stopInternal(true);
+                    fail(error, PlaybackException.ERROR_CODE_IO_UNSPECIFIED);
+                }
+            } finally {
+                releaseLeases.run();
+            }
+        });
+    }
+
+    public Map<String, String> decoderOptionsForNextItem() {
+        return activeLoadDecoderOptions.isEmpty() ? decoderOptions : activeLoadDecoderOptions;
+    }
+
+    public void setPreparedVodDecoderOptions(Map<String, String> options) {
+        preparedVodDecoderOptions = options == null ? Map.of() : Map.copyOf(options);
+    }
+
+    public boolean usePreparedVodDecoderOptions() {
+        if (preparedVodDecoderOptions.isEmpty()) return false;
+        activeLoadDecoderOptions = preparedVodDecoderOptions;
+        requestedHwdec = activeLoadDecoderOptions.get("hwdec");
+        return true;
+    }
+
+    public boolean hasPreparedVodDecoderOptions() {
+        return !activeLoadDecoderOptions.isEmpty();
     }
 
     public void refuseUnleasedPreparedVod() {
@@ -2271,7 +2321,10 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 seekPositionState.clear();
                 initialSeekPositionMs = C.TIME_UNSET;
                 loadStartPositionMs = C.TIME_UNSET;
+                activeLoadDecoderOptions = slot.decoderOptions;
+                if (!activeLoadDecoderOptions.isEmpty()) requestedHwdec = activeLoadDecoderOptions.get("hwdec");
                 handleEvent(MPVLib.MpvEvent.MPV_EVENT_START_FILE);
+                pendingQueuedSubtitles = true;
                 handleEvent(MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED);
                 slot.successorProperties.forEach(this::applyPropertyUpdate);
                 slot.successorProperties.clear();
@@ -2392,6 +2445,20 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 config.performanceOptionsPriority(),
                 config.vo(),
                 stringProperty("vo", ""));
+        configuredVideoDisabled = "no".equalsIgnoreCase(stringProperty("vid", "auto"));
+        configuredSoftwareFallbackDisabled = "no".equalsIgnoreCase(stringProperty("hwdec-software-fallback", "3"));
+        refreshVideoRecoveryConstraints();
+        requestedHwdec = stringProperty("hwdec", config.hwdec());
+        decoderOptions = Map.of(
+                "hwdec", requestedHwdec,
+                "hwdec-software-fallback", stringProperty("hwdec-software-fallback", "3"),
+                "vd-lavc-fast", stringProperty("vd-lavc-fast", "no"),
+                "vd-lavc-threads", stringProperty("vd-lavc-threads", "0"),
+                "vd-lavc-skiploopfilter", stringProperty("vd-lavc-skiploopfilter", "default"));
+        if ("mediacodec_embed".equals(videoOutputVo())) {
+            setRuntimeString("hwdec-software-fallback",
+                    MpvVideoOutputRecoveryPolicy.nativeSoftwareFallbackOption(videoOutputVo(), null));
+        }
         boolean autoCacheApplied = applyAutoCacheBaselineToNative();
         boolean autoHlsApplied = applyAutoHlsBitrateToNative();
         applyHardwareSafetyOptions();
@@ -3221,6 +3288,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 mediaReplacementCoordinator.onStartFile();
                 mainHandler.removeCallbacks(mediaReplacementStopTimeoutRunnable);
                 loadStarted = true;
+                pendingQueuedSubtitles = false;
                 playbackState = Player.STATE_BUFFERING;
                 loading = true;
                 fileLoaded = false;
@@ -3245,9 +3313,10 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                     return;
                 }
                 fileLoaded = true;
-                recoverySoftwareFallbackDisabled = "no".equalsIgnoreCase(
+                refreshVideoRecoveryConstraints();
+                recoverySoftwareFallbackDisabled |= "no".equalsIgnoreCase(
                         MpvConfigStore.getOptionValue("hwdec-software-fallback"));
-                recoveryVideoDisabled = MpvVideoOutputRecoveryPolicy.isExplicitVideoDisabled(
+                recoveryVideoDisabled |= MpvVideoOutputRecoveryPolicy.isExplicitVideoDisabled(
                         MpvConfigStore.getOptionValue("vid"), config.extraOptions().get("vid"));
                 // Resolve the actual native chain once at this lifecycle
                 // boundary. Property-change delivery may follow FILE_LOADED;
@@ -3298,7 +3367,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                     refreshChapters();
                 }
                 if (shouldCollectDebugDetails()) PlaybackTrace.log("mpv", playbackTraceId, "event=file-loaded duration=%d size=%dx%d path=%s", cachedDurationMs, videoSize.width, videoSize.height, MpvDiagnosticsPolicy.sourceSummary(currentPlayableUri));
-                addSubtitleConfigurations();
+                if (!pendingQueuedSubtitles) addSubtitleConfigurations();
                 if (initialSeekPositionMs != C.TIME_UNSET) {
                     long targetPositionMs = resolveHlsAdSeekTarget(initialSeekPositionMs);
                     initialSeekPositionMs = C.TIME_UNSET;
@@ -3313,6 +3382,9 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                                 "initial seek embedded target=%d observed=%d",
                                 targetPositionMs, cachedPositionMs);
                     }
+                }
+                if (loadStartPositionMs != C.TIME_UNSET && !cachedNativeSeeking) {
+                    stabilizedPositionMs(cachedPositionMs);
                 }
                 loadStartPositionMs = C.TIME_UNSET;
                 updateHlsAdBoundary(resolveHlsAdSeekTarget(cachedPositionMs));
@@ -3353,6 +3425,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                         invalidateState();
                     }
                 }
+                if (takeQueuedSubtitles()) addSubtitleConfigurations();
                 if (config.deferStartupTrackRefresh()) {
                     scheduleTrackRefresh("event=playback-restart");
                 }
@@ -3652,6 +3725,12 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         } catch (Throwable ignored) {
             return fallback;
         }
+    }
+
+    private boolean takeQueuedSubtitles() {
+        if (!pendingQueuedSubtitles) return false;
+        pendingQueuedSubtitles = false;
+        return true;
     }
 
     private void addSubtitleConfigurations() {
@@ -4552,6 +4631,9 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             startOption = "start=" + String.format(Locale.US, "%.3f",
                     initialSeekPositionMs / SECONDS_TO_MS);
         }
+        for (var entry : activeLoadDecoderOptions.entrySet()) {
+            startOption = appendLoadOption(startOption, encodeLoadOption(entry.getKey(), entry.getValue()));
+        }
         if (currentLikelyHls) {
             mpvCommand(new String[]{"loadfile", currentPlayableUri, "replace", "-1",
                     appendLoadOption(HLS_LOAD_OPTIONS, startOption)});
@@ -4567,6 +4649,10 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             PlaybackTrace.log("mpv", playbackTraceId,
                     "load initial position=%d option=%s", loadStartPositionMs, startOption);
         }
+    }
+
+    private static String encodeLoadOption(String name, String value) {
+        return name + "=%" + value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + "%" + value;
     }
 
     private String appendLoadOption(String options, String option) {
@@ -4862,10 +4948,11 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
 
     private boolean isSoftwareMode() {
         return MpvVideoOutputRecoveryPolicy.isSoftwareMode(
-                config.hwdec(), observedHwdecCurrent, cachedHwdecCurrent);
+                requestedHwdec, observedHwdecCurrent, cachedHwdecCurrent);
     }
 
     private boolean maybeRecoverMissingVideoOutput() {
+        if (vodQueue != null) return false;
         boolean ordinary = recoveryVideoTrack && !recoveryVideoDisabled
                 && !recoverySoftwareFallbackDisabled
                 && !androidFelActive && !discNavigationActive
@@ -4894,7 +4981,18 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     }
 
     public boolean canRecoverVideoDecode() {
-        return recoveryVideoTrack && !recoveryVideoDisabled && !recoverySoftwareFallbackDisabled
+        return recoveryVideoTrack && allowsVideoDecodeRecovery();
+    }
+
+    private void refreshVideoRecoveryConstraints() {
+        recoverySoftwareFallbackDisabled = configuredSoftwareFallbackDisabled;
+        recoveryVideoDisabled = configuredVideoDisabled || MpvVideoOutputRecoveryPolicy.isExplicitVideoDisabled(
+                null, config.extraOptions().get("vid"));
+    }
+
+    private boolean allowsVideoDecodeRecovery() {
+        return vodQueue == null
+                && !recoveryVideoDisabled && !recoverySoftwareFallbackDisabled
                 && !androidFelActive
                 && !discNavigationActive
                 && !"yes".equals(config.extraOptions().get("android-dovi-fel"))
@@ -5519,10 +5617,15 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         trackRefreshLastReason = reason;
         boolean prioritizePlaybackRestart = config.deferStartupTrackRefresh()
                 && "event=playback-restart".equals(reason);
+        boolean prioritizeDeclaredSubtitle = fileLoaded && playbackRestarted && "track-list".equals(reason)
+                && mediaItem != null && mediaItem.localConfiguration != null
+                && !mediaItem.localConfiguration.subtitleConfigurations.isEmpty()
+                && currentTracks.getGroups().stream().noneMatch(group -> group.getType() == C.TRACK_TYPE_TEXT);
+        boolean prioritize = prioritizePlaybackRestart || prioritizeDeclaredSubtitle;
         if (trackRefreshPrioritized && !prioritizePlaybackRestart) return;
-        if (prioritizePlaybackRestart) trackRefreshPrioritized = true;
+        if (prioritize) trackRefreshPrioritized = true;
         mainHandler.removeCallbacks(trackRefreshRunnable);
-        long delayMs = prioritizePlaybackRestart
+        long delayMs = prioritize
                 ? POST_RESTART_TRACK_REFRESH_DELAY_MS
                 : MpvTrackRefreshPolicy.delayMs(
                 fileLoaded, fileLoadedAtElapsedRealtimeMs, nowMs);
@@ -6723,14 +6826,20 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     private int mpvCommand(String[] command) {
         String target = command == null || command.length == 0 ? "unknown" : command[0];
         long startedAtMs = beginMpvNativeCall("command", target);
-        long diagnosticLoadId = "loadfile".equals(target) ? diagnostics.loadRequested() : 0;
+        boolean load = "loadfile".equals(target);
+        var diagnosticLoad = load ? diagnostics.loadRequested(startedAtMs) : null;
+        boolean returned = false;
         int result = -1;
         try {
             result = MPVLib.command(command);
-            diagnostics.command(target, 0, result, "returned", startedAtMs < 0 ? -1 : SystemClock.elapsedRealtime() - startedAtMs);
+            returned = true;
+            if (!load) diagnostics.command(target, 0, result, "returned", startedAtMs < 0 ? -1 : SystemClock.elapsedRealtime() - startedAtMs);
             return result;
         } finally {
-            if (diagnosticLoadId != 0) diagnostics.loadReturned(diagnosticLoadId, result);
+            if (diagnosticLoad != null) {
+                if (returned) diagnostics.loadReturned(diagnosticLoad, result);
+                else diagnostics.loadThrew(diagnosticLoad);
+            }
             endMpvNativeCall(startedAtMs, "command", target);
         }
     }

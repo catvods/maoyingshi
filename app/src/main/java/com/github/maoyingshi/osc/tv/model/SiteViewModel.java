@@ -182,8 +182,13 @@ public class SiteViewModel extends ViewModel {
      * 这里用 execute() 的 taskIds 代际号做等价的过期结果丢弃。
      */
     public void playerContent(String key, String flag, String id, SiteApi.PreparedVodPlayer prepared) {
+        playerContent(key, flag, id, PlayerSetting.getActivePlayer(), prepared);
+    }
+
+    /** 按指定内核用已预载的取流结果播放（9f5b：预载分支走历史内核而非全局默认）。 */
+    public void playerContent(String key, String flag, String id, int playerType, SiteApi.PreparedVodPlayer prepared) {
         execute(TaskType.PLAYER, player, () -> SiteApi.playerContent(key, flag, id,
-                PlayerSetting.getActivePlayer(), prepared));
+                playerType, prepared));
     }
 
     /**

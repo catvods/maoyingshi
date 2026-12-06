@@ -1373,8 +1373,8 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 break;
             case "following":
                 // GAP #2 (upstream b5414850 "点底栏追更进我的页"): the
-                // bottom-bar following tab opens the personal page
-                // ("我的", the Flutter B5 page that now hosts the
+                // bottom-bar following tab opens the "我的" page
+                // (Flutter B23, route '/profile', which hosts the
                 // profile cards) instead of the following list. The
                 // following list/calendar stay reachable from the
                 // profile tracking card, the header calendar icon and
@@ -1389,15 +1389,13 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 // onCreate check, and the following default stays OFF
                 // (user decision 2026-11-27, commit c7c5ef79) — only
                 // the enabled-path destination changes, not the
-                // default. Note the glass bar then highlights the
-                // 'setting' tab on the personal page (shell_glass_bar
-                // maps every '/settings*' route to 'setting'); that
-                // is the pre-existing mapping for the settings family,
-                // left as is.
+                // default. The glass bar hides on '/profile' (it is
+                // not a shell _barRoute), matching upstream
+                // ProfileActivity, which has no bottom bar.
                 if (FollowingSettings.isEnabled()) {
                     if (Util.isMobile()) {
                         C1ScreenActivity.start(activity,
-                                C1ScreenActivity.ROUTE_SETTINGS + "?member=personal");
+                                C1ScreenActivity.ROUTE_PROFILE);
                     } else {
                         FollowingActivity.start(activity, null);
                     }

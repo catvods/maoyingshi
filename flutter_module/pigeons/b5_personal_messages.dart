@@ -134,6 +134,21 @@ abstract class B5HostApi {
   /// deep-linked (B7HostApiImpl pending row). Fire-and-forget: it
   /// leaves this screen.
   void openSearchEntry(int page, String rowId);
+
+  /// History-watch stats for the two cards below the tracking
+  /// section (upstream ProfileStats.load() history/today slice:
+  /// ProfileFragment HISTORY card + OVERVIEW today page). One
+  /// snapshot: the host aggregates History.getForDisplay() once and
+  /// Dart only lays the numbers out. Data caliber mirrors upstream
+  /// exactly — watched hours are min(position, duration) in hours
+  /// (0 when there is no progress); today is createTime >= local
+  /// midnight; a record counts as a movie when its type name contains
+  /// "电影", as a series when it contains "电视" or "剧" (record
+  /// counts, not distinct titles); dailyHours has 70 entries with
+  /// index 0 = 69 days ago and index 69 = today; todayHourly has 24
+  /// entries by the hour of createTime. All labels are resolved by
+  /// the host; Dart never hard-codes locale strings.
+  B5ProfileHistoryStats getProfileHistoryStats();
 }
 
 /// One row of the personal page, in native layout order. The key is a
@@ -197,4 +212,36 @@ class B5SearchScreen {
   String hintText;
   String emptyText;
   List<B5SearchEntry> entries;
+}
+
+/// History-watch stats (see getProfileHistoryStats): the host
+/// resolves every label; dailyHours is 70 daily watched hours
+/// (index 0 = 69 days ago, index 69 = today); todayHourly is 24
+/// hourly watched hours for today (index = hour of day).
+class B5ProfileHistoryStats {
+  B5ProfileHistoryStats({
+    required this.historyTitle,
+    required this.openHistoryLabel,
+    required this.todayTitle,
+    required this.hoursUnit,
+    required this.moviesUnit,
+    required this.seriesUnit,
+    required this.dailyHours,
+    required this.todayHours,
+    required this.todayMovies,
+    required this.todaySeries,
+    required this.todayHourly,
+  });
+
+  String historyTitle;
+  String openHistoryLabel;
+  String todayTitle;
+  String hoursUnit;
+  String moviesUnit;
+  String seriesUnit;
+  List<double> dailyHours;
+  double todayHours;
+  int todayMovies;
+  int todaySeries;
+  List<double> todayHourly;
 }

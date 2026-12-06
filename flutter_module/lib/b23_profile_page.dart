@@ -74,11 +74,13 @@ class _B23ProfilePageState extends State<B23ProfilePage>
   B5ProfileStats? _profileStats;
   B5ProfileLayout? _profileLayout;
 
-  /// Set once the first getProfileStats attempt has settled (success
-  /// or failure): while it is false and the stats are still null the
-  /// page shows a spinner; after it, a null stats means the host
-  /// call failed and the page shows a retry instead of spinning
-  /// forever (B5 used to fall back to the settings rows below).
+  /// Set once the first _load() attempt has settled (success or
+  /// failure): while it is false the page shows a spinner; after it,
+  /// a null stats only omits the stats-gated cards — the tracking /
+  /// history / today sections come from their own snapshots and
+  /// still render (B5 best-effort contract; the run 91 bug was that
+  /// a null stats blanked the whole page with "加载失败" instead).
+  /// The full-page retry shows only when every snapshot failed.
   bool _statsDone = false;
 
   /// Watching posters (C2 history snapshot, in-progress only, max 4)
@@ -211,22 +213,28 @@ class _B23ProfilePageState extends State<B23ProfilePage>
           ),
           title: Text(stats?.pageTitle ?? '我的'),
         ),
-        body: stats == null
-            ? Center(
-                child: _statsDone
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text('加载失败'),
-                          TextButton(
-                            onPressed: _load,
-                            child: const Text('重试'),
-                          ),
-                        ],
-                      )
-                    : const CircularProgressIndicator(),
-              )
-            : SingleChildScrollView(
+        // Best-effort like B5: a single failed snapshot must not
+        // blank the page — the sections whose snapshots arrived
+        // still render (see _standaloneSections). The "加载失败" +
+        // "重试" screen shows only when every snapshot failed.
+        body: !_statsDone
+            ? const Center(child: CircularProgressIndicator())
+            : _profileStats == null &&
+                    _tracking == null &&
+                    _historyStats == null
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('加载失败'),
+                        TextButton(
+                          onPressed: _load,
+                          child: const Text('重试'),
+                        ),
+                      ],
+                    ),
+                  )
+                : SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -243,6 +251,47 @@ class _B23ProfilePageState extends State<B23ProfilePage>
   // visible cards in layout order.
   // ------------------------------------------------------------------
 
+  /// Fallback when the stats snapshot failed (B5 best-effort
+  /// contract, run 90 standalone order: tracking, history, today):
+  /// the stats-gated cards are absent, but the tracking / history /
+  /// today sections come from their own snapshots and still render
+  /// instead of blanking the page. The today page gets the same Card
+  /// shell the run 90 standalone section had (_buildTodayPage is
+  /// card-less — the overview pager supplies the shell there). A
+  /// "重新加载" button stays at the end so a degraded page can
+  /// recover the full cards without leaving.
+  List<Widget> _standaloneSections() {
+    final List<Widget> out = <Widget>[];
+    if (_tracking != null) out.add(_buildTrackingSection(_tracking!));
+    if (_historyStats != null) {
+      out.add(_buildHistorySection(_historyStats!));
+      out.add(
+        Card(
+          margin: const EdgeInsets.only(bottom: 14),
+          color: glassButtonColor(
+            context,
+            Theme.of(context).colorScheme.surfaceContainerLow,
+          ),
+          shape: glassFrameShape(context, 12),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: _buildTodayPage(_historyStats!),
+          ),
+        ),
+      );
+    }
+    out.add(
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: TextButton(
+          onPressed: _load,
+          child: const Text('重新加载'),
+        ),
+      ),
+    );
+    return out;
+  }
+
   /// The cards block in layout order. Tiles pair two per row
   /// (upstream pendingRow); a watching poster section breaks the row
   /// and takes the full width; HISTORY is owned by
@@ -251,7 +300,7 @@ class _B23ProfilePageState extends State<B23ProfilePage>
   /// snapshot via the pager's todayPage.
   List<Widget> _profileSectionWidgets() {
     final B5ProfileStats? stats = _profileStats;
-    if (stats == null) return <Widget>[];
+    if (stats == null) return _standaloneSections();
     final B5ProfileLayout layout = _profileLayout ??
         B5ProfileLayout(
           order: kProfileCardOrder,

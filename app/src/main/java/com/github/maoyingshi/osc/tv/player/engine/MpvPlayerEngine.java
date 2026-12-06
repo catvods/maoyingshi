@@ -1153,7 +1153,8 @@ public class MpvPlayerEngine implements PlayerEngine {
         if (startsWith(message, MpvPlayer.ERROR_UNEXPECTED_IMAGE)) return ResUtil.getString(R.string.error_play_mpv_unexpected_image);
         if (startsWith(message, MpvPlayer.ERROR_NO_AV_DATA)) return ResUtil.getString(R.string.error_play_mpv_no_av);
         if (startsWith(message, MpvPlayer.ERROR_INVALID_MEDIA_DATA)) return ResUtil.getString(R.string.error_play_mpv_invalid_data);
-        if (startsWith(message, MpvPlayer.ERROR_DECODE_FAILED)) return ResUtil.getString(R.string.error_play_mpv_decode_failed);
+        if (startsWith(message, MpvPlayer.ERROR_DECODE_FAILED)
+                || startsWith(message, MpvPlayer.ERROR_VIDEO_DECODE_RECOVERY)) return ResUtil.getString(R.string.error_play_mpv_decode_failed);
         if (startsWith(message, MpvPlayer.ERROR_VIDEO_OUTPUT_FAILED)) return ResUtil.getString(R.string.error_play_mpv_video_output);
         return e.getMessage();
     }
@@ -1204,6 +1205,7 @@ public class MpvPlayerEngine implements PlayerEngine {
                 || startsWith(message, MpvPlayer.ERROR_NO_AV_DATA)
                 || startsWith(message, MpvPlayer.ERROR_INVALID_MEDIA_DATA)
                 || startsWith(message, MpvPlayer.ERROR_DECODE_FAILED)
+                || startsWith(message, MpvPlayer.ERROR_VIDEO_DECODE_RECOVERY)
                 || startsWith(message, MpvPlayer.ERROR_VIDEO_OUTPUT_FAILED);
     }
 

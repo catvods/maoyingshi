@@ -70,4 +70,55 @@ public class MpvHlsAdBoundaryStateTest {
         assertEquals(new HlsAdTimeline.Range(4000, 6000), timeline.nextRange(1000));
         assertNull(HlsAdTimeline.NONE.nextRange(1000));
     }
+
+    // 上游 149af30a：已提交的广告时间轴只属于它绑定的租约地址，且 survives seek/手动重置。
+    @Test
+    public void committedPlanBelongsOnlyToItsLeaseAndSurvivesSeekBoundaryReset() {
+        var state = new MpvHlsAdBoundaryState();
+        var plan = HlsAdTimelineTest.middleAd("2");
+        String current = "http://127.0.0.1:4321/current/index.m3u8";
+        String other = "http://127.0.0.1:4321/other/index.m3u8";
+        assertNull(state.committedTimeline(current));
+        state.bindCommittedTimeline(current, plan);
+        assertEquals(6000L, state.committedTimeline(current).skipTargetMs(5000));
+        assertNull(state.committedTimeline(other));
+        state.arm(plan.nextRange(0));
+        assertEquals(6000L, state.consumeEof(4000, false));
+        state.clear();
+        assertFalse(state.pending());
+        assertEquals(plan, state.committedTimeline(current));
+        state.bindCommittedTimeline(other, HlsAdTimeline.NONE);
+        assertNull(state.committedTimeline(current));
+        assertEquals(HlsAdTimeline.NONE, state.committedTimeline(other));
+        state.bindCommittedTimeline(null, null);
+        assertNull(state.committedTimeline(other));
+    }
+
+    // 上游 149af30a：队列掌握结束事件时不建临时 native clip；广告 seek 结束后选项恢复前不交接。
+    @Test
+    public void queueCanTakeEndEventsOnlyAfterAnAdSeekAndNativeOptionRestoration() {
+        var state = new MpvHlsAdBoundaryState();
+        var plan = HlsAdTimelineTest.middleAd("2");
+        state.arm(state.nextNativeRange(plan, 0, false));
+        assertFalse(state.canYieldNativeEndEvents(true));
+        assertEquals(6000L, state.consumeEof(4000, false));
+        assertFalse(state.canYieldNativeEndEvents(true));
+        state.playbackRestarted(6000);
+        assertFalse(state.pending());
+        assertFalse(state.canYieldNativeEndEvents(true));
+        assertTrue(state.canYieldNativeEndEvents(false));
+    }
+
+    // 上游 149af30a：队列接管时沿用源时间，不产生广告 clip 的 EOF。
+    @Test
+    public void queuedPlaybackUsesSourceTimeWithoutProducingAnAdClipEof() {
+        var state = new MpvHlsAdBoundaryState();
+        var plan = HlsAdTimelineTest.middleAd("2");
+        assertTrue(state.canYieldNativeEndEvents(false));
+        state.arm(state.nextNativeRange(plan, 0, true));
+        assertNull(state.range());
+        assertEquals(-1L, state.consumeEof(4000, false));
+        assertEquals(6000L, plan.skipTargetMs(4000));
+        assertEquals(-1L, state.consumeEof(8000, false));
+    }
 }

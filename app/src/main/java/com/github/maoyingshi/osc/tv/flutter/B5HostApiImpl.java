@@ -4,6 +4,7 @@ package com.github.maoyingshi.osc.tv.flutter;
 import androidx.fragment.app.FragmentActivity;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.bean.History;
 import com.github.maoyingshi.osc.tv.event.ConfigEvent;
 import com.github.maoyingshi.osc.tv.event.RefreshEvent;
 import com.github.maoyingshi.osc.tv.setting.AppBranding;
@@ -25,6 +26,10 @@ import com.github.maoyingshi.osc.tv.utils.Util;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -127,6 +132,67 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
                 .setScreenTitle(activity.getString(R.string.setting_personal))
                 .setRows(rows)
                 .build();
+    }
+
+    // ------------------------------------------------------------------
+    // History-watch stats (upstream ProfileStats.load() history/today
+    // slice: ProfileFragment HISTORY card + OVERVIEW today page).
+    // Same source and caliber as the history page (C2):
+    // History.getForDisplay() — global-history switch + cross-season
+    // aggregation — aggregated once here, synchronously like the B12
+    // continue-watching snapshot; Dart only lays the numbers out.
+    // ------------------------------------------------------------------
+
+    @Override
+    public B5Messages.B5ProfileHistoryStats getProfileHistoryStats() {
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = LocalDate.now(zone);
+        long todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli();
+        LocalDate start70 = today.minusDays(69);
+        double[] dailyHours = new double[70];
+        double[] todayHourly = new double[24];
+        double todayHours = 0;
+        int todayMovies = 0;
+        int todaySeries = 0;
+        for (History item : History.getForDisplay()) {
+            long at = item.getCreateTime();
+            double hours = watchedHours(item);
+            String type = item.getTypeName();
+            boolean isMovie = type != null && type.contains("电影");
+            boolean isSeries = type != null && (type.contains("电视") || type.contains("剧"));
+            LocalDate date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate();
+            int dayIndex = (int) ChronoUnit.DAYS.between(start70, date);
+            if (dayIndex >= 0 && dayIndex < dailyHours.length) dailyHours[dayIndex] += hours;
+            if (at >= todayStart) {
+                todayHours += hours;
+                if (isMovie) todayMovies++;
+                else if (isSeries) todaySeries++;
+                todayHourly[Instant.ofEpochMilli(at).atZone(zone).getHour()] += hours;
+            }
+        }
+        List<Double> daily = new ArrayList<>(dailyHours.length);
+        for (double h : dailyHours) daily.add(h);
+        List<Double> hourly = new ArrayList<>(todayHourly.length);
+        for (double h : todayHourly) hourly.add(h);
+        return new B5Messages.B5ProfileHistoryStats.Builder()
+                .setHistoryTitle(activity.getString(R.string.profile_card_history))
+                .setOpenHistoryLabel(activity.getString(R.string.profile_open_history))
+                .setTodayTitle(activity.getString(R.string.profile_today))
+                .setHoursUnit(activity.getString(R.string.profile_hours_unit))
+                .setMoviesUnit(activity.getString(R.string.profile_movies_unit))
+                .setSeriesUnit(activity.getString(R.string.profile_series_unit))
+                .setDailyHours(daily)
+                .setTodayHours(todayHours)
+                .setTodayMovies((long) todayMovies)
+                .setTodaySeries((long) todaySeries)
+                .setTodayHourly(hourly)
+                .build();
+    }
+
+    /** Watched hours, upstream ProfileStats.watchedHours: progress when there is one, full length when finished, 0 without progress. */
+    private static double watchedHours(History item) {
+        if (item.getDuration() <= 0 || item.getPosition() <= 0) return 0;
+        return Math.min(item.getPosition(), item.getDuration()) / 3600000.0;
     }
 
     private B5Messages.B5PersonalRow row(String key, int titleRes, Supplier<String> text) {

@@ -61,6 +61,13 @@
     <string name="history_empty_title">No watch history yet</string>
     <string name="history_empty_description">Titles you play show up here so you can pick up where you left off.</string>
     <string name="history_empty_action">Browse Vod</string>
+    <!-- 个人页历史观看/今日卡片（上游 ProfileFragment HISTORY + OVERVIEW 今日页）。 -->
+    <string name="profile_card_history">Watch history</string>
+    <string name="profile_open_history">Open watch history</string>
+    <string name="profile_today">Today</string>
+    <string name="profile_hours_unit">hours</string>
+    <string name="profile_movies_unit">movies</string>
+    <string name="profile_series_unit">episodes</string>
     <string name="exit_confirm_title">Exit app</string>
     <string name="exit_confirm_message">The app, playback, and background services will stop.</string>
     <string name="exit_confirm_playing_message">Playback is active. Background playback keeps it playing; Exit completely stops playback and background services.</string>
@@ -3496,3 +3503,4 @@
     <string name="following_calendar_notice_filtered">“%1$s” is hidden by the current filter (%2$s); the filter was kept.</string>
     <string name="following_calendar_day_desc">%1$s, %2$d episodes</string>
 </resources>
+

@@ -78,6 +78,15 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
   final B14HostApi _b14Api = B14HostApi();
   B14FollowingScreen? _tracking;
 
+  /// History/today section state (upstream ProfileStats history/today
+  /// slice: ProfileFragment HISTORY card + OVERVIEW today page). One
+  /// B5 snapshot from the host (getProfileHistoryStats); null while
+  /// the first fetch is still in flight (or when it failed): both
+  /// cards are omitted and the settings rows below still render.
+  /// Best-effort like the tracking snapshot — a failed refetch keeps
+  /// the previous snapshot rather than flashing the cards away.
+  B5ProfileHistoryStats? _historyStats;
+
   /// "$identityKey:$action" for tracking actions currently in flight;
   /// the matching button is disabled until the host call settles
   /// (B14 precedent).
@@ -117,6 +126,17 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
       setState(() => _tracking = tracking);
     } catch (_) {
       // Section stays as it was (absent on first load).
+    }
+    // History/today snapshot: same best-effort contract as tracking —
+    // a channel break here must not hide the settings rows, and a
+    // failed refetch keeps the previous snapshot.
+    try {
+      final B5ProfileHistoryStats stats =
+          await api.getProfileHistoryStats();
+      if (!mounted) return;
+      setState(() => _historyStats = stats);
+    } catch (_) {
+      // Cards stay as they were (absent on first load).
     }
   }
 
@@ -467,6 +487,313 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
     );
   }
 
+  // ------------------------------------------------------------------
+  // History + today sections (upstream ProfileStats history/today
+  // slice: ProfileFragment HISTORY card + OVERVIEW today page, in
+  // page order, below the tracking section and above the settings
+  // rows). Card chrome copies _B5FollowingCard: Card with
+  // glassButtonColor + glassFrameShape(12), 16dp padding, 14dp bottom
+  // margin. Upstream's grid tap and today-page tap open the 70-day /
+  // today activity sheet (ProfileActivitySheetDialog: per-day rows
+  // with All / Movies / Series filter + delete); the fork has no
+  // sheet, so the history card's taps land on the history page
+  // ('/history', the fork equivalent of HistoryActivity.start)
+  // instead, and the today card is not tappable — /history is not a
+  // today filter, so a tap there would mislead.
+  // ------------------------------------------------------------------
+
+  /// Opens the history page ('/history', C2HistoryPage).
+  void _openHistoryPage() {
+    Navigator.of(context).pushNamed('/history');
+  }
+
+  /// History card: 5x14 contribution grid (near 70 days, row-major,
+  /// index 0 = 69 days ago top-left, today bottom-right) + the
+  /// "open history" link. Upstream ProfileContributionView: a cell is
+  /// filled solid #FF6366F1 when that day has any watched hours,
+  /// otherwise the surface-container-high grey; 3dp gaps, 2dp radius.
+  Widget _buildHistorySection(B5ProfileHistoryStats stats) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final List<double> hours = stats.dailyHours;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      color: glassButtonColor(context, scheme.surfaceContainerLow),
+      shape: glassFrameShape(context, 12),
+      child: InkWell(
+        onTap: _openHistoryPage,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      stats.historyTitle,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              for (int row = 0; row < 5; row++) ...[
+                if (row > 0) const SizedBox(height: 3),
+                Row(
+                  children: [
+                    for (int col = 0; col < 14; col++) ...[
+                      if (col > 0) const SizedBox(width: 3),
+                      Expanded(
+                        child: AspectRatio(
+                          aspectRatio: 1,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color:
+                                  _historyCellHours(hours, row * 14 + col) > 0
+                                      ? const Color(0xFF6366F1)
+                                      : scheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                '${stats.openHistoryLabel} ›',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Daily watched hours for a grid cell; the snapshot always carries
+  /// 70 entries, but a short list must not throw.
+  static double _historyCellHours(List<double> hours, int index) =>
+      index < hours.length ? hours[index] : 0;
+
+  /// Today card: big watched-hours number, movie/series counts and
+  /// the 24-slot day bar (upstream OVERVIEW today page, without the
+  /// pager — the week / last-7-days pages are not ported). The bar
+  /// copies ProfileDotsChartView: a watched hour is an orange
+  /// #FFF59E0B vertical bar (height ∝ hours / max, min 8dp), an
+  /// unwatched hour a small grey dot at the bottom; the axis labels
+  /// only 00:00 / 12:00 / 24:00. The date label is Dart-formatted
+  /// ('12月6日', _trackingHeaderLabel precedent).
+  Widget _buildTodaySection(B5ProfileHistoryStats stats) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final DateTime now = DateTime.now();
+    final String dateLabel = '${now.month}月${now.day}日';
+    final List<double> hourly = stats.todayHourly;
+    double max = 0;
+    for (final double h in hourly) {
+      if (h > max) max = h;
+    }
+    if (max <= 0) max = 1;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      color: glassButtonColor(context, scheme.surfaceContainerLow),
+      shape: glassFrameShape(context, 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    stats.todayTitle,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Text(
+                  dateLabel,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: stats.todayHours.toStringAsFixed(2),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  TextSpan(
+                    text: ' ${stats.hoursUnit}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _todayCountLine(
+                      stats.todayMovies,
+                      stats.moviesUnit,
+                      scheme,
+                    ),
+                    _todayCountLine(
+                      stats.todaySeries,
+                      stats.seriesUnit,
+                      scheme,
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: 76,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            for (int i = 0; i < 24; i++)
+                              Expanded(
+                                child: _todayHourSlot(
+                                  i < hourly.length ? hourly[i] : 0,
+                                  max,
+                                  scheme,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          for (int i = 0; i < 24; i++)
+                            Expanded(
+                              child: Text(
+                                _todayHourLabel(i),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// One count line ("N 部电影" / "N 集剧集"): big bold number,
+  /// small grey unit (upstream countsColumn/countLine: number 1.55x
+  /// of 13sp, unit 13sp).
+  static Widget _todayCountLine(int count, String unit, ColorScheme scheme) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$count',
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          TextSpan(
+            text: ' $unit',
+            style: TextStyle(
+              fontSize: 13,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One hour of the day bar: an orange bar when watched, a grey dot
+  /// when not (upstream ProfileDotsChartView). The bar is 5dp wide
+  /// and at least 8dp tall; the dot is a 5dp circle.
+  static Widget _todayHourSlot(double hours, double max, ColorScheme scheme) {
+    if (hours <= 0) {
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: Container(
+          width: 5,
+          height: 5,
+          decoration: BoxDecoration(
+            color: scheme.onSurfaceVariant,
+            shape: BoxShape.circle,
+          ),
+        ),
+      );
+    }
+    double height = hours / max * 76;
+    if (height < 8) height = 8;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Container(
+        width: 5,
+        height: height,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF59E0B),
+          borderRadius: BorderRadius.circular(2.5),
+        ),
+      ),
+    );
+  }
+
+  /// Axis labels (upstream hourLabels): only 00:00 / 12:00 / 24:00.
+  static String _todayHourLabel(int hour) {
+    switch (hour) {
+      case 0:
+        return '00:00';
+      case 12:
+        return '12:00';
+      case 23:
+        return '24:00';
+      default:
+        return '';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final B5PersonalSettings? info = _info;
@@ -481,6 +808,8 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
       onBack: widget.onBack,
       children: [
         if (_tracking != null) _buildTrackingSection(_tracking!),
+        if (_historyStats != null) _buildHistorySection(_historyStats!),
+        if (_historyStats != null) _buildTodaySection(_historyStats!),
         for (final B5PersonalRow row in info.rows)
           SettingsRow(
             icon: _iconFor(row.key),

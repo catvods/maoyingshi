@@ -59,13 +59,44 @@
     <string name="history_empty_title">还没有观看记录</string>
     <string name="history_empty_description">播放过的内容会自动出现在这里，方便继续观看。</string>
     <string name="history_empty_action">去点播</string>
-    <!-- 个人页历史观看/今日卡片（上游 ProfileFragment HISTORY + OVERVIEW 今日页）。 -->
+    <!-- "我的"卡片（上游 ProfileFragment / ProfileCard / ProfileLayout，
+         ProfileStats 口径；HISTORY + 今日页的 6 个同名 key 与
+         profile-history-stats 共用，值与上游一致，合并后只留一份）。 -->
+    <string name="profile_title">我的</string>
+    <string name="profile_manage_cards">管理卡片</string>
+    <string name="profile_manage_modules">管理模块</string>
+    <string name="profile_done">完成</string>
+    <string name="profile_all_hidden">全部卡片都藏起来了，点“管理模块”恢复</string>
+    <string name="profile_card_calendar">日历</string>
+    <string name="profile_card_overview">观看概览</string>
     <string name="profile_card_history">历史观看</string>
-    <string name="profile_open_history">打开播放记录</string>
+    <string name="profile_card_tracking">追剧</string>
+    <string name="profile_card_favorites">收藏</string>
+    <string name="profile_card_watching">在看</string>
+    <string name="profile_card_month">本月观看</string>
+    <string name="profile_card_genres">类型分布</string>
+    <string name="profile_card_trend1">分类走势 1</string>
+    <string name="profile_card_trend2">分类走势 2</string>
+    <string name="profile_no_updates">暂无更新</string>
+    <string name="profile_day_airings">%1$d 部待播：%2$s</string>
     <string name="profile_today">今日</string>
+    <string name="profile_week_watch">本周观看</string>
+    <string name="profile_last_7_days">最近7天</string>
     <string name="profile_hours_unit">小时</string>
     <string name="profile_movies_unit">部电影</string>
     <string name="profile_series_unit">集剧集</string>
+    <string name="profile_open_history">打开播放记录</string>
+    <string name="profile_month_delta_up">↑ %.2f 小时</string>
+    <string name="profile_month_delta_down">↓ %.2f 小时</string>
+    <string name="profile_month_top3">刷剧 TOP3</string>
+    <string name="profile_month_no_record">暂无观看记录</string>
+    <string name="profile_genres_no_data">暂无类型数据</string>
+    <string name="profile_genres_summary">%1$d 部电影 · %2$d 部剧</string>
+    <string name="profile_legend_series">剧集</string>
+    <string name="profile_legend_movies">电影</string>
+    <string name="profile_watching_poster_title">在看 %1$d</string>
+    <string name="profile_tile_poster">海报</string>
+    <string name="profile_tile_square">方块</string>
     <string name="exit_confirm_title">退出应用</string>
     <string name="exit_confirm_message">应用将关闭，播放和后台服务也会停止。</string>
     <string name="exit_confirm_playing_message">当前正在播放；后台播放会继续播放，完全退出会停止播放和后台服务。</string>

@@ -61,13 +61,44 @@
     <string name="history_empty_title">No watch history yet</string>
     <string name="history_empty_description">Titles you play show up here so you can pick up where you left off.</string>
     <string name="history_empty_action">Browse Vod</string>
-    <!-- 个人页历史观看/今日卡片（上游 ProfileFragment HISTORY + OVERVIEW 今日页）。 -->
+    <!-- "我的"卡片（上游 ProfileFragment / ProfileCard / ProfileLayout，
+         ProfileStats 口径；HISTORY + 今日页的 6 个同名 key 与
+         profile-history-stats 共用，值与上游一致，合并后只留一份）。 -->
+    <string name="profile_title">Profile</string>
+    <string name="profile_manage_cards">Manage cards</string>
+    <string name="profile_manage_modules">Manage modules</string>
+    <string name="profile_done">Done</string>
+    <string name="profile_all_hidden">All cards are hidden. Tap Manage modules to bring them back.</string>
+    <string name="profile_card_calendar">Calendar</string>
+    <string name="profile_card_overview">Overview</string>
     <string name="profile_card_history">Watch history</string>
-    <string name="profile_open_history">Open watch history</string>
+    <string name="profile_card_tracking">Tracking</string>
+    <string name="profile_card_favorites">Favorites</string>
+    <string name="profile_card_watching">Watching</string>
+    <string name="profile_card_month">Monthly viewing</string>
+    <string name="profile_card_genres">Genre distribution</string>
+    <string name="profile_card_trend1">Trend 1</string>
+    <string name="profile_card_trend2">Trend 2</string>
+    <string name="profile_no_updates">No updates</string>
+    <string name="profile_day_airings">%1$d airing: %2$s</string>
     <string name="profile_today">Today</string>
+    <string name="profile_week_watch">This week</string>
+    <string name="profile_last_7_days">Last 7 days</string>
     <string name="profile_hours_unit">hours</string>
     <string name="profile_movies_unit">movies</string>
     <string name="profile_series_unit">episodes</string>
+    <string name="profile_open_history">Open watch history</string>
+    <string name="profile_month_delta_up">↑ %.2f hours</string>
+    <string name="profile_month_delta_down">↓ %.2f hours</string>
+    <string name="profile_month_top3">Top 3 this month</string>
+    <string name="profile_month_no_record">No watch records yet</string>
+    <string name="profile_genres_no_data">No genre data yet</string>
+    <string name="profile_genres_summary">%1$d movies · %2$d series</string>
+    <string name="profile_legend_series">Series</string>
+    <string name="profile_legend_movies">Movies</string>
+    <string name="profile_watching_poster_title">Watching %1$d</string>
+    <string name="profile_tile_poster">Poster</string>
+    <string name="profile_tile_square">Tiles</string>
     <string name="exit_confirm_title">Exit app</string>
     <string name="exit_confirm_message">The app, playback, and background services will stop.</string>
     <string name="exit_confirm_playing_message">Playback is active. Background playback keeps it playing; Exit completely stops playback and background services.</string>

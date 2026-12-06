@@ -5,11 +5,14 @@ import android.text.TextUtils;
 
 import androidx.fragment.app.FragmentActivity;
 
+import com.github.catvod.utils.Prefers;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.AiConfig;
 import com.github.maoyingshi.osc.tv.bean.History;
 import com.github.maoyingshi.osc.tv.event.ConfigEvent;
 import com.github.maoyingshi.osc.tv.event.RefreshEvent;
+import com.github.maoyingshi.osc.tv.following.Following;
+import com.github.maoyingshi.osc.tv.following.FollowingStore;
 import com.github.maoyingshi.osc.tv.setting.AppBranding;
 import com.github.maoyingshi.osc.tv.setting.AutoBackupPolicy;
 import com.github.maoyingshi.osc.tv.following.FollowingReminderScheduler;
@@ -33,13 +36,18 @@ import com.github.maoyingshi.osc.tv.viewing.ViewingReportRange;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /**
@@ -251,6 +259,331 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
         return summary.toString();
     }
 
+    // ------------------------------------------------------------------
+    // "我的" cards: profile stats + layout (upstream ProfileStats.load()
+    // + ProfileLayout, ProfileFragment at upstream HEAD 5e3a1ab8e6).
+    // Same source and caliber as the history page (C2) and the
+    // tracking page (B14): History.getForDisplay() — global-history
+    // switch + cross-season aggregation — aggregated once here,
+    // synchronously like getProfileHistoryStats; Dart only lays the
+    // numbers out. Slices owned elsewhere are NOT computed here:
+    // dailyHours / todayHourly / today totals live in
+    // getProfileHistoryStats, tracking rows live in B14's
+    // getFollowing(0); watching items / keep count are read by Dart
+    // from the existing C2/B2 snapshots instead.
+    // ------------------------------------------------------------------
+
+    @Override
+    public B5Messages.B5ProfileStats getProfileStats() {
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = LocalDate.now(zone);
+        long now = System.currentTimeMillis();
+        long monthStart = today.withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long monthEnd = today.plusMonths(1).withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long lastMonthStart = today.withDayOfMonth(1).minusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli();
+        long sunWeekStart = today.minusDays(today.getDayOfWeek().getValue() % 7).atStartOfDay(zone).toInstant().toEpochMilli();
+        int daysInMonth = today.lengthOfMonth();
+
+        // Calendar strip: this month's airings, air-date ascending
+        // (upstream ProfileStats upcomingThisMonth).
+        List<B5Messages.B5ProfileAiring> airings = new ArrayList<>();
+        for (Following item : FollowingStore.list()) {
+            if (item.nextAirAt > now && item.nextAirAt >= monthStart && item.nextAirAt < monthEnd) {
+                airings.add(new B5Messages.B5ProfileAiring.Builder()
+                        .setVodName(item.vodName == null ? "" : item.vodName)
+                        .setNextAirAtMs(item.nextAirAt)
+                        .build());
+            }
+        }
+        airings.sort((a, b) -> Long.compare(a.getNextAirAtMs(), b.getNextAirAtMs()));
+
+        // Favorites count is NOT computed here: Dart reads it from
+        // the B2 keep snapshot (see b5_personal_page.dart).
+        int movieCount = 0;
+        int seriesCount = 0;
+        double weekHoursSun = 0;
+        int weekMoviesSun = 0;
+        int weekSeriesSun = 0;
+        double[] weekDailySun = new double[7];
+        double last7Hours = 0;
+        double prev7Hours = 0;
+        double[] last7Daily = new double[7];
+        double monthHours = 0;
+        int monthMovies = 0;
+        int monthSeries = 0;
+        double[] monthDailySeries = new double[daysInMonth];
+        double[] monthDailyMovies = new double[daysInMonth];
+        double lastMonthHours = 0;
+        Map<String, double[]> genreLast7 = new HashMap<>();
+        Map<String, Double> genrePrev7 = new HashMap<>();
+        Map<String, Double> genreAllHours = new HashMap<>();
+        List<History> history = History.getForDisplay();
+        for (History item : history) {
+            long at = item.getCreateTime();
+            double hours = watchedHours(item);
+            String type = item.getTypeName();
+            boolean isMovie = type != null && type.contains("电影");
+            boolean isSeries = type != null && (type.contains("电视") || type.contains("剧"));
+            LocalDate date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate();
+            if (isMovie) movieCount++;
+            else if (isSeries) seriesCount++;
+            if (at >= sunWeekStart) {
+                weekHoursSun += hours;
+                if (isMovie) weekMoviesSun++;
+                else if (isSeries) weekSeriesSun++;
+                weekDailySun[date.getDayOfWeek().getValue() % 7] += hours;
+            }
+            long daysAgo = ChronoUnit.DAYS.between(date, today);
+            String genre = android.text.TextUtils.isEmpty(type) ? "其他" : type;
+            if (daysAgo >= 0 && daysAgo < 7) {
+                last7Hours += hours;
+                last7Daily[6 - (int) daysAgo] += hours;
+                double[] g = genreLast7.get(genre);
+                if (g == null) {
+                    g = new double[7];
+                    genreLast7.put(genre, g);
+                }
+                g[6 - (int) daysAgo] += hours;
+            } else if (daysAgo >= 7 && daysAgo < 14) {
+                prev7Hours += hours;
+                genrePrev7.put(genre, genrePrev7.getOrDefault(genre, 0.0) + hours);
+            }
+            genreAllHours.put(genre, genreAllHours.getOrDefault(genre, 0.0) + hours);
+            if (at >= monthStart && at < monthEnd) {
+                monthHours += hours;
+                if (isMovie) monthMovies++;
+                else if (isSeries) monthSeries++;
+                int day = date.getDayOfMonth() - 1;
+                if (isMovie) monthDailyMovies[day] += hours;
+                else if (isSeries) monthDailySeries[day] += hours;
+            } else if (at >= lastMonthStart && at < monthStart) {
+                lastMonthHours += hours;
+            }
+        }
+        // Month TOP3: this month's top 3 by watched hours (upstream
+        // ProfileStats.topWatchedList, ties by play count then latest).
+        List<B5Messages.B5ProfileNameCount> monthTop3 = new ArrayList<>();
+        {
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            Map<String, Long> latest = new HashMap<>();
+            Map<String, Double> hours = new HashMap<>();
+            Map<String, Boolean> movies = new HashMap<>();
+            for (History item : history) {
+                if (item.getCreateTime() < monthStart) continue;
+                String name = item.getVodName();
+                if (android.text.TextUtils.isEmpty(name)) continue;
+                counts.put(name, counts.getOrDefault(name, 0) + 1);
+                if (!movies.containsKey(name)) {
+                    movies.put(name, item.getTypeName() != null && item.getTypeName().contains("电影"));
+                }
+                long at = item.getCreateTime();
+                if (at > latest.getOrDefault(name, 0L)) latest.put(name, at);
+                hours.put(name, hours.getOrDefault(name, 0.0) + watchedHours(item));
+            }
+            List<Map.Entry<String, Integer>> sorted = new ArrayList<>(counts.entrySet());
+            sorted.sort((a, b) -> {
+                int byHours = Double.compare(hours.getOrDefault(b.getKey(), 0.0), hours.getOrDefault(a.getKey(), 0.0));
+                if (byHours != 0) return byHours;
+                int byCount = Integer.compare(b.getValue(), a.getValue());
+                if (byCount != 0) return byCount;
+                return Long.compare(latest.getOrDefault(b.getKey(), 0L), latest.getOrDefault(a.getKey(), 0L));
+            });
+            for (int i = 0; i < Math.min(3, sorted.size()); i++) {
+                Map.Entry<String, Integer> entry = sorted.get(i);
+                monthTop3.add(new B5Messages.B5ProfileNameCount.Builder()
+                        .setName(entry.getKey())
+                        .setHours(hours.getOrDefault(entry.getKey(), 0.0))
+                        .setMovie(movies.getOrDefault(entry.getKey(), false))
+                        .setCount((long) entry.getValue())
+                        .build());
+            }
+        }
+        // Genre trends: top 2 genres by last-7-days hours.
+        List<B5Messages.B5ProfileGenreTrend> genreTrends = new ArrayList<>();
+        {
+            List<Map.Entry<String, double[]>> sorted = new ArrayList<>(genreLast7.entrySet());
+            sorted.sort((a, b) -> Double.compare(sum(b.getValue()), sum(a.getValue())));
+            for (Map.Entry<String, double[]> entry : sorted) {
+                if (genreTrends.size() >= 2) break;
+                double last7 = sum(entry.getValue());
+                if (last7 <= 0) break;
+                List<Double> daily = new ArrayList<>(7);
+                for (double h : entry.getValue()) daily.add(h);
+                genreTrends.add(new B5Messages.B5ProfileGenreTrend.Builder()
+                        .setName(entry.getKey())
+                        .setLast7Hours(last7)
+                        .setPrev7Hours(genrePrev7.getOrDefault(entry.getKey(), 0.0))
+                        .setLast7Daily(daily)
+                        .build());
+            }
+        }
+        // Genre distribution: top 3 genres by all-time hours.
+        List<B5Messages.B5ProfileGenreHours> genreHours = new ArrayList<>();
+        double genreHoursTotal = 0;
+        for (Map.Entry<String, Double> entry : genreAllHours.entrySet()) genreHoursTotal += entry.getValue();
+        {
+            List<Map.Entry<String, Double>> sorted = new ArrayList<>(genreAllHours.entrySet());
+            sorted.sort((a, b) -> Double.compare(b.getValue(), a.getValue()));
+            for (int i = 0; i < Math.min(3, sorted.size()); i++) {
+                if (sorted.get(i).getValue() <= 0) break;
+                genreHours.add(new B5Messages.B5ProfileGenreHours.Builder()
+                        .setName(sorted.get(i).getKey())
+                        .setHours(sorted.get(i).getValue())
+                        .build());
+            }
+        }
+        List<String> weekdayLabels = new ArrayList<>(7);
+        DayOfWeek[] days = {
+                DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.TUESDAY,
+                DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY,
+                DayOfWeek.SATURDAY};
+        for (DayOfWeek day : days) {
+            weekdayLabels.add(day.getDisplayName(TextStyle.SHORT, Locale.getDefault()));
+        }
+        List<Double> weekDaily = new ArrayList<>(7);
+        for (double h : weekDailySun) weekDaily.add(h);
+        List<Double> last7 = new ArrayList<>(7);
+        for (double h : last7Daily) last7.add(h);
+        List<Double> monthDailySeriesList = new ArrayList<>(daysInMonth);
+        for (double h : monthDailySeries) monthDailySeriesList.add(h);
+        List<Double> monthDailyMoviesList = new ArrayList<>(daysInMonth);
+        for (double h : monthDailyMovies) monthDailyMoviesList.add(h);
+        String monthLabel;
+        if (Locale.getDefault().getLanguage().equals("zh")) {
+            monthLabel = today.getMonthValue() + "月";
+        } else {
+            monthLabel = today.getMonth().getDisplayName(TextStyle.SHORT, Locale.getDefault());
+        }
+        return new B5Messages.B5ProfileStats.Builder()
+                .setPageTitle(activity.getString(R.string.profile_title))
+                .setManageLabel(activity.getString(R.string.profile_manage_cards))
+                .setManageModulesLabel(activity.getString(R.string.profile_manage_modules))
+                .setDoneLabel(activity.getString(R.string.profile_done))
+                .setAllHiddenText(activity.getString(R.string.profile_all_hidden))
+                .setCardCalendarTitle(activity.getString(R.string.profile_card_calendar))
+                .setCardHistoryTitle(activity.getString(R.string.profile_card_history))
+                .setCardTrackingTitle(activity.getString(R.string.profile_card_tracking))
+                .setCardOverviewTitle(activity.getString(R.string.profile_card_overview))
+                .setCardFavoritesTitle(activity.getString(R.string.profile_card_favorites))
+                .setCardWatchingTitle(activity.getString(R.string.profile_card_watching))
+                .setCardMonthTitle(activity.getString(R.string.profile_card_month))
+                .setCardTrend1Title(activity.getString(R.string.profile_card_trend1))
+                .setCardTrend2Title(activity.getString(R.string.profile_card_trend2))
+                .setCardGenresTitle(activity.getString(R.string.profile_card_genres))
+                .setCalendarNoUpdates(activity.getString(R.string.profile_no_updates))
+                .setDayAiringsFormat(activity.getString(R.string.profile_day_airings))
+                .setWeekTitle(activity.getString(R.string.profile_week_watch))
+                .setLast7Title(activity.getString(R.string.profile_last_7_days))
+                .setMonthLabel(monthLabel)
+                .setMonthTop3Title(activity.getString(R.string.profile_month_top3))
+                .setMonthNoRecordText(activity.getString(R.string.profile_month_no_record))
+                .setMonthLegendSeries(activity.getString(R.string.profile_legend_series))
+                .setMonthLegendMovies(activity.getString(R.string.profile_legend_movies))
+                .setGenresNoDataText(activity.getString(R.string.profile_genres_no_data))
+                .setGenresSummaryFormat(activity.getString(R.string.profile_genres_summary))
+                .setWatchingPosterTitleFormat(activity.getString(R.string.profile_watching_poster_title))
+                .setTilePosterLabel(activity.getString(R.string.profile_tile_poster))
+                .setTileSquareLabel(activity.getString(R.string.profile_tile_square))
+                .setHoursUnit(activity.getString(R.string.profile_hours_unit))
+                .setMoviesUnit(activity.getString(R.string.profile_movies_unit))
+                .setSeriesUnit(activity.getString(R.string.profile_series_unit))
+                .setWeekdayShortLabels(weekdayLabels)
+                .setCalendarAirings(airings)
+                .setWeekHours(weekHoursSun)
+                .setWeekMovies((long) weekMoviesSun)
+                .setWeekSeries((long) weekSeriesSun)
+                .setWeekDaily(weekDaily)
+                .setLast7Hours(last7Hours)
+                .setPrev7Hours(prev7Hours)
+                .setLast7Daily(last7)
+                .setMonthHours(monthHours)
+                .setMonthMovies((long) monthMovies)
+                .setMonthSeries((long) monthSeries)
+                .setMonthDailySeries(monthDailySeriesList)
+                .setMonthDailyMovies(monthDailyMoviesList)
+                .setLastMonthHours(lastMonthHours)
+                .setMonthTop3(monthTop3)
+                .setGenreTrends(genreTrends)
+                .setGenreHours(genreHours)
+                .setGenreHoursTotal(genreHoursTotal)
+                .setMovieCount((long) movieCount)
+                .setSeriesCount((long) seriesCount)
+                .build();
+    }
+
+    @Override
+    public B5Messages.B5ProfileLayout getProfileLayout() {
+        List<String> order = new ArrayList<>();
+        String savedOrder = Prefers.getString("profile_card_order", "");
+        if (!android.text.TextUtils.isEmpty(savedOrder)) {
+            for (String key : savedOrder.split(",")) {
+                String normalized = key == null ? "" : key.trim().toLowerCase(Locale.US);
+                if (!normalized.isEmpty() && isProfileCardKey(normalized) && !order.contains(normalized)) {
+                    order.add(normalized);
+                }
+            }
+        }
+        // New cards (added upstream later) default to visible at the
+        // end (upstream ProfileLayout.orderedCards()).
+        for (String key : PROFILE_CARD_KEYS) {
+            if (!order.contains(key)) order.add(key);
+        }
+        List<String> hidden = new ArrayList<>();
+        String savedHidden = Prefers.getString("profile_card_hidden", "");
+        if (!android.text.TextUtils.isEmpty(savedHidden)) {
+            for (String key : savedHidden.split(",")) {
+                String normalized = key == null ? "" : key.trim().toLowerCase(Locale.US);
+                if (isProfileCardKey(normalized) && !hidden.contains(normalized)) hidden.add(normalized);
+            }
+        }
+        String tileMode = Prefers.getString("profile_tile_mode_WATCHING", "square");
+        if (!"poster".equals(tileMode)) tileMode = "square";
+        return new B5Messages.B5ProfileLayout.Builder()
+                .setOrder(order)
+                .setHidden(hidden)
+                .setWatchingTileMode(tileMode)
+                .build();
+    }
+
+    @Override
+    public void saveProfileLayout(B5Messages.B5ProfileLayout layout) {
+        if (layout == null) return;
+        Prefers.put("profile_card_order", joinKeys(layout.getOrder()));
+        Prefers.put("profile_card_hidden", joinKeys(layout.getHidden()));
+        String tileMode = layout.getWatchingTileMode();
+        Prefers.put("profile_tile_mode_WATCHING", "poster".equals(tileMode) ? "poster" : "square");
+    }
+
+    /** Upstream ProfileCard order (ProfileCard.java), lower-cased Dart keys. */
+    private static final String[] PROFILE_CARD_KEYS = {
+            "calendar", "history", "tracking", "overview", "favorites",
+            "month", "watching", "trend1", "trend2", "genres"};
+
+    private static boolean isProfileCardKey(String key) {
+        for (String known : PROFILE_CARD_KEYS) {
+            if (known.equals(key)) return true;
+        }
+        return false;
+    }
+
+    private static String joinKeys(List<String> keys) {
+        if (keys == null) return "";
+        StringBuilder builder = new StringBuilder();
+        for (String key : keys) {
+            if (key == null) continue;
+            if (builder.length() > 0) builder.append(',');
+            builder.append(key);
+        }
+        return builder.toString();
+    }
+
+    private static double sum(double[] values) {
+        double total = 0;
+        for (double v : values) total += v;
+        return total;
+    }
+
+    
     private B5Messages.B5PersonalRow row(String key, int titleRes, Supplier<String> text) {
         return safeRow(key, titleRes, text);
     }

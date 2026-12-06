@@ -1372,17 +1372,32 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 }
                 break;
             case "following":
-                // B8 B14: the following page is Flutter on mobile. No
-                // finish: C1ScreenActivity is singleTop, so the start
-                // reuses this instance via onNewIntent and the route
+                // GAP #2 (upstream b5414850 "点底栏追更进我的页"): the
+                // bottom-bar following tab opens the personal page
+                // ("我的", the Flutter B5 page that now hosts the
+                // profile cards) instead of the following list. The
+                // following list/calendar stay reachable from the
+                // profile tracking card, the header calendar icon and
+                // notifications, as upstream. No finish:
+                // C1ScreenActivity is singleTop, so the start reuses
+                // this instance via onNewIntent and the route
                 // assertion switches the screen (finishing here used
                 // to drop the user to the launcher — see
-                // docs/b8-crash-singletop-fix.md). TV stays native.
-                // The feature-disabled gate mirrors the native
-                // Activity's onCreate check.
+                // docs/b8-crash-singletop-fix.md). TV stays native
+                // (no Flutter personal page on TV). The
+                // feature-disabled gate mirrors the native Activity's
+                // onCreate check, and the following default stays OFF
+                // (user decision 2026-11-27, commit c7c5ef79) — only
+                // the enabled-path destination changes, not the
+                // default. Note the glass bar then highlights the
+                // 'setting' tab on the personal page (shell_glass_bar
+                // maps every '/settings*' route to 'setting'); that
+                // is the pre-existing mapping for the settings family,
+                // left as is.
                 if (FollowingSettings.isEnabled()) {
                     if (Util.isMobile()) {
-                        C1ScreenActivity.start(activity, C1ScreenActivity.ROUTE_FOLLOWING);
+                        C1ScreenActivity.start(activity,
+                                C1ScreenActivity.ROUTE_SETTINGS + "?member=personal");
                     } else {
                         FollowingActivity.start(activity, null);
                     }

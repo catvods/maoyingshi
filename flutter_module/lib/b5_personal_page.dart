@@ -6,8 +6,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'b7_settings_home_page.dart';
 import 'ui_glass.dart';
+import 'b5_profile_cards.dart';
 import 'pigeon/b14_following_messages.g.dart';
+import 'pigeon/b2_keep_messages.g.dart';
 import 'pigeon/b5_personal_messages.g.dart';
+import 'pigeon/c2_messages.g.dart';
 import 'widgets/pic_image.dart';
 import 'widgets/settings_row.dart';
 
@@ -55,6 +58,19 @@ import 'widgets/settings_row.dart';
 /// _actionButton and agenda helpers are file-private, and per-batch
 /// independence (same precedent as the _B5MemberState mixin below)
 /// keeps B5 revertible without touching B14 code.
+///
+/// The "我的" cards above the settings rows (upstream ProfileFragment,
+/// 10 cards + layout editor; see b5_profile_cards.dart): the card
+/// order/visibility comes from B5ProfileLayout (host Prefers, same
+/// keys as upstream ProfileLayout), the numbers from B5ProfileStats
+/// (host aggregation, one pass). Watching posters/count come from the
+/// existing C2 history snapshot (in-progress only, max 4) and the
+/// favorites count from the existing B2 keep snapshot — no new host
+/// aggregation for either. HISTORY + the OVERVIEW today page are
+/// owned by profile-history-stats (landed be76fb98) and merged into
+/// _profileSectionWidgets (history slot + overview todayPage).
+/// The bottom-bar following tab opens this page (upstream
+/// b5414850, host side in B11HostApiImpl).
 class PersonalSettingsView extends StatefulWidget {
   const PersonalSettingsView({super.key, required this.onBack});
 
@@ -95,6 +111,22 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
   /// the matching button is disabled until the host call settles
   /// (B14 precedent).
   final Set<String> _trackingBusy = <String>{};
+
+  /// "我的" cards state (upstream ProfileStats/ProfileLayout slice,
+  /// see b5_profile_cards.dart). Null while the first fetch is still
+  /// in flight (or when it failed): the whole cards block is omitted
+  /// and the settings rows below still render, same best-effort
+  /// contract as the tracking snapshot.
+  B5ProfileStats? _profileStats;
+  B5ProfileLayout? _profileLayout;
+
+  /// Watching posters (C2 history snapshot, in-progress only, max 4)
+  /// and the favorites count (B2 keep snapshot). Reused snapshots,
+  /// not a new host aggregation.
+  final B2HostApi _b2Api = B2HostApi();
+  final C2HostApi _c2Api = C2HostApi();
+  List<C2HistoryItem> _watching = <C2HistoryItem>[];
+  int _keepCount = 0;
 
   @override
   void initState() {
@@ -152,7 +184,335 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
     } catch (_) {
       // Button stays as it was (absent on first load).
     }
+    // Profile cards (B5ProfileStats + B5ProfileLayout): same
+    // best-effort contract as tracking — a channel break here must
+    // not hide the settings rows, and a failed refetch keeps the
+    // previous snapshot rather than flashing the cards away.
+    try {
+      final B5ProfileStats stats = await api.getProfileStats();
+      if (!mounted) return;
+      setState(() => _profileStats = stats);
+    } catch (_) {
+      // Cards stay as they were (absent on first load).
+    }
+    try {
+      final B5ProfileLayout layout = await api.getProfileLayout();
+      if (!mounted) return;
+      setState(() => _profileLayout = layout);
+    } catch (_) {
+      // Default order (all visible, square tile) is used instead.
+    }
+    // Watching + favorites reuse the existing C2/B2 snapshots (see
+    // the field docs above): one extra History.getForDisplay() pass
+    // per load, same cost as the history-stats snapshot.
+    try {
+      final B2KeepScreen keep = await _b2Api.getKeep();
+      if (!mounted) return;
+      setState(() => _keepCount = keep.items.length);
+    } catch (_) {
+      // Favorites tile falls back to 0.
+    }
+    try {
+      final C2HistoryScreen history = await _c2Api.getHistory();
+      if (!mounted) return;
+      setState(
+        () => _watching = history.items
+            .where(
+              (C2HistoryItem i) =>
+                  i.positionMs > 0 &&
+                  i.durationMs > 0 &&
+                  i.positionMs < i.durationMs,
+            )
+            .take(4)
+            .toList(),
+      );
+    } catch (_) {
+      // Watching tile/poster section stays empty.
+    }
   }
+
+  // ------------------------------------------------------------------
+  // "我的" cards block (upstream ProfileFragment.render, L245–316):
+  // header row (page title + calendar icon + manage button) + the
+  // visible cards in layout order + the settings rows below (kept
+  // after the cards, as item1 did for tracking).
+  // ------------------------------------------------------------------
+
+  /// The cards block in layout order. Tiles pair two per row
+  /// (upstream pendingRow); a watching poster section breaks the row
+  /// and takes the full width; HISTORY is owned by
+  /// profile-history-stats (landed be76fb98) and renders at the
+  /// 'history' key; the OVERVIEW today page comes from the same
+  /// snapshot via the pager's todayPage.
+  List<Widget> _profileSectionWidgets() {
+    final B5ProfileStats? stats = _profileStats;
+    if (stats == null) return <Widget>[];
+    final B5ProfileLayout layout = _profileLayout ??
+        B5ProfileLayout(
+          order: kProfileCardOrder,
+          hidden: <String>[],
+          watchingTileMode: 'square',
+        );
+    final List<String> visible = layout.order
+        .where((String key) => !layout.hidden.contains(key))
+        .toList();
+    final List<Widget> out = <Widget>[_profileHeaderRow(stats)];
+    if (visible.isEmpty) {
+      out.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Text(stats.allHiddenText),
+        ),
+      );
+      out.add(_profileManageButton(stats));
+      return out;
+    }
+    final bool showTop3 =
+        visible.contains('trend1') || visible.contains('trend2');
+    final List<Widget> pendingTiles = <Widget>[];
+    void flushTiles() {
+      if (pendingTiles.isEmpty) return;
+      out.add(_profileTileRow(pendingTiles));
+      pendingTiles.clear();
+    }
+
+    for (final String key in visible) {
+      if (key == 'watching' &&
+          layout.watchingTileMode == 'poster' &&
+          _watching.isNotEmpty) {
+        flushTiles();
+        out.add(
+          ProfileWatchingPosterSection(
+            stats: stats,
+            watching: _watching,
+            onOpenHistory: () =>
+                Navigator.of(context).pushNamed('/history'),
+            onTileModeMenu: _openWatchingTileModeMenu,
+          ),
+        );
+        continue;
+      }
+      if (isProfileTileCard(key)) {
+        final Widget? tile = _profileTileWidget(key, stats);
+        if (tile == null) continue;
+        pendingTiles.add(tile);
+        if (pendingTiles.length == 2) flushTiles();
+        continue;
+      }
+      flushTiles();
+      switch (key) {
+        case 'calendar':
+          out.add(
+            ProfileCalendarCard(
+              stats: stats,
+              onOpenCalendar: () =>
+                  Navigator.of(context).pushNamed('/following/calendar'),
+            ),
+          );
+        case 'history':
+          // HISTORY card (profile-history-stats, landed be76fb98):
+          // contribution grid + open-history link, from the
+          // B5ProfileHistoryStats snapshot; it renders here so its
+          // position follows profile_card_order.
+          if (_historyStats != null) {
+            out.add(_buildHistorySection(_historyStats!));
+          }
+        case 'tracking':
+          if (_tracking != null) {
+            out.add(_buildTrackingSection(_tracking!));
+          }
+        case 'overview':
+          out.add(
+            ProfileOverviewCard(
+              stats: stats,
+              // Today page (profile-history-stats, landed be76fb98):
+              // the former standalone today card, without its Card
+              // wrapper, as the pager's first page — today / week /
+              // last-7-days, 3 dots, as upstream.
+              todayPage: _historyStats == null
+                  ? null
+                  : _buildTodayPage(_historyStats!),
+              onOpenHistory: () =>
+                  Navigator.of(context).pushNamed('/history'),
+            ),
+          );
+        case 'month':
+          out.add(
+            ProfileMonthCard(
+              stats: stats,
+              showTop3: showTop3,
+              onOpenHistory: () =>
+                  Navigator.of(context).pushNamed('/history'),
+            ),
+          );
+        case 'genres':
+          out.add(ProfileGenresCard(stats: stats));
+        default:
+          break;
+      }
+    }
+    flushTiles();
+    // Manage button below the cards (upstream fragment_profile.xml:
+    // tonal button under cardContainer, text profile_manage_modules).
+    // It stays visible even when every card is hidden (see the
+    // empty branch above), so the user can always bring cards back.
+    out.add(_profileManageButton(stats));
+    return out;
+  }
+
+  Widget _profileManageButton(B5ProfileStats stats) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 14),
+      child: Center(
+        child: FilledButton.tonalIcon(
+          onPressed: _openProfileEditor,
+          icon: const Icon(Icons.tune),
+          label: Text(stats.manageModulesLabel),
+        ),
+      ),
+    );
+  }
+
+  /// One tile row: tiles share the row and stretch to the same
+  /// height (upstream tileLayoutParams MATCH_PARENT); a lone tile
+  /// takes the full row width (upstream weighted LinearLayout).
+  Widget _profileTileRow(List<Widget> tiles) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            for (int i = 0; i < tiles.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(width: 12),
+              Expanded(child: tiles[i]),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Header row above the cards: page title ("我的") + calendar icon
+  /// (opens the following calendar). Upstream fragment_profile.xml
+  /// header: title + calendarBtn; the manage button lives below the
+  /// cards (see _profileManageButton).
+  Widget _profileHeaderRow(B5ProfileStats stats) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              stats.pageTitle,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.calendar_month_outlined),
+            color: scheme.onSurfaceVariant,
+            onPressed: () =>
+                Navigator.of(context).pushNamed('/following/calendar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One tile widget for a tile key, or null when the tile hides
+  /// itself for lack of data (upstream buildTile: watching with no
+  /// in-progress items, trend tiles with no genre data).
+  Widget? _profileTileWidget(String key, B5ProfileStats stats) {
+    switch (key) {
+      case 'favorites':
+        return ProfileFavoritesTile(
+          stats: stats,
+          keepCount: _keepCount,
+          onOpenKeep: () => Navigator.of(context).pushNamed('/keep'),
+        );
+      case 'watching':
+        if (_watching.isEmpty) return null;
+        return ProfileWatchingTile(
+          stats: stats,
+          watching: _watching,
+          onOpenHistory: () =>
+              Navigator.of(context).pushNamed('/history'),
+          onTileModeMenu: _openWatchingTileModeMenu,
+        );
+      case 'trend1':
+        if (stats.genreTrends.isEmpty) return null;
+        return ProfileTrendTile(
+          trend: stats.genreTrends[0],
+          stats: stats,
+        );
+      case 'trend2':
+        if (stats.genreTrends.length < 2) return null;
+        return ProfileTrendTile(
+          trend: stats.genreTrends[1],
+          stats: stats,
+        );
+      default:
+        return null;
+    }
+  }
+
+  void _openProfileEditor() {
+    final B5ProfileStats? stats = _profileStats;
+    if (stats == null) return;
+    final B5ProfileLayout layout = _profileLayout ??
+        B5ProfileLayout(
+          order: kProfileCardOrder,
+          hidden: <String>[],
+          watchingTileMode: 'square',
+        );
+    // The editor saves on every dismiss (upstream onDismiss), so the
+    // sheet call is fire-and-forget here; the save callback below
+    // persists + re-renders.
+    unawaited(
+      showProfileLayoutEditor(context, stats, layout, _saveProfileLayout),
+    );
+  }
+
+  Future<void> _saveProfileLayout(B5ProfileLayout layout) async {
+    setState(() => _profileLayout = layout);
+    try {
+      await api.saveProfileLayout(layout);
+    } catch (_) {
+      // The layout still renders from the saved Dart state; the
+      // host write is best-effort (a failed write only loses the
+      // change on the next cold start).
+    }
+  }
+
+  void _openWatchingTileModeMenu() {
+    final B5ProfileStats? stats = _profileStats;
+    if (stats == null) return;
+    final String current = _profileLayout?.watchingTileMode ?? 'square';
+    unawaited(
+      showProfileTileModeMenu(context, stats, current, _setWatchingTileMode),
+    );
+  }
+
+  void _setWatchingTileMode(String mode) {
+    final B5ProfileLayout layout = _profileLayout ??
+        B5ProfileLayout(
+          order: kProfileCardOrder,
+          hidden: <String>[],
+          watchingTileMode: 'square',
+        );
+    _saveProfileLayout(
+      B5ProfileLayout(
+        order: layout.order,
+        hidden: layout.hidden,
+        watchingTileMode: mode,
+      ),
+    );
+  }
+
 
   void _onRowTap(B5PersonalRow row) {
     switch (row.key) {
@@ -602,15 +962,16 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
   static double _historyCellHours(List<double> hours, int index) =>
       index < hours.length ? hours[index] : 0;
 
-  /// Today card: big watched-hours number, movie/series counts and
-  /// the 24-slot day bar (upstream OVERVIEW today page, without the
-  /// pager — the week / last-7-days pages are not ported). The bar
+  /// Today page of the overview pager: big watched-hours number,
+  /// movie/series counts and the 24-slot day bar (upstream OVERVIEW
+  /// today page, without its Card wrapper — the pager supplies the
+  /// card shell; tapping the page opens the history page). The bar
   /// copies ProfileDotsChartView: a watched hour is an orange
   /// #FFF59E0B vertical bar (height ∝ hours / max, min 8dp), an
   /// unwatched hour a small grey dot at the bottom; the axis labels
   /// only 00:00 / 12:00 / 24:00. The date label is Dart-formatted
   /// ('12月6日', _trackingHeaderLabel precedent).
-  Widget _buildTodaySection(B5ProfileHistoryStats stats) {
+  Widget _buildTodayPage(B5ProfileHistoryStats stats) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final DateTime now = DateTime.now();
     final String dateLabel = '${now.month}月${now.day}日';
@@ -620,28 +981,44 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
       if (h > max) max = h;
     }
     if (max <= 0) max = 1;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 14),
-      color: glassButtonColor(context, scheme.surfaceContainerLow),
-      shape: glassFrameShape(context, 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    stats.todayTitle,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
+    return GestureDetector(
+      onTap: _openHistoryPage,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  stats.todayTitle,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                Text(
-                  dateLabel,
+              ),
+              Text(
+                dateLabel,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: stats.todayHours.toStringAsFixed(2),
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                TextSpan(
+                  text: ' ${stats.hoursUnit}',
                   style: TextStyle(
                     fontSize: 13,
                     color: scheme.onSurfaceVariant,
@@ -649,89 +1026,68 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            Text.rich(
-              TextSpan(
+          ),
+          const SizedBox(height: 4),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextSpan(
-                    text: stats.todayHours.toStringAsFixed(2),
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  _todayCountLine(
+                    stats.todayMovies,
+                    stats.moviesUnit,
+                    scheme,
                   ),
-                  TextSpan(
-                    text: ' ${stats.hoursUnit}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: scheme.onSurfaceVariant,
-                    ),
+                  _todayCountLine(
+                    stats.todaySeries,
+                    stats.seriesUnit,
+                    scheme,
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
                   children: [
-                    _todayCountLine(
-                      stats.todayMovies,
-                      stats.moviesUnit,
-                      scheme,
-                    ),
-                    _todayCountLine(
-                      stats.todaySeries,
-                      stats.seriesUnit,
-                      scheme,
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    children: [
-                      SizedBox(
-                        height: 76,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            for (int i = 0; i < 24; i++)
-                              Expanded(
-                                child: _todayHourSlot(
-                                  i < hourly.length ? hourly[i] : 0,
-                                  max,
-                                  scheme,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
+                    SizedBox(
+                      height: 76,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           for (int i = 0; i < 24; i++)
                             Expanded(
-                              child: Text(
-                                _todayHourLabel(i),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                                textAlign: TextAlign.center,
+                              child: _todayHourSlot(
+                                i < hourly.length ? hourly[i] : 0,
+                                max,
+                                scheme,
                               ),
                             ),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        for (int i = 0; i < 24; i++)
+                          Expanded(
+                            child: Text(
+                              _todayHourLabel(i),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -821,7 +1177,7 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
       title: info.screenTitle,
       onBack: widget.onBack,
       children: [
-        if (_tracking != null) _buildTrackingSection(_tracking!),
+        ..._profileSectionWidgets(),
         if (_aiReport != null && _aiReport!.visible)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -834,8 +1190,6 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
               ),
             ),
           ),
-        if (_historyStats != null) _buildHistorySection(_historyStats!),
-        if (_historyStats != null) _buildTodaySection(_historyStats!),
         for (final B5PersonalRow row in info.rows)
           SettingsRow(
             icon: _iconFor(row.key),

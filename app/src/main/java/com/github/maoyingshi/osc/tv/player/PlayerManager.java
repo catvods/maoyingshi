@@ -41,6 +41,8 @@ import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.bean.Sub;
 import com.github.maoyingshi.osc.tv.bean.Track;
 import com.github.maoyingshi.osc.tv.impl.ParseCallback;
+import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
+import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.maoyingshi.osc.tv.node.NodeRuntime;
 import com.github.maoyingshi.osc.tv.player.codec.CodecCapabilityInspector;
 import com.github.maoyingshi.osc.tv.player.engine.ExoPlayerEngine;
@@ -6605,11 +6607,48 @@ public void resetTrack(int type) {
             PlaybackTrace.log("player-engine", playbackTrace.current(),
                     "build engine failed type=%d errorType=%s action=fallback-exo",
                     type, error.getClass().getSimpleName());
+            // VLC 构造失败以前是静默回落 EXO：用户只看到“马上回 EXO”，
+            // 根本不知道是模块没载上还是 LibVLC 构造抛了。把真实原因弹出来，
+            // 下一步按提示修，不再靠猜。
+            if (type == PlayerSetting.VLC) {
+                String detail = vlcBuildFailureDetail(error);
+                App.post(() -> Notify.show(ResUtil.getString(R.string.error_vlc_start_failed, detail)));
+            }
             playerType = PlayerSetting.EXO;
             PlayerSetting.putActivePlayer(PlayerSetting.EXO);
             next = new ExoPlayerEngine(decode, listener, mediaSignals, mediaClock);
         }
         return next;
+    }
+
+    /**
+     * VLC 构造失败的原因摘要：异常类型 + 首行消息（截断防刷屏），再附模块预载的
+     * 上次失败原因（有的话）。只做展示，不做诊断推断。
+     */
+    private static String vlcBuildFailureDetail(Throwable error) {
+        StringBuilder detail = new StringBuilder();
+        appendFailureCause(detail, error);
+        App app = App.get();
+        if (app != null) {
+            Throwable loadError = ModuleManager.getInstance(app).getLoadError(ModuleDefinition.VLC.id);
+            if (loadError != null && loadError != error) {
+                if (detail.length() > 0) detail.append("；");
+                appendFailureCause(detail, loadError);
+            }
+        }
+        String text = detail.toString();
+        return text.length() > 160 ? text.substring(0, 160) : text;
+    }
+
+    private static void appendFailureCause(StringBuilder out, Throwable error) {
+        if (error == null) return;
+        out.append(error.getClass().getSimpleName());
+        String message = error.getMessage();
+        if (message == null) return;
+        int newline = message.indexOf('\n');
+        String firstLine = (newline >= 0 ? message.substring(0, newline) : message).trim();
+        if (firstLine.length() > 120) firstLine = firstLine.substring(0, 120);
+        if (!firstLine.isEmpty()) out.append(": ").append(firstLine);
     }
 
     public void browse(PlaySpec spec) {
@@ -9496,7 +9535,12 @@ public void resetTrack(int type) {
             if (action == PlayerEngine.ErrorAction.DECODE && retryHardDecodeSwitch(e)) return;
             if (action == PlayerEngine.ErrorAction.FATAL && retryLocalProxy(e)) return;
             if (retryTransientSourceFailure(e, failure)) return;
-            if (shouldStopOnManualSwitchFailure(manualPlayerSwitchPending, action)) {
+            // 手动切核后新内核在 READY 前失败，默认直接报错、不走回落；但这会把
+            // 内核本身的加载/解码失败也挡住（VLC 打不开流时 EXO 明明能播）。
+            // 只有「取不到流」的临时源失败才值得立刻报错（换核也救不了），其余
+            // 内核相关失败继续往下走 fallbackPlayback 换核。
+            if (shouldStopOnManualSwitchFailure(manualPlayerSwitchPending, action)
+                    && PlaybackErrorClassifier.isTransientSourceFailure(failure.stage(), e.errorCode)) {
                 finishPlaybackProfileAbSession(
                         "manual-switch-error", SystemClock.elapsedRealtime());
                 callback.onError(errorMessage);

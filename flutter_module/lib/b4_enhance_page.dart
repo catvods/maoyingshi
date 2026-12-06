@@ -119,6 +119,8 @@ class _EnhanceSettingsViewState extends State<EnhanceSettingsView>
         afterDialog(api.openPlaybackWebhook());
       case 'pluginManager':
         api.openPluginManager();
+      case 'smbBrowser':
+        api.openSmbBrowser();
     }
   }
 
@@ -128,6 +130,8 @@ class _EnhanceSettingsViewState extends State<EnhanceSettingsView>
         act(() => api.clearSiteHealth());
       case 'webHomeExtension':
         act(() => api.clearWebHomeExtension());
+      case 'smbBrowser':
+        act(() => api.toggleSmbBrowser());
     }
   }
 
@@ -235,6 +239,8 @@ IconData _iconFor(String key) {
       return Icons.sync_outlined;
     case 'pluginManager':
       return Icons.folder_outlined;
+    case 'smbBrowser':
+      return Icons.lan_outlined;
     default:
       return Icons.settings_outlined;
   }
@@ -275,6 +281,7 @@ Color _colorFor(String key) {
     case 'localSourceDialog':
     case 'searchCurrentSite':
     case 'playbackWebhook':
+    case 'smbBrowser':
       return Colors.blue;
     default:
       return Colors.grey;
@@ -298,7 +305,9 @@ bool _chevronFor(String key) {
 }
 
 bool _hasLongPress(String key) {
-  return key == 'siteHealthSort' || key == 'webHomeExtension';
+  return key == 'siteHealthSort' ||
+      key == 'webHomeExtension' ||
+      key == 'smbBrowser';
 }
 
 /// Member-view helpers, copied from the B3 family shell's

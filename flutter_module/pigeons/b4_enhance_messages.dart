@@ -36,6 +36,10 @@ abstract class B4HostApi {
   /// reads the Setting lazily on the next WebHome load.
   void toggleLabNav();
   void toggleLocalSourceDialog();
+
+  /// Toggles the SMB browser experiment switch (Setting
+  /// smb_browser_enabled, default off). Dart re-fetches afterwards.
+  void toggleSmbBrowser();
   void toggleHkMiniapp();
   void toggleDriveCheck();
   void toggleDebugLog();
@@ -55,6 +59,12 @@ abstract class B4HostApi {
   /// Opens the native PluginManagerActivity (main source set).
   /// Fire-and-forget: it opens another screen.
   void openPluginManager();
+
+  /// Opens the native SmbBrowserActivity (main source set, shared with
+  /// TV). Fire-and-forget: it opens another screen. When the switch is
+  /// off the host shows a toast instead (long-press the row to enable,
+  /// mirroring the native enhance page).
+  void openSmbBrowser();
 
   /// Opens the native site-name dialog. Async: completes when the dialog
   /// reports a change; closing it without a change completes nothing,

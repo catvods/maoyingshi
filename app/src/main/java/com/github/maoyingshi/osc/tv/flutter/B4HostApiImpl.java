@@ -21,6 +21,7 @@ import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.setting.SiteHealthStore;
 import com.github.maoyingshi.osc.tv.setting.SiteNameStore;
 import com.github.maoyingshi.osc.tv.ui.activity.PluginManagerActivity;
+import com.github.maoyingshi.osc.tv.ui.activity.SmbBrowserActivity;
 import com.github.maoyingshi.osc.tv.ui.dialog.AudioSourceDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.ComicSourceDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.CspWarmupDialog;
@@ -149,6 +150,8 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
                 () -> ViewingRecordSyncStore.summary(activity)));
         rows.add(safeRow("pluginManager", R.string.setting_plugin_manager,
                 () -> activity.getString(R.string.plugin_manager_entry_count, PluginSourceConfig.get().entries().size())));
+        rows.add(safeRow("smbBrowser", R.string.smb_browser_entry,
+                () -> getSwitch(Setting.isSmbBrowserEnabled())));
         return new B4Messages.B4EnhanceSettings.Builder()
                 .setScreenTitle(activity.getString(R.string.setting_enhance))
                 .setRepoGithubTitle(activity.getString(R.string.repo_github))
@@ -251,6 +254,11 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
     }
 
     @Override
+    public void toggleSmbBrowser() {
+        Setting.putSmbBrowserEnabled(!Setting.isSmbBrowserEnabled());
+    }
+
+    @Override
     public void toggleHkMiniapp() {
         // Main removed the Hiker miniapp setting. The generated B4
         // contract still exposes this method, so it is deliberately a
@@ -325,6 +333,17 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
             return;
         }
         PluginManagerActivity.start(activity);
+    }
+
+    @Override
+    public void openSmbBrowser() {
+        // SMB browser is one native activity in the main source set,
+        // shared by mobile and TV: no flavor routing needed.
+        if (!Setting.isSmbBrowserEnabled()) {
+            Notify.show(R.string.smb_browser_need_enable);
+            return;
+        }
+        SmbBrowserActivity.start(activity);
     }
 
     // ------------------------------------------------------------------ dialogs

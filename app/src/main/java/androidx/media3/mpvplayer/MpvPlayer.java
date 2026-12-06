@@ -1794,11 +1794,14 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             if (decoderInitFailed) notedDecoderInitFailureGeneration = logGeneration;
             if (allowsTerminalVideoDecoderFailure() && "vd".equals(prefix) && level <= 20
                     && text != null && text.trim().matches("Failed to initialize a decoder for codec '[^']{1,128}'\\.")) {
-                if (!seekPositionState.hasTarget() && !cachedNativeSeeking) {
+                if (recoveryVideoTrack && initialSeekPositionMs == C.TIME_UNSET
+                        && !seekPositionState.hasTarget() && !cachedNativeSeeking) {
                     fail(mpvError(ERROR_VIDEO_DECODE_RECOVERY, line), PlaybackException.ERROR_CODE_DECODER_INIT_FAILED);
                     return;
                 }
-                if (initialVideoRecoverySeek) {
+                if (initialVideoRecoverySeek || (!recoveryVideoTrack
+                        && initialSeekPositionMs == C.TIME_UNSET
+                        && !seekPositionState.hasTarget() && !cachedNativeSeeking)) {
                     deferredVideoDecoderFailure = new DeferredVideoDecoderFailure(line, logGeneration, logMediaGeneration);
                 }
             }
@@ -1814,13 +1817,13 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     }
 
     private boolean allowsTerminalVideoDecoderFailure() {
-        return !released && playerError == null && mediaItem != null && vodQueue == null
+        return !released && playerError == null && mediaItem != null && allowsVideoDecodeRecovery()
                 && !videoDisabledByUser && !isDisabledTrackChoice(config.extraOptions().get("vid"))
                 && !videoFrameSubmitted && !firstVideoFrameReported;
     }
 
     private void replayDeferredVideoDecoderFailure() {
-        if (initialSeekPositionMs != C.TIME_UNSET || seekPositionState.hasTarget() || cachedNativeSeeking) return;
+        if (!recoveryVideoTrack || initialSeekPositionMs != C.TIME_UNSET || seekPositionState.hasTarget() || cachedNativeSeeking) return;
         initialVideoRecoverySeek = false;
         var pending = deferredVideoDecoderFailure;
         if (pending == null) return;
@@ -1828,7 +1831,8 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             if (pending != deferredVideoDecoderFailure || seekPositionState.hasTarget() || cachedNativeSeeking) return;
             deferredVideoDecoderFailure = null;
             if (pending.nativeGeneration() == propertyGeneration.get()
-                    && pending.javaGeneration() == mediaGeneration.get() && allowsTerminalVideoDecoderFailure()) {
+                    && pending.javaGeneration() == mediaGeneration.get() && recoveryVideoTrack
+                    && allowsTerminalVideoDecoderFailure()) {
                 fail(mpvError(ERROR_VIDEO_DECODE_RECOVERY, pending.line()), PlaybackException.ERROR_CODE_DECODER_INIT_FAILED);
             }
         });
@@ -3113,6 +3117,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                                     String.valueOf(track.get("type")),
                                     Boolean.TRUE.equals(track.get("albumart")),
                                     Boolean.TRUE.equals(track.get("image"))));
+                    replayDeferredVideoDecoderFailure();
                 }
                 int previousWidth = videoSize.width;
                 int previousHeight = videoSize.height;
@@ -5132,7 +5137,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     }
 
     private boolean allowsVideoDecodeRecovery() {
-        return vodQueue == null
+        return vodQueue == null && !videoDisabledByUser
                 && !recoveryVideoDisabled && !recoverySoftwareFallbackDisabled
                 && !androidFelActive
                 && !discNavigationActive
@@ -5869,6 +5874,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             if (info == null) continue;
             infos.add(info);
         }
+        replayDeferredVideoDecoderFailure();
         if (infos.isEmpty()) {
             currentTracks = Tracks.EMPTY;
             selectedVideoTrackDiagnostics = VideoTrackDiagnostics.empty();

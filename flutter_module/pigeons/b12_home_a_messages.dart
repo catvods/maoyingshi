@@ -53,6 +53,23 @@ abstract class B12HostApi {
   /// HistoryResumeCoordinator.open(activity, history) via the same
   /// (cid, key) lookup C2 uses; a stale item is a no-op.
   void openContinueItem(int cid, String key);
+
+  /// AI "为你推荐" snapshot (upstream 9435fc86 #20). Cache-first:
+  /// the host keeps the last page in memory and returns it at once;
+  /// otherwise a background load takes the exact+resolved cache, or
+  /// resolves/refreshes it, falling back to the cached page on failure
+  /// (the row keeps its old cards). Switch off or AI unconfigured
+  /// completes with an empty screen at once (the row hides). 35s
+  /// watchdog; completes exactly once on every path. A second call
+  /// while one is in flight completes with an error immediately.
+  @async
+  B12AiRecommendScreen getAiRecommend();
+
+  /// "为你推荐" card tap, by position in the CURRENT cached AI page
+  /// (the host re-reads it at tap time; out of range is a no-op).
+  /// Mirrors VodFragment.onAiRecommendClick: TmdbNavigation.open with
+  /// the home site, the same chain as the detail page's "猜你喜欢".
+  void openAiRecommendItem(int index);
 }
 
 /// Banner snapshot: the current home site's recommended list
@@ -104,6 +121,60 @@ class B12BannerItem {
   String rawPic;
 
   /// Host-resolved display image (ImgUtil.getUrl delegation, D3).
+  String picUrl;
+  String picReferer;
+  String picCookie;
+  String picUserAgent;
+  String picExtraHeadersJson;
+  String fallbackPicUrl;
+  String placeholderText;
+  int placeholderColor;
+}
+
+/// AI "为你推荐" snapshot (upstream 9435fc86 #20, fork Flutter port):
+/// the AI recommendation page for the home row, resolved by the host
+/// from PersonalRecommendationService (cache-first). An empty item list
+/// means "hide the row" — the switch is off, AI is unconfigured, or
+/// there is no data yet.
+class B12AiRecommendScreen {
+  B12AiRecommendScreen({required this.title, required this.items});
+
+  /// Section title (home_ai_recommend, host-resolved).
+  String title;
+
+  List<B12AiRecommendItem> items;
+}
+
+/// One "为你推荐" card. The PicSpec image field group is the same
+/// contract as B12BannerItem/B12ContinueItem (see there); rawPic is
+/// the TmdbImageSelector card image, passed through resolvePic.
+/// reason is the AI recommendation reason (TmdbItem
+/// recommendationReason); reasonVisible is false when it is empty.
+class B12AiRecommendItem {
+  B12AiRecommendItem({
+    required this.index,
+    required this.title,
+    required this.reason,
+    required this.reasonVisible,
+    required this.rawPic,
+    required this.picUrl,
+    required this.picReferer,
+    required this.picCookie,
+    required this.picUserAgent,
+    required this.picExtraHeadersJson,
+    required this.fallbackPicUrl,
+    required this.placeholderText,
+    required this.placeholderColor,
+  });
+
+  /// Position in the cached AI page; the click key (the host re-reads
+  /// its cached page at tap time, so a stale Dart index is a no-op).
+  int index;
+
+  String title;
+  String reason;
+  bool reasonVisible;
+  String rawPic;
   String picUrl;
   String picReferer;
   String picCookie;

@@ -1,9 +1,12 @@
 package com.github.maoyingshi.osc.tv.flutter;
 
 
+import android.text.TextUtils;
+
 import androidx.fragment.app.FragmentActivity;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.bean.AiConfig;
 import com.github.maoyingshi.osc.tv.bean.History;
 import com.github.maoyingshi.osc.tv.event.ConfigEvent;
 import com.github.maoyingshi.osc.tv.event.RefreshEvent;
@@ -17,12 +20,16 @@ import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.activity.AppBrandingActivity;
+import com.github.maoyingshi.osc.tv.ui.activity.ViewingReportActivity;
 import com.github.maoyingshi.osc.tv.ui.dialog.GroupRuleDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SliderNumberDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SpeedSettingDialog;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.PermissionUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
+import com.github.maoyingshi.osc.tv.viewing.ViewingReport;
+import com.github.maoyingshi.osc.tv.viewing.ViewingReportGenerator;
+import com.github.maoyingshi.osc.tv.viewing.ViewingReportRange;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -193,6 +200,55 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
     private static double watchedHours(History item) {
         if (item.getDuration() <= 0 || item.getPosition() <= 0) return 0;
         return Math.min(item.getPosition(), item.getDuration()) / 3600000.0;
+    }
+
+    // ------------------------------------------------------------------
+    // AI viewing-report button (upstream 9435fc86 #22, fork B5 port).
+    // Upstream lives in ProfileFragment with ProfileStats; the fork
+    // has no ProfileFragment/ProfileStats, so the button lives on the
+    // B5 personal page and the summary is built from the in-place
+    // ViewingReportGenerator instead.
+    // ------------------------------------------------------------------
+
+    @Override
+    public B5Messages.B5AiReportState getAiReportState() {
+        return new B5Messages.B5AiReportState.Builder()
+                .setVisible(Setting.isAiViewingReport())
+                .setButtonTitle(activity.getString(R.string.ai_report_generate))
+                .build();
+    }
+
+    @Override
+    public void openAiReport() {
+        if (!Setting.isAiViewingReport()) return;
+        if (!AiConfig.objectFrom(Setting.getAiConfig()).isReady()) {
+            Notify.show(R.string.ai_report_not_ready);
+            return;
+        }
+        new WebHtvAlertDialogBuilder(activity)
+                .setTitle(R.string.ai_report_confirm_title)
+                .setMessage(activity.getString(R.string.ai_report_confirm_message, buildAiReportSummary()))
+                .setNegativeButton(R.string.dialog_negative, null)
+                .setPositiveButton(R.string.dialog_positive, (dialog, which) ->
+                        ViewingReportActivity.start(activity, ViewingReportRange.ALL))
+                .show();
+    }
+
+    /** 确认框里的数据摘要：只含合计与分布，不含任何单条观看记录的时间与集数。 */
+    private static String buildAiReportSummary() {
+        ViewingReport report = new ViewingReportGenerator().generate(ViewingReportRange.ALL);
+        StringBuilder summary = new StringBuilder();
+        summary.append(String.format(Locale.getDefault(), "累计 %.1f 小时 · 影片 %d 部 · 历史记录 %d 条",
+                report.getTotalWatchMinutes() / 60.0, report.getTotalVodCount(), report.getRecordCount()));
+        if (report.getTopGenres() != null && !report.getTopGenres().isEmpty()) {
+            List<String> top = new ArrayList<>();
+            for (int i = 0; i < Math.min(3, report.getTopGenres().size()); i++) {
+                ViewingReport.CountStat stat = report.getTopGenres().get(i);
+                if (stat != null && !TextUtils.isEmpty(stat.getName())) top.add(stat.getName());
+            }
+            if (!top.isEmpty()) summary.append("\n题材前三：").append(TextUtils.join("、", top));
+        }
+        return summary.toString();
     }
 
     private B5Messages.B5PersonalRow row(String key, int titleRes, Supplier<String> text) {

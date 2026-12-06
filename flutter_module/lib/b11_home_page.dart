@@ -850,6 +850,11 @@ class _B11HomePageState extends State<B11HomePage>
               child: B12BannerWidget(epoch: _homeLoadEpoch)),
           SliverToBoxAdapter(
               child: B12ContinueWidget(epoch: _homeLoadEpoch)),
+          // B8 B12: the AI "为你推荐" row (upstream 9435fc86 #20). Same
+          // epoch as the other B12 blocks; the widget hides itself when
+          // the switch is off or there is no data.
+          SliverToBoxAdapter(
+              child: B12AiRecommendWidget(epoch: _homeLoadEpoch)),
           // B8 B13: the JS widget sections. The widget reads the B13
           // flag itself: off renders the same icon-only placeholder B11
           // showed, on renders the real sections. Same epoch as B12.

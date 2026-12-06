@@ -149,6 +149,16 @@ abstract class B5HostApi {
   /// entries by the hour of createTime. All labels are resolved by
   /// the host; Dart never hard-codes locale strings.
   B5ProfileHistoryStats getProfileHistoryStats();
+
+  /// AI viewing-report button state (upstream 9435fc86 #22): visible
+  /// only when the ai_viewing_report switch is on; the button title is
+  /// host-resolved (ai_report_generate).
+  B5AiReportState getAiReportState();
+
+  /// "生成 AI 报告" tap: switch off is a no-op; AI unconfigured only
+  /// shows a hint; otherwise a native privacy-confirm dialog (aggregate
+  /// stats only) precedes the existing ViewingReportActivity.
+  void openAiReport();
 }
 
 /// One row of the personal page, in native layout order. The key is a
@@ -244,4 +254,14 @@ class B5ProfileHistoryStats {
   int todayMovies;
   int todaySeries;
   List<double> todayHourly;
+}
+
+/// AI viewing-report button state (upstream 9435fc86 #22, fork B5
+/// port): the host decides visibility from the ai_viewing_report
+/// switch; Dart only renders the button when visible is true.
+class B5AiReportState {
+  B5AiReportState({required this.visible, required this.buttonTitle});
+
+  bool visible;
+  String buttonTitle;
 }

@@ -457,6 +457,146 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
   }
 }
 
+/// B12 AI "为你推荐" row (upstream 9435fc86 #20, fork Flutter port):
+/// same epoch contract as the continue row — reload on resume / site
+/// switch — but the data comes from PersonalRecommendationService via
+/// the host (cache-first, then resolve/refresh), not from the B11
+/// shell snapshot. Loading shows the B12 placeholder; an empty screen
+/// hides the row, like native setAiRecommendView with no items.
+class B12AiRecommendWidget extends StatefulWidget {
+  const B12AiRecommendWidget({super.key, required this.epoch});
+
+  /// B11 shell load generation; reload when it changes.
+  final int epoch;
+
+  @override
+  State<B12AiRecommendWidget> createState() => _B12AiRecommendWidgetState();
+}
+
+class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
+  final B12HostApi _api = B12HostApi();
+
+  B12AiRecommendScreen? _screen;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRecommend();
+  }
+
+  @override
+  void didUpdateWidget(B12AiRecommendWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.epoch != oldWidget.epoch) _loadRecommend();
+  }
+
+  Future<void> _loadRecommend() async {
+    try {
+      final B12AiRecommendScreen screen = await _api.getAiRecommend();
+      if (!mounted) return;
+      setState(() => _screen = screen);
+    } catch (_) {
+      // Keep the previous row (or the placeholder); never an error view.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final B12AiRecommendScreen? screen = _screen;
+    if (screen == null) {
+      return const _B12BlockPlaceholder(
+        icon: Icons.auto_awesome_outlined,
+        height: 184,
+      );
+    }
+    if (screen.items.isEmpty) {
+      // Switch off, AI unconfigured, or no data: hidden, like native
+      // View.GONE.
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: Text(
+              screen.title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 204,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: screen.items.length,
+              itemBuilder: (BuildContext context, int index) {
+                final B12AiRecommendItem item = screen.items[index];
+                return Container(
+                  width: 104,
+                  margin: const EdgeInsets.all(4),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _api.openAiRecommendItem(item.index),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 104,
+                          height: 140,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: PicImage(
+                              picUrl: item.picUrl,
+                              picReferer: item.picReferer,
+                              picCookie: item.picCookie,
+                              picUserAgent: item.picUserAgent,
+                              picExtraHeadersJson: item.picExtraHeadersJson,
+                              fallbackPicUrl: item.fallbackPicUrl,
+                              placeholderText: item.placeholderText,
+                              placeholderColor: item.placeholderColor,
+                              height: 140,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          item.title,
+                          style: const TextStyle(fontSize: 12),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (item.reasonVisible)
+                          Text(
+                            item.reason,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The B11 icon-only block placeholder, copied here so the B12 widgets
 /// render exactly what B11 showed while the flag is off or data is
 /// still loading (B11's own copy stays for the B13 block).

@@ -87,6 +87,10 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
   /// the previous snapshot rather than flashing the cards away.
   B5ProfileHistoryStats? _historyStats;
 
+  /// AI 观影报告按钮状态（上游 9435fc86 #22）：null 时按钮缺席（开关关或
+  /// 首取失败），不影响本页其它区。
+  B5AiReportState? _aiReport;
+
   /// "$identityKey:$action" for tracking actions currently in flight;
   /// the matching button is disabled until the host call settles
   /// (B14 precedent).
@@ -137,6 +141,16 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
       setState(() => _historyStats = stats);
     } catch (_) {
       // Cards stay as they were (absent on first load).
+    }
+    // AI report button state: same best-effort contract as tracking —
+    // a channel break here must not hide the settings rows, and a
+    // failed refetch keeps the previous state.
+    try {
+      final B5AiReportState report = await api.getAiReportState();
+      if (!mounted) return;
+      setState(() => _aiReport = report);
+    } catch (_) {
+      // Button stays as it was (absent on first load).
     }
   }
 
@@ -808,6 +822,18 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
       onBack: widget.onBack,
       children: [
         if (_tracking != null) _buildTrackingSection(_tracking!),
+        if (_aiReport != null && _aiReport!.visible)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => api.openAiReport(),
+                icon: const Icon(Icons.assessment_outlined),
+                label: Text(_aiReport!.buttonTitle),
+              ),
+            ),
+          ),
         if (_historyStats != null) _buildHistorySection(_historyStats!),
         if (_historyStats != null) _buildTodaySection(_historyStats!),
         for (final B5PersonalRow row in info.rows)

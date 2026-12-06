@@ -72,6 +72,9 @@ class _B9SearchPageState extends State<B9SearchPage>
   bool _currentSite = false;
   bool _currentSiteAvailable = false;
   int _suggestSeq = 0;
+  Timer? _aiDebounce;
+  List<String> _aiSuggest = const [];
+  int _aiSuggestSeq = 0;
   bool _autoSubmitted = false;
 
   @override
@@ -87,6 +90,7 @@ class _B9SearchPageState extends State<B9SearchPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
+    _aiDebounce?.cancel();
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -125,6 +129,7 @@ class _B9SearchPageState extends State<B9SearchPage>
       // Opened with a keyword: fetch its suggestions behind the
       // auto-submitted results page, so the list is ready on return.
       _fetchSuggest(widget.keyword.trim());
+      _fetchAiSuggest(widget.keyword.trim());
       // Native SearchFragment auto-submits when it opens with a keyword
       // (initView -> search()); do the same once, on first load only,
       // after the first frame so the page exists underneath.
@@ -167,14 +172,17 @@ class _B9SearchPageState extends State<B9SearchPage>
 
   void _onQueryChanged(String _) {
     _debounce?.cancel();
+    _aiDebounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 300), () {
       final String query = _controller.text.trim();
       if (query.isEmpty) {
         // Drop any in-flight suggest results; show hot words again and
         // refresh them, like the native empty-query path (getHot()).
         _suggestSeq++;
+        _aiSuggestSeq++;
         setState(() {
           _suggest = const [];
+          _aiSuggest = const [];
           _showHot = true;
         });
         _refreshHot();
@@ -183,6 +191,32 @@ class _B9SearchPageState extends State<B9SearchPage>
       setState(() => _showHot = false);
       _fetchSuggest(query);
     });
+    // AI 建议行（上游 9435fc86 #21）：输入停顿 600ms 后发一次（只发关键词
+    // 本身），与 300ms 的联想词防抖相互独立；开关关或 AI 未配置时 host
+    // 直接返回空列表，行隐藏。
+    final String aiQuery = _controller.text.trim();
+    if (aiQuery.isEmpty) {
+      _aiSuggestSeq++;
+      if (_aiSuggest.isNotEmpty) setState(() => _aiSuggest = const []);
+      return;
+    }
+    _aiDebounce = Timer(const Duration(milliseconds: 600), () {
+      if (_controller.text.trim() != aiQuery) return;
+      _fetchAiSuggest(aiQuery);
+    });
+  }
+
+  /// One AI-suggest fetch with a sequence guard plus a current-query
+  /// check: a newer keystroke (or a cleared query) invalidates the
+  /// result, mirroring the native mAiSuggestSeq check in
+  /// SearchFragment.scheduleAiSuggest.
+  void _fetchAiSuggest(String query) {
+    final int seq = ++_aiSuggestSeq;
+    _api.getAiSuggest(query).then((B9SuggestResult result) {
+      if (!mounted || seq != _aiSuggestSeq) return;
+      if (_controller.text.trim() != query) return;
+      setState(() => _aiSuggest = result.words);
+    }).catchError((_) {});
   }
 
   /// One suggest fetch with a sequence guard: a newer keystroke (or a
@@ -412,6 +446,7 @@ class _B9SearchPageState extends State<B9SearchPage>
                 _hotGroup(info.hotMovieTitle, _hotMovie),
                 _hotGroup(info.hotVarietyTitle, _hotVariety),
               ] else ...[
+                if (_aiSuggest.isNotEmpty) _aiSuggestCard(info),
                 _sectionTitle(info.suggestTitle),
                 Wrap(
                   spacing: 8,
@@ -423,6 +458,40 @@ class _B9SearchPageState extends State<B9SearchPage>
                 ),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The AI suggestion row (upstream 9435fc86 #21): one full-width
+  /// card above the suggest section, "AI 建议：a · b · c"; tapping it
+  /// searches the first suggestion, like the native aiSuggest click.
+  Widget _aiSuggestCard(B9SearchScreen info) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _onWordTap(_aiSuggest.first),
+          child: Padding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.auto_awesome, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${info.aiSuggestTitle}：${_aiSuggest.join(' · ')}',
+                    style: const TextStyle(fontSize: 14),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

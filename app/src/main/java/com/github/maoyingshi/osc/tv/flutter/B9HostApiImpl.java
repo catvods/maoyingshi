@@ -17,6 +17,7 @@ import com.github.maoyingshi.osc.tv.bean.Site;
 import com.github.maoyingshi.osc.tv.bean.Word;
 import com.github.maoyingshi.osc.tv.impl.Callback;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.utils.AiSearchSuggest;
 import com.github.maoyingshi.osc.tv.utils.SearchSuggest;
 import com.google.common.net.HttpHeaders;
 import com.google.gson.reflect.TypeToken;
@@ -86,6 +87,7 @@ public class B9HostApiImpl implements B9Messages.B9HostApi {
                 .setRecordTitle(activity.getString(R.string.search_record))
                 .setHotTitle(activity.getString(R.string.search_hot))
                 .setSuggestTitle(activity.getString(R.string.search_suggest))
+                .setAiSuggestTitle(activity.getString(R.string.ai_search_suggest_title))
                 .setAllScopeLabel(activity.getString(R.string.search_scope_all))
                 .setCurrentScopeLabel(activity.getString(R.string.search_scope_current))
                 .setNotSearchableMessage(activity.getString(R.string.detail_site_not_searchable))
@@ -277,6 +279,25 @@ public class B9HostApiImpl implements B9Messages.B9HostApi {
                 words.add(item.getTitle());
             }
             result.success(new B9Messages.B9SuggestResult.Builder().setWords(words).build());
+        });
+    }
+
+    @Override
+    public void getAiSuggest(String keyword, B9Messages.Result<B9Messages.B9SuggestResult> result) {
+        String query = keyword == null ? "" : keyword.trim();
+        if (query.isEmpty() || !AiSearchSuggest.isEnabled()) {
+            result.success(new B9Messages.B9SuggestResult.Builder().setWords(new ArrayList<>()).build());
+            return;
+        }
+        // AiSearchSuggest calls back exactly once, on the main thread
+        // (empty list on failure); no watchdog needed here.
+        boolean[] completed = new boolean[1];
+        AiSearchSuggest.suggest(query, suggestions -> {
+            if (completed[0]) return;
+            completed[0] = true;
+            result.success(new B9Messages.B9SuggestResult.Builder()
+                    .setWords(suggestions == null ? new ArrayList<>() : new ArrayList<>(suggestions))
+                    .build());
         });
     }
 

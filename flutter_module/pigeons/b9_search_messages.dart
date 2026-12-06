@@ -50,6 +50,14 @@ abstract class B9HostApi {
   @async
   B9SuggestResult getSuggest(String keyword);
 
+  /// AI search suggestions for the current query (upstream 9435fc86
+  /// #21, AiSearchSuggest): correction first, then up to 3 suggestions.
+  /// Async: the host returns an empty list when the switch is off, AI
+  /// is unconfigured, or the request fails — Dart hides the AI row.
+  /// Dart drops stale results with its own sequence guard.
+  @async
+  B9SuggestResult getAiSuggest(String keyword);
+
   /// Stored search records only (re-read after returning from the
   /// native results page, whose submit added the keyword 250ms later).
   List<String> getRecords();
@@ -79,6 +87,7 @@ class B9SearchScreen {
     required this.recordTitle,
     required this.hotTitle,
     required this.suggestTitle,
+    required this.aiSuggestTitle,
     required this.allScopeLabel,
     required this.currentScopeLabel,
     required this.notSearchableMessage,
@@ -101,6 +110,10 @@ class B9SearchScreen {
   String recordTitle;
   String hotTitle;
   String suggestTitle;
+
+  /// AI row title (ai_search_suggest_title); the row itself renders
+  /// "$aiSuggestTitle：a · b · c".
+  String aiSuggestTitle;
 
   /// Scope popup labels: all sites (search_scope_all), current site
   /// (search_scope_current).

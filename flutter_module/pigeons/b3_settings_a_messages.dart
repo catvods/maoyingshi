@@ -70,6 +70,23 @@ abstract class B3HostApi {
   /// getAiSettings() afterwards.
   void toggleAiDiceReason();
 
+  /// Flips the home "为你推荐" row switch (upstream 9435fc86 #20,
+  /// Setting.isAiHomeRecommend). Dart re-fetches afterwards.
+  void toggleAiHomeRecommend();
+
+  /// Flips the "我的" page AI viewing-report switch (upstream 9435fc86
+  /// #22, Setting.isAiViewingReport). Dart re-fetches afterwards.
+  void toggleAiViewingReport();
+
+  /// Flips the search AI-suggest switch (upstream 9435fc86 #21,
+  /// Setting.isAiSearchSuggest). Dart re-fetches afterwards.
+  void toggleAiSearchSuggest();
+
+  /// Flips the AI subtitle-translation switch (upstream 9435fc86 #23,
+  /// Setting.isAiSubtitleTranslate — same key as the C1 subtitle
+  /// page). Dart re-fetches afterwards.
+  void toggleAiSubtitleTranslate();
+
   /// Opens the native recommendation-feedback dialog (mobile-only class,
   /// opened reflectively by the host). Async: completes when the dialog
   /// reports a change; closing it without a change completes nothing,
@@ -206,6 +223,14 @@ class B3AiSettings {
     required this.feedbackText,
     required this.diceReasonTitle,
     required this.diceReasonText,
+    required this.homeRecommendTitle,
+    required this.homeRecommendText,
+    required this.viewingReportTitle,
+    required this.viewingReportText,
+    required this.searchSuggestTitle,
+    required this.searchSuggestText,
+    required this.subtitleTranslateTitle,
+    required this.subtitleTranslateText,
     required this.subtitleGroupTitle,
     required this.subtitleAiSettingsVisible,
     required this.realtimeModelTitle,
@@ -228,6 +253,14 @@ class B3AiSettings {
   String feedbackText;
   String diceReasonTitle;
   String diceReasonText;
+  String homeRecommendTitle;
+  String homeRecommendText;
+  String viewingReportTitle;
+  String viewingReportText;
+  String searchSuggestTitle;
+  String searchSuggestText;
+  String subtitleTranslateTitle;
+  String subtitleTranslateText;
   String subtitleGroupTitle;
   bool subtitleAiSettingsVisible;
   String realtimeModelTitle;

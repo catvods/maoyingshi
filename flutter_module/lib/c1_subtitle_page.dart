@@ -69,6 +69,18 @@ class _C1SubtitlePageState extends State<C1SubtitlePage>
     }
   }
 
+  Future<void> _toggleAiTranslate() async {
+    final C1SubtitleInfo? info = _info;
+    if (info == null) return;
+    try {
+      await _api.setAiSubtitleTranslate(!info.aiTranslateEnabled);
+      await _load();
+    } catch (e) {
+      // State stays as the host reports it; _load() above would have
+      // failed only if the channel itself broke.
+    }
+  }
+
   Widget _row({
     required IconData icon,
     required Color iconBackground,
@@ -183,6 +195,22 @@ class _C1SubtitlePageState extends State<C1SubtitlePage>
                         value: info.languageText,
                         showChevron: true,
                         onTap: () => _api.openSubtitleLanguage(),
+                      ),
+                      _row(
+                        icon: Icons.translate_outlined,
+                        iconBackground: Colors.purple,
+                        title: info.aiTranslateTitle,
+                        value: info.aiTranslateEnabled ? info.onText : info.offText,
+                        showChevron: false,
+                        onTap: _toggleAiTranslate,
+                      ),
+                      _row(
+                        icon: Icons.language_outlined,
+                        iconBackground: Colors.purple,
+                        title: info.aiTargetLanguageTitle,
+                        value: info.aiTargetLanguageText,
+                        showChevron: true,
+                        onTap: () => _api.openAiSubtitleTargetLanguage(),
                       ),
                       _row(
                         icon: Icons.edit_outlined,

@@ -46,6 +46,16 @@ abstract class C1HostApi {
 
   void setSubtitleAutoMatch(bool enabled);
 
+  /// Flips the AI subtitle-translation switch (upstream 9435fc86 #23,
+  /// same Setting key as the B3 AI page). Dart re-fetches
+  /// getSubtitleInfo() afterwards.
+  void setAiSubtitleTranslate(bool enabled);
+
+  /// Opens the native AI-translation target-language picker
+  /// (简体中文 / 繁體中文 / English); writes Setting on pick. Dart
+  /// re-fetches getSubtitleInfo() on resume.
+  void openAiSubtitleTargetLanguage();
+
   /// Opens the native single-choice language dialog; writes Setting on
   /// pick. Dart re-fetches getSubtitleInfo() on resume.
   void openSubtitleLanguage();
@@ -96,6 +106,10 @@ class C1SubtitleInfo {
     required this.currentLanguage,
     required this.sourceTitle,
     required this.sourceText,
+    required this.aiTranslateTitle,
+    required this.aiTranslateEnabled,
+    required this.aiTargetLanguageTitle,
+    required this.aiTargetLanguageText,
   });
 
   String screenTitle;
@@ -110,4 +124,8 @@ class C1SubtitleInfo {
   String currentLanguage;
   String sourceTitle;
   String sourceText;
+  String aiTranslateTitle;
+  bool aiTranslateEnabled;
+  String aiTargetLanguageTitle;
+  String aiTargetLanguageText;
 }

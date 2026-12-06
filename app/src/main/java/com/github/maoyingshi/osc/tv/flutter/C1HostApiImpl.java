@@ -92,6 +92,10 @@ public class C1HostApiImpl implements C1Messages.C1HostApi {
         AboutDialog.showGithubProxy(activity);
     }
 
+    /** AI 翻译目标语言（与 Setting.getAiSubtitleTargetLanguage 的取值一致）。 */
+    private static final String[] AI_TARGET_LABELS = {"简体中文", "繁體中文", "English"};
+    private static final String[] AI_TARGET_VALUES = {"zh-Hans", "zh-Hant", "en"};
+
     @Override
     public C1Messages.C1SubtitleInfo getSubtitleInfo() {
         String[] labels = ResUtil.getStringArray(R.array.select_subtitle_language);
@@ -111,12 +115,35 @@ public class C1HostApiImpl implements C1Messages.C1HostApi {
                 .setSourceTitle(activity.getString(R.string.player_subtitle_source))
                 .setSourceText(activity.getString(R.string.player_subtitle_source_count,
                         SubtitleProviderRegistry.get().providerNames().size()))
+                .setAiTranslateTitle(activity.getString(R.string.setting_ai_subtitle_translate))
+                .setAiTranslateEnabled(Setting.isAiSubtitleTranslate())
+                .setAiTargetLanguageTitle(activity.getString(R.string.subtitle_ai_translate_target_language))
+                .setAiTargetLanguageText(getAiSubtitleTargetLanguageText())
                 .build();
     }
 
     @Override
     public void setSubtitleAutoMatch(Boolean enabled) {
         Setting.putSubtitleAutoMatchEnabled(enabled);
+    }
+
+    @Override
+    public void setAiSubtitleTranslate(Boolean enabled) {
+        Setting.putAiSubtitleTranslate(enabled != null && enabled);
+    }
+
+    @Override
+    public void openAiSubtitleTargetLanguage() {
+        SubtitleSettingsDialog.showPreferredLanguage(activity, AI_TARGET_LABELS, AI_TARGET_VALUES,
+                Setting.getAiSubtitleTargetLanguage(),
+                value -> Setting.putAiSubtitleTargetLanguage(value));
+    }
+
+    /** Mirrors SettingSubtitleFragment.getAiSubtitleTargetLanguageText(). */
+    private static String getAiSubtitleTargetLanguageText() {
+        String current = Setting.getAiSubtitleTargetLanguage();
+        for (int i = 0; i < AI_TARGET_VALUES.length; i++) if (TextUtils.equals(AI_TARGET_VALUES[i], current)) return AI_TARGET_LABELS[i];
+        return current;
     }
 
     @Override

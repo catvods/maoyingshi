@@ -258,6 +258,14 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
                 .setFeedbackText(getRecommendationFeedbackText())
                 .setDiceReasonTitle(activity.getString(R.string.setting_ai_dice_reason))
                 .setDiceReasonText(getSwitch(Setting.isAiDiceReason()))
+                .setHomeRecommendTitle(activity.getString(R.string.setting_ai_home_recommend))
+                .setHomeRecommendText(getSwitch(Setting.isAiHomeRecommend()))
+                .setViewingReportTitle(activity.getString(R.string.setting_ai_viewing_report))
+                .setViewingReportText(getSwitch(Setting.isAiViewingReport()))
+                .setSearchSuggestTitle(activity.getString(R.string.setting_ai_search_suggest))
+                .setSearchSuggestText(getSwitch(Setting.isAiSearchSuggest()))
+                .setSubtitleTranslateTitle(activity.getString(R.string.setting_ai_subtitle_translate))
+                .setSubtitleTranslateText(getSwitch(Setting.isAiSubtitleTranslate()))
                 .setSubtitleGroupTitle(activity.getString(R.string.setting_ai_group_subtitle))
                 .setSubtitleAiSettingsVisible(Setting.isAiConfigReady()
                         && ModuleManager.getInstance(activity).isEnabled(ModuleDefinition.SHERPA.id))
@@ -535,6 +543,26 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
     @Override
     public void toggleAiDiceReason() {
         Setting.putAiDiceReason(!Setting.isAiDiceReason());
+    }
+
+    @Override
+    public void toggleAiHomeRecommend() {
+        Setting.putAiHomeRecommend(!Setting.isAiHomeRecommend());
+    }
+
+    @Override
+    public void toggleAiViewingReport() {
+        Setting.putAiViewingReport(!Setting.isAiViewingReport());
+    }
+
+    @Override
+    public void toggleAiSearchSuggest() {
+        Setting.putAiSearchSuggest(!Setting.isAiSearchSuggest());
+    }
+
+    @Override
+    public void toggleAiSubtitleTranslate() {
+        Setting.putAiSubtitleTranslate(!Setting.isAiSubtitleTranslate());
     }
 
     @Override

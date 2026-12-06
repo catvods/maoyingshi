@@ -1216,12 +1216,58 @@ public class Setting {
      * BYOK-only：只在 BYOK 的 AiConfig 已就绪时发请求，无上游中转降级；
      * 开关放在手机端 Flutter B3 的 AI 设置页（leanback 电视端无喜好选片入口，不另设行）。
      */
+    /**
+     * P0 AI 功能单独开关（上游 9435fc86）：默认全部关。开关统一放在手机端
+     * Flutter B3 的 AI 设置页（字幕翻译开关同时在 C1 字幕页，同一键）。
+     */
+    public static boolean isAiHomeRecommend() {
+        return Prefers.getBoolean("ai_home_recommend", false);
+    }
+
+    public static void putAiHomeRecommend(boolean enabled) {
+        Prefers.put("ai_home_recommend", enabled);
+    }
+
     public static boolean isAiDiceReason() {
         return Prefers.getBoolean("ai_dice_reason", false);
     }
 
     public static void putAiDiceReason(boolean enabled) {
         Prefers.put("ai_dice_reason", enabled);
+    }
+
+    public static boolean isAiViewingReport() {
+        return Prefers.getBoolean("ai_viewing_report", false);
+    }
+
+    public static void putAiViewingReport(boolean enabled) {
+        Prefers.put("ai_viewing_report", enabled);
+    }
+
+    public static boolean isAiSearchSuggest() {
+        return Prefers.getBoolean("ai_search_suggest", false);
+    }
+
+    public static void putAiSearchSuggest(boolean enabled) {
+        Prefers.put("ai_search_suggest", enabled);
+    }
+
+    public static boolean isAiSubtitleTranslate() {
+        return Prefers.getBoolean("ai_subtitle_translate", false);
+    }
+
+    public static void putAiSubtitleTranslate(boolean enabled) {
+        Prefers.put("ai_subtitle_translate", enabled);
+    }
+
+    /** AI 字幕翻译目标语言（BCP-47，如 zh-Hans / zh-Hant / en），默认简体中文。 */
+    public static String getAiSubtitleTargetLanguage() {
+        String value = Prefers.getString("ai_subtitle_target_lang", "zh-Hans");
+        return value == null || value.trim().isEmpty() ? "zh-Hans" : value.trim();
+    }
+
+    public static void putAiSubtitleTargetLanguage(String value) {
+        Prefers.put("ai_subtitle_target_lang", value == null || value.trim().isEmpty() ? "zh-Hans" : value.trim());
     }
 
     public static boolean isAiTitleExtraction() {

@@ -13,16 +13,23 @@ import com.bumptech.glide.load.model.GlideUrl;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
+import com.github.maoyingshi.osc.tv.bean.AiConfig;
 import com.github.maoyingshi.osc.tv.bean.History;
 import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.bean.Site;
+import com.github.maoyingshi.osc.tv.bean.TmdbItem;
 import com.github.maoyingshi.osc.tv.bean.Vod;
 import com.github.maoyingshi.osc.tv.content.ActionCardHelper;
 import com.github.maoyingshi.osc.tv.model.SiteViewModel;
+import com.github.maoyingshi.osc.tv.service.AiRecommendationService;
+import com.github.maoyingshi.osc.tv.service.PersonalRecommendationService;
+import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.ui.activity.HistoryResumeCoordinator;
 import com.github.maoyingshi.osc.tv.ui.activity.VideoActivity;
+import com.github.maoyingshi.osc.tv.ui.helper.TmdbNavigation;
 import com.github.maoyingshi.osc.tv.utils.ColorGenerator;
 import com.github.maoyingshi.osc.tv.utils.ImgUtil;
+import com.github.maoyingshi.osc.tv.utils.TmdbImageSelector;
 import com.github.maoyingshi.osc.tv.utils.TmdbProxy;
 
 import java.util.ArrayList;
@@ -86,6 +93,12 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
 
     /** True while a getBanner one-shot observation is in flight (B11: single subscription). */
     private boolean bannerLoading;
+
+    /** True while a getAiRecommend background load is in flight. */
+    private boolean aiRecommendLoading;
+
+    /** Last AI page, kept across calls so a failed refresh keeps the old row. */
+    private PersonalRecommendationService.RecommendationPage cachedAiPage;
 
     public B12HostApiImpl(FragmentActivity activity) {
         this.activity = activity;
@@ -207,6 +220,114 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
             VideoActivity.start(activity, key, text(item.getId()), text(item.getName()),
                     text(item.getPic()), null);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // AI "为你推荐" row (upstream 9435fc86 #20, fork Flutter port)
+    // ------------------------------------------------------------------
+
+    @Override
+    public void getAiRecommend(B12Messages.Result<B12Messages.B12AiRecommendScreen> result) {
+        if (!Setting.isAiHomeRecommend() || !AiConfig.objectFrom(Setting.getAiConfig()).isReady()) {
+            // Switch off or AI unconfigured: empty screen at once, the row hides.
+            result.success(emptyAiRecommend());
+            return;
+        }
+        if (cachedAiPage != null && !cachedAiPage.getItems().isEmpty()) {
+            result.success(toAiRecommendScreen(cachedAiPage));
+            return;
+        }
+        if (aiRecommendLoading) {
+            result.error(new IllegalStateException("ai recommend load already in progress"));
+            return;
+        }
+        aiRecommendLoading = true;
+        boolean[] completed = new boolean[1];
+        Runnable timeout = () -> {
+            if (completed[0]) return;
+            completed[0] = true;
+            aiRecommendLoading = false;
+            // Watchdog: keep the old page if there is one, else an empty screen.
+            result.success(cachedAiPage == null ? emptyAiRecommend() : toAiRecommendScreen(cachedAiPage));
+        };
+        handler.postDelayed(timeout, LOAD_TIMEOUT_MS);
+        new Thread(() -> {
+            PersonalRecommendationService.RecommendationPage page = null;
+            try {
+                PersonalRecommendationService service = new PersonalRecommendationService();
+                AiRecommendationService.CachedPage cached = service.loadCachedAiPage(null, null, PersonalRecommendationService.DEFAULT_PAGE_SIZE);
+                page = cached.getPage();
+                if (!cached.hasItems() || !cached.isExact() || !cached.isResolved()) {
+                    PersonalRecommendationService.RecommendationPage fresh = cached.isExact()
+                            ? service.resolveCachedAiPage(null, null, PersonalRecommendationService.DEFAULT_PAGE_SIZE)
+                            : service.refreshAiPage(null, null, PersonalRecommendationService.DEFAULT_PAGE_SIZE);
+                    if (fresh != null && !fresh.getItems().isEmpty()) page = fresh;
+                }
+            } catch (Throwable e) {
+                // Failed refresh keeps the old page (or hides the row when there is none).
+                e.printStackTrace();
+            }
+            PersonalRecommendationService.RecommendationPage done = page;
+            App.post(() -> {
+                if (completed[0]) return;
+                completed[0] = true;
+                aiRecommendLoading = false;
+                handler.removeCallbacks(timeout);
+                if (done != null && !done.getItems().isEmpty()) cachedAiPage = done;
+                result.success(cachedAiPage == null ? emptyAiRecommend() : toAiRecommendScreen(cachedAiPage));
+            });
+        }).start();
+    }
+
+    private static B12Messages.B12AiRecommendScreen emptyAiRecommend() {
+        return new B12Messages.B12AiRecommendScreen.Builder()
+                .setTitle("")
+                .setItems(new ArrayList<>())
+                .build();
+    }
+
+    private B12Messages.B12AiRecommendScreen toAiRecommendScreen(PersonalRecommendationService.RecommendationPage page) {
+        List<B12Messages.B12AiRecommendItem> items = new ArrayList<>();
+        List<TmdbItem> raw = page.getItems();
+        for (int i = 0; i < raw.size(); i++) items.add(toAiRecommendItem(raw.get(i), i));
+        return new B12Messages.B12AiRecommendScreen.Builder()
+                .setTitle(activity.getString(R.string.home_ai_recommend))
+                .setItems(items)
+                .build();
+    }
+
+    /** Flattens one TmdbItem the way AiRecommendAdapter binds it. Null-safe: Pigeon fields are non-null. */
+    private B12Messages.B12AiRecommendItem toAiRecommendItem(TmdbItem item, int index) {
+        String title = text(item.getTitle());
+        String reason = text(item.getRecommendationReason());
+        String rawPic = TmdbImageSelector.cardImage(item, false);
+        PicParts pic = resolvePic(title, rawPic);
+        return new B12Messages.B12AiRecommendItem.Builder()
+                .setIndex((long) index)
+                .setTitle(title)
+                .setReason(reason)
+                .setReasonVisible(!reason.isEmpty())
+                .setRawPic(rawPic)
+                .setPicUrl(pic.url)
+                .setPicReferer(pic.referer)
+                .setPicCookie(pic.cookie)
+                .setPicUserAgent(pic.userAgent)
+                .setPicExtraHeadersJson(pic.extraHeadersJson)
+                .setFallbackPicUrl(pic.fallbackUrl)
+                .setPlaceholderText(pic.placeholderText)
+                .setPlaceholderColor((long) pic.placeholderColor)
+                .build();
+    }
+
+    @Override
+    public void openAiRecommendItem(Long index) {
+        if (index == null || cachedAiPage == null) return;
+        List<TmdbItem> items = cachedAiPage.getItems();
+        int position = index.intValue();
+        if (position < 0 || position >= items.size()) return;
+        // Same as VodFragment.onAiRecommendClick: the detail page's
+        // "猜你喜欢" chain (TmdbNavigation.open with the home site).
+        TmdbNavigation.open(activity, items.get(position), VodConfig.get().getHome());
     }
 
     // ------------------------------------------------------------------

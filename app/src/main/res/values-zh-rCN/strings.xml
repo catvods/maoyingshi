@@ -59,6 +59,13 @@
     <string name="history_empty_title">还没有观看记录</string>
     <string name="history_empty_description">播放过的内容会自动出现在这里，方便继续观看。</string>
     <string name="history_empty_action">去点播</string>
+    <!-- 个人页历史观看/今日卡片（上游 ProfileFragment HISTORY + OVERVIEW 今日页）。 -->
+    <string name="profile_card_history">历史观看</string>
+    <string name="profile_open_history">打开播放记录</string>
+    <string name="profile_today">今日</string>
+    <string name="profile_hours_unit">小时</string>
+    <string name="profile_movies_unit">部电影</string>
+    <string name="profile_series_unit">集剧集</string>
     <string name="exit_confirm_title">退出应用</string>
     <string name="exit_confirm_message">应用将关闭，播放和后台服务也会停止。</string>
     <string name="exit_confirm_playing_message">当前正在播放；后台播放会继续播放，完全退出会停止播放和后台服务。</string>
@@ -3435,3 +3442,4 @@
     <string name="following_calendar_notice_filtered">“%1$s”已被当前筛选隐藏（%2$s），筛选已保留。</string>
     <string name="following_calendar_day_desc">%1$s，共 %2$d 集</string>
 </resources>
+

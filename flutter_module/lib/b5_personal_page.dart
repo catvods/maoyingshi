@@ -1235,7 +1235,6 @@ class _B5AgendaHeader {
 /// which this section does not do.
 class _B5FollowingCard extends StatelessWidget {
   const _B5FollowingCard({
-    super.key,
     required this.item,
     required this.continueLabel,
     required this.checkLabel,
@@ -1638,3 +1637,4 @@ mixin _B5MemberState<T extends StatefulWidget> on State<T>
     );
   }
 }
+

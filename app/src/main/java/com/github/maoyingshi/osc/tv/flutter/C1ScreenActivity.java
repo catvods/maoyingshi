@@ -194,6 +194,8 @@ public class C1ScreenActivity extends AppCompatActivity {
     public static final String ROUTE_HOME = "/home";
     /** Following page route (no parameters). */
     public static final String ROUTE_FOLLOWING = "/following";
+    /** "我的" page route (no parameters). */
+    public static final String ROUTE_PROFILE = "/profile";
     /** Home theme library route (no parameters). */
     public static final String ROUTE_HOME_THEME = "/home-theme";
     /** Global theme library route (no parameters). */

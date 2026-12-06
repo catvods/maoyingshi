@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'b7_settings_home_page.dart';
 import 'ui_glass.dart';
+import 'pigeon/b14_following_messages.g.dart';
 import 'pigeon/b5_personal_messages.g.dart';
+import 'widgets/pic_image.dart';
 import 'widgets/settings_row.dart';
 
 /// B8 B5: Flutter version of the mobile personal settings page
@@ -38,6 +40,21 @@ import 'widgets/settings_row.dart';
 /// Settings-home rows land in Dart instead: the search view pops back
 /// to the settings home and hands the row id to
 /// SettingsSearchRowHandoff (docs/b8-search-fix.md).
+///
+/// The tracking section at the top (upstream 483c3aba4c, ProfileFragment
+/// buildTrackingSection): the following-list cards, expanded by default
+/// with the calendar-page agenda order and date-group headers, and the
+/// same eight card operations. The fork has no ProfileFragment /
+/// ProfileStats (native mobile profile page); this page is the fork's
+/// personal page, so the section lives here. Data and all eight actions
+/// reuse the B14 following API wholesale (B14HostApi.getFollowing(0)
+/// + openDetail / continuePlay / followNextSeason / checkItem /
+/// markRead / toggleNotify / changeSource / deleteItem) — no new
+/// Pigeon snapshot and no host change. Only the card rendering and the
+/// agenda sort/group helpers are duplicated here: B14's _FollowingCard,
+/// _actionButton and agenda helpers are file-private, and per-batch
+/// independence (same precedent as the _B5MemberState mixin below)
+/// keeps B5 revertible without touching B14 code.
 class PersonalSettingsView extends StatefulWidget {
   const PersonalSettingsView({super.key, required this.onBack});
 
@@ -51,6 +68,20 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
     with _B5MemberState<PersonalSettingsView> {
   B5PersonalSettings? _info;
   String? _error;
+
+  /// Tracking section state (upstream 483c3aba4c). The snapshot is the
+  /// B14 "全部" filter (filterIndex 0, LIST_ORDER); Dart re-sorts it
+  /// into agenda order and groups it under date headers, mirroring the
+  /// native FollowingActivity calendar. Null while the first fetch is
+  /// still in flight (or when it failed): the section is omitted and
+  /// the settings rows below still render.
+  final B14HostApi _b14Api = B14HostApi();
+  B14FollowingScreen? _tracking;
+
+  /// "$identityKey:$action" for tracking actions currently in flight;
+  /// the matching button is disabled until the host call settles
+  /// (B14 precedent).
+  final Set<String> _trackingBusy = <String>{};
 
   @override
   void initState() {
@@ -74,6 +105,18 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = '加载失败：$e');
+    }
+    // Tracking snapshot (B14 "全部"): best-effort and independent of
+    // the settings rows above — a channel break here must not hide
+    // them, and a failed refetch keeps the previous snapshot rather
+    // than flashing the section away. The full following page stays
+    // reachable from the section header either way.
+    try {
+      final B14FollowingScreen tracking = await _b14Api.getFollowing(0);
+      if (!mounted) return;
+      setState(() => _tracking = tracking);
+    } catch (_) {
+      // Section stays as it was (absent on first load).
     }
   }
 
@@ -140,6 +183,290 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
     }
   }
 
+  // ------------------------------------------------------------------
+  // Tracking section (upstream 483c3aba4c, ProfileFragment
+  // buildTrackingSection + trackingListener): expanded by default —
+  // the cards are shown whenever the snapshot has rows, with no
+  // collapse state, exactly like upstream. The header opens the full
+  // following page ('/following', the fork equivalent of
+  // FollowingActivity.start); a card tap opens the native detail
+  // dialog and its five actions; the buttons run the same eight
+  // operations as the B14 page, through the same B14 host calls.
+  // ------------------------------------------------------------------
+
+  void _openFollowingPage() {
+    Navigator.of(context).pushNamed('/following');
+  }
+
+  void _showTrackingMessage(String message) {
+    if (message.isEmpty || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  bool _isTrackingBusy(B14FollowingItem item, String action) =>
+      _trackingBusy.contains('${item.identityKey}:$action');
+
+  /// Runs one card action with its button disabled until the host call
+  /// settles; double taps cannot start the same action twice (B14
+  /// _runRowAction precedent).
+  Future<void> _runTrackingAction(
+    B14FollowingItem item,
+    String action,
+    Future<void> Function() run,
+  ) async {
+    final String key = '${item.identityKey}:$action';
+    if (_trackingBusy.contains(key)) return;
+    setState(() => _trackingBusy.add(key));
+    try {
+      await run();
+    } catch (_) {
+      // Each action reloads below, showing host truth either way.
+    } finally {
+      if (mounted) setState(() => _trackingBusy.remove(key));
+    }
+  }
+
+  Future<void> _onTrackingTap(B14FollowingItem item) async {
+    await _runTrackingAction(item, 'detail', () async {
+      await _b14Api.openDetail(item.identityKey);
+      await load();
+    });
+  }
+
+  Future<void> _onTrackingContinue(B14FollowingItem item) async {
+    await _runTrackingAction(item, 'continue', () async {
+      // Fire-and-forget: the host starts the player/detail Activity;
+      // the resumed refetch covers the return (B14 precedent).
+      await _b14Api.continuePlay(item.identityKey);
+    });
+  }
+
+  Future<void> _onTrackingCheck(B14FollowingItem item) async {
+    await _runTrackingAction(item, 'check', () async {
+      await _b14Api.checkItem(item.identityKey);
+      await load();
+    });
+  }
+
+  Future<void> _onTrackingRead(B14FollowingItem item) async {
+    await _runTrackingAction(item, 'read', () async {
+      await _b14Api.markRead(item.identityKey);
+      await load();
+    });
+  }
+
+  Future<void> _onTrackingToggleNotify(B14FollowingItem item) async {
+    await _runTrackingAction(item, 'notify', () async {
+      final B14ActionResult result =
+          await _b14Api.toggleNotify(item.identityKey);
+      _showTrackingMessage(result.message);
+      await load();
+    });
+  }
+
+  Future<void> _onTrackingNextSeason(B14FollowingItem item) async {
+    await _runTrackingAction(item, 'nextSeason', () async {
+      // No scroll-to here (B14 keeps row keys + a ScrollController
+      // for it; this page is a plain SingleChildScrollView): the new
+      // season appears in the reloaded list.
+      await _b14Api.followNextSeason(item.identityKey);
+      await load();
+    });
+  }
+
+  Future<void> _onTrackingChangeSource(B14FollowingItem item) async {
+    await _runTrackingAction(item, 'changeSource', () async {
+      // Fire-and-forget: the host opens the search page; the resumed
+      // refetch covers the return (B14 precedent).
+      await _b14Api.changeSource(item.identityKey);
+    });
+  }
+
+  Future<void> _onTrackingDelete(B14FollowingItem item) async {
+    await _runTrackingAction(item, 'delete', () async {
+      await _b14Api.deleteItem(item.identityKey);
+      await load();
+    });
+  }
+
+  static DateTime _trackingDayStart(DateTime d) =>
+      DateTime(d.year, d.month, d.day);
+
+  /// The item's air day (local midnight), or null when unscheduled —
+  /// native FollowingAgenda.airDayStart (B14 _airDay precedent).
+  static DateTime? _trackingAirDay(B14FollowingItem item) {
+    if (item.nextAirAtMs <= 0) return null;
+    return _trackingDayStart(
+      DateTime.fromMillisecondsSinceEpoch(item.nextAirAtMs),
+    );
+  }
+
+  /// All rows in timeline order (native AGENDA_ORDER, upstream
+  /// TRACKING_AGENDA_ORDER): air day ascending, unscheduled last;
+  /// ties keep the snapshot's LIST_ORDER (index decoration — Dart's
+  /// sort is not stable). B14 _agendaVisible precedent, "全部" tab.
+  List<B14FollowingItem> _trackingAgendaOrder(B14FollowingScreen screen) {
+    final List<B14FollowingItem> items = List<B14FollowingItem>.of(
+      screen.items,
+    );
+    final List<int> order = List<int>.generate(items.length, (int i) => i);
+    order.sort((int a, int b) {
+      final int ka = _trackingAirDay(items[a])?.millisecondsSinceEpoch ??
+          0x7fffffffffffffff;
+      final int kb = _trackingAirDay(items[b])?.millisecondsSinceEpoch ??
+          0x7fffffffffffffff;
+      if (ka != kb) return ka.compareTo(kb);
+      return a.compareTo(b);
+    });
+    return [for (final int i in order) items[i]];
+  }
+
+  /// Date-group header label (B14 _headerLabel precedent, mirroring
+  /// upstream trackingHeaderLabel: today / tomorrow / weekday, with
+  /// the host's unscheduled label for undated rows).
+  String _trackingHeaderLabel(
+    B14FollowingScreen screen,
+    DateTime? day,
+    DateTime today,
+  ) {
+    if (day == null) return screen.agendaUnscheduledLabel;
+    final String date = '${day.month}月${day.day}日';
+    if (day == today) return '${screen.agendaTodayLabel} · $date';
+    if (day == DateTime(today.year, today.month, today.day + 1)) {
+      return '${screen.agendaTomorrowLabel} · $date';
+    }
+    const List<String> weekdayChars = ['一', '二', '三', '四', '五', '六', '日'];
+    return '$date 星期${weekdayChars[day.weekday - 1]}';
+  }
+
+  /// The grouped timeline: one _B5AgendaHeader per air day, followed
+  /// by that day's cards; the unscheduled group comes last (native
+  /// withHeaders / upstream withTrackingHeaders).
+  List<Object> _trackingGroupedEntries(
+    B14FollowingScreen screen,
+    List<B14FollowingItem> visible,
+    DateTime today,
+  ) {
+    final List<(DateTime?, List<B14FollowingItem>)> groups =
+        <(DateTime?, List<B14FollowingItem>)>[];
+    for (final B14FollowingItem item in visible) {
+      final DateTime? day = _trackingAirDay(item);
+      if (groups.isEmpty || groups.last.$1 != day) {
+        groups.add((day, <B14FollowingItem>[item]));
+      } else {
+        groups.last.$2.add(item);
+      }
+    }
+    return [
+      for (final (DateTime? day, List<B14FollowingItem> groupItems)
+          in groups) ...[
+        _B5AgendaHeader(
+          _trackingHeaderLabel(screen, day, today),
+          groupItems.length,
+        ),
+        ...groupItems,
+      ],
+    ];
+  }
+
+  /// The tracking section: header (title + chevron, opens the full
+  /// following page) and, when there are rows, the agenda-grouped
+  /// cards; when there are none, the host's empty text (upstream
+  /// shows its tracking status line in the same place).
+  Widget _buildTrackingSection(B14FollowingScreen screen) {
+    final DateTime today = _trackingDayStart(DateTime.now());
+    final List<B14FollowingItem> visible = _trackingAgendaOrder(screen);
+    final List<Object> entries =
+        _trackingGroupedEntries(screen, visible, today);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: _openFollowingPage,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    screen.title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (visible.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 12),
+            child: Text(
+              screen.emptyLabel,
+              style: TextStyle(
+                fontSize: 14,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          )
+        else
+          for (final Object entry in entries)
+            if (entry is _B5AgendaHeader)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 12, 0, 6),
+                child: Row(
+                  children: [
+                    Text(
+                      entry.label,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      screen.agendaCountFormat
+                          .replaceAll(r'%1$d', '${entry.count}'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color:
+                            Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (entry is B14FollowingItem)
+              _B5FollowingCard(
+                item: entry,
+                continueLabel: screen.continueLabel,
+                checkLabel: screen.checkLabel,
+                readLabel: screen.readLabel,
+                changeSourceLabel: screen.changeSourceLabel,
+                deleteLabel: screen.deleteLabel,
+                onTap: () => _onTrackingTap(entry),
+                onContinue: () => _onTrackingContinue(entry),
+                onCheck: () => _onTrackingCheck(entry),
+                onRead: () => _onTrackingRead(entry),
+                onToggleNotify: () => _onTrackingToggleNotify(entry),
+                onNextSeason: () => _onTrackingNextSeason(entry),
+                onChangeSource: () => _onTrackingChangeSource(entry),
+                onDelete: () => _onTrackingDelete(entry),
+                isBusy: (String action) => _isTrackingBusy(entry, action),
+              ),
+        const SizedBox(height: 4),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final B5PersonalSettings? info = _info;
@@ -153,6 +480,7 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
       title: info.screenTitle,
       onBack: widget.onBack,
       children: [
+        if (_tracking != null) _buildTrackingSection(_tracking!),
         for (final B5PersonalRow row in info.rows)
           SettingsRow(
             icon: _iconFor(row.key),
@@ -555,6 +883,268 @@ class _SearchResultTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One date-group header in the tracking timeline (label + show
+/// count), mirroring the native FollowingAdapter.Header. Duplicated
+/// from B14's _AgendaHeader: B14's is file-private, and per-batch
+/// independence keeps B5 revertible without touching B14 code.
+class _B5AgendaHeader {
+  const _B5AgendaHeader(this.label, this.count);
+
+  final String label;
+  final int count;
+}
+
+/// One tracking card: 86x120 image + text column + one horizontal row
+/// of action buttons. Duplicated from B14's _FollowingCard (same
+/// layout, lines and buttons, mirroring item_following.xml: 16dp card
+/// padding, 14dp bottom margin) with two placement adjustments: the
+/// card margins drop the 16dp sides because this page's
+/// SingleChildScrollView already pads 16dp, and the card has no row
+/// key — B14 keeps keys only to scroll to a newly followed season,
+/// which this section does not do.
+class _B5FollowingCard extends StatelessWidget {
+  const _B5FollowingCard({
+    super.key,
+    required this.item,
+    required this.continueLabel,
+    required this.checkLabel,
+    required this.readLabel,
+    required this.changeSourceLabel,
+    required this.deleteLabel,
+    required this.onTap,
+    required this.onContinue,
+    required this.onCheck,
+    required this.onRead,
+    required this.onToggleNotify,
+    required this.onNextSeason,
+    required this.onChangeSource,
+    required this.onDelete,
+    required this.isBusy,
+  });
+
+  final B14FollowingItem item;
+
+  /// The five row action labels live on the screen snapshot, not on
+  /// the item; the parent passes them down.
+  final String continueLabel;
+  final String checkLabel;
+  final String readLabel;
+  final String changeSourceLabel;
+  final String deleteLabel;
+  final VoidCallback onTap;
+  final VoidCallback onContinue;
+  final VoidCallback onCheck;
+  final VoidCallback onRead;
+  final VoidCallback onToggleNotify;
+  final VoidCallback onNextSeason;
+  final VoidCallback onChangeSource;
+  final VoidCallback onDelete;
+  final bool Function(String action) isBusy;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle secondary = TextStyle(
+      fontSize: 13,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      color: glassButtonColor(
+        context,
+        Theme.of(context).colorScheme.surfaceContainerLow,
+      ),
+      shape: glassFrameShape(context, 12),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 86,
+                    height: 120,
+                    child: PicImage(
+                      picUrl: item.picUrl,
+                      picReferer: item.picReferer,
+                      picCookie: item.picCookie,
+                      picUserAgent: item.picUserAgent,
+                      picExtraHeadersJson: item.picExtraHeadersJson,
+                      fallbackPicUrl: item.fallbackPicUrl,
+                      placeholderText: item.placeholderText,
+                      placeholderColor: item.placeholderColor,
+                      height: 120,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                item.title,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (item.badgeVisible) ...[
+                              const SizedBox(width: 8),
+                              GlassSurface(
+                                solidColor: Theme.of(context)
+                                    .colorScheme
+                                    .primaryContainer,
+                                borderRadius: BorderRadius.circular(10),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                child: Text(
+                                  item.badgeText,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onPrimaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(item.officialLine, style: secondary),
+                        if (item.metadataVisible) ...[
+                          const SizedBox(height: 2),
+                          Text(item.metadataLine, style: secondary),
+                        ],
+                        const SizedBox(height: 2),
+                        Text(item.sourceLine, style: secondary),
+                        const SizedBox(height: 2),
+                        Text(item.progressLine, style: secondary),
+                        if (item.airLine.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            item.airLine,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                        ],
+                        if (item.errorVisible) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            item.errorText,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    if (item.nextSeasonVisible)
+                      _b5TrackingActionButton(
+                        context,
+                        item.nextSeasonLabel,
+                        isBusy('nextSeason'),
+                        onNextSeason,
+                      ),
+                    _b5TrackingActionButton(
+                      context,
+                      continueLabel,
+                      isBusy('continue'),
+                      onContinue,
+                    ),
+                    _b5TrackingActionButton(
+                      context,
+                      checkLabel,
+                      isBusy('check'),
+                      onCheck,
+                    ),
+                    if (item.readVisible)
+                      _b5TrackingActionButton(
+                        context,
+                        readLabel,
+                        isBusy('read'),
+                        onRead,
+                      ),
+                    _b5TrackingActionButton(
+                      context,
+                      item.notifyLabel,
+                      isBusy('notify'),
+                      onToggleNotify,
+                    ),
+                    _b5TrackingActionButton(
+                      context,
+                      changeSourceLabel,
+                      isBusy('changeSource'),
+                      onChangeSource,
+                    ),
+                    _b5TrackingActionButton(
+                      context,
+                      deleteLabel,
+                      isBusy('delete'),
+                      onDelete,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Per-row tonal action button, duplicating B14's _actionButton
+/// (native 38dp tonal MaterialButtons in the card's
+/// HorizontalScrollView).
+Widget _b5TrackingActionButton(
+  BuildContext context,
+  String label,
+  bool busy,
+  VoidCallback onPressed,
+) {
+  return Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: FilledButton.tonal(
+      onPressed: busy ? null : onPressed,
+      style: FilledButton.styleFrom(
+        side: glassFrameSide(context),
+        backgroundColor: glassButtonColor(
+          context,
+          Theme.of(context).colorScheme.secondaryContainer,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        minimumSize: const Size(0, 38),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: Text(label),
+    ),
+  );
 }
 
 /// Member-view helpers, copied from the B4 family member's

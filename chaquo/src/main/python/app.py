@@ -311,7 +311,14 @@ def playerContentForPreload(ru, flag, id, vipFlags, bypassLocalProxyRewrite):
         return playerContent(ru, flag, id, vipFlags)
     config = getattr(ru, "_localProxyConfig", None)
     if not callable(getattr(ru, "_apply_local_proxy", None)) or not isinstance(config, dict) or not config:
-        raise RuntimeError("local proxy rewrite bypass unavailable")
+        # Fork deviation from upstream 2faa9a1376, which raises RuntimeError here:
+        # rule objects are arbitrary user scripts and most never define the
+        # local-proxy hook. A missing hook means there is nothing to bypass, so
+        # fall back to the plain resolve (no-proxy safe default) instead of
+        # failing the preload resolve. The Java worker already catches any
+        # exception from this call, but a failed resolve would discard the
+        # preload entirely; the fallback keeps it usable.
+        return playerContent(ru, flag, id, vipFlags)
     missing = object()
     previous = vars(ru).get("_apply_local_proxy", missing)
     try:

@@ -207,6 +207,12 @@ public class PlayerManager implements ParseCallback {
     private final Runnable playbackTelemetryRunnable;
     private final BufferingStallWatchdog bufferingStallWatchdog =
             new BufferingStallWatchdog();
+    private final com.github.maoyingshi.osc.tv.player.mpv.MpvVideoOutputRecovery mpvVideoOutputRecovery =
+            new com.github.maoyingshi.osc.tv.player.mpv.MpvVideoOutputRecovery();
+    private final Runnable mpvVideoOutputRunnable = () -> {
+        maybeRecoverMpvVideoOutput(SystemClock.elapsedRealtime());
+        scheduleMpvVideoOutputCheck();
+    };
     private final Callback callback;
     private final PlaybackMediaSignalHub mediaSignals = new PlaybackMediaSignalHub(8);
     private final PlaybackMediaClock mediaClock = new PlaybackMediaClock(500L);
@@ -437,6 +443,7 @@ public class PlayerManager implements ParseCallback {
         resetKnownDuration();
         mediaSession.beforeRelease();
         PlayerSetting.clearActivePlayer();
+        mpvVideoOutputRecovery.clear();
         prepareSeq++;
         exoSpeedRestoreState.clear();
         lutApplySeq++;
@@ -448,6 +455,7 @@ public class PlayerManager implements ParseCallback {
         cancelBufferingStallWatchdog();
         App.removeCallbacks(networkProtectionRunnable);
         App.removeCallbacks(playbackTelemetryRunnable);
+        App.removeCallbacks(mpvVideoOutputRunnable);
         mpvResourceMemoryRegistration.close();
         ijkBufferMemoryRegistration.close();
         mpvResourceSystemRegistration.close();
@@ -586,6 +594,13 @@ public class PlayerManager implements ParseCallback {
                     && mpv.appendProtectedVod(next, mediaId, transport.playbackUrl(), transport, mpvListener) ? next : null;
         }
         return transport == null && engine.appendVodPlaylistItem(next, mediaId) ? next : null;
+    }
+
+    public PlaySpec appendLocalProxyPreparedVod(Result result, String mediaId, MediaMetadata metadata,
+            com.github.maoyingshi.osc.tv.player.exo.LocalProxyPreloadTask.QueueLease lease) {
+        if (!(engine instanceof ExoPlayerEngine exo) || lease == null) return null;
+        PlaySpec next = createPreparedVodSpec(result, metadata);
+        return next != null && exo.appendVodPlaylistItem(next, mediaId, lease) ? next : null;
     }
 
     public PlaySpec createPreparedVodSpec(Result result, MediaMetadata metadata) {
@@ -6514,8 +6529,7 @@ public void resetTrack(int type) {
                 || spec == null || player == null || mpv.isDv7FelRequested()
                 || mpv.isDv7FelOutputEnabled() || error == null) return false;
         String message = error.getMessage();
-        if (message == null || !(message.startsWith(MpvPlayer.ERROR_VIDEO_DECODE_RECOVERY)
-                || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+        if (message == null || !(error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
                 && message.startsWith(MpvPlayer.ERROR_DECODE_FAILED)
                 && ((MpvPlayer) player).hasVideoDecoderFailure())) return false;
         if (!((MpvPlayer) player).canRecoverVideoDecode() || !mpvSoftwareFallback.claim()) return false;
@@ -6679,6 +6693,10 @@ public void resetTrack(int type) {
     }
 
     private boolean reparseForPlayerSwitch(long position, float speed, boolean repeat) {
+        if (spec != null && SiteApi.isLocalProxyQueueResult(spec.getParseResult())) {
+            refreshLocalProxyForPlayerSwitch(position, speed, repeat);
+            return true;
+        }
         if (spec == null || !spec.canReparse() || !spec.isParseSource()) return false;
         Result result = spec.getParseResult();
         boolean useParse = spec.isParseUseParse();
@@ -6698,6 +6716,34 @@ public void resetTrack(int type) {
             refreshDirectForPlayerSwitch(result, key, metadata);
         }
         return true;
+    }
+
+    private void refreshLocalProxyForPlayerSwitch(long position, float speed, boolean repeat) {
+        PlaySpec expected = spec;
+        PlayerEngine expectedEngine = engine;
+        int seq = prepareSeq;
+        int requestedPlayer = playerType;
+        if (!pendingSwitchRestore) {
+            pendingSwitchRestore = true;
+            pendingSwitchPositionMs = position;
+            pendingSwitchSpeed = speed;
+            pendingSwitchRepeat = repeat;
+        }
+        Task.execute(() -> {
+            try {
+                Result fresh = SiteApi.refreshLocalProxyQueueResult(expected.getParseResult(), requestedPlayer);
+                App.post(() -> {
+                    if (seq != prepareSeq || spec != expected || engine != expectedEngine) return;
+                    startRefreshedSwitchResult(fresh, expected.getKey(), expected.getMetadata());
+                });
+            } catch (Exception failure) {
+                App.post(() -> {
+                    if (seq != prepareSeq || spec != expected || engine != expectedEngine) return;
+                    clearPendingSwitchRestore();
+                    callback.onError(failure.getMessage());
+                });
+            }
+        });
     }
 
     private void refreshDirectForPlayerSwitch(Result result, String key, MediaMetadata metadata) {
@@ -8088,6 +8134,52 @@ public void resetTrack(int type) {
         schedulePlaybackTelemetry();
     }
 
+    private void maybeRecoverMpvVideoOutput(long now) {
+        if (!(engine instanceof MpvPlayerEngine mpv) || !(player instanceof MpvPlayer nativeMpv) || spec == null) {
+            mpvVideoOutputRecovery.clear();
+            return;
+        }
+        boolean eligible = allowsMpvVideoRecovery(mpv) && nativeMpv.hasMissingVideoOutput();
+        if (!mpvVideoOutputRecovery.shouldRecover(spec, now, eligible, mpv.hasSubmittedVideoFrame(),
+                nativeMpv.observedVideoRecoveryPositionMs(), nativeMpv.videoRecoveryInterruption())) return;
+        recoverMpvSoftwareOutput(mpv, "no-video-frame-software");
+    }
+
+    private boolean allowsMpvVideoRecovery(MpvPlayerEngine mpv) {
+        return mpv.isHard() && PlaybackPerformanceSetting.isDecoderFallbackEnabled()
+                && !isDv7NativeAttemptRequested() && !mpv.isDv7P81Active() && !mpv.isDv7FelOutputEnabled()
+                && !mpvHlsManagedReload;
+    }
+
+    private boolean recoverMpvDecoderInitialization(PlaybackException error) {
+        if (!(engine instanceof MpvPlayerEngine mpv) || !(player instanceof MpvPlayer) || spec == null
+                || error.errorCode != PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                || error.getMessage() == null || !error.getMessage().startsWith(MpvPlayer.ERROR_VIDEO_DECODE_RECOVERY)) return false;
+        boolean eligible = allowsMpvVideoRecovery(mpv) && player.getPlayWhenReady();
+        if (!mpvVideoOutputRecovery.claimDecoderFailure(spec, eligible, mpv.hasSubmittedVideoFrame())) return false;
+        recoverMpvSoftwareOutput(mpv, "terminal-video-decoder-init");
+        return true;
+    }
+
+    private void recoverMpvSoftwareOutput(MpvPlayerEngine mpv, String reason) {
+        App.removeCallbacks(mpvVideoOutputRunnable);
+        hardDecodeSwitchRetryArmed = false;
+        softDecodeFallbackAttempted = true;
+        PlaybackTrace.log("switch-decode", playbackTrace.current(),
+                "auto software mode: reason=%s preserve media position=%d", reason, getPosition());
+        mpv.setDecode(PlayerEngine.SOFT);
+        rebuildAndRestartMpv(false, reason);
+    }
+
+    private void scheduleMpvVideoOutputCheck() {
+        App.removeCallbacks(mpvVideoOutputRunnable);
+        if (!playbackAutoSession.active() || spec == null || !(engine instanceof MpvPlayerEngine mpv)
+                || !(player instanceof MpvPlayer) || !allowsMpvVideoRecovery(mpv)
+                || mpv.hasSubmittedVideoFrame() || !player.getPlayWhenReady()
+                || player.getPlaybackState() != Player.STATE_READY) return;
+        App.post(mpvVideoOutputRunnable, 500);
+    }
+
     private void publishPlaybackTelemetry() {
         publishPlaybackTelemetry(null);
     }
@@ -8355,6 +8447,7 @@ public void resetTrack(int type) {
 
     private void endPlaybackTelemetrySession(String reason) {
         App.removeCallbacks(playbackTelemetryRunnable);
+        App.removeCallbacks(mpvVideoOutputRunnable);
         if (!playbackAutoSession.active()) return;
         long now = SystemClock.elapsedRealtime();
         PlaybackTelemetry.RuntimeObservation observation =
@@ -9181,6 +9274,7 @@ public void resetTrack(int type) {
                 networkProtectionReason = "buffering-hold";
             }
             publishPlaybackTelemetry();
+            scheduleMpvVideoOutputCheck();
         }
 
         @Override
@@ -9229,6 +9323,7 @@ public void resetTrack(int type) {
             } else {
                 schedulePlaybackTelemetry();
             }
+            scheduleMpvVideoOutputCheck();
         }
 
         @Override
@@ -9319,6 +9414,7 @@ public void resetTrack(int type) {
 
         @Override
         public void onRenderedFirstFrame() {
+            App.removeCallbacks(mpvVideoOutputRunnable);
             // A rendered video frame proves that the media and video decoder are
             // working even if a slow audio track keeps Exo in BUFFERING briefly.
             // Do not let the generic startup timer turn that valid playback into
@@ -9344,6 +9440,8 @@ public void resetTrack(int type) {
 
         @Override
         public void onPlayerError(@NonNull PlaybackException e) {
+            App.removeCallbacks(mpvVideoOutputRunnable);
+            if (recoverMpvDecoderInitialization(e)) return;
             App.removeCallbacks(runnable);
             App.removeCallbacks(networkProtectionRunnable);
             if (handleExoDecoderResourcesReclaimed(e)) return;
@@ -9374,7 +9472,8 @@ public void resetTrack(int type) {
             MediaItem currentVod = player == null ? null : player.getCurrentMediaItem();
             if (spec != null && currentVod != null
                     && com.github.maoyingshi.osc.tv.api.SiteApi.isPreparedTransportRefusalFor(e, currentVod.mediaId)
-                    && com.github.maoyingshi.osc.tv.api.SiteApi.claimPreparedTransportRefusal(spec.getParseResult(), e)) {
+                    && (com.github.maoyingshi.osc.tv.api.SiteApi.claimPreparedTransportRefusal(spec.getParseResult(), e)
+                        || engine instanceof ExoPlayerEngine exo && exo.claimLocalProxyPlaybackRefusal(e, currentVod.mediaId))) {
                 callback.onReload(RELOAD_PREPARED_REFUSED);
                 return;
             }

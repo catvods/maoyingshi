@@ -10,16 +10,17 @@ import 'widgets/pic_image.dart';
 /// B8 B5: the "我的" cards (upstream ProfileFragment at upstream HEAD
 /// 5e3a1ab8e6, commits d06fd2da + 8f9f64a3 + fcf0bc34 + 44de31a4 +
 /// ffd5b03e + 19456b2c + 61da9471 + f0f6034e + 13ec04c4), rendered on
-/// the personal page (b5_personal_page.dart) instead of a native
+/// the "我的" page (b23_profile_page.dart) instead of a native
 /// ProfileFragment, which the fork never had. The fork's "我的页" is
-/// this Flutter page; B17 (b17_person_page.dart) is NOT a landing
+/// that Flutter page (B23 moved the cards out of B5 in the
+/// profile-placement fix); B17 (b17_person_page.dart) is NOT a landing
 /// spot — it is the per-actor TMDB person page ('/person', one
-/// B17PersonScreen about a single actor), so the cards live here.
+/// B17PersonScreen about a single actor), so the cards live there.
 ///
 /// Card inventory (upstream ProfileCard, default order below):
 /// calendar, history, tracking, overview, favorites, month, watching,
 /// trend1, trend2, genres. Of these, TRACKING is rendered by
-/// b5_personal_page.dart itself (B14 reuse, item1 c0e5bfc109) and
+/// b23_profile_page.dart itself (B14 reuse, item1 c0e5bfc109) and
 /// HISTORY + the OVERVIEW today page are owned by profile-history-stats
 /// (getProfileHistoryStats, landed be76fb98) — this file renders the
 /// rest and owns the shared chrome + charts + layout editor used by

@@ -1067,6 +1067,11 @@ class _B23ProfilePageState extends State<B23ProfilePage>
                                 color: scheme.onSurfaceVariant,
                               ),
                               textAlign: TextAlign.center,
+                              // Each slot is 1/24 of the bar, narrower
+                              // than "00:00" at 11sp — without this the
+                              // label wrapped into stacked fragments.
+                              softWrap: false,
+                              overflow: TextOverflow.visible,
                             ),
                           ),
                       ],
@@ -1415,3 +1420,4 @@ Widget _b23TrackingActionButton(
     ),
   );
 }
+

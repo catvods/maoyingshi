@@ -239,6 +239,24 @@ class _B11HomePageState extends State<B11HomePage>
         _screen = screen;
         _error = null;
         _homeLoadEpoch++;
+        // The home page is rebuilt from scratch after a /category
+        // round trip (host _showRoute drops the whole stack), so the
+        // in-State selection is gone: restore the tab the user left
+        // by its identity key (see home_theme.dart). A miss means
+        // the tabs changed under it (site switch) — start at the
+        // first tab, like upstream's new adapter resetting its
+        // ViewPager to position 0.
+        final String remembered = rememberedHomeTabKey;
+        if (remembered.isNotEmpty) {
+          final int found = screen.tabs.indexWhere((B11HomeTab tab) =>
+              homeTabKey(tab.typeId, tab.typeJson) == remembered);
+          if (found >= 0) {
+            _selectedTab = found;
+          } else {
+            _selectedTab = 0;
+            forgetHomeTabKey();
+          }
+        }
         if (_selectedTab >= screen.tabs.length) _selectedTab = 0;
       });
       _maybeShowToast(screen);
@@ -366,7 +384,8 @@ class _B11HomePageState extends State<B11HomePage>
   /// Offset-map key for a tab: the grid's own reload identity, so a
   /// stored position follows the tab across snapshots and never
   /// collides with another site's same-numbered tab.
-  String _tabScrollKey(B11HomeTab tab) => '${tab.typeId}\n${tab.typeJson}';
+  String _tabScrollKey(B11HomeTab tab) =>
+      homeTabKey(tab.typeId, tab.typeJson);
 
   /// Switches the selected tab, preserving per-tab scroll positions
   /// (native: one TypeFragment scroll position per pager page) and
@@ -397,6 +416,10 @@ class _B11HomePageState extends State<B11HomePage>
       _fabTopVisible = false;
       _fabsScrolledAway = false;
     });
+    // Remember the selection across home rebuilds (return from
+    // /category rebuilds this page; see home_theme.dart).
+    rememberHomeTabKey(
+        homeTabKey(screen.tabs[target].typeId, screen.tabs[target].typeJson));
     if (!changed) return;
     final double? restore =
         _tabScrollOffsets[_tabScrollKey(screen.tabs[target])];

@@ -140,7 +140,24 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       }
     };
     unawaited(_loadThemeLibrary());
+    // Restore the tab the user left (a /category round trip rebuilds
+    // this page from scratch; see home_theme.dart), so the first
+    // load is already the right tab.
+    _tabIndex = _restoreTabIndex(widget.screen.tabs);
     unawaited(_loadAll());
+  }
+
+  /// Restores the remembered home tab (see home_theme.dart), or 0
+  /// when the remembered tab is not in this snapshot (site switch).
+  int _restoreTabIndex(List<B11HomeTab> tabs) {
+    final String remembered = rememberedHomeTabKey;
+    if (remembered.isNotEmpty) {
+      final int found = tabs.indexWhere((B11HomeTab tab) =>
+          homeTabKey(tab.typeId, tab.typeJson) == remembered);
+      if (found >= 0) return found;
+      forgetHomeTabKey();
+    }
+    return 0;
   }
 
   @override
@@ -148,7 +165,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.epoch != widget.epoch ||
         oldWidget.screen.title != widget.screen.title) {
-      _tabIndex = 0;
+      _tabIndex = _restoreTabIndex(widget.screen.tabs);
       unawaited(_loadAll());
     }
   }
@@ -828,6 +845,8 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       if (state.selectedTabIndex >= 0 &&
           state.selectedTabIndex < widget.screen.tabs.length) {
         _tabIndex = state.selectedTabIndex;
+        final B11HomeTab tab = widget.screen.tabs[_tabIndex];
+        rememberHomeTabKey(homeTabKey(tab.typeId, tab.typeJson));
       }
       _loadSerial++;
       setState(() => _loading = true);
@@ -872,6 +891,8 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
             .indexWhere((B11HomeTab tab) => tab.typeId == typeId);
         if (index >= 0 && index != _tabIndex) {
           _tabIndex = index;
+          final B11HomeTab tab = widget.screen.tabs[index];
+          rememberHomeTabKey(homeTabKey(tab.typeId, tab.typeJson));
           _loadSerial++;
           setState(() {
             _loading = true;

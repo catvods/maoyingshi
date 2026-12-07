@@ -628,6 +628,51 @@ Future<void> setHomeThemeId(String id) async {
 }
 
 // ---------------------------------------------------------------------------
+// Last selected home tab
+//
+// The selected home tab (a local-source site such as 新_tt, or any
+// site's category tab) lives in the home page's State, but the home
+// page is rebuilt from scratch whenever the host whole-stack-replaces
+// the route: entering /category (folder tap) and leaving it (back)
+// both go through _showRoute's pushAndRemoveUntil, so the State —
+// and the selection — does not survive the round trip.
+// Upstream keeps the selection in its still-alive VodFragment
+// ViewPager: the folder drill-down is a child transaction inside the
+// current tab page (FolderFragment.openFolder: hide + add +
+// addToBackStack on the child FragmentManager), and back only pops
+// that transaction. The fork cannot keep the page alive across a host
+// route replace, so the equivalent is this isolate-lived key: the tab
+// is identified by the same typeId + typeJson identity the grid uses
+// for its reloads and the per-tab scroll offsets, a rebuild restores
+// the tab with the same identity, and a site switch (new tab
+// identities) falls back to tab 0 — exactly like upstream's new
+// adapter resetting its ViewPager to position 0.
+// ---------------------------------------------------------------------------
+
+/// Identity key for a home tab: typeId + typeJson, the grid's own
+/// reload identity. Identity keys survive resume and tab reorder and
+/// never restore a stale tab across a site switch.
+String homeTabKey(String typeId, String typeJson) => '$typeId\n$typeJson';
+
+String _rememberedHomeTabKey = '';
+
+/// Remembers the tab the user selected, so the next home rebuild
+/// restores it.
+void rememberHomeTabKey(String key) {
+  _rememberedHomeTabKey = key;
+}
+
+/// The remembered tab identity, or '' when nothing was remembered
+/// (fresh start, or the remembered tab vanished on a site switch).
+String get rememberedHomeTabKey => _rememberedHomeTabKey;
+
+/// Forgets the remembered tab (site switch: the old identities are
+/// gone, so the next home load starts at tab 0 like upstream).
+void forgetHomeTabKey() {
+  _rememberedHomeTabKey = '';
+}
+
+// ---------------------------------------------------------------------------
 // Imported user themes
 //
 // Theme files the user picks (.lzt / .rfwtxt — the same RFW text the

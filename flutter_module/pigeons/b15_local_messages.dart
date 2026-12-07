@@ -161,7 +161,7 @@ class B15BrandingScreen {
   String currentLabel;
   String historyLabel;
 
-  /// Labels of the extra built-in icons (AppBranding modes 2..9),
+  /// Labels of the extra built-in icons (AppBranding modes 2..11),
   /// in mode order; the host supplies one per extra icon.
   List<String> extraLabels;
 

@@ -65,6 +65,10 @@ public class AppBrandingActivity extends BaseActivity {
         optionLabels[AppBranding.ICON_PROJECTOR] = mBinding.iconProjectorText;
         optionContainers[AppBranding.ICON_UKIYOE] = mBinding.iconUkiyoe;
         optionLabels[AppBranding.ICON_UKIYOE] = mBinding.iconUkiyoeText;
+        optionContainers[AppBranding.ICON_CHIBI] = mBinding.iconChibi;
+        optionLabels[AppBranding.ICON_CHIBI] = mBinding.iconChibiText;
+        optionContainers[AppBranding.ICON_PAW] = mBinding.iconPaw;
+        optionLabels[AppBranding.ICON_PAW] = mBinding.iconPawText;
         updateSelection();
         mBinding.toolbar.setNavigationOnClickListener(v -> finish());
     }

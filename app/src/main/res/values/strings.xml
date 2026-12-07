@@ -13,6 +13,8 @@
     <string name="app_branding_icon_sticker">Sticker Cat</string>
     <string name="app_branding_icon_projector">Projector</string>
     <string name="app_branding_icon_ukiyoe">Ukiyo-e</string>
+    <string name="app_branding_icon_chibi">Film Kitten</string>
+    <string name="app_branding_icon_paw">Paw Play</string>
    <string name="app_branding_icon_select">Select icon</string>
     <string name="app_exit_confirm">Press back again to exit</string>
 

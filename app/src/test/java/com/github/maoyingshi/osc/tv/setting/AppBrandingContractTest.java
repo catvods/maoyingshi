@@ -20,7 +20,9 @@ public class AppBrandingContractTest {
         assertEquals(AppBranding.ICON_HISTORY, AppBranding.normalizeIconMode(AppBranding.ICON_HISTORY));
         assertEquals(AppBranding.ICON_MINIMAL, AppBranding.normalizeIconMode(2));
         assertEquals(AppBranding.ICON_UKIYOE, AppBranding.normalizeIconMode(9));
-        assertEquals(AppBranding.ICON_CURRENT, AppBranding.normalizeIconMode(10));
+        assertEquals(AppBranding.ICON_CHIBI, AppBranding.normalizeIconMode(10));
+        assertEquals(AppBranding.ICON_PAW, AppBranding.normalizeIconMode(11));
+        assertEquals(AppBranding.ICON_CURRENT, AppBranding.normalizeIconMode(12));
     }
 
     @Test
@@ -35,8 +37,12 @@ public class AppBrandingContractTest {
                 AppBranding.launcherAliasClassName(homeActivity, AppBranding.ICON_MINIMAL));
         assertEquals(homeActivity + "Ukiyoe",
                 AppBranding.launcherAliasClassName(homeActivity, AppBranding.ICON_UKIYOE));
+        assertEquals(homeActivity + "Chibi",
+                AppBranding.launcherAliasClassName(homeActivity, AppBranding.ICON_CHIBI));
+        assertEquals(homeActivity + "Paw",
+                AppBranding.launcherAliasClassName(homeActivity, AppBranding.ICON_PAW));
         assertEquals(homeActivity + "Current",
-                AppBranding.launcherAliasClassName(homeActivity, 10));
+                AppBranding.launcherAliasClassName(homeActivity, 12));
     }
 
     @Test
@@ -181,6 +187,8 @@ public class AppBrandingContractTest {
     private static void assertLauncherAliases(String manifest, boolean leanback) {
         assertTrue(manifest.contains(".ui.activity.HomeActivityCurrent"));
         assertTrue(manifest.contains(".ui.activity.HomeActivityHistory"));
+        assertTrue(manifest.contains(".ui.activity.HomeActivityChibi"));
+        assertTrue(manifest.contains(".ui.activity.HomeActivityPaw"));
         assertTrue(manifest.contains("android:targetActivity=\".ui.activity.HomeActivity\""));
         assertTrue(manifest.contains("android:enabled=\"true\""));
         assertTrue(manifest.contains("android:enabled=\"false\""));

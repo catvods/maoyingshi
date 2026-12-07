@@ -149,6 +149,32 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <activity-alias
+            android:name=".ui.activity.HomeActivityChibi"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_chibi"
+            android:roundIcon="@drawable/ic_launcher_chibi"
+            android:targetActivity=".flutter.C1ScreenActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".ui.activity.HomeActivityPaw"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_paw"
+            android:roundIcon="@drawable/ic_launcher_paw"
+            android:targetActivity=".flutter.C1ScreenActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <!-- B8 delete-native phase 3: the launcher home. The launcher
              aliases target this Activity; the SEARCH/SEND/VIEW
              intent-filters and the searchable meta-data moved here

@@ -24,7 +24,7 @@ import com.github.maoyingshi.osc.tv.utils.ImgUtil;
 import com.github.catvod.utils.Prefers;
 
 /** Owns the supported built-in app branding choices: the default icon,
- * the original icon, and 8 cat icons (modes 2..9). */
+ * the original icon, and 10 cat icons (modes 2..11). */
 public final class AppBranding {
 
     public static final int ICON_CURRENT = 0;
@@ -37,8 +37,10 @@ public final class AppBranding {
     public static final int ICON_STICKER = 7;
     public static final int ICON_PROJECTOR = 8;
     public static final int ICON_UKIYOE = 9;
+    public static final int ICON_CHIBI = 10;
+    public static final int ICON_PAW = 11;
     /** Number of built-in icon choices (modes 0..ICON_COUNT - 1). */
-    public static final int ICON_COUNT = 10;
+    public static final int ICON_COUNT = 12;
 
     private static final String ICON_KEY = "app_branding_icon";
     private static final String ALIAS_SUFFIX_CURRENT = "Current";
@@ -68,12 +70,14 @@ public final class AppBranding {
             case ICON_STICKER: return "Sticker";
             case ICON_PROJECTOR: return "Projector";
             case ICON_UKIYOE: return "Ukiyoe";
+            case ICON_CHIBI: return "Chibi";
+            case ICON_PAW: return "Paw";
             case ICON_CURRENT:
             default: return ALIAS_SUFFIX_CURRENT;
         }
     }
 
-    /** Display labels of the extra built-in icons (modes 2..9), in mode order. */
+    /** Display labels of the extra built-in icons (modes 2..11), in mode order. */
     @NonNull
     public static java.util.List<String> extraIconLabels(@NonNull Context context) {
         java.util.List<String> labels = new java.util.ArrayList<>(ICON_COUNT - 2);
@@ -162,6 +166,8 @@ public final class AppBranding {
             case ICON_STICKER: return R.drawable.ic_launcher_sticker;
             case ICON_PROJECTOR: return R.drawable.ic_launcher_projector;
             case ICON_UKIYOE: return R.drawable.ic_launcher_ukiyoe;
+            case ICON_CHIBI: return R.drawable.ic_launcher_chibi;
+            case ICON_PAW: return R.drawable.ic_launcher_paw;
             case ICON_CURRENT:
             default: return R.mipmap.ic_launcher;
         }
@@ -190,6 +196,8 @@ public final class AppBranding {
             case ICON_STICKER: return R.string.app_branding_icon_sticker;
             case ICON_PROJECTOR: return R.string.app_branding_icon_projector;
             case ICON_UKIYOE: return R.string.app_branding_icon_ukiyoe;
+            case ICON_CHIBI: return R.string.app_branding_icon_chibi;
+            case ICON_PAW: return R.string.app_branding_icon_paw;
             case ICON_CURRENT:
             default: return R.string.app_branding_icon_current;
         }

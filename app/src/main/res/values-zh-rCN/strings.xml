@@ -13,6 +13,8 @@
     <string name="app_branding_icon_sticker">贴纸猫</string>
     <string name="app_branding_icon_projector">放映机</string>
     <string name="app_branding_icon_ukiyoe">浮世绘</string>
+    <string name="app_branding_icon_chibi">胶片小猫</string>
+    <string name="app_branding_icon_paw">猫爪播放</string>
     <string name="app_branding_icon_select">选择图标</string>
     <string name="app_exit_confirm">再按一次退出应用</string>
 

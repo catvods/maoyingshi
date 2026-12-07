@@ -234,7 +234,7 @@ class _B15LocalPageState extends State<B15LocalPage>
 }
 
 /// Bundled previews for the extra built-in icons (AppBranding modes
-/// 2..9), in mode order; see flutter_module/assets/app_icons/.
+/// 2..11), in mode order; see flutter_module/assets/app_icons/.
 const List<String> _kExtraIconAssets = <String>[
   'assets/app_icons/ic_minimal.png',
   'assets/app_icons/ic_ink.png',
@@ -244,9 +244,11 @@ const List<String> _kExtraIconAssets = <String>[
   'assets/app_icons/ic_sticker.png',
   'assets/app_icons/ic_projector.png',
   'assets/app_icons/ic_ukiyoe.png',
+  'assets/app_icons/ic_chibi.png',
+  'assets/app_icons/ic_paw.png',
 ];
 
-/// B8 B15: the mobile app-branding page (AppBrandingActivity). Ten icon
+/// B8 B15: the mobile app-branding page (AppBrandingActivity). Twelve icon
 /// options + save/cancel; the actual switch is 100% host-side
 /// (AppBranding.putIconMode + applyLauncherIcon + launcher restart).
 class B15BrandingPage extends StatefulWidget {

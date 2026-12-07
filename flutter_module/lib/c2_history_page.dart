@@ -82,11 +82,20 @@ class _C2HistoryPageState extends State<C2HistoryPage>
     }
   }
 
-  /// Back: exit delete mode first (native onBackInvoked), otherwise close
-  /// the host screen. Used by the AppBar button and the system back key.
+  /// Back: exit delete mode first (native onBackInvoked), otherwise pop
+  /// the Dart navigator when this page was pushed on top of another
+  /// Dart page (B23 opens /history with pushNamed, and the host back
+  /// history never sees that push — closeScreen would skip the parent
+  /// and land on the previous host route). Only when the Dart
+  /// navigator cannot pop (top-level entry) close the host screen.
+  /// Used by the AppBar button and the system back key.
   Future<void> _onBack() async {
     if (_deleteMode) {
       setState(() => _deleteMode = false);
+      return;
+    }
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
       return;
     }
     await _c1Api.closeScreen();
@@ -524,3 +533,4 @@ class _HistoryImageState extends State<_HistoryImage> {
     );
   }
 }
+

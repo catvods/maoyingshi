@@ -353,6 +353,10 @@ private String mLyricsLastSearchKeyword;
 private String mLyricsSelectedResultKey;
 private String mDetailLyrics;
 private String mInlineLyrics;
+private final com.github.maoyingshi.osc.tv.playback.vod.VodArtworkState mPlaybackArtwork = new com.github.maoyingshi.osc.tv.playback.vod.VodArtworkState();
+private String mDetailYear;
+private String mDetailArea;
+private String mDetailTypeName;
 private long mLyricsLoopLastPlayerPosition = C.TIME_UNSET;
 private boolean mLyricsLoopLastPlaying;
 private String mPlaybackEpisodeKey;
@@ -2843,6 +2847,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void invalidateVodRequests() {
+        mPlaybackArtwork.clear();
+        mArtworkRequestUrl = null;
+        mArtworkRequestOwner = null;
         resetNextEpisodePreload();
         mPendingDetailVod = null;
         mPendingPlayerResult = null;
@@ -3013,7 +3020,18 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void setText(Vod item) {
-        setDetailLyrics(item.getContent());
+        setText(item, false);
+    }
+
+    private void setText(Vod item, boolean partial) {
+        if (!partial) setDetailLyrics(item.getContent());
+        else {
+            String lyrics = getTimedLyrics(item.getContent());
+            if (!TextUtils.isEmpty(lyrics)) {
+                mDetailLyrics = lyrics;
+                if (!isAudioQueueEpisode(getPlaybackEpisode())) mInlineLyrics = lyrics;
+            }
+        }
         // 富集仍在进行时不填充会被 TMDB 覆盖的站源文本：骨架可以先揭开，
         // 但文本要等 TMDB 落定再写，避免揭开后再跳一次。
         if (isTmdbDetailEnrichmentPending()) {
@@ -3031,14 +3049,15 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             setText(mBinding.director, R.string.detail_director, item.getDirector());
             setText(mBinding.actor, R.string.detail_actor, item.getActor());
             setText(mBinding.remark, 0, item.getRemarks());
-            setOther(mBinding.other, item);
+            setOther(mBinding.other, item, partial);
             setText(mBinding.content, 0, item.getContent());
-        } else {
+        } else if (!partial) {
             applyTmdbTabletVideoLayoutIfNeeded();
             bindTmdbTabletTopSummary(item);
         }
         applyFusionNativeTextColors();
         updateAudioStageText();
+        if (mAudioStageVisible) applyAudioPageMode(true);
     }
 
     private boolean shouldUseTmdbTabletWideLayout() {
@@ -3169,10 +3188,17 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void setOther(TextView view, Vod item) {
+        setOther(view, item, false);
+    }
+
+    private void setOther(TextView view, Vod item, boolean partial) {
+        if (!partial || !item.getYear().isEmpty()) mDetailYear = item.getYear();
+        if (!partial || !item.getArea().isEmpty()) mDetailArea = item.getArea();
+        if (!partial || !item.getTypeName().isEmpty()) mDetailTypeName = item.getTypeName();
         StringBuilder sb = new StringBuilder();
-        if (!item.getYear().isEmpty()) sb.append(getString(R.string.detail_year, item.getYear())).append("  ");
-        if (!item.getArea().isEmpty()) sb.append(getString(R.string.detail_area, item.getArea())).append("  ");
-        if (!item.getTypeName().isEmpty()) sb.append(getString(R.string.detail_type, item.getTypeName())).append("  ");
+        if (!TextUtils.isEmpty(mDetailYear)) sb.append(getString(R.string.detail_year, mDetailYear)).append("  ");
+        if (!TextUtils.isEmpty(mDetailArea)) sb.append(getString(R.string.detail_area, mDetailArea)).append("  ");
+        if (!TextUtils.isEmpty(mDetailTypeName)) sb.append(getString(R.string.detail_type, mDetailTypeName)).append("  ");
         view.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);
         view.setText(Util.substring(sb.toString(), 2));
     }
@@ -3255,6 +3281,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         String playFlag = getEpisodePlayFlag(flag, episode);
         String previousEpisodeKey = Objects.toString(mPlaybackEpisodeKey, "");
         mPlaybackEpisodeKey = audioQueueEpisodeKey(episode);
+        mPlaybackArtwork.clear();
         mSkipKaraokeTrackAutoLoad = isMusicLike() && !TextUtils.isEmpty(previousEpisodeKey) && !TextUtils.equals(previousEpisodeKey, mPlaybackEpisodeKey);
         mInlineLyrics = getEpisodeInlineLyrics(episode);
         applyPlaybackArtwork(episode);
@@ -3679,13 +3706,17 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         SpiderDebug.log("video-flow", "player finish cost=%dms useParse=%s multi=%s msg=%s", System.currentTimeMillis() - playerStartTime, result.shouldUseParse(), result.getUrl().isMulti(), result.getMsg());
         if (result == mAppliedPlayerResult && !player().isEmpty()) return;
         mAppliedPlayerResult = result;
+        // fork 无 VodPlaybackController（其语义历来内联，见 TV 端 getAdjacentEpisode 注释）：
+        // 上游 applyPlaybackDetails 的等价内联——播放结果首条 Vod 的详情字段部分合入当前详情。
+        if (result != null && !result.getList().isEmpty() && result.getList().get(0) != null) updatePlaybackDetails(result.getList().get(0));
         mQualityAdapter.addAll(result);
         mQualityAdapter.setPosition(mQualityAdapter.getPosition());
         setUseParse(result.shouldUseParse());
         mBinding.swipeLayout.setRefreshing(false);
         setQualityVisible(result.getUrl().isMulti());
-        if (result.hasArtwork() && !shouldKeepPushArtwork()) setArtwork(result.getArtwork());
-        else applyPlaybackArtwork(getPlaybackEpisode());
+        if (!shouldKeepPushArtwork()) mPlaybackArtwork.set(mPlaybackEpisodeKey, result.getArtwork());
+        applyPlaybackArtwork(getPlaybackEpisode());
+        if (result.hasArtwork() && !shouldKeepPushArtwork()) setContextWall(getContextWall());
         if (result.hasPosition()) mHistory.setPosition(result.getPosition());
         if (result.hasDesc()) {
             setText(mBinding.content, 0, result.getDesc());
@@ -6403,7 +6434,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void setArtwork(String url) {
         if (mHistory != null) mHistory.setVodPic(url);
-        loadArtwork(url);
+        if (mHistory == null) loadArtwork(url);
+        else applyPlaybackArtwork(getPlaybackEpisode());
         setContextWall(getContextWall());
         updateEpisodeFallbackStillUrl();
     }
@@ -7026,11 +7058,22 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         }
     }
 
+    private void updatePlaybackDetails(Vod item) {
+        if (mHistory != null) updateVod(item, true);
+    }
+
     private void updateVod(Vod item) {
-        if (mVod != item) mSourceEpisodeSeasonCache.clear();
-        mVod = item;
-        boolean id = !item.getId().isEmpty();
-        boolean pic = !item.getPic().isEmpty();
+        updateVod(item, false);
+    }
+
+    private void updateVod(Vod item, boolean partial) {
+        // 部分更新只合并不改变身份的详情字段：不替换当前详情载体 mVod、不碰 id/历史 key、不重绑 TMDB 头部。
+        if (!partial) {
+            if (mVod != item) mSourceEpisodeSeasonCache.clear();
+            mVod = item;
+        }
+        boolean id = !partial && !item.getId().isEmpty();
+        boolean pic = !item.getPic().isEmpty() && (!partial || !shouldKeepPushArtwork());
         boolean name = !item.getName().isEmpty();
         boolean keyChanged = false;
         if (id) {
@@ -7061,10 +7104,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (pic || name) updateKeep();
         if (id) updateNavigationKey();
         PlaybackEventCollector.get().updateHistory(mHistory);
-        setText(item);
+        setText(item, partial);
 
-        // TMDB 模式：数据加载完成后填充头部面板
-        if (mTmdbHeaderView != null) {
+        // TMDB 模式：数据加载完成后填充头部面板（部分更新不重绑，避免拿缺字段的 Vod 覆盖已绑定的头部）
+        if (!partial && mTmdbHeaderView != null) {
             boolean loaded = mTmdbUIAdapter != null && mTmdbUIAdapter.isLoaded();
             android.util.Log.d("VideoActivity", "updateVod - TMDB isLoaded=" + loaded);
             if (loaded) {
@@ -7768,7 +7811,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private String getEpisodeArtwork(Episode episode) {
         String queuedPic = mAudioQueuePics.get(audioQueueEpisodeKey(episode));
         if (!TextUtils.isEmpty(queuedPic)) return queuedPic;
-        return mHistory == null ? "" : mHistory.getVodPic();
+        return mPlaybackArtwork.get(audioQueueEpisodeKey(episode), mHistory == null ? "" : mHistory.getVodPic());
     }
 
     private Episode getPlaybackEpisode() {
@@ -9089,9 +9132,10 @@ private void checkOrientation() {
 
     private MediaMetadata buildMetadata() {
         String title = mHistory.getVodName();
-        String episode = getEpisode().getName();
-        boolean empty = episode.isEmpty() || title.equals(episode);
-        String artist = empty ? "" : episode;
+        Episode episode = getPlaybackEpisode();
+        String episodeName = episode == null ? "" : episode.getName();
+        boolean empty = episodeName.isEmpty() || title.equals(episodeName);
+        String artist = empty ? "" : episodeName;
         return PlayerManager.buildMetadata(title, artist, mHistory.getVodPic());
     }
 

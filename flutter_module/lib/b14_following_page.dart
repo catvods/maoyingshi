@@ -131,7 +131,16 @@ class _B14FollowingPageState extends State<B14FollowingPage>
     }
   }
 
+  /// Back: pop the Dart navigator when this page was pushed on top of
+  /// another Dart page (B23 opens /following with pushNamed, and the
+  /// host back history never sees that push — closeScreen would skip
+  /// the parent). Only when the Dart navigator cannot pop (top-level
+  /// entry) close the host screen. B8 precedent.
   Future<void> _onBack() async {
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+      return;
+    }
     await _c1Api.closeScreen();
   }
 
@@ -1192,3 +1201,4 @@ Widget _actionButton(
     ),
   );
 }
+

@@ -373,7 +373,7 @@ public class ExoUtil {
         builder.setAdblock(Setting.isAdblock() && HlsRuleConfig.isLegacyFallbackEnabled());
         builder.setMimeType(spec.getFormat());
         builder.setImageDurationMs(15000);
-        builder.setMediaId(mediaId == null || mediaId.isEmpty() ? spec.getKey() : mediaId);
+        builder.setMediaId(spec.getKey());
         builder.setDecode(decode);
         return builder.build();
     }

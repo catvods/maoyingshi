@@ -39,6 +39,7 @@ import com.github.maoyingshi.osc.tv.ui.dialog.ShortDramaSourceDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SiteHealthDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SiteNameDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.ViewingRecordSyncDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.WebDavSyncDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.WebHomeExtensionDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.WebHomeThemeDialog;
 import com.github.maoyingshi.osc.tv.utils.LoginStateSync;
@@ -101,7 +102,7 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
 
     @Override
     public B4Messages.B4EnhanceSettings getEnhanceSettings() {
-        List<B4Messages.B4EnhanceRow> rows = new ArrayList<>(29);
+        List<B4Messages.B4EnhanceRow> rows = new ArrayList<>(30);
         // Row order mirrors SettingEnhanceFragment.reorderItems().
         rows.add(row("lab", R.string.setting_lab, activity.getString(R.string.setting_lab_summary), false));
         rows.add(safeRow("labNav", R.string.setting_lab_nav, () -> getSwitch(Setting.isLabNav())));
@@ -115,6 +116,7 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
                 () -> activity.getString(R.string.git_cloud_account_count, GitCloudAccountStore.list().size())));
         rows.add(safeRow("remoteTrust", R.string.setting_remote_trust, () -> RemoteStore.summary(activity)));
         rows.add(row("oneKeySync", R.string.setting_one_key_sync, activity.getString(R.string.device_select), false));
+        rows.add(row("webdavSync", R.string.webdav_title, activity.getString(R.string.webdav_summary), false));
         rows.add(safeRow("loginState", R.string.setting_login_state, () -> {
             int learned = LoginStateSync.learnedCount();
             int pending = LoginStateSync.pendingPaths().size();
@@ -588,6 +590,11 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
     @Override
     public void openOneKeySync() {
         OneKeySyncDialog.create().show(activity);
+    }
+
+    @Override
+    public void openWebDavSync() {
+        WebDavSyncDialog.create().show(activity);
     }
 
     // ------------------------------------------------------------------ long-press

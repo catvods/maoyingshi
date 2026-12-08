@@ -158,6 +158,12 @@ abstract class B4HostApi {
   /// no setting on this page and reports nothing back.
   void openOneKeySync();
 
+  /// Opens the native WebDAV encrypted-sync dialog
+  /// (WebDavSyncDialog, same standalone entry as the TV enhance page:
+  /// next to one-key sync, not inside it). Fire-and-forget: it changes
+  /// no setting on this page and reports nothing back.
+  void openWebDavSync();
+
   /// Long-press actions (native onLongClickListener): clear the stored
   /// site-health samples / WebHome extensions and show a toast.
   /// Dart re-fetches afterwards.

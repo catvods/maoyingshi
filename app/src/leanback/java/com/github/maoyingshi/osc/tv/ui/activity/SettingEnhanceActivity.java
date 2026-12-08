@@ -41,6 +41,7 @@ import com.github.maoyingshi.osc.tv.ui.dialog.ShellProxyDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SiteHealthDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SiteNameDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.ViewingRecordSyncDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.WebDavSyncDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.WebHomeExtensionDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.WebHomeThemeDialog;
 import com.github.maoyingshi.osc.tv.utils.LoginStateSync;
@@ -108,6 +109,7 @@ public class SettingEnhanceActivity extends BaseActivity {
         }));
         mBinding.loginState.setOnClickListener(view -> LoginStateLearnDialog.show(this, this::setText));
         mBinding.oneKeySync.setOnClickListener(v -> OneKeySyncDialog.create().show(this));
+        mBinding.webdavSync.setOnClickListener(v -> WebDavSyncDialog.create().show(this));
         mBinding.pluginManager.setOnClickListener(view -> PluginManagerActivity.start(this));
         // SMB 浏览是实验能力：默认关闭，长按本行切换开关，开启后点击进入浏览页。
         mBinding.smbBrowser.setOnClickListener(view -> {
@@ -133,6 +135,7 @@ public class SettingEnhanceActivity extends BaseActivity {
                 mBinding.gitCloud,
                 mBinding.remoteTrust,
                 mBinding.oneKeySync,
+                mBinding.webdavSync,
                 mBinding.loginState,
                 mBinding.shellProxy,
                 mBinding.shellProxyConfig,

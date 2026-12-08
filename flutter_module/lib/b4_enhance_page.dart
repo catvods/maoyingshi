@@ -79,6 +79,8 @@ class _EnhanceSettingsViewState extends State<EnhanceSettingsView>
         afterDialog(api.openRemoteTrust());
       case 'oneKeySync':
         api.openOneKeySync();
+      case 'webdavSync':
+        api.openWebDavSync();
       case 'loginState':
         afterDialog(api.openLoginState());
       case 'shellProxy':
@@ -203,6 +205,7 @@ IconData _iconFor(String key) {
     case 'remoteTrust':
       return Icons.visibility_off_outlined;
     case 'oneKeySync':
+    case 'webdavSync':
       return Icons.sync_outlined;
     case 'loginState':
       return Icons.account_circle_outlined;
@@ -277,6 +280,7 @@ Color _colorFor(String key) {
       return Colors.orange;
     case 'gitCloud':
     case 'oneKeySync':
+    case 'webdavSync':
     case 'loginState':
     case 'driveCheck':
     case 'siteName':

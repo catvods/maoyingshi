@@ -44,6 +44,7 @@ import com.github.maoyingshi.osc.tv.databinding.ItemDramaPageBinding;
 import com.github.maoyingshi.osc.tv.db.AppDatabase;
 import com.github.maoyingshi.osc.tv.drama.DramaSites;
 import com.github.maoyingshi.osc.tv.flutter.C1ScreenActivity;
+import com.github.maoyingshi.osc.tv.flutter.FlutterNav;
 import com.github.maoyingshi.osc.tv.ui.adapter.EpisodeAdapter;
 import com.github.maoyingshi.osc.tv.ui.base.BaseActivity;
 import com.github.maoyingshi.osc.tv.ui.dialog.EpisodeGridDialog;
@@ -151,7 +152,16 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         mBinding.tabRecommend.setOnClickListener(view -> setMode(Mode.FEED));
         mBinding.tabTheater.setOnClickListener(view -> setMode(Mode.THEATER));
         mBinding.tabHistory.setOnClickListener(view -> setMode(Mode.HISTORY));
-        mBinding.tabHome.setOnClickListener(view -> finish());
+        // White-screen fix: a bare finish() returns to the buried Flutter
+        // home (C1ScreenActivity), whose content renders blank once
+        // stacked C1 screens (drama theater/history) have used the
+        // shared cached engine — the relaunch re-assertion cannot
+        // restore a visible home there (upstream's identical finish()
+        // works only because its home is a live native activity).
+        // Go home through the forward path instead: a foreground C1
+        // asserting /home, the same landing the theater/history pages
+        // already render on. See docs/b8-b22-drama.md §2.2 step 6.
+        mBinding.tabHome.setOnClickListener(view -> FlutterNav.goHome(this));
         mBinding.btnSource.setOnClickListener(view -> showSourceDialog());
         mBinding.state.setOnClickListener(view -> {
             if (current != null) loadSource(current);
@@ -648,6 +658,15 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
     private void showState(String text, boolean retry) {
         mBinding.state.setText(text == null ? "" : text);
         mBinding.state.setVisibility(text == null ? View.GONE : View.VISIBLE);
+    }
+
+    // Same chain as tabHome (BaseActivity's back is a bare finish()):
+    // leaving the player must land on a visible home, not the blank
+    // buried Flutter screen. The doc's back contract is unchanged —
+    // back still leaves the player for home in every mode.
+    @Override
+    protected void onBackInvoked() {
+        FlutterNav.goHome(this);
     }
 
     @Override

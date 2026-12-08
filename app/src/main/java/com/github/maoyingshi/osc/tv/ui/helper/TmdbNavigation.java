@@ -74,7 +74,7 @@ public final class TmdbNavigation {
         if (site == null || !site.getKey().equals(siteKey)) site = null;
         final Site currentSite = site;
         if (!searchable(currentSite)) {
-            if (metadataCurrent(current)) SearchActivity.direct(activity, work.title(), null, work.poster(), null);
+            if (metadataCurrent(current)) FlutterNav.direct(activity, work.title(), null, work.poster(), null);
             return;
         }
         Notify.show(activity.getString(R.string.detail_work_searching, work.title()));
@@ -86,7 +86,7 @@ public final class TmdbNavigation {
                 if (activity.isFinishing() || activity.isDestroyed() || !metadataCurrent(current)) return;
                 if (match == null) {
                     Notify.show(activity.getString(R.string.detail_work_global_searching, work.title()));
-                    if (metadataCurrent(current)) SearchActivity.direct(activity, work.title(), null, work.poster(), null);
+                    if (metadataCurrent(current)) FlutterNav.direct(activity, work.title(), null, work.poster(), null);
                 } else if (metadataCurrent(current)) {
                     VideoActivity.start(activity, currentSite.getKey(), match.getId(), match.getName(), match.getPic(), null);
                 }

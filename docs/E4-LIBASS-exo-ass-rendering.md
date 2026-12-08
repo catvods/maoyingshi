@@ -797,3 +797,9 @@ USB 再次短暂重连后，改为手机本地 shell 连续测量，保留原已
 | `app/build/outputs/apk/mobileArm64_v8a/release/mobile-arm64_v8a.apk` | 150060204 | `495157f6c45a515278bf5f74ad4dc9f09edd30522025887981e85e8162c05b50` |
 | `app/build/outputs/apk/mobileArm64_v8a/debug/app-mobile-arm64_v8a-debug.apk` | 181893921 | `ce9d02c97edcbd595f40db5ae9fa8f28fa9b4dce750ef0b1cddd0471e35183a0` |
 | `app/build/outputs/apk/androidTest/mobileArm64_v8a/debug/app-mobile-arm64_v8a-debug-androidTest.apk` | 1370334 | `05073818d8e0edbeb02dc86388d88c5e70ef2a69ec000481303681eecba0ae28` |
+
+## 18. ARMv7 libass 双 ABI（2026-12-08 同步移植，fork 状态）
+
+- 已实施（代码与脚本，随上游 `95cadd316b8f` 移植）：`ExoAssSession.createIfEnabled` 移除仅 64 位进程门槛并保持惰性加载；`build_exo_ass_native.py` 按 `ABI_CONFIG` 分离 arm64-v8a/armeabi-v7a 交叉参数、静态 archive 与发布记录，`--install` 要求 `--abi all`；`verify_exo_ass.py` 改为覆盖 ELF32/ARM 与 ELF64/AArch64、API note、16 KiB LOAD 对齐、SONAME/DT_NEEDED、JNI 导出（maoyingshi 符号）、逐库哈希、MANIFEST 及 APK 对应 ABI 字节；锁、CMake 升至双 ABI；新增 `scripts/test_verify_exo_ass.py` 与 `AssAttachmentTest` 32 位工厂用例。
+- 未取上游二进制：`third_party/exo-ass-native/prebuilt/armeabi-v7a/libexo_ass.so` 的 JNI 符号属于上游包名，fork 须在有 NDK 的机器上跑 `python3 scripts/build_exo_ass_native.py --abi all --install` 重编 maoyingshi 符号产物，届时 MANIFEST/provenance 由本次构建重新生成；当前 fork 的 `build-provenance.json` 仍是 schema 1 单 ABI 形态（fork 自身构建的哈希），仅 rebuild 命令已改为 `--abi all`，`verify_exo_ass.py` 在重编前会因 schema/产物缺失而失败，这是预期状态。
+- 未验证：32 位 .so 缺失，`verify_exo_ass.py` / `test_verify_exo_ass.py` 在 fork 本地尚未跑通；32 位 APK 打包与 32 位实机运行/性能尚未完成，不得宣称 32 位已实机验收。CI（`.github/workflows/b8-c0.yml`）不跑 `build_exo_ass_native.py` 也不跑 `verify_exo_ass.py`，只打包 `third_party/exo-ass-native/prebuilt/` 下已入库的库，因此 32 位库须先重编入库才会进入构建。

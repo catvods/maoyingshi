@@ -42,6 +42,8 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.view.ContextThemeWrapper;
+import androidx.appcompat.widget.PopupMenu;
 import androidx.core.widget.NestedScrollView;
 import androidx.core.view.OneShotPreDrawListener;
 import androidx.core.view.ViewCompat;
@@ -246,6 +248,14 @@ import com.github.maoyingshi.osc.tv.plugin.PluginController;
 import com.github.maoyingshi.osc.tv.plugin.PluginHostEvents;
 import com.github.maoyingshi.osc.tv.plugin.PluginSurface;
 import com.github.maoyingshi.osc.tv.web.WebHomeInlineVodStore;
+import com.github.maoyingshi.osc.tv.metadata.DetailMetadata;
+import com.github.maoyingshi.osc.tv.metadata.MetadataAccess;
+import com.github.maoyingshi.osc.tv.metadata.provider.TmdbMetadataProvider;
+import com.github.maoyingshi.osc.tv.ui.helper.DetailMetadataSession;
+import com.github.maoyingshi.osc.tv.ui.dialog.MetadataGalleryDialog;
+import com.github.maoyingshi.osc.tv.metadata.MetadataFieldRules;
+import com.github.maoyingshi.osc.tv.metadata.MetadataPreferences;
+import com.github.maoyingshi.osc.tv.metadata.MetadataDetailContent;
 import com.google.android.flexbox.FlexboxLayout;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -400,6 +410,12 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private TmdbSourcePayload activeSourcePayload;
     private TmdbItem activeSourceItem;
     private DetailRuntimeModePolicy.Decision activeRuntimeDecision;
+    private DetailMetadataSession metadataSession;
+    private MetadataDetailContent metadataContent = MetadataDetailContent.EMPTY;
+    private List<String> displayedMetadataPhotos = List.of();
+    private DetailMetadata metadataOverlay;
+    private DetailMetadata rawSourceMetadata;
+    private DetailMetadata.Query rawMetadataQuery;
     private TmdbItem initialTmdbItem;
     private TmdbItem matchedTmdbItem;
     private JsonObject matchedTmdbDetail;
@@ -521,6 +537,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private int statusBarInsetTop;
     private int detailThemeMode;
     private int loadGeneration;
+    private int personalRecommendationGeneration;
+    private int personalRecommendationLoadGeneration = -1;
     private SubscriptionTmdbCredentialStore.Scope tmdbCredentialScope;
     /** 本次取详情的起始时刻，用来认出「猫源开内嵌页」是不是自己这次导航触发的。volatile：加载在后台线程发起，事件在主线程读。 */
     private volatile long detailLoadStart;
@@ -884,11 +902,18 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         clearRenderChunks();
         activeSourceItem = null;
         activeRuntimeDecision = null;
+        if (metadataSession != null) metadataSession.reset();
+        metadataOverlay = null;
+        rawSourceMetadata = null;
+        rawMetadataQuery = null;
         useParse = false;
         detailTmdbPhotos.clear();
         detailTmdbPosters.clear();
         detailBackdropSlides.clear();
         tmdbEpisodePhotos.clear();
+        castItems.clear();
+        creatorItems.clear();
+        applyMetadataContent(MetadataDetailContent.EMPTY);
         relatedVideoItems.clear();
         relatedVideoLoading = false;
         relatedVideoContextKey = "";
@@ -938,9 +963,12 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.following.setOnClickListener(view -> onFollowing());
         binding.followingTop.setOnClickListener(view -> onFollowing());
         binding.followingFusion.setOnClickListener(view -> onFollowing());
-        binding.rematch.setOnClickListener(view -> showManualTmdbMatchDialog());
-        binding.rematchTop.setOnClickListener(view -> showManualTmdbMatchDialog());
-        binding.rematchFusion.setOnClickListener(view -> showManualTmdbMatchDialog());
+        binding.rematch.setText(R.string.metadata_match_action);
+        binding.rematchTop.setText(R.string.metadata_match_action);
+        binding.rematchFusion.setText(R.string.metadata_match_action);
+        binding.rematch.setOnClickListener(view -> onRematchActionClicked());
+        binding.rematchTop.setOnClickListener(view -> onRematchActionClicked());
+        binding.rematchFusion.setOnClickListener(view -> onRematchActionClicked());
         binding.episodeTitle.setOnClickListener(view -> showManualTmdbSeasonDialog());
         binding.rematch.setOnLongClickListener(view -> { showManualTmdbSeasonDialog(); return true; });
         binding.rematchTop.setOnLongClickListener(view -> { showManualTmdbSeasonDialog(); return true; });
@@ -952,6 +980,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.themeModeTop.setOnClickListener(view -> cycleThemeMode());
         binding.themeMode.setOnClickListener(view -> cycleThemeMode());
         binding.themeModeDetail.setOnClickListener(view -> cycleThemeMode());
+        binding.detailMore.setOnClickListener(this::showDetailMore);
+        if (Util.isMobile()) {
+            binding.metadataCommentsSection.setPaddingRelative(0, binding.metadataCommentsSection.getPaddingTop(),
+                    0, binding.metadataCommentsSection.getPaddingBottom());
+        }
         binding.episodeReverse.setOnClickListener(view -> toggleEpisodeReverse());
         binding.episodeViewMode.setOnClickListener(view -> toggleEpisodeViewMode());
         binding.episodeFileName.setOnClickListener(view -> toggleEpisodeFileName());
@@ -2140,11 +2173,13 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         setDetailActionButton(binding.rematch, colors);
         setDetailActionButton(binding.rematchTop, colors);
         setDetailActionButton(binding.rematchFusion, colors);
+        binding.metadataCommentsSection.setTextColors(colors.primary, colors.secondary);
         setDetailActionButton(binding.changeSource, colors);
         setDetailActionButton(binding.changeSourceDetail, colors);
         setDetailActionButton(binding.themeModeTop, colors);
         setDetailActionButton(binding.themeMode, colors);
         setDetailActionButton(binding.themeModeDetail, colors);
+        setDetailActionButton(binding.detailMore, colors);
         setEpisodeTitleButton(binding.episodeTitle, colors);
         setEpisodeToolButton(binding.episodeReverse, colors);
         setEpisodeToolButton(binding.episodeViewMode, colors);
@@ -2257,6 +2292,40 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         // 融合模式：主题按钮在 fusionActions 排；其他模式：在 detail 排
         binding.themeMode.setVisibility(playbackPage ? View.GONE : (fusionMode ? (showMobileButton || showLargeScreenButton ? View.VISIBLE : View.GONE) : (showLargeScreenButton ? View.VISIBLE : View.GONE)));
         binding.themeModeDetail.setVisibility(fusionMode || playbackPage ? View.GONE : (showMobileButton || showLargeScreenButton ? View.VISIBLE : View.GONE));
+        boolean compactActions = showMobileButton && isCompactWidth() && !fusionMode && !playbackPage;
+        binding.detailMore.setVisibility(compactActions ? View.VISIBLE : View.GONE);
+        binding.rematch.setVisibility(compactActions ? View.GONE : View.VISIBLE);
+        if (compactActions) binding.themeModeDetail.setVisibility(View.GONE);
+        if (mobile) {
+            binding.following.setText(binding.following.isSelected() ? R.string.following_added
+                    : compactActions ? R.string.following : R.string.following_add);
+            int minHeight = ResUtil.dp2px(compactActions ? 48 : 42);
+            for (TextView action : new TextView[]{binding.changeSourceDetail, binding.keep, binding.following, binding.detailMore}) {
+                action.setMinHeight(minHeight);
+            }
+        }
+    }
+
+    private void showDetailMore(View anchor) {
+        ContextThemeWrapper context = new ContextThemeWrapper(this, lightTheme
+                ? com.google.android.material.R.style.ThemeOverlay_Material3_Light
+                : com.google.android.material.R.style.ThemeOverlay_Material3_Dark);
+        PopupMenu menu = new PopupMenu(context, anchor, Gravity.END);
+        menu.getMenu().add(0, 1, 0, R.string.metadata_match_action);
+        if (isTmdbNetworkAllowed() && matchedTmdbItem != null && matchedTmdbItem.isTv() && !seasonNumbers.isEmpty()) {
+            menu.getMenu().add(0, 2, 1, R.string.metadata_manual_season_action);
+        }
+        menu.getMenu().add(0, 3, 2, lightTheme ? R.string.metadata_switch_dark : R.string.metadata_switch_light);
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1 -> onRematchActionClicked();
+                case 2 -> showManualTmdbSeasonDialog();
+                case 3 -> cycleThemeMode();
+                default -> { return false; }
+            }
+            return true;
+        });
+        menu.show();
     }
 
     private void applyTemplateCardChrome(ThemeColors colors) {
@@ -2636,8 +2705,14 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void loadContent(@Nullable TmdbBundle reusableBundle) {
+        metadataOverlay = null;
+        rawSourceMetadata = null;
+        rawMetadataQuery = null;
+        if (metadataSession != null) metadataSession.reset();
+        applyMetadataContent(MetadataDetailContent.EMPTY);
         if (isOriginSession()) { loadOriginContent(); return; }
         int generation = ++loadGeneration;
+        tmdbConfig = TmdbConfig.effectiveCurrent();
         tmdbCredentialScope = SubscriptionTmdbCredentialStore.currentScope();
         detailTasks.cancelAll();
         detailPrefetch.cancel();
@@ -3054,6 +3129,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             return;
         }
         vod = loadedVod;
+        rawSourceMetadata = MetadataAccess.fromVod(loadedVod);
+        rawMetadataQuery = MetadataAccess.query(loadedVod);
         if (isOriginSession()) {
             StringBuilder originFlags = new StringBuilder();
             for (com.github.maoyingshi.osc.tv.bean.Flag originFlag : loadedVod.getFlags()) originFlags.append("[").append(originFlag.getFlag()).append(":").append(originFlag.getEpisodes() == null ? -1 : originFlag.getEpisodes().size()).append("]");
@@ -3061,6 +3138,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         }
         brokenSources.clear();
         sourceVodName = loadedVod.getName();
+        personalDoubanItems.clear();
+        personalAiItems.clear();
         TmdbEpisodeSorter.sort(vod);
         clearEpisodeRenderCaches();
         applyTmdbBundle(bundle);
@@ -3078,6 +3157,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             if (generation != loadGeneration) return;
             bindPage();
             applySourceOnlyActionVisibility();
+            bindMetadataSession(bundle);
         });
         enqueueRenderChunk(() -> {
             if (generation != loadGeneration) return;
@@ -3115,9 +3195,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void applySourceOnlyActionVisibility() {
         if (!isTmdbSourceOnly()) return;
-        binding.rematch.setVisibility(View.GONE);
         binding.rematchTop.setVisibility(View.GONE);
-        binding.rematchFusion.setVisibility(View.GONE);
         binding.episodeTitle.setVisibility(View.GONE);
         binding.episodeTitle.setClickable(false);
         binding.episodeTitle.setFocusable(false);
@@ -3170,6 +3248,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void applyTmdbResultNow(TmdbLoadResult result) {
         long start = System.currentTimeMillis();
+        TmdbItem previousItem = matchedTmdbItem;
+        String previousTitle = vod == null ? "" : vod.getName();
         clearRenderChunks();
         TmdbBundle bundle = result == null ? null : result.bundle();
         applyTmdbBundle(bundle);
@@ -3177,6 +3257,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         applyReloadedHistorySelection();
         if (bundle != null) saveTmdbMatch(bundle.item());
         enrichVod();
+        reloadPersonalRecommendationsAfterMatch(previousItem, previousTitle);
+        updateMetadataSessionTmdb(bundle);
         final int generation = loadGeneration;
         enqueueRenderChunk(() -> {
             if (generation != loadGeneration) return;
@@ -3212,8 +3294,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
      * 预取只在 TMDB 可用且站点允许时启动；已复用 bundle 或自动匹配（identity 未知）不预取。
      */
     private void startTmdbDetailPrefetch(@Nullable TmdbItem item, @Nullable TmdbBundle reusableBundle) {
-        if (item == null || reusableBundle != null) return;
-        TmdbConfig config = tmdbConfig;
+        if (item == null || reusableBundle != null || !Setting.isTmdbMode(getDetailMode())) return;
+        TmdbConfig config = TmdbConfig.effectiveCurrent();
         if (config == null || !config.isReady()) return;
         if (!isTmdbAllowedForCurrentSite()) return;
         detailPrefetch.start(item, () -> {
@@ -3300,7 +3382,6 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         Vod currentVod = vod;
         tmdbMediaLoading = true;
         bindTmdbSection();
-        loadTmdbPersonalAiCache(bundle, currentVod, generation);
         detailTasks.submit(Task.recommendationExecutor(), () -> {
             List<TmdbPerson> cast = new ArrayList<>();
             List<TmdbPerson> creators = new ArrayList<>();
@@ -3309,7 +3390,6 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             List<String> backgroundSlides = new ArrayList<>();
             List<TmdbItem> related = new ArrayList<>();
             List<TmdbItem> personalTmdb = new ArrayList<>();
-            List<TmdbItem> personalDouban = new ArrayList<>();
             PersonalRecommendationService recommendationService = new PersonalRecommendationService(tmdbService, tmdbConfig);
             if (bundle.cast().isEmpty()) {
                 try {
@@ -3347,9 +3427,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             }
             try {
                 if (Setting.isPersonalRecommendation()) {
-                    PersonalRecommendationService.RecommendationPages pages = recommendationService.loadPage(currentVod, bundle.item(), bundle.detail(), 0, PersonalRecommendationService.DEFAULT_PAGE_SIZE);
-                    personalTmdb = TmdbRecommendationRows.personalTmdb(pages.getTmdb().getItems(), related);
-                    personalDouban = TmdbRecommendationRows.personalDouban(pages.getDouban().getItems(), related, personalTmdb);
+                    PersonalRecommendationService.RecommendationPage page = recommendationService.loadTmdbPage(currentVod, bundle.item(), bundle.detail(), 0, PersonalRecommendationService.DEFAULT_PAGE_SIZE);
+                    personalTmdb = TmdbRecommendationRows.personalTmdb(page.getItems(), related);
                 }
             } catch (Throwable ignored) {
             }
@@ -3360,7 +3439,6 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             List<String> finalBackgroundSlides = backgroundSlides;
             List<TmdbItem> finalRelated = related;
             List<TmdbItem> finalPersonalTmdb = personalTmdb;
-            List<TmdbItem> finalPersonalDouban = personalDouban;
             runOnAliveUi(() -> {
                 if (generation != loadGeneration || bundle.item() != matchedTmdbItem) return;
                 tmdbMediaLoading = false;
@@ -3372,8 +3450,6 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 relatedItems.addAll(finalRelated);
                 personalTmdbItems.clear();
                 personalTmdbItems.addAll(finalPersonalTmdb);
-                personalDoubanItems.clear();
-                personalDoubanItems.addAll(finalPersonalDouban);
                 setRailPhotos(finalBackdrops);
                 setRailPosters(finalPosters);
                 detailBackdropSlides.clear();
@@ -3381,7 +3457,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 refreshBackdropSlideshow();
                 bindSeasonTmdbMedia(tmdbEpisodeDataSeason(selectedFlag == null ? null : selectedFlag.getEpisodes()));
                 bindTmdbSection();
-                loadTmdbPersonalAi(bundle, currentVod, finalRelated, finalPersonalTmdb, finalPersonalDouban, generation);
+                updateMetadataSessionTmdb(bundle);
             });
             recommendationService.enrichTmdbRatingsAsync(finalRelated,
                     enriched -> applyTmdbRatingEnrichment(bundle, relatedItems, enriched, generation));
@@ -3390,60 +3466,73 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         });
     }
 
-    private void loadTmdbPersonalAiCache(TmdbBundle bundle, Vod currentVod, int generation) {
-        if (!Setting.isPersonalRecommendation() || bundle == null || bundle.item() == null) return;
+    private PersonalRecommendationService personalRecommendationService() {
+        return new PersonalRecommendationService(tmdbService, canMatchTmdb() ? tmdbConfig : new TmdbConfig());
+    }
+
+    private void reloadPersonalRecommendationsAfterMatch(TmdbItem previousItem, String previousTitle) {
+        if (personalRecommendationLoadGeneration == loadGeneration && isSameTmdbItem(previousItem, matchedTmdbItem)
+                && TextUtils.equals(previousTitle, vod == null ? "" : vod.getName())) return;
+        personalDoubanItems.clear();
+        personalAiItems.clear();
+        loadPersonalRecommendations();
+    }
+
+    private void loadPersonalRecommendations() {
+        personalRecommendationLoadGeneration = loadGeneration;
+        int request = ++personalRecommendationGeneration;
+        Vod currentVod = vod;
+        if (!Setting.isPersonalRecommendation() || currentVod == null) return;
+        int generation = loadGeneration;
+        boolean allowTmdb = canMatchTmdb();
+        TmdbItem currentItem = allowTmdb ? matchedTmdbItem : null;
+        PersonalRecommendationService service = personalRecommendationService();
         detailTasks.submit(Task.recommendationExecutor(), () -> {
             try {
-                long start = System.currentTimeMillis();
-                PersonalRecommendationService service = new PersonalRecommendationService(tmdbService, tmdbConfig);
-                AiRecommendationService.CachedPage cached = service.loadCachedAiPage(currentVod, bundle.item(), PersonalRecommendationService.DEFAULT_PAGE_SIZE);
-                if (!cached.hasItems()) return;
-                List<TmdbItem> cachedAi = TmdbRecommendationRows.personalAi(cached.getPage().getItems(), List.of(), List.of(), List.of());
-                SpiderDebug.log("tmdb", "detail personal ai early cache hit exact=%s resolved=%s cost=%dms count=%d title=%s", cached.isExact(), cached.isResolved(), System.currentTimeMillis() - start, cachedAi.size(), bundle.item().getTitle());
-                applyTmdbPersonalAi(bundle, cachedAi, generation, false);
-
-                service.enrichTmdbPageRatingsAsync(cached.getPage(), enrichedPage -> {
-                    List<TmdbItem> enrichedAi = TmdbRecommendationRows.personalAi(enrichedPage.getItems(), List.of(), List.of(), List.of());
-                    SpiderDebug.log("tmdb", "detail personal ai early ratings cost=%dms count=%d title=%s", System.currentTimeMillis() - start, enrichedAi.size(), bundle.item().getTitle());
-                    applyTmdbRatingEnrichment(bundle, personalAiItems, enrichedAi, generation);
-                });
-            } catch (Throwable e) {
-                SpiderDebug.log("tmdb", "detail personal ai early cache failed error=%s", e.getMessage());
+                List<TmdbItem> items = service.loadDoubanPage(currentVod, 0, PersonalRecommendationService.DEFAULT_PAGE_SIZE).getItems();
+                applyPersonalRecommendations(currentVod, generation, request, personalDoubanItems, items);
+            } catch (Exception ignored) {
+            }
+        });
+        if (!Setting.isAiConfigReady()) return;
+        detailTasks.submit(Task.recommendationExecutor(), () -> {
+            try {
+                int pageSize = PersonalRecommendationService.DEFAULT_PAGE_SIZE;
+                AiRecommendationService.CachedPage cached = service.loadCachedAiPage(currentVod, currentItem, pageSize);
+                boolean exact = cached.isExact() && cached.hasItems();
+                PersonalRecommendationService.RecommendationPage page = cached.getPage();
+                if (cached.hasItems()) applyPersonalRecommendations(currentVod, generation, request, personalAiItems, page.getItems());
+                if (!exact || !cached.isResolved()) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    page = exact ? service.resolveCachedAiPage(currentVod, currentItem, pageSize)
+                            : service.refreshAiPage(currentVod, currentItem, pageSize);
+                    if (page.getItems().isEmpty()) return;
+                    applyPersonalRecommendations(currentVod, generation, request, personalAiItems, page.getItems());
+                }
+                if (allowTmdb) service.enrichTmdbPageRatingsAsync(page, enriched -> runOnAliveUi(() -> {
+                    if (isCurrentPersonalRecommendation(currentVod, generation, request)
+                            && mergeRecommendationRatings(personalAiItems, enriched.getItems())) bindTmdbSection();
+                }));
+            } catch (Exception ignored) {
             }
         });
     }
 
-    private void loadTmdbPersonalAi(TmdbBundle bundle, Vod currentVod, List<TmdbItem> related, List<TmdbItem> personalTmdb, List<TmdbItem> personalDouban, int generation) {
-        if (!Setting.isPersonalRecommendation() || bundle == null || bundle.item() == null) return;
-        detailTasks.submit(Task.recommendationExecutor(), () -> {
-            long start = System.currentTimeMillis();
-            PersonalRecommendationService service = new PersonalRecommendationService(tmdbService, tmdbConfig);
-            AiRecommendationService.CachedPage cached = service.loadCachedAiPage(currentVod, bundle.item(), PersonalRecommendationService.DEFAULT_PAGE_SIZE);
-            if (cached.hasItems()) {
-                List<TmdbItem> cachedAi = TmdbRecommendationRows.personalAi(cached.getPage().getItems(), related, personalTmdb, personalDouban);
-                SpiderDebug.log("tmdb", "detail personal ai cache hit exact=%s resolved=%s count=%d title=%s", cached.isExact(), cached.isResolved(), cachedAi.size(), bundle.item().getTitle());
-                applyTmdbPersonalAi(bundle, cachedAi, generation, false);
-            }
-            PersonalRecommendationService.RecommendationPage page = cached.getPage();
-            String mode = "cache";
-            try {
-                if (!cached.hasItems() || !cached.isExact() || !cached.isResolved()) {
-                    mode = cached.isExact() ? "resolve-cache" : "refresh";
-                    page = cached.isExact()
-                            ? service.resolveCachedAiPage(currentVod, bundle.item(), PersonalRecommendationService.DEFAULT_PAGE_SIZE)
-                            : service.refreshAiPage(currentVod, bundle.item(), PersonalRecommendationService.DEFAULT_PAGE_SIZE);
-                }
-            } catch (Throwable e) {
-                SpiderDebug.log("tmdb", "detail personal ai failed error=%s", e.getMessage());
-            }
-            PersonalRecommendationService.RecommendationPage loadedPage = page;
-            List<TmdbItem> personalAi = TmdbRecommendationRows.personalAi(loadedPage.getItems(), related, personalTmdb, personalDouban);
-            SpiderDebug.log("tmdb", "detail personal ai async mode=%s cost=%dms count=%d title=%s", mode, System.currentTimeMillis() - start, personalAi.size(), bundle.item().getTitle());
-            applyTmdbPersonalAi(bundle, personalAi, generation, !cached.hasItems());
-            service.enrichTmdbPageRatingsAsync(loadedPage, enrichedPage -> {
-                List<TmdbItem> enrichedAi = TmdbRecommendationRows.personalAi(enrichedPage.getItems(), related, personalTmdb, personalDouban);
-                applyTmdbRatingEnrichment(bundle, personalAiItems, enrichedAi, generation);
-            });
+    private boolean isCurrentPersonalRecommendation(Vod currentVod, int generation, int request) {
+        return currentVod == vod && generation == loadGeneration && request == personalRecommendationGeneration
+                && Setting.isPersonalRecommendation();
+    }
+
+    private void applyPersonalRecommendations(Vod currentVod, int generation, int request, List<TmdbItem> target, List<TmdbItem> items) {
+        runOnAliveUi(() -> {
+            if (!isCurrentPersonalRecommendation(currentVod, generation, request)) return;
+            List<TmdbItem> display = target == personalAiItems
+                    ? TmdbRecommendationRows.personalAi(items, List.of(), List.of(), List.of())
+                    : TmdbRecommendationRows.personalDouban(items, List.of(), List.of());
+            if (TmdbRecommendationRows.sameDisplayList(target, display)) return;
+            target.clear();
+            target.addAll(display);
+            bindTmdbSection();
         });
     }
 
@@ -3451,17 +3540,6 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         runOnAliveUi(() -> {
             if (generation != loadGeneration || bundle == null || bundle.item() != matchedTmdbItem) return;
             if (mergeRecommendationRatings(target, enriched)) bindTmdbSection();
-        });
-    }
-
-    private void applyTmdbPersonalAi(TmdbBundle bundle, List<TmdbItem> items, int generation, boolean allowEmpty) {
-        runOnAliveUi(() -> {
-            if (generation != loadGeneration || bundle == null || bundle.item() != matchedTmdbItem) return;
-            if (!allowEmpty && (items == null || items.isEmpty())) return;
-            if (TmdbRecommendationRows.sameDisplayList(personalAiItems, items)) return;
-            personalAiItems.clear();
-            if (items != null) personalAiItems.addAll(items);
-            bindTmdbSection();
         });
     }
 
@@ -3495,8 +3573,6 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         relatedItems.clear();
         if (bundle != null) relatedItems.addAll(bundle.related());
         personalTmdbItems.clear();
-        personalDoubanItems.clear();
-        personalAiItems.clear();
         tmdbEpisodes.clear();
         seasonNumbers.clear();
         if (bundle != null) seasonNumbers.addAll(bundle.seasons());
@@ -3949,6 +4025,197 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         tmdbEpisodes.clear();
     }
 
+    private void onRematchActionClicked() {
+        if (shouldSkipGenericMetadata() || metadataSession == null || !metadataSession.isBound()) {
+            showManualTmdbMatchDialog();
+            return;
+        }
+        metadataSession.showMatchDialog(canMatchTmdb() ? this::applyMetadataTmdbMatch : null);
+    }
+
+    private boolean applyMetadataTmdbMatch(TmdbItem item) {
+        if (!canMatchTmdb()) return false;
+        applyManualTmdb(item);
+        return true;
+    }
+
+    private boolean shouldSkipGenericMetadata() {
+        String key = getKeyText();
+        if (TextUtils.isEmpty(key) || SiteApi.PUSH.equals(key)) return true;
+        if (AudioUtil.isAudioSiteEnabled(key) || isShortDramaSource()) return true;
+        return shouldUseLoadingOnlyBeforeDefaultPlayback();
+    }
+
+    private void applyMetadataContent(MetadataDetailContent content) {
+        metadataContent = content == null ? MetadataDetailContent.EMPTY : content;
+        bindTmdbSection();
+    }
+
+    private void showMetadataComments() {
+        if (!metadataContent.commentsAvailable() || metadataSession == null || !metadataSession.isBound()
+                || shouldSkipGenericMetadata() || isFinishing() || isDestroyed()) return;
+        metadataSession.showCommentsDialog();
+    }
+
+    private void bindMetadataSession(@Nullable TmdbBundle bundle) {
+        if (vod == null || shouldSkipGenericMetadata()) {
+            if (metadataSession != null) metadataSession.reset();
+            applyMetadataContent(MetadataDetailContent.EMPTY);
+            return;
+        }
+        DetailMetadata.Resource resource = MetadataAccess.currentResource(getKeyText(), getIdText());
+        if (!resource.valid()) {
+            if (metadataSession != null) metadataSession.reset();
+            applyMetadataContent(MetadataDetailContent.EMPTY);
+            return;
+        }
+        if (metadataSession == null) {
+            metadataSession = new DetailMetadataSession(this, this::applyMetadataOverlay);
+            metadataSession.setContentRenderer(this::applyMetadataContent);
+        }
+        DetailMetadata raw = rawSourceMetadata != null ? rawSourceMetadata : MetadataAccess.fromVod(vod);
+        DetailMetadata.Query query = rawMetadataQuery != null ? rawMetadataQuery : MetadataAccess.query(vod);
+        DetailMetadata tmdb = bundle != null ? TmdbMetadataProvider.fromBundle(bundle) : null;
+        metadataSession.bind(resource, query, raw, tmdb);
+        if (bundle != null) updateMetadataSessionTmdb(bundle);
+    }
+
+    private void updateMetadataSessionTmdb(@Nullable TmdbBundle bundle) {
+        if (metadataSession == null || !metadataSession.isBound()) return;
+        DetailMetadata tmdb = bundle != null
+                ? TmdbMetadataProvider.fromTmdb(bundle.item(), bundle.detail(), new ArrayList<>(detailCastItems), new ArrayList<>(creatorItems))
+                : null;
+        metadataSession.updateTmdb(tmdb, bundle == null ? null : bundle.item(), bundle == null ? null : bundle.detail());
+    }
+
+    private void applyMetadataOverlay(DetailMetadata overlay) {
+        if (isFinishing() || isDestroyed() || binding == null || vod == null) return;
+        metadataOverlay = overlay;
+        bindDisplayArtwork();
+        boolean expanded = overviewExpanded;
+        bindHeader();
+        overviewExpanded = expanded;
+        bindMeta();
+        bindOverview();
+    }
+
+    private void applyOverlayRating(DetailMetadata overlay) {
+        if (binding == null || binding.ratingsContainer == null) return;
+        removeOverlayRatingChips();
+        String key = ratingDisplayKey();
+        binding.ratingsContainer.setTag(key);
+        if (overlay != null) {
+            for (DetailMetadata.Rating rating : overlay.ratings()) {
+                String platform = "metadata:" + rating.source().name();
+                String value = java.math.BigDecimal.valueOf(rating.value()).toPlainString() + "/" + rating.scale();
+                addRatingChip(key, platform, value, ratingSourceColor(rating.source()));
+                TextView chip = findRatingChip(platform);
+                if (chip != null) chip.setText(ratingSourceLabel(rating.source()) + "  " + value);
+            }
+        }
+        syncLegacyRatingVisibility();
+        binding.ratingsContainer.setVisibility(binding.ratingsContainer.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    private void syncLegacyRatingVisibility() {
+        List<String> overridden = new ArrayList<>();
+        if (metadataOverlay != null) {
+            for (DetailMetadata.Rating rating : metadataOverlay.ratings()) {
+                if (rating.source() == DetailMetadata.RatingSource.TMDB) overridden.add("TMDB");
+                else if (rating.source() == DetailMetadata.RatingSource.DOUBAN) overridden.add("豆瓣");
+                else if (rating.source() == DetailMetadata.RatingSource.BANGUMI) overridden.add("Bangumi");
+                else if (rating.source() == DetailMetadata.RatingSource.IMDB) overridden.add("IMDB");
+            }
+        }
+        for (int i = 0; i < binding.ratingsContainer.getChildCount(); i++) {
+            View chip = binding.ratingsContainer.getChildAt(i);
+            if (!(chip.getTag() instanceof RatingChipTag tag) || tag.platform().startsWith("metadata:")) continue;
+            chip.setVisibility((overridden.contains(tag.platform()) || ("IMDB".equals(tag.platform()) && !showImdbRating())) ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private String ratingSourceLabel(DetailMetadata.RatingSource source) {
+        if (source == DetailMetadata.RatingSource.TMDB) return "TMDB";
+        if (source == DetailMetadata.RatingSource.DOUBAN) return getString(R.string.metadata_match_source_douban);
+        if (source == DetailMetadata.RatingSource.BANGUMI) return getString(R.string.metadata_match_source_bangumi);
+        if (source == DetailMetadata.RatingSource.IMDB) return "IMDb";
+        return "";
+    }
+
+    private int ratingSourceColor(DetailMetadata.RatingSource source) {
+        if (source == DetailMetadata.RatingSource.TMDB) return 0xFF21D07A;
+        if (source == DetailMetadata.RatingSource.DOUBAN) return 0xFF00B51D;
+        if (source == DetailMetadata.RatingSource.IMDB) return 0xFFF5C518;
+        return 0xFFFB7299;
+    }
+
+    private void removeOverlayRatingChips() {
+        for (int i = binding.ratingsContainer.getChildCount() - 1; i >= 0; i--) {
+            View chip = binding.ratingsContainer.getChildAt(i);
+            if (chip.getTag() instanceof RatingChipTag tag && tag.platform().startsWith("metadata:")) {
+                binding.ratingsContainer.removeView(chip);
+            }
+        }
+    }
+
+    private String displayTitle() {
+        if (metadataOverlay != null && !TextUtils.isEmpty(metadataOverlay.title())) return metadataOverlay.title();
+        return vod == null ? getNameText() : vod.getName();
+    }
+
+    private String displayPosterUrl() {
+        if (metadataOverlay != null && !TextUtils.isEmpty(metadataOverlay.poster())) {
+            return TmdbImageSelector.heroPosterTier(metadataOverlay.poster());
+        }
+        return tmdbPosterUrl();
+    }
+
+    private String displayBackdropUrl() {
+        String tmdb = tmdbBackdropUrl();
+        if (metadataOverlay != null && !TextUtils.isEmpty(metadataOverlay.backdrop())) {
+            return TmdbImageSelector.originalUrl(metadataOverlay.backdrop());
+        }
+        return tmdb;
+    }
+
+    private String displayHeaderSubtitle() {
+        if (metadataOverlay != null && metadataOverlay.year() > 0) {
+            return TmdbDetailLabels.headerSubtitle(String.valueOf(metadataOverlay.year()));
+        }
+        return buildSubtitle();
+    }
+
+    private String displayYear() {
+        if (metadataOverlay != null && metadataOverlay.year() > 0) return String.valueOf(metadataOverlay.year());
+        return yearLabel();
+    }
+
+    private String displayGenre() {
+        if (metadataOverlay != null && !TextUtils.isEmpty(metadataOverlay.genre())) return metadataOverlay.genre();
+        return firstGenre();
+    }
+
+    private String displayRegion() {
+        if (metadataOverlay != null && !TextUtils.isEmpty(metadataOverlay.region())) return metadataOverlay.region();
+        return firstCountry();
+    }
+
+    private String displayActors() {
+        if (metadataOverlay != null && !TextUtils.isEmpty(metadataOverlay.actors())) return metadataOverlay.actors();
+        if (!TextUtils.isEmpty(castNames())) return "";
+        return vod == null ? "" : vod.getActor();
+    }
+
+    private String displayDirectors() {
+        if (metadataOverlay != null && !TextUtils.isEmpty(metadataOverlay.directors())) return metadataOverlay.directors();
+        return "";
+    }
+
+    private String displayOverlayOverview() {
+        if (metadataOverlay != null && !TextUtils.isEmpty(metadataOverlay.overview())) return metadataOverlay.overview();
+        return displayOverview();
+    }
+
     private void showManualTmdbMatchDialog() {
         if (!isTmdbNetworkAllowed()) return;
         if (!tmdbConfig.isReady()) {
@@ -4346,6 +4613,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         bindFlags();
         loadRelatedVideosForCurrentContext();
         bindTmdbSection();
+        loadPersonalRecommendations();
         updateKeepState();
         updateFollowingState();
         requestDetailPlayFocus();
@@ -4387,10 +4655,15 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void bindBackdrop() {
-        boolean wallpaperBackdrop = useAppWallpaperBackdrop();
-        bindBackdropImage(vod.getName(), wallpaperBackdrop ? "" : tmdbBackdropUrl(), wallpaperBackdrop ? "" : vod.getPic());
+        bindDisplayArtwork();
         episodeAdapter.setFallbackStillUrl(episodeFallbackStillUrl());
-        ImgUtil.load(vod.getName(), tmdbPosterUrl(), binding.poster);
+    }
+
+    private void bindDisplayArtwork() {
+        boolean wallpaperBackdrop = useAppWallpaperBackdrop();
+        String title = displayTitle();
+        bindBackdropImage(title, wallpaperBackdrop ? "" : displayBackdropUrl(), wallpaperBackdrop ? "" : vod.getPic());
+        ImgUtil.load(title, displayPosterUrl(), binding.poster);
     }
 
     private String tmdbPosterUrl() {
@@ -4697,7 +4970,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private boolean useAppWallpaperBackdrop() {
-        return vod != null && matchedTmdbDetail == null;
+        boolean hasExternalBackdrop = metadataOverlay != null && !TextUtils.isEmpty(metadataOverlay.backdrop());
+        return vod != null && matchedTmdbDetail == null && !hasExternalBackdrop;
     }
 
     private int backdropFallbackBackground(ThemeColors colors) {
@@ -4737,22 +5011,27 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void bindHeader() {
         overviewExpanded = false;
-        binding.title.setText(vod.getName());
-        binding.subtitle.setText(buildSubtitle());
+        binding.title.setText(displayTitle());
+        binding.subtitle.setText(displayHeaderSubtitle());
+        binding.subtitle.setVisibility(matchedTmdbItem == null ? View.GONE : View.VISIBLE);
         binding.sourceValue.setText(getString(R.string.detail_source_current, getSiteName()));
     }
 
     private void bindMeta() {
         binding.metaContainer.removeAllViews();
+        if (matchedTmdbItem == null) addMetaChip(displayYear());
         addMetaChip(getMediaTypeLabel());
         TmdbEpisodeInfo episodeInfo = tmdbEpisodeInfo();
         addMetaChip(episodeInfo.detailText(this));
         if (!episodeInfo.isSeasonScoped()) {
             addMetaChip(currentSeasonContextLabel());
         }
-        addMetaChip(firstGenre());
-        addMetaChip(firstCountry());
+        addMetaChip(displayGenre());
+        addMetaChip(displayRegion());
         addMetaChip(certificationLabel());
+        addMetaChip(displayDirectors());
+        addMetaChip(displayActors());
+        applyOverlayRating(metadataOverlay);
     }
 
     private int currentSeasonContextNumber() {
@@ -4795,11 +5074,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             fetchOmdbRating(key);
         }
         bindExternalLinks();
+        applyOverlayRating(metadataOverlay);
     }
 
     private void bindExternalLinks() {
         clearExternalLinks();
-        if (matchedTmdbDetail == null) return;
         int count = 0;
         String mediaType = matchedTmdbItem != null && "tv".equalsIgnoreCase(matchedTmdbItem.getMediaType()) ? "tv" : "movie";
         int tmdbId = matchedTmdbItem == null ? 0 : matchedTmdbItem.getTmdbId();
@@ -4939,6 +5218,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             existing.setTag(new RatingChipTag(platform, color));
             existing.setText(platform + "  " + value);
             styleDetailRatingChip(existing, color);
+            syncLegacyRatingVisibility();
             return;
         }
         TextView chip = new TextView(this);
@@ -4956,6 +5236,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         chip.setLayoutParams(params);
         binding.ratingsContainer.addView(chip);
         binding.ratingsContainer.setVisibility(View.VISIBLE);
+        syncLegacyRatingVisibility();
     }
 
     private void styleDetailRatingChips() {
@@ -5012,7 +5293,14 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         });
     }
 
+    private boolean showImdbRating() {
+        return (metadataSession == null || !metadataSession.isBound())
+                && MetadataPreferences.isImdbEnabled() && MetadataPreferences.isSourceEnabled(DetailMetadata.Source.TMDB)
+                && MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING).order().contains(MetadataFieldRules.Origin.IMDB);
+    }
+
     private void fetchOmdbRating(String key) {
+        long policyRevision = MetadataPreferences.policyRevision();
         if (isTmdbSourceOnly()) return;
         String imdb = string(object(matchedTmdbDetail, "external_ids"), "imdb_id");
         String omdbApiKey = tmdbConfig == null ? "" : tmdbConfig.getOmdbApiKey();
@@ -5021,7 +5309,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             try {
                 JsonObject body = OmdbService.fetch(imdb, omdbApiKey);
                 if (body == null || "False".equalsIgnoreCase(string(body, "Response"))) return;
-                runOnAliveUi(() -> addOmdbRatingChips(key, body));
+                runOnAliveUi(() -> {
+                    if (policyRevision != MetadataPreferences.policyRevision()) return;
+                    addOmdbRatingChips(key, body);
+                });
             } catch (Throwable ignored) {
             }
         });
@@ -5029,7 +5320,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void addOmdbRatingChips(String key, JsonObject body) {
         String imdbRating = string(body, "imdbRating");
-        if (!TextUtils.isEmpty(imdbRating) && !"N/A".equalsIgnoreCase(imdbRating)) addRatingChip(key, "IMDB", imdbRating + "/10", 0xFFF5C518);
+        if (OmdbService.rating(body) != null && showImdbRating()) addRatingChip(key, "IMDB", imdbRating + "/10", 0xFFF5C518);
         for (JsonElement element : array(body, "Ratings")) {
             if (!element.isJsonObject()) continue;
             JsonObject rating = element.getAsJsonObject();
@@ -5095,7 +5386,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void bindOverview() {
-        String overview = displayOverview();
+        String overview = displayOverlayOverview();
         binding.overview.setText(overview);
         binding.overview.setVisibility(TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
         if (TextUtils.isEmpty(overview)) {
@@ -5789,6 +6080,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 || focusTmdbRecycler(binding.personalDoubanList)
                 || focusTmdbRecycler(binding.personalTmdbList)
                 || focusTmdbRecycler(binding.relatedList)
+                || focusMetadataComments()
                 || focusTmdbRecycler(binding.creatorList)
                 || focusTmdbRecycler(binding.castList)
                 || focusTmdbRecycler(binding.relatedVideoList)
@@ -5800,10 +6092,17 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 || focusTmdbRecycler(binding.relatedVideoList)
                 || focusTmdbRecycler(binding.castList)
                 || focusTmdbRecycler(binding.creatorList)
+                || focusMetadataComments()
                 || focusTmdbRecycler(binding.relatedList)
                 || focusTmdbRecycler(binding.personalTmdbList)
                 || focusTmdbRecycler(binding.personalDoubanList)
                 || focusTmdbRecycler(binding.personalAiList);
+    }
+
+    private boolean focusMetadataComments() {
+        if (!binding.metadataCommentsSection.isShown()) return false;
+        scrollDetailChildIntoViewNow(binding.metadataCommentsSection, 12);
+        return binding.metadataCommentsSection.requestFocus();
     }
 
     private boolean focusTmdbRecycler(RecyclerView recycler) {
@@ -6938,12 +7237,14 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             showAiRecommendationReason(null, false);
             return;
         }
+        displayedMetadataPhotos = metadataContent.mergePhotos(tmdbEpisodePhotos);
         // B4: TMDB has no cast for this title -> fall back to the site's own actor
         // string, so the cast row is not empty for non-TMDB titles.
-        List<TmdbPerson> displayCast = castItems.isEmpty() ? siteActorFallback() : castItems;
-        boolean hasCast = !displayCast.isEmpty();
-        boolean hasCreators = !creatorItems.isEmpty();
-        boolean hasPhotos = !tmdbEpisodePhotos.isEmpty();
+        List<TmdbPerson> displayedCast = metadataContent.mergeCast(castItems.isEmpty() ? siteActorFallback() : castItems);
+        List<TmdbPerson> displayedCreators = metadataContent.mergeCrew(creatorItems);
+        boolean hasCast = !displayedCast.isEmpty();
+        boolean hasCreators = !displayedCreators.isEmpty();
+        boolean hasPhotos = !displayedMetadataPhotos.isEmpty();
         boolean hasPosters = !detailTmdbPosters.isEmpty();
         boolean hasRelated = !relatedItems.isEmpty();
         boolean hasRelatedVideos = !relatedVideoItems.isEmpty();
@@ -6951,12 +7252,13 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         boolean hasPersonalDouban = !personalDoubanItems.isEmpty();
         boolean hasPersonalAi = !personalAiItems.isEmpty();
         boolean hasExternalLinks = binding.externalLinksContainer.getChildCount() > 0;
-        boolean tmdbSectionData = hasPhotos || hasPosters || hasCast || hasCreators || hasRelated || hasRelatedVideos || hasPersonalTmdb || hasPersonalDouban || hasPersonalAi || hasExternalLinks;
+        boolean hasMetadataComments = metadataContent.commentsAvailable() && !shouldSkipGenericMetadata();
+        boolean tmdbSectionData = hasMetadataComments || hasPhotos || hasPosters || hasCast || hasCreators || hasRelated || hasRelatedVideos || hasPersonalTmdb || hasPersonalDouban || hasPersonalAi || hasExternalLinks;
         binding.tmdbSection.setVisibility(tmdbSectionData || canMatchTmdb() || (!isTmdbSourceOnly() && matchedTmdbDetail != null) ? View.VISIBLE : View.GONE);
 
         binding.episodePhotoTitle.setVisibility(hasPhotos ? View.VISIBLE : View.GONE);
         binding.episodePhotoList.setVisibility(hasPhotos ? View.VISIBLE : View.GONE);
-        episodePhotoAdapter.setItems(tmdbEpisodePhotos);
+        episodePhotoAdapter.setItems(displayedMetadataPhotos);
         episodePhotoAdapter.rebindAttached(binding.episodePhotoList);
 
         int sectionGapDp = modeController.isPlayerMode() && !modeController.isCinemaStyle() ? 12 : 20;
@@ -6975,13 +7277,13 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         setTopMargin(binding.castTitle, hasPhotos || hasPosters || hasRelatedVideos ? sectionGapDp : 0);
         binding.castTitle.setVisibility(hasCast ? View.VISIBLE : View.GONE);
         binding.castList.setVisibility(hasCast ? View.VISIBLE : View.GONE);
-        castAdapter.setItems(displayCast);
+        castAdapter.setItems(displayedCast);
         castAdapter.rebindAttached(binding.castList);
 
         setTopMargin(binding.creatorTitle, hasPhotos || hasPosters || hasRelatedVideos || hasCast ? sectionGapDp : 0);
         binding.creatorTitle.setVisibility(hasCreators ? View.VISIBLE : View.GONE);
         binding.creatorList.setVisibility(hasCreators ? View.VISIBLE : View.GONE);
-        creatorAdapter.setItems(creatorItems);
+        creatorAdapter.setItems(displayedCreators);
         creatorAdapter.rebindAttached(binding.creatorList);
 
         setTopMargin(binding.relatedTitle, hasPhotos || hasPosters || hasRelatedVideos || hasCast || hasCreators ? sectionGapDp : 0);
@@ -7018,21 +7320,16 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.externalLinksTitle.setVisibility(hasExternalLinks ? View.VISIBLE : View.GONE);
         binding.externalLinksContainer.setVisibility(hasExternalLinks ? View.VISIBLE : View.GONE);
 
-        if (isTmdbSourceOnly()) {
+        if (isTmdbSourceOnly() || tmdbSectionData) {
             binding.tmdbStatus.setVisibility(View.GONE);
-        } else if (!tmdbConfig.isReady()) {
-            binding.tmdbStatus.setVisibility(View.VISIBLE);
-            binding.tmdbStatus.setText(R.string.detail_tmdb_need_key);
-        } else if (!isTmdbAllowedForCurrentSite()) {
-            binding.tmdbStatus.setVisibility(View.VISIBLE);
-            binding.tmdbStatus.setText(R.string.detail_tmdb_site_disabled);
-        } else if (!hasPhotos && !hasPosters && !hasCast && !hasCreators && !hasRelated && !hasRelatedVideos && !hasPersonalTmdb && !hasPersonalDouban && !hasPersonalAi && !hasExternalLinks) {
-            binding.tmdbStatus.setVisibility(View.VISIBLE);
-            binding.tmdbStatus.setText(R.string.detail_tmdb_empty);
         } else {
-            binding.tmdbStatus.setVisibility(View.GONE);
+            binding.tmdbStatus.setVisibility(View.VISIBLE);
+            binding.tmdbStatus.setText(R.string.detail_metadata_empty);
         }
+        binding.metadataCommentsSection.bind(metadataContent, this::showMetadataComments);
+        binding.metadataCommentsSection.setVisibility(hasMetadataComments ? View.VISIBLE : View.GONE);
     }
+
 
     private void showAiRecommendationReason(TmdbItem item, boolean focused) {
         if (binding == null) return;
@@ -7251,11 +7548,13 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             return;
         }
         if (matchedTmdbItem == null || !"tv".equalsIgnoreCase(matchedTmdbItem.getMediaType()) || detailSeasonNumber < 0 || detailEpisodeNumber <= 0 || !canMatchTmdb()) {
-            com.github.maoyingshi.osc.tv.ui.dialog.EpisodeDetailDialog.show(this, episode, boundTmdbEpisode, getSite(), null, null, dismissListener);
+            com.github.maoyingshi.osc.tv.ui.dialog.EpisodeDetailDialog.show(this, episode, boundTmdbEpisode, getSite(), Collections.emptyList(), Collections.emptyList(), dismissListener);
             return;
         }
         if (hasCompleteSourceEpisode(detailSeasonNumber, detailEpisodeNumber)) {
-            com.github.maoyingshi.osc.tv.ui.dialog.EpisodeDetailDialog.show(this, episode, boundTmdbEpisode, getSite(), null, null, dismissListener);
+            List<String> offlinePhotos = isTmdbNetworkAllowed() ? null : Collections.emptyList();
+            List<TmdbPerson> offlineGuests = isTmdbNetworkAllowed() ? null : Collections.emptyList();
+            com.github.maoyingshi.osc.tv.ui.dialog.EpisodeDetailDialog.show(this, episode, boundTmdbEpisode, getSite(), offlinePhotos, offlineGuests, dismissListener);
             return;
         }
         binding.loading.setVisibility(View.VISIBLE);
@@ -7527,7 +7826,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void showPhotoDialog(int position, String url) {
         if (TextUtils.isEmpty(url)) return;
-        showPhotoDialog(position, url, new ArrayList<>(tmdbEpisodePhotos));
+        showPhotoDialog(position, url, new ArrayList<>(displayedMetadataPhotos));
     }
 
     private void showPhotoDialog(int position, String url, List<String> sourcePhotos) {
@@ -11297,7 +11596,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private boolean onDetailHorizontalButtonGroupKey(ViewGroup group, @Nullable HorizontalScrollView scroll, View focus, KeyEvent event) {
         if (!KeyUtil.isLeftKey(event) && !KeyUtil.isRightKey(event)) return false;
         if (!KeyUtil.isActionDown(event)) return true;
-        View target = horizontalFocusTarget(group, focus, KeyUtil.isLeftKey(event));
+        int nextId = KeyUtil.isLeftKey(event) ? focus.getNextFocusLeftId() : focus.getNextFocusRightId();
+        View target = nextId == View.NO_ID ? null : focus.getRootView().findViewById(nextId);
+        target = horizontalFocusTarget(group, focus, KeyUtil.isLeftKey(event));
         if (target == null) return true;
         scrollDetailChildIntoViewNow(target, 12);
         target.requestFocus(KeyUtil.isLeftKey(event) ? View.FOCUS_LEFT : View.FOCUS_RIGHT);
@@ -12030,6 +12331,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         loadGeneration++;
         cancelAiSeasonAnalysis(false);
         detailPrefetch.cancel();
+        if (metadataSession != null) metadataSession.close();
         detailTasks.close();
         subtitlePlaybackSession.stop(this);
         if (inlinePiPLayout) exitInlinePiPLayout();
@@ -12653,7 +12955,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         binding.following.setVisibility(eligible ? View.VISIBLE : View.GONE);
         binding.followingTop.setVisibility(View.GONE);
         binding.followingFusion.setVisibility(eligible ? View.VISIBLE : View.GONE);
-        binding.following.setText(text);
+        binding.following.setText(!followed && binding.detailMore.getVisibility() == View.VISIBLE
+                ? getString(R.string.following) : text);
         binding.followingTop.setText(text);
         binding.followingFusion.setText(text);
         binding.following.setSelected(followed);
@@ -12945,6 +13248,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void loadPersonDetail(TmdbPerson person) {
+        if (metadataSession != null && metadataSession.showPerson(person)) return;
         if (person.getPersonId() <= 0) {
             // Site-actor fallback card (B4): no TMDB id, so search the site for
             // this actor's other works instead of opening a TMDB person page.
@@ -14260,28 +14564,34 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private String getMediaTypeLabel() {
-        if (matchedTmdbItem == null) return getString(R.string.detail_media_unknown);
+        if (matchedTmdbItem == null) return "";
         return "tv".equalsIgnoreCase(matchedTmdbItem.getMediaType()) ? getString(R.string.detail_media_tv) : getString(R.string.detail_media_movie);
     }
 
     private String firstGenre() {
         JsonArray genres = array(matchedTmdbDetail, "genres");
         for (JsonElement element : genres) {
-            if (element.isJsonObject()) return string(element.getAsJsonObject(), "name");
+            if (element.isJsonObject()) {
+                String name = string(element.getAsJsonObject(), "name");
+                if (!TextUtils.isEmpty(name)) return name;
+            }
         }
-        return "";
+        return vod == null ? "" : vod.getTypeName();
     }
 
     private String firstCountry() {
         JsonArray countries = array(matchedTmdbDetail, "production_countries");
         for (JsonElement element : countries) {
-            if (element.isJsonObject()) return string(element.getAsJsonObject(), "name");
+            if (element.isJsonObject()) {
+                String name = string(element.getAsJsonObject(), "name");
+                if (!TextUtils.isEmpty(name)) return name;
+            }
         }
         JsonArray origins = array(matchedTmdbDetail, "origin_country");
         for (JsonElement element : origins) {
-            if (element.isJsonPrimitive()) return element.getAsString();
+            if (element.isJsonPrimitive() && !TextUtils.isEmpty(element.getAsString())) return element.getAsString();
         }
-        return "";
+        return vod == null ? "" : vod.getArea();
     }
 
     private String firstCrew(String job) {

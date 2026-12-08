@@ -53,6 +53,6 @@
     "meson": "1.12.1",
     "ninja": "1.13.2.git.kitware.jobserver-pipe-1"
   },
-  "rebuild": "python3 scripts/build_exo_ass_native.py --jobs 6 --install",
+  "rebuild": "python3 scripts/build_exo_ass_native.py --abi all --jobs 6 --install",
   "cache_note": "Source caches supply fixed Git objects only; all static archives belong to this independent build."
 }

@@ -1646,6 +1646,10 @@
     <string name="danmaku_spider_first">爬蟲優先</string>
     <string name="danmaku_search_title">彈幕搜尋</string>
     <string name="danmaku_search_empty">沒有找到匹配的彈幕</string>
+    <string name="danmaku_search_busy">搜尋中…</string>
+    <string name="danmaku_search_waiting">正在搜尋彈幕…</string>
+    <string name="danmaku_search_keyword_required">請輸入片名或關鍵字</string>
+    <string name="danmaku_search_failed">搜尋失敗，請重試。</string>
     <string name="danmaku_source_default">彈幕</string>
     <string name="danmaku_source_count">%1$d 筆</string>
 
@@ -2087,6 +2091,10 @@
     <string name="setting_detail_theme_native">原生暗色</string>
     <string name="setting_detail_theme_profile">清透流彩</string>
     <string name="setting_detail_theme_cinema">光影劇幕</string>
+    <string name="setting_detail_page">詳情頁</string>
+    <string name="setting_detail_sub">打開方式、皮膚與背景輪播</string>
+    <string name="setting_detail_backdrop_slide">背景輪播</string>
+    <string name="setting_detail_episode_file_size">劇集保留文件大小</string>
     <string name="setting_configured">已配置</string>
     <string name="setting_unconfigured">未配置</string>
     <string name="detail_tmdb_need_key">請先配置 TMDB 數據</string>
@@ -2314,7 +2322,8 @@
     <string name="detail_tmdb_cast">演員</string>
     <string name="detail_tmdb_creators">主創團隊</string>
     <string name="detail_tmdb_works">猜你喜歡</string>
-    <string name="detail_tmdb_loading_detail">正在載入 TMDB 詳情...</string>
+    <string name="detail_tmdb_loading_detail">正在載入詳情...</string>
+    <string name="detail_metadata_empty">暫無補充詳情</string>
     <string name="detail_episode_detail_title">第 %1$d 集 · %2$s</string>
     <string name="detail_episode_guests">客串演員</string>
     <string name="detail_episode_crew">職員</string>
@@ -3153,6 +3162,7 @@
     <string name="setting_appearance_sub">深淺色、主題色彩、語言</string>
     <string name="setting_player_sub">手勢、彈幕、倍速、字幕、短劇預載</string>
     <string name="setting_tmdb_sub">數據源、詳情頁、匹配模式</string>
+    <string name="setting_metadata_sub">線上元數據、TMDB 數據源、匹配模式</string>
     <string name="setting_danmaku_sub">彈幕開關、彈幕源、自動加載</string>
     <string name="setting_subtitle_sub">字幕語言、自動匹配、字幕站</string>
     <string name="setting_enhance_sub">實驗室、插件、同步、站點健康</string>

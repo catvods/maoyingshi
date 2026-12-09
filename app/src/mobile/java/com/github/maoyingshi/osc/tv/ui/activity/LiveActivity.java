@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
@@ -79,7 +80,10 @@ import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.setting.CustomCspSetting;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.LiveListScrim;
+import com.github.maoyingshi.osc.tv.theme.LiveTvTheme;
 import com.github.maoyingshi.osc.tv.theme.PlaybackMenuScrim;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.ChannelAdapter;
 import com.github.maoyingshi.osc.tv.ui.helper.PipExitDecision;
 import com.github.maoyingshi.osc.tv.ui.adapter.EpgDataAdapter;
@@ -2284,17 +2288,33 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     private void applyLiveListStyle() {
         if (mBinding == null) return;
+        ThemeTokens tokens = ThemeController.current();
+        float density = getResources().getDisplayMetrics().density;
         if (liveMenuOverlay) {
+            // 菜单浮在视频上：底材是画面不是主题表面，保持黑遮罩 + 白字（见 LiveTvTheme）。
             mBinding.recycler.setBackground(LiveListScrim.create(this));
         } else {
-            mBinding.recycler.setBackgroundResource(LiveSetting.isListStyleClassic() ? R.color.transparent : R.drawable.shape_live_embedded_list);
+            // 嵌入模式：列表区是主题表面，盖住身后的深色壁纸；TV 卡片同色系高一级容器。
+            mBinding.recycler.setBackground(LiveTvTheme.listBackgroundDrawable(tokens));
+            if (mBinding.liveCurrent != null) {
+                mBinding.liveCurrent.setBackground(LiveTvTheme.cardBackground(tokens, density));
+                // 卡片上的两个白色矢量图标在浅色卡片上不可见，跟随 onSurface 着色。
+                mBinding.liveSource.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
+                mBinding.liveSetting.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
+            }
         }
-        if (mBinding.liveCurrent != null) {
-            mBinding.liveCurrent.setBackgroundResource(LiveSetting.isListStyleClassic() ? R.drawable.shape_live_classic : R.drawable.shape_live);
+        if (mGroupAdapter != null) {
+            mGroupAdapter.setMenuOverlay(liveMenuOverlay);
+            mGroupAdapter.notifyDataSetChanged();
         }
-        if (mGroupAdapter != null) mGroupAdapter.notifyDataSetChanged();
-        if (mChannelAdapter != null) mChannelAdapter.notifyDataSetChanged();
-        if (mEpgDataAdapter != null) mEpgDataAdapter.notifyDataSetChanged();
+        if (mChannelAdapter != null) {
+            mChannelAdapter.setMenuOverlay(liveMenuOverlay);
+            mChannelAdapter.notifyDataSetChanged();
+        }
+        if (mEpgDataAdapter != null) {
+            mEpgDataAdapter.setMenuOverlay(liveMenuOverlay);
+            mEpgDataAdapter.notifyDataSetChanged();
+        }
     }
 
     private void moveLiveMenuToVideo() {

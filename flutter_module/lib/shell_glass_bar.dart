@@ -207,7 +207,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         ? BorderRadius.zero
         : BorderRadius.circular(barHeight / 2);
     // 分离按钮 has no shared capsule at all: every item is its own
-    // rounded button, so the shared pill/drag/glass body below is
+    // circle, so the shared pill/drag/glass body below is
     // skipped entirely.
     if (spec.separateButtons) {
       return _buildSeparateButtons(
@@ -647,10 +647,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     );
   }
 
-  /// 分离按钮: no shared capsule — every item is its own rounded
-  /// button (selected = accent-tinted, the rest = the bar surface),
+  /// 分离按钮: no shared capsule — every item is its own circle
+  /// (selected = accent-tinted, the rest = the bar surface),
   /// solid, with no drag and no shared pill. The row floats exactly
   /// where the capsule floated; the host's hide logic is untouched.
+  /// The diameter is derived from the row width (six circles + 6dp
+  /// gaps fill the bar exactly) so width == height — a true circle
+  /// — on any screen width.
   Widget _buildSeparateButtons(
     List<B11NavItem> items,
     bool dark,
@@ -660,90 +663,98 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     double barHeight,
   ) {
     final String effToken = _effectiveToken;
-    return Row(
-      children: [
-        for (int i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => widget.onTap(items[i]),
-              onLongPress: () => widget.onLongPress(items[i]),
-              child: Container(
-                height: barHeight,
-                decoration: BoxDecoration(
-                  color: items[i].token == effToken
-                      ? Color.lerp(surface, accent, 0.20)
-                      : (widget.opacityOverride == null
-                          ? surface
-                          : surface.withValues(
-                              alpha: widget.opacityOverride!)),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: Colors.white.withAlpha(36),
-                    width: 1,
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double maxW = constraints.maxWidth;
+        final double diameter = maxW.isFinite
+            ? ((maxW - 5 * 6) / 6).clamp(40.0, barHeight).toDouble()
+            : barHeight;
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (int i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => widget.onTap(items[i]),
+                onLongPress: () => widget.onLongPress(items[i]),
+                child: Container(
+                  width: diameter,
+                  height: diameter,
+                  decoration: BoxDecoration(
+                    color: items[i].token == effToken
+                        ? Color.lerp(surface, accent, 0.20)
+                        : (widget.opacityOverride == null
+                            ? surface
+                            : surface.withValues(
+                                alpha: widget.opacityOverride!)),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withAlpha(36),
+                      width: 1,
+                    ),
                   ),
-                ),
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Icon(
-                            _iconFor(items[i].token),
-                            size: 22,
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(
+                              _iconFor(items[i].token),
+                              size: 20,
+                              color: items[i].token == effToken
+                                  ? accent
+                                  : unselected,
+                            ),
+                            if (items[i].badgeCount > 0)
+                              Positioned(
+                                right: -6,
+                                top: -4,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.red,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    items[i].badgeCount > 99
+                                        ? '99+'
+                                        : items[i].badgeCount.toString(),
+                                    style: const TextStyle(
+                                      fontSize: 9,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          items[i].label,
+                          style: TextStyle(
+                            fontSize: 10,
                             color: items[i].token == effToken
                                 ? accent
                                 : unselected,
                           ),
-                          if (items[i].badgeCount > 0)
-                            Positioned(
-                              right: -6,
-                              top: -4,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.red,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  items[i].badgeCount > 99
-                                      ? '99+'
-                                      : items[i].badgeCount.toString(),
-                                  style: const TextStyle(
-                                    fontSize: 9,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        items[i].label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: items[i].token == effToken
-                              ? accent
-                              : unselected,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-        ],
-      ],
+            ],
+          ],
+        );
+      },
     );
   }
 

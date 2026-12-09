@@ -294,19 +294,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 const SizedBox(height: 2),
                 label,
                 // 简洁通栏 has no pill: the selection is the accent
-                // icon/label plus this short accent underline.
+                // icon/label plus a short accent underline. The
+                // underline itself is a shared sliding overlay
+                // below (same _pillTarget animation as the pill);
+                // this spacer only keeps the selected cell exactly
+                // as tall as before, so the icon/label do not move.
                 if (widget.style == BottomNavStyle.simple && selected)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: Container(
-                      width: 20,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: accent,
-                        borderRadius: BorderRadius.circular(1.5),
-                      ),
-                    ),
-                  ),
+                  const SizedBox(height: 6),
               ],
             );
           } else {
@@ -352,9 +346,49 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         final int selected = _selectedIndex(items);
         // The shared pill only exists for the sliding styles
         // (classic / liquid / compact / split); 标签展开 draws its
-        // own pill per item and 简洁通栏/分离按钮 have none.
+        // own pill per item and 分离按钮 has none. 简洁通栏 has no
+        // pill either — its selection is the sliding underline
+        // below, sized to each item's label so both its position
+        // and its width slide with the same _pillTarget animation.
         final bool showPill = spec.pillMode == BottomNavPillMode.sliding &&
             (_dragging || selected >= 0);
+        // 简洁通栏 underline geometry, measured here (build time
+        // only) with TextPainter: one rect per item. The per-frame
+        // builder below only interpolates between the two
+        // neighbouring rects, so no measuring happens mid-flight.
+        final bool showUnderline =
+            widget.style == BottomNavStyle.simple && selected >= 0;
+        late final List<double> underlineLefts;
+        late final List<double> underlineWidths;
+        late final double underlineTop;
+        if (showUnderline) {
+          const TextStyle labelStyle = TextStyle(fontSize: 11);
+          double labelH = 0;
+          final List<double> widths = <double>[];
+          for (final B11NavItem item in items) {
+            final TextPainter painter = TextPainter(
+              text: TextSpan(text: item.label, style: labelStyle),
+              textDirection: TextDirection.ltr,
+            )..layout();
+            if (painter.height > labelH) labelH = painter.height;
+            final double maxW =
+                cellWidth - 16 > 16.0 ? cellWidth - 16 : 16.0;
+            widths.add((painter.width + 4).clamp(16.0, maxW).toDouble());
+          }
+          // The selected cell's column (icon + 2dp gap + label +
+          // 6dp spacer) is centred in the bar; the underline sits
+          // exactly where the old per-item underline was.
+          final double columnHeight = spec.iconSize + 2 + labelH + 6;
+          underlineTop = (barHeight - columnHeight) / 2 +
+              spec.iconSize +
+              2 +
+              labelH +
+              3;
+          underlineLefts = List<double>.generate(
+              items.length,
+              (int i) => (i + 0.5) * cellWidth - widths[i] / 2);
+          underlineWidths = widths;
+        }
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (DragStartDetails details) {
@@ -443,6 +477,53 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         width: pillWidth,
                         height: pillHeight,
                         child: child!,
+                      );
+                    },
+                  ),
+                // 简洁通栏's sliding underline: same fractional
+                // _pillTarget animation as the pill (220ms
+                // easeOutCubic; zero while dragging, though simple
+                // has no drag), interpolating both the left edge
+                // and the width between the two neighbouring items
+                // so the underline glides and stretches instead of
+                // jumping to the newly selected tab.
+                if (showUnderline)
+                  TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: _pillTarget),
+                    duration: _dragging
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    builder: (BuildContext context, double underlineIndex,
+                        Widget? _) {
+                      // Same cache as the pill builder, so a
+                      // mid-flight style switch keeps the correct
+                      // drag-start position.
+                      _pillCurrent = underlineIndex;
+                      final int i0 = underlineIndex
+                          .floor()
+                          .clamp(0, items.length - 1);
+                      final int i1 =
+                          (i0 + 1).clamp(0, items.length - 1);
+                      final double t =
+                          (underlineIndex - i0).clamp(0.0, 1.0);
+                      final double left = underlineLefts[i0] +
+                          (underlineLefts[i1] - underlineLefts[i0]) * t;
+                      final double width = underlineWidths[i0] +
+                          (underlineWidths[i1] - underlineWidths[i0]) * t;
+                      return Positioned(
+                        left: left,
+                        top: underlineTop,
+                        width: width,
+                        height: 3,
+                        child: IgnorePointer(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: accent,
+                              borderRadius: BorderRadius.circular(1.5),
+                            ),
+                          ),
+                        ),
                       );
                     },
                   ),

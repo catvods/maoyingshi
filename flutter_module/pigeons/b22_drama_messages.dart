@@ -21,15 +21,30 @@ abstract class B22HostApi {
   /// One-shot snapshot of the theater grid (native GridAdapter over
   /// the same feed ShortDramaActivity.loadSource builds: homeContent
   /// -> fetchPic -> empty + types -> categoryContent of the first
-  /// type). Runs on the host's single drama worker thread; completes
-  /// exactly once on every path; the 35s watchdog completes with an
-  /// error snapshot (the spider calls are synchronous network calls
-  /// with no timeout of their own). A load exception mirrors native
-  /// loadSource: it is swallowed and the snapshot carries an empty
-  /// list with the no-content state text. Resumed refetch follows
-  /// plan §4.6; pull-to-refresh re-calls this method.
+  /// type). The snapshot also carries the channel list (the site's
+  /// homeContent types; empty when the site has none). Runs on the
+  /// host's single drama worker thread; completes exactly once on
+  /// every path; the 35s watchdog completes with an error snapshot
+  /// (the spider calls are synchronous network calls with no timeout
+  /// of their own). A load exception mirrors native loadSource: it is
+  /// swallowed and the snapshot carries an empty list with the
+  /// no-content state text. Resumed refetch follows plan §4.6;
+  /// pull-to-refresh re-calls this method.
   @async
   B22DramaTheaterScreen getTheaterScreen();
+
+  /// First page of one theater channel (native
+  /// ShortDramaActivity.loadChannel: categoryContent(typeId, "1")).
+  /// An empty result means the load failed (or the channel is empty):
+  /// Dart keeps the old grid and restores the previous selection,
+  /// exactly like native. Runs on the host's single drama worker
+  /// thread; completes exactly once on every path; the 35s watchdog
+  /// completes with an empty list. On a non-empty result the host
+  /// remembers the loaded list: a later card tap from this channel
+  /// swaps it into the native feed first (native GridAdapter swap),
+  /// so playback and up/down swipe continue inside that channel.
+  @async
+  List<B22DramaItem> getChannelItems(String typeId);
 
   /// One-shot snapshot of the drama history list (native
   /// HistoryAdapter + reloadHistory: History.get() filtered by the
@@ -66,6 +81,7 @@ class B22DramaTheaterScreen {
     required this.loadErrorText,
     required this.columnCount,
     required this.items,
+    required this.channels,
   });
 
   /// Toolbar title (drama_theater, mobile-only string resolved by
@@ -92,6 +108,27 @@ class B22DramaTheaterScreen {
   /// Grid cards in feed order; the index is the feed position used
   /// by openFeedItem.
   List<B22DramaItem> items;
+
+  /// Channel list for the theater grid (the site's homeContent
+  /// types; empty when the site has no types, in which case Dart
+  /// shows no channel bar, like native refreshChannels). The first
+  /// channel is the recommendation feed.
+  List<B22DramaChannel> channels;
+}
+
+/// One theater channel (native ShortDramaActivity.channelTypes: one
+/// homeContent type).
+class B22DramaChannel {
+  B22DramaChannel({
+    required this.typeId,
+    required this.name,
+  });
+
+  /// Category id passed to categoryContent (Class.getTypeId()).
+  String typeId;
+
+  /// Channel display name (Class.getTypeName()).
+  String name;
 }
 
 /// One theater grid card (native item_drama_grid.xml: poster + name

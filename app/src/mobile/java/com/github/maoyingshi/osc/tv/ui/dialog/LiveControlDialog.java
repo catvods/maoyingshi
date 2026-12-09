@@ -1,6 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -22,6 +23,9 @@ import com.github.maoyingshi.osc.tv.databinding.ActivityLiveBinding;
 import com.github.maoyingshi.osc.tv.databinding.DialogLiveControlBinding;
 import com.github.maoyingshi.osc.tv.setting.LiveSetting;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
+import com.github.maoyingshi.osc.tv.theme.LiveTvTheme;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -92,7 +96,47 @@ public class LiveControlDialog extends BaseBottomSheetDialog {
         setListStyleSelected();
         setScaleText();
         setDisplaySettings();
+        applyPanelTheme();
         binding.controlScroll.post(() -> binding.controlScroll.scrollTo(0, 0));
+    }
+
+    /**
+     * 设置面板跟随主题：面板底、分组标题、全部 pill 按钮都取当前 token。
+     *
+     * <p>不用共享的 {@code shape_dialog_control_glass_panel} /
+     * {@code selector_control_sheet_button}：那两份是点播控制条等固定深色玻璃面板共用的，
+     * 它们的底材是视频画面、必须保持深靛（见 {@code ThemeResolver} 的说明），改了会连带
+     * 改掉点播页。这里只改本面板实例的运行时背景与文字色。
+     */
+    private void applyPanelTheme() {
+        ThemeTokens tokens = ThemeController.current();
+        float density = requireContext().getResources().getDisplayMetrics().density;
+        binding.getRoot().setBackground(LiveTvTheme.panelBackground(tokens, density));
+        int titleColor = LiveTvTheme.titleText(tokens);
+        binding.titlePlay.setTextColor(titleColor);
+        binding.titleAction.setTextColor(titleColor);
+        binding.titlePreference.setTextColor(titleColor);
+        binding.titleDisplayStyle.setTextColor(titleColor);
+        binding.titleOsd.setTextColor(titleColor);
+        binding.titleScale.setTextColor(titleColor);
+        binding.titlePlayer.setTextColor(titleColor);
+        binding.trackText.setTextColor(titleColor);
+        ColorStateList pillText = LiveTvTheme.pillTextColors(tokens);
+        for (TextView pill : Arrays.asList(
+                binding.config, binding.source, binding.epg,
+                binding.cast, binding.pip, binding.background,
+                binding.invert, binding.across, binding.change,
+                binding.listTransparent, binding.listReadable,
+                binding.displayTime, binding.displayTraffic, binding.displaySize,
+                binding.displayTitle, binding.displayParams,
+                binding.scale,
+                binding.player, binding.decode, binding.playParams,
+                binding.text, binding.audio, binding.video)) {
+            // 每个 pill 一份独立 drawable：StateListDrawable 的选中/按下态是 drawable 自身的
+            // 状态，共用一个实例会让一个 pill 选中时全部 pill 一起变色。
+            pill.setBackground(LiveTvTheme.pillBackground(requireContext(), tokens));
+            pill.setTextColor(pillText);
+        }
     }
 
     @Override

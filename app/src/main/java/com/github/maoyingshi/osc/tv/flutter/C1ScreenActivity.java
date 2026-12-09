@@ -417,12 +417,27 @@ public class C1ScreenActivity extends AppCompatActivity {
      * history recording differs (onNewIntent resets the stack instead
      * of pushing). Used by {@link FlutterNav#openHomeAt} and
      * {@link FlutterNav#goHome} — the switch entry points.
+     *
+     * <p>A switch also clears the activity stack of buried C1
+     * instances: the route history becomes a single entry, so the
+     * activity stack must match. A buried C1 revealed later renders
+     * blank — its FlutterView produces no further frame once a newer
+     * C1 attached to the shared engine (observed twice on the
+     * short-drama goHome + back path, run 98). Start-then-finish:
+     * the new instance is added to {@code sLiveActivities} in
+     * {@code onCreate} before the old ones are destroyed, so the
+     * engine-teardown guard in {@code onDestroy} (G2) still holds.
+     * The caller survives: a C1 caller gets {@code onNewIntent} via
+     * singleTop instead of a new instance.
      */
     public static void startSwitch(Activity activity, String route) {
         Intent intent = new Intent(activity, C1ScreenActivity.class);
         intent.putExtra(EXTRA_ROUTE, route);
         intent.putExtra(EXTRA_HISTORY_SWITCH, true);
         activity.startActivity(intent);
+        for (C1ScreenActivity other : new ArrayList<>(sLiveActivities)) {
+            if (other != activity) other.finish();
+        }
     }
 
     /**
@@ -1890,6 +1905,19 @@ public class C1ScreenActivity extends AppCompatActivity {
      * exit path, and the M2 teardown does not run on home-back).
      */
     public void handleRootBack() {
+        // Back on home backgrounds even when this instance is not the
+        // task root: finishing here would reveal whatever sits
+        // underneath — a buried C1 instance renders blank (its
+        // FlutterView produces no frame when Dart already shows this
+        // route; observed on the run-98 short-drama goHome + back
+        // path), and a native screen underneath is not a home-back
+        // target either. This is the documented home-back semantic
+        // ("backgrounds the app unconditionally"); the task-root
+        // branches below are unchanged.
+        if (ROUTE_HOME.equals(mRoute) && !isTaskRoot()) {
+            Util.moveToBackground(this);
+            return;
+        }
         if (!isTaskRoot()) {
             finish();
             return;

@@ -1413,6 +1413,11 @@ public class C1ScreenActivity extends AppCompatActivity {
         params.put("floatingNavigation", Boolean.TRUE.equals(args.get("floatingNavigation")));
         params.put("glassNavigation", Boolean.TRUE.equals(args.get("glassNavigation")));
         params.put("navigationOpacity", args.get("navigationOpacity") instanceof Number ? ((Number) args.get("navigationOpacity")).doubleValue() : 0.28);
+        // Navigation style preset id ("navigationStyle"), or absent
+        // when the record declares none (JSONObject.put with a null
+        // value removes the key — same absence the Dart side reads
+        // as "not declared").
+        params.put("navigationStyle", mergedArg(args, "navigationStyle"));
         params.put("titleFont", mergedArg(args, "titleFont"));
         UserGlobalThemes.MergedEntry saved = UserGlobalThemes.saveMerged(userId, params, validated.profile());
         // An edit to the live merged theme re-applies at once.
@@ -1485,6 +1490,16 @@ public class C1ScreenActivity extends AppCompatActivity {
             else if ("getHomeThemeId".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("home_theme_id", ""));
             else if ("setHomeThemeId".equals(call.method)) {
                 getPreferences(MODE_PRIVATE).edit().putString("home_theme_id", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
+                result.success(null);
+            }
+            // Manually picked bottom-nav style (one of the seven
+            // BottomNavStyle ids, "" = never picked): same
+            // SharedPreferences pattern as home_theme_id, so the
+            // pick survives engine restarts. Dart validates the id
+            // on load (unknown ids parse to null).
+            else if ("getBottomNavStyle".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("bottom_nav_style", ""));
+            else if ("setBottomNavStyle".equals(call.method)) {
+                getPreferences(MODE_PRIVATE).edit().putString("bottom_nav_style", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
                 result.success(null);
             }
             else if ("getGlobalThemeId".equals(call.method)) result.success(GlobalThemes.currentId());

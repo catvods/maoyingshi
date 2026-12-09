@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'bottom_nav_style.dart';
+
 /// The home theme catalog: the ported PeekPro home themes plus the
 /// built-in default (id ''). The theme files themselves live in
 /// assets/peek_home/theme_<id>.rfwtxt and are rendered by the RFW
@@ -22,6 +24,7 @@ class HomeThemeEntry {
     this.barAccent,
     this.barOpacity,
     this.barFloating,
+    this.barStyle,
   });
 
   /// '' for the built-in home; otherwise the theme file stem.
@@ -50,6 +53,17 @@ class HomeThemeEntry {
   /// Null = keep the bar's own geometry/opacity.
   final double? barOpacity;
   final bool? barFloating;
+
+  /// The navigation style preset this theme declares
+  /// (theme-meta key `navigationStyle`, one of the seven
+  /// [BottomNavStyle] ids). Null = the theme declares none, and
+  /// applying it leaves the current (manual, or classic) style
+  /// untouched — see the priority rule in bottom_nav_style.dart.
+  /// Only themes whose look clearly is one preset declare it
+  /// (liquid-glass / refractive-glass → liquid, the flat
+  /// editorial paper / newspaper → simple); every other built-in
+  /// and imported theme leaves it null.
+  final BottomNavStyle? barStyle;
 }
 
 const List<HomeThemeEntry> homeThemeCatalog = <HomeThemeEntry>[
@@ -239,6 +253,7 @@ const List<HomeThemeEntry> homeThemeCatalog = <HomeThemeEntry>[
     barAccent: Color(0xFF91BFFF),
     barOpacity: 0.24,
     barFloating: true,
+    barStyle: BottomNavStyle.liquid,
   ),
   HomeThemeEntry(
     id: 'design-aurora',
@@ -311,6 +326,7 @@ const List<HomeThemeEntry> homeThemeCatalog = <HomeThemeEntry>[
     barAccent: Color(0xFFBDCAFF),
     barOpacity: 0.24,
     barFloating: true,
+    barStyle: BottomNavStyle.liquid,
   ),
   HomeThemeEntry(
     id: 'design-radar',
@@ -335,6 +351,7 @@ const List<HomeThemeEntry> homeThemeCatalog = <HomeThemeEntry>[
     barAccent: Color(0xFF705666),
     barOpacity: 0.28,
     barFloating: false,
+    barStyle: BottomNavStyle.simple,
   ),
   HomeThemeEntry(
     id: 'design-newspaper',
@@ -347,6 +364,7 @@ const List<HomeThemeEntry> homeThemeCatalog = <HomeThemeEntry>[
     barAccent: Color(0xFF9E2B25),
     barOpacity: 0.28,
     barFloating: false,
+    barStyle: BottomNavStyle.simple,
   ),
   HomeThemeEntry(
     id: 'design-vinyl',
@@ -722,6 +740,12 @@ HomeThemeEntry _userEntryFromHost(Map<dynamic, dynamic> map) {
   final Color? accent = _metaHex(_metaString(meta, 'accent') ?? '');
   final RegExpMatch? nav = RegExp(r'"navigationOpacity"\s*:\s*([0-9.]+)')
       .firstMatch(meta);
+  // A theme may declare one of the seven navigation styles
+  // ("navigationStyle": "liquid" — same header, same wire ids as
+  // BottomNavStyle). Unknown values parse to null, so a typo
+  // leaves the bar alone.
+  final RegExpMatch? navStyle =
+      RegExp(r'"navigationStyle"\s*:\s*"([a-z]+)"').firstMatch(meta);
   // A meta that turns glass navigation off wants a solid bar: the
   // bar's opacity override is the switch the shell bar honours.
   final bool glassNavOff = meta.contains('"glassNavigation": false') ||
@@ -742,6 +766,7 @@ HomeThemeEntry _userEntryFromHost(Map<dynamic, dynamic> map) {
             meta.contains('"floatingNavigation":false')
         ? false
         : null,
+    barStyle: BottomNavStyle.fromId(navStyle?.group(1)),
   );
 }
 

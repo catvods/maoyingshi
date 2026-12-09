@@ -347,6 +347,7 @@ class MergedThemeParams {
     this.floatingNavigation = true,
     this.glassNavigation = false,
     this.navigationOpacity = 0.28,
+    this.navigationStyle,
   });
 
   String name;
@@ -362,6 +363,14 @@ class MergedThemeParams {
   bool floatingNavigation;
   bool glassNavigation;
   double navigationOpacity;
+
+  /// The navigation style preset this record declares
+  /// (`navigationStyle`, one of the seven BottomNavStyle ids).
+  /// Null = no declaration: applying the theme leaves the
+  /// current bar style alone. The editor writes it into the
+  /// materialized source's meta header, where _userEntryFromHost
+  /// parses it into HomeThemeEntry.barStyle.
+  String? navigationStyle;
 }
 
 /// A user merged theme record, as the host reports it: the editor
@@ -602,6 +611,8 @@ MergedThemeRecord _recordFromHost(Map<dynamic, dynamic> map) {
       floatingNavigation: map['floatingNavigation'] != false,
       glassNavigation: map['glassNavigation'] == true,
       navigationOpacity: number('navigationOpacity', 0.28),
+      navigationStyle:
+          text('navigationStyle').isEmpty ? null : text('navigationStyle'),
     ),
   );
 }
@@ -687,6 +698,7 @@ Future<String> saveMergedTheme({
       'floatingNavigation': params.floatingNavigation,
       'glassNavigation': params.glassNavigation,
       'navigationOpacity': params.navigationOpacity,
+      'navigationStyle': params.navigationStyle,
       'titleFont': params.titleFont,
     },
   );

@@ -8,6 +8,7 @@ import 'b4_enhance_page.dart';
 import 'b5_personal_page.dart';
 import 'b6_player_page.dart';
 import 'b7_settings_home_page.dart';
+import 'bottom_nav_style_page.dart';
 import 'main.dart';
 import 'pigeon/b3_settings_a_messages.g.dart';
 import 'ui_glass.dart';
@@ -56,6 +57,11 @@ class _B3SettingsPageState extends State<B3SettingsPage> {
   // B8 B6: the player settings page joins the family the same way;
   // only this list entry and the '/player' case below are added, the
   // B3/B4/B5/B7 entries are untouched.
+  // 底部导航栏: the fork-only nav-style page joins the family the
+  // same way; only this list entry and the '/bottomnav' case below
+  // are added. It is pure Dart (no host snapshot, no native
+  // counterpart) and is opened from the B5 personal page's
+  // 底部导航栏 row, not from a host route.
   static const List<String> _members = <String>[
     'home',
     'tmdb',
@@ -66,6 +72,7 @@ class _B3SettingsPageState extends State<B3SettingsPage> {
     'personal',
     'search',
     'player',
+    'bottomnav',
   ];
 
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
@@ -151,6 +158,11 @@ class _B3SettingsPageState extends State<B3SettingsPage> {
         return MaterialPageRoute(
           settings: settings,
           builder: (_) => PlayerSettingsView(onBack: _handleBack),
+        );
+      case '/bottomnav':
+        return MaterialPageRoute(
+          settings: settings,
+          builder: (_) => BottomNavStylePage(onBack: _handleBack),
         );
       case '/tmdb':
       default:

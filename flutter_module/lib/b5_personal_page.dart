@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show PredictiveBackEvent;
 import 'package:material_ui/material_ui.dart';
 
 import 'b7_settings_home_page.dart';
+import 'bottom_nav_style.dart';
 import 'ui_glass.dart';
 import 'pigeon/b5_personal_messages.g.dart';
 import 'widgets/settings_row.dart';
@@ -198,6 +199,25 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
             isError: row.hasError,
             onTap: () => _onRowTap(row),
           ),
+        // 底部导航栏: a Dart-owned row, not a host row — this is a
+        // fork-only feature with no native counterpart in
+        // SettingPersonalFragment, so no host snapshot carries it.
+        // Its title is a Dart string and its value follows the live
+        // effective style; tapping pushes the family-internal
+        // /bottomnav member, and back returns here.
+        ValueListenableBuilder<BottomNavStyle>(
+          valueListenable: bottomNavStyleController.effective,
+          builder:
+              (BuildContext context, BottomNavStyle style, Widget? _) =>
+                  SettingsRow(
+            icon: Icons.navigation_outlined,
+            iconBackground: Colors.purple,
+            title: '底部导航栏',
+            value: style.displayName,
+            showChevron: true,
+            onTap: () => Navigator.of(context).pushNamed('/bottomnav'),
+          ),
+        ),
       ],
     );
   }

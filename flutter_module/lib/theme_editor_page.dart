@@ -62,6 +62,7 @@ MergedThemeParams paramsFromMergedEntry(MergedThemeEntry entry) {
       floatingNavigation: p.floatingNavigation,
       glassNavigation: p.glassNavigation,
       navigationOpacity: p.navigationOpacity,
+      navigationStyle: p.navigationStyle,
     );
   }
   final String structureId = (entry.structureId == null ||
@@ -104,6 +105,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   late bool _floatingNavigation;
   late bool _glassNavigation;
   late double _navigationOpacity;
+  // No editor UI for this yet: the field only round-trips, so a
+  // record that already declares a navigation style keeps it
+  // across a re-save instead of silently dropping it.
+  late final String? _navigationStyle;
   bool _saving = false;
 
   /// The materialized source the record being edited owns, so a
@@ -135,6 +140,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     _floatingNavigation = initial.floatingNavigation;
     _glassNavigation = initial.glassNavigation;
     _navigationOpacity = initial.navigationOpacity;
+    _navigationStyle = initial.navigationStyle;
     if (widget.editingId != null) {
       for (final MergedThemeRecord record in mergedUserThemes.value) {
         if (record.id == widget.editingId) {
@@ -289,6 +295,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       floatingNavigation: _floatingNavigation,
       glassNavigation: _glassNavigation,
       navigationOpacity: _navigationOpacity,
+      navigationStyle: _navigationStyle,
     );
   }
 
@@ -297,7 +304,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   /// parameters (heroHeight / gridColumns) and the parametric
   /// marker the bridge keys its injection on.
   String _metaJson(MergedThemeParams params) {
-    return jsonEncode(<String, Object?>{
+    final Map<String, Object?> meta = <String, Object?>{
       'id': 'user-parametric',
       'name': params.name,
       'description': params.description,
@@ -318,7 +325,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       'navigationOpacity': params.navigationOpacity,
       'parametric': true,
       'structure': params.structureId,
-    });
+    };
+    // Only when declared: an absent key (not an explicit null)
+    // keeps previously saved headers byte-identical.
+    if (params.navigationStyle != null) {
+      meta['navigationStyle'] = params.navigationStyle;
+    }
+    return jsonEncode(meta);
   }
 
   String _withMeta(String source, MergedThemeParams params) {

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
+import 'bottom_nav_style.dart';
 import 'home_theme.dart';
 import 'pigeon/b11_home_messages.g.dart';
 
@@ -43,6 +44,8 @@ class GlassBottomBar extends StatefulWidget {
     this.selectedTokenOverride,
     this.edgeToEdge = false,
     this.bottomInset = 0,
+    this.style = BottomNavStyle.classic,
+    this.onQuickAction,
   });
 
   final B11HomeScreen screen;
@@ -78,6 +81,20 @@ class GlassBottomBar extends StatefulWidget {
   /// (the device's bottom gesture inset), filled with the bar's
   /// own glass/tint so the strip reads as one piece.
   final double bottomInset;
+
+  /// The navigation style preset (bottom_nav_style.dart): the
+  /// geometry/layout variant this bar renders — capsule height,
+  /// icon size, label mode, selection-pill mode, glass/opaque
+  /// path, separate buttons, split quick action. Classic is the
+  /// existing bar, unchanged. Items, selection, glass parameters
+  /// and the scroll-hide / route-hide behaviour are untouched by
+  /// the style; only the bar's own look changes.
+  final BottomNavStyle style;
+
+  /// The split style's standalone quick action (search). Null for
+  /// every other style; the shell host wires it to B11 openSearch,
+  /// the same call the home search pill uses.
+  final VoidCallback? onQuickAction;
 
   @override
   State<GlassBottomBar> createState() => GlassBottomBarState();
@@ -174,6 +191,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final B11HomeScreen screen = widget.screen;
     final List<B11NavItem> items = _visibleItems(screen);
     if (items.isEmpty) return const SizedBox.shrink();
+    final BottomNavStyleSpec spec = widget.style.spec;
+    // The content-row height is the style's own (64dp classic,
+    // 52dp compact); the 64dp glassBarHeight constant stays as the
+    // classic default and the host's positioning reference.
+    final double barHeight = spec.barHeight;
     final bool dark = widget.darkOverride ?? screen.darkMode;
     final Color accent = widget.accentOverride ?? Color(screen.accentColor);
     final Color surface = widget.tintOverride ??
@@ -183,7 +205,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         : Colors.black.withAlpha(205);
     final BorderRadius capsule = widget.edgeToEdge
         ? BorderRadius.zero
-        : BorderRadius.circular(glassBarHeight / 2);
+        : BorderRadius.circular(barHeight / 2);
+    // 分离按钮 has no shared capsule at all: every item is its own
+    // rounded button, so the shared pill/drag/glass body below is
+    // skipped entirely.
+    if (spec.separateButtons) {
+      return _buildSeparateButtons(
+          items, dark, surface, accent, unselected, barHeight);
+    }
     // While dragging (or waiting for a drag-settle to be
     // confirmed) the highlight follows the pill, not the stale
     // snapshot selection.
@@ -204,7 +233,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           final Widget icon = Stack(
             clipBehavior: Clip.none,
             children: [
-              Icon(_iconFor(item.token), size: 22, color: color),
+              Icon(_iconFor(item.token), size: spec.iconSize, color: color),
               if (item.badgeCount > 0)
                 Positioned(
                   right: -6,
@@ -231,18 +260,68 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
             ],
           );
-          final Widget content = Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              icon,
-              const SizedBox(height: 2),
-              label,
-            ],
-          );
-          // No per-item pill background: the shared sliding pill
-          // overlay below draws the selection background, so taps
-          // and bar drags share one pill.
+          // Label visibility is the style's own: all items (classic
+          // / liquid / simple / separate), selected only (标签展开),
+          // or icons only (compact / split).
+          final bool showLabel =
+              spec.labelMode == BottomNavLabelMode.all ||
+                  (spec.labelMode == BottomNavLabelMode.selectedOnly &&
+                      selected);
+          final Widget content;
+          if (spec.pillMode == BottomNavPillMode.inlineExpanded &&
+              selected) {
+            // 标签展开: the selected item draws its own expanded
+            // pill (icon + page name); the rest stay icon-only.
+            content = Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: accent.withAlpha(dark ? 70 : 40),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [icon, const SizedBox(width: 4), label],
+              ),
+            );
+          } else if (showLabel) {
+            content = Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                const SizedBox(height: 2),
+                label,
+                // 简洁通栏 has no pill: the selection is the accent
+                // icon/label plus this short accent underline.
+                if (widget.style == BottomNavStyle.simple && selected)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Container(
+                      width: 20,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(1.5),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          } else {
+            content = icon;
+          }
+          // No per-item pill background (except the inline-expanded
+          // pill above): the shared sliding pill overlay below draws
+          // the selection background, so taps and bar drags share
+          // one pill. 标签展开 gives the selected cell twice the
+          // flex so its pill has room to expand.
           return Expanded(
+            flex: spec.pillMode == BottomNavPillMode.inlineExpanded &&
+                    selected
+                ? 2
+                : 1,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => widget.onTap(item),
@@ -267,13 +346,21 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       builder: (BuildContext context, BoxConstraints constraints) {
         if (!constraints.maxWidth.isFinite) return rowContent;
         final double cellWidth = constraints.maxWidth / items.length;
-        final double pillWidth = (cellWidth - 10).clamp(40.0, 60.0);
-        const double pillHeight = 48;
+        final double pillWidth = (cellWidth - 10)
+            .clamp(spec.pillMinWidth, spec.pillMaxWidth);
+        final double pillHeight = spec.pillHeight;
         final int selected = _selectedIndex(items);
-        final bool showPill = _dragging || selected >= 0;
+        // The shared pill only exists for the sliding styles
+        // (classic / liquid / compact / split); 标签展开 draws its
+        // own pill per item and 简洁通栏/分离按钮 have none.
+        final bool showPill = spec.pillMode == BottomNavPillMode.sliding &&
+            (_dragging || selected >= 0);
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (DragStartDetails details) {
+            // Only the sliding-pill styles drag (see showPill):
+            // without a shared pill a drag has nothing to move.
+            if (spec.pillMode != BottomNavPillMode.sliding) return;
             setState(() {
               _dragging = true;
               _dragStartX = details.globalPosition.dx;
@@ -282,6 +369,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             });
           },
           onHorizontalDragUpdate: (DragUpdateDetails details) {
+            if (spec.pillMode != BottomNavPillMode.sliding) return;
             final double raw = _dragStartIndex +
                 (details.globalPosition.dx - _dragStartX) / cellWidth;
             final double maxIndex = (items.length - 1).toDouble();
@@ -293,6 +381,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             setState(() => _pillTarget = damped);
           },
           onHorizontalDragEnd: (DragEndDetails details) {
+            if (spec.pillMode != BottomNavPillMode.sliding) return;
             final int target =
                 _pillTarget.round().clamp(0, items.length - 1);
             final bool changed = target != selected;
@@ -308,6 +397,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             }
           },
           onHorizontalDragCancel: () {
+            if (spec.pillMode != BottomNavPillMode.sliding) return;
             setState(() {
               _dragging = false;
               _pillTarget = (selected >= 0 ? selected : 0).toDouble();
@@ -330,10 +420,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           // Silver-gray selection pill (the accent
                           // blue read as a watermark smudge on the
                           // glass; the selected icon/label keep the
-                          // accent color).
-                          color: dark
-                              ? const Color(0xFF9AA0A6).withAlpha(80)
-                              : const Color(0xFFE9E9EC).withAlpha(235),
+                          // accent color) — except 液态玻璃, whose
+                          // flowing lens is accent-tinted.
+                          color: widget.style == BottomNavStyle.liquid
+                              ? accent.withAlpha(dark ? 70 : 60)
+                              : dark
+                                  ? const Color(0xFF9AA0A6).withAlpha(80)
+                                  : const Color(0xFFE9E9EC).withAlpha(235),
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),
@@ -346,7 +439,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       return Positioned(
                         left:
                             (pillIndex + 0.5) * cellWidth - pillWidth / 2,
-                        top: (glassBarHeight - pillHeight) / 2,
+                        top: (barHeight - pillHeight) / 2,
                         width: pillWidth,
                         height: pillHeight,
                         child: child!,
@@ -361,10 +454,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       },
     );
     final double blur = screen.glassBlurDp.toDouble();
-    if (!screen.glassEnabled || blur <= 0) {
+    // 液态玻璃 forces the glass path even when the global
+    // liquid-glass switch is off (the preset itself is the opt-in
+    // to glass for the bar); 简洁通栏 forces the opaque path even
+    // when the switch is on. 分离按钮 never reaches here (its own
+    // branch above returns first).
+    final bool useGlass = !spec.forceOpaque &&
+        (screen.glassEnabled || spec.forceGlass) &&
+        (blur > 0 || spec.forceGlass);
+    late final Widget barBody;
+    if (!useGlass) {
       // Glass off: opaque capsule, unchanged (b8-home-glass D3).
-      return Container(
-        height: glassBarHeight + widget.bottomInset,
+      barBody = Container(
+        height: barHeight + widget.bottomInset,
         decoration: BoxDecoration(
           color: widget.opacityOverride == null
               ? surface
@@ -376,151 +478,311 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           child: barContent,
         ),
       );
-    }
-    // Liquid-glass parameters, aligned to the native formulas in
-    // LiquidGlassConfig.kt (translucency t in 0..1; see
-    // docs/b8-home-glass-v2.md). At the defaults (t = 0.5) the
-    // brightness/contrast terms are neutral and saturation is 1.5.
-    final double t = screen.glassTranslucency / 100;
-    // Reference look (user-supplied): a bright, near-white frost.
-    // In light mode the tint is white and mostly opaque, washing
-    // the backdrop out to clean frost instead of letting its colors
-    // bleed through as a milky haze; dark mode keeps the thinner
-    // tint so the bar stays deep.
-    final double tintAlpha = (widget.opacityOverride ??
-            (dark ? 0.27 * (2 - 2 * t) : 0.86 - 0.12 * t))
-        .clamp(0.05, 0.92);
-    final double effBlur = blur * 0.9;
-    final double brightness = (0.5 - t).clamp(0.0, 0.5) * 0.12;
-    // The gray contrast wash muddies the light frost; dark only.
-    final double contrast =
-        dark ? 1 - (0.5 - t).clamp(0.0, 0.5) * 0.25 : 1.0;
-    final double saturation = 1.5 - (t - 0.5).clamp(0.0, 0.5);
-    // Saturation lift: a second blurred backdrop composited with
-    // soft-light over the first (see the Stack below). Strength
-    // follows the native saturation term; zero when saturation is 1.
-    // The lift is kept very low: at higher strengths the soft-light
-    // copy smears the backdrop's colors into a muddy haze and the
-    // glass reads dirty instead of clear.
-    final double liftAlpha =
-        ((saturation - 1) * 0.3).clamp(0.0, dark ? 0.06 : 0.02);
-    // Lens approximation: a uniform magnification about the bar
-    // center. Native refracts up to distortionDp at the rim; the
-    // uniform scale keeps the sliding misalignment cue — content
-    // inside the bar no longer lines up with content outside it.
-    final double lensScale =
-        1 + (screen.glassDistortionDp / 600).clamp(0.0, 0.08);
-    final bool useLens = screen.glassDistortionDp > 0 && lensScale > 1.001;
-    return Container(
-      // Drop shadow outside the clip: two layers for depth — a soft
-      // ambient shadow that lifts the capsule off the wallpaper and a
-      // tighter contact shadow that grounds its lower edge. (Was a
-      // single 12dp shadow; the bar read flat against bright
-      // wallpapers.)
-      decoration: BoxDecoration(
-        borderRadius: capsule,
-        // Light mode: no drop shadow at all. Even a faint one
-        // pooled into a visible gray band under the capsule on
-        // light wallpapers (user-reported twice); the reference
-        // bar carries no visible shadow either — the tint edge
-        // and the top highlight separate it from the page.
-        boxShadow: dark
-            ? [
-                BoxShadow(
-                  color: Colors.black.withAlpha(64),
-                  blurRadius: 24,
-                  offset: const Offset(0, 6),
-                ),
-                BoxShadow(
-                  color: Colors.black.withAlpha(70),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ]
-            : const [],
-      ),
-      child: ClipRRect(
-        borderRadius: capsule,
-        child: LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            ImageFilter filter =
-                ImageFilter.blur(sigmaX: effBlur, sigmaY: effBlur);
-            if (useLens && constraints.maxWidth.isFinite) {
-              final double cx = constraints.maxWidth / 2;
-              const double cy = glassBarHeight / 2;
-              final Matrix4 lens = Matrix4.identity()
-                ..translateByVector3(Vector3(cx, cy, 0.0))
-                ..scaleByVector3(Vector3.all(lensScale))
-                ..translateByVector3(Vector3(-cx, -cy, 0.0));
-              filter = ImageFilter.compose(
-                outer: filter,
-                inner: ImageFilter.matrix(
-                  lens.storage,
-                  filterQuality: FilterQuality.medium,
+    } else {
+        // Liquid-glass parameters, aligned to the native formulas in
+      // LiquidGlassConfig.kt (translucency t in 0..1; see
+      // docs/b8-home-glass-v2.md). At the defaults (t = 0.5) the
+      // brightness/contrast terms are neutral and saturation is 1.5.
+      final double t = screen.glassTranslucency / 100;
+      // Reference look (user-supplied): a bright, near-white frost.
+      // In light mode the tint is white and mostly opaque, washing
+      // the backdrop out to clean frost instead of letting its colors
+      // bleed through as a milky haze; dark mode keeps the thinner
+      // tint so the bar stays deep.
+      final double tintAlpha = (widget.opacityOverride ??
+              (dark ? 0.27 * (2 - 2 * t) : 0.86 - 0.12 * t))
+          .clamp(0.05, 0.92);
+      // 液态玻璃 reads more transparent than the classic frost.
+      final double effTintAlpha =
+          spec.forceGlass ? tintAlpha * 0.75 : tintAlpha;
+      final double effBlur =
+          (blur * 0.9).clamp(spec.forceGlass ? 12.0 : 0.0, 100.0);
+      final double brightness = (0.5 - t).clamp(0.0, 0.5) * 0.12;
+      // The gray contrast wash muddies the light frost; dark only.
+      final double contrast =
+          dark ? 1 - (0.5 - t).clamp(0.0, 0.5) * 0.25 : 1.0;
+      final double saturation = 1.5 - (t - 0.5).clamp(0.0, 0.5);
+      // Saturation lift: a second blurred backdrop composited with
+      // soft-light over the first (see the Stack below). Strength
+      // follows the native saturation term; zero when saturation is 1.
+      // The lift is kept very low: at higher strengths the soft-light
+      // copy smears the backdrop's colors into a muddy haze and the
+      // glass reads dirty instead of clear.
+      final double liftAlpha =
+          ((saturation - 1) * 0.3).clamp(0.0, dark ? 0.06 : 0.02);
+      // Lens approximation: a uniform magnification about the bar
+      // center. Native refracts up to distortionDp at the rim; the
+      // uniform scale keeps the sliding misalignment cue — content
+      // inside the bar no longer lines up with content outside it.
+      // 液态玻璃 guarantees a visible lens even when the snapshot
+      // carries no distortion.
+      final double effDistortion = spec.forceGlass
+          ? screen.glassDistortionDp.clamp(12.0, 48.0)
+          : screen.glassDistortionDp;
+      final double lensScale = 1 + (effDistortion / 600).clamp(0.0, 0.08);
+      final bool useLens = effDistortion > 0 && lensScale > 1.001;
+      barBody = Container(
+        // Drop shadow outside the clip: two layers for depth — a soft
+        // ambient shadow that lifts the capsule off the wallpaper and a
+        // tighter contact shadow that grounds its lower edge. (Was a
+        // single 12dp shadow; the bar read flat against bright
+        // wallpapers.)
+        decoration: BoxDecoration(
+          borderRadius: capsule,
+          // Light mode: no drop shadow at all. Even a faint one
+          // pooled into a visible gray band under the capsule on
+          // light wallpapers (user-reported twice); the reference
+          // bar carries no visible shadow either — the tint edge
+          // and the top highlight separate it from the page.
+          boxShadow: dark
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withAlpha(64),
+                    blurRadius: 24,
+                    offset: const Offset(0, 6),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withAlpha(70),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : const [],
+        ),
+        child: ClipRRect(
+          borderRadius: capsule,
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              ImageFilter filter =
+                  ImageFilter.blur(sigmaX: effBlur, sigmaY: effBlur);
+              if (useLens && constraints.maxWidth.isFinite) {
+                final double cx = constraints.maxWidth / 2;
+                final double cy = barHeight / 2;
+                final Matrix4 lens = Matrix4.identity()
+                  ..translateByVector3(Vector3(cx, cy, 0.0))
+                  ..scaleByVector3(Vector3.all(lensScale))
+                  ..translateByVector3(Vector3(-cx, -cy, 0.0));
+                filter = ImageFilter.compose(
+                  outer: filter,
+                  inner: ImageFilter.matrix(
+                    lens.storage,
+                    filterQuality: FilterQuality.medium,
+                  ),
+                );
+              }
+              return BackdropFilter(
+                filter: filter,
+                child: SizedBox(
+                  height: barHeight + widget.bottomInset,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Container(
+                          // Clean frosted tint: in light mode the
+                          // surface color is blended toward white, so
+                          // the bar reads as bright, clear glass rather
+                          // than tinted plastic over the backdrop.
+                          color: (dark
+                                  ? surface
+                                  : Color.lerp(surface, Colors.white, 0.78)!)
+                              .withAlpha((effTintAlpha * 255).round()),
+                        ),
+                      ),
+                      if (liftAlpha > 0.01)
+                        Positioned.fill(
+                          child: Opacity(
+                            opacity: liftAlpha,
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(
+                                sigmaX: effBlur,
+                                sigmaY: effBlur,
+                              ),
+                              blendMode: BlendMode.softLight,
+                              child: Container(color: Colors.transparent),
+                            ),
+                          ),
+                        ),
+                      if (brightness > 0.001)
+                        Positioned.fill(
+                          child: Container(
+                            color: Colors.white
+                                .withAlpha((brightness * 255).round()),
+                          ),
+                        ),
+                      if (contrast < 0.999)
+                        Positioned.fill(
+                          child: Container(
+                            color: const Color(0xFF808080).withAlpha(
+                              ((1 - contrast) * 0.5 * 255).round(),
+                            ),
+                          ),
+                        ),
+                      Positioned.fill(child: _buildHighlight()),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: barHeight,
+                        child: barContent,
+                      ),
+                    ],
+                  ),
                 ),
               );
-            }
-            return BackdropFilter(
-              filter: filter,
-              child: SizedBox(
-                height: glassBarHeight + widget.bottomInset,
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Container(
-                        // Clean frosted tint: in light mode the
-                        // surface color is blended toward white, so
-                        // the bar reads as bright, clear glass rather
-                        // than tinted plastic over the backdrop.
-                        color: (dark
-                                ? surface
-                                : Color.lerp(surface, Colors.white, 0.78)!)
-                            .withAlpha((tintAlpha * 255).round()),
-                      ),
-                    ),
-                    if (liftAlpha > 0.01)
-                      Positioned.fill(
-                        child: Opacity(
-                          opacity: liftAlpha,
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(
-                              sigmaX: effBlur,
-                              sigmaY: effBlur,
+            },
+          ),
+        ),
+      );
+    }
+    // 分体导航: the capsule (icons only, sliding pill) plus a
+    // standalone circular quick action beside it. The host's
+    // positioning and hide logic wrap the whole row, unchanged.
+    if (!spec.splitQuickAction) return barBody;
+    return Row(
+      children: [
+        Expanded(child: barBody),
+        const SizedBox(width: 8),
+        _buildQuickAction(dark, surface, accent, barHeight),
+      ],
+    );
+  }
+
+  /// 分离按钮: no shared capsule — every item is its own rounded
+  /// button (selected = accent-tinted, the rest = the bar surface),
+  /// solid, with no drag and no shared pill. The row floats exactly
+  /// where the capsule floated; the host's hide logic is untouched.
+  Widget _buildSeparateButtons(
+    List<B11NavItem> items,
+    bool dark,
+    Color surface,
+    Color accent,
+    Color unselected,
+    double barHeight,
+  ) {
+    final String effToken = _effectiveToken;
+    return Row(
+      children: [
+        for (int i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => widget.onTap(items[i]),
+              onLongPress: () => widget.onLongPress(items[i]),
+              child: Container(
+                height: barHeight,
+                decoration: BoxDecoration(
+                  color: items[i].token == effToken
+                      ? Color.lerp(surface, accent, 0.20)
+                      : (widget.opacityOverride == null
+                          ? surface
+                          : surface.withValues(
+                              alpha: widget.opacityOverride!)),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: Colors.white.withAlpha(36),
+                    width: 1,
+                  ),
+                ),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Icon(
+                            _iconFor(items[i].token),
+                            size: 22,
+                            color: items[i].token == effToken
+                                ? accent
+                                : unselected,
+                          ),
+                          if (items[i].badgeCount > 0)
+                            Positioned(
+                              right: -6,
+                              top: -4,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.red,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  items[i].badgeCount > 99
+                                      ? '99+'
+                                      : items[i].badgeCount.toString(),
+                                  style: const TextStyle(
+                                    fontSize: 9,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
                             ),
-                            blendMode: BlendMode.softLight,
-                            child: Container(color: Colors.transparent),
-                          ),
-                        ),
+                        ],
                       ),
-                    if (brightness > 0.001)
-                      Positioned.fill(
-                        child: Container(
-                          color: Colors.white
-                              .withAlpha((brightness * 255).round()),
+                      const SizedBox(height: 2),
+                      Text(
+                        items[i].label,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: items[i].token == effToken
+                              ? accent
+                              : unselected,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    if (contrast < 0.999)
-                      Positioned.fill(
-                        child: Container(
-                          color: const Color(0xFF808080).withAlpha(
-                            ((1 - contrast) * 0.5 * 255).round(),
-                          ),
-                        ),
-                      ),
-                    Positioned.fill(child: _buildHighlight()),
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: glassBarHeight,
-                      child: barContent,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            );
-          },
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 分体导航's standalone quick action: a circle in the bar
+  /// surface with the search icon in the accent colour. Same size
+  /// family as the capsule (8dp smaller than the bar height).
+  Widget _buildQuickAction(
+    bool dark,
+    Color surface,
+    Color accent,
+    double barHeight,
+  ) {
+    final double size = barHeight - 8;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onQuickAction,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: widget.opacityOverride == null
+              ? surface
+              : surface.withValues(alpha: widget.opacityOverride!),
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: Colors.white.withAlpha(36),
+            width: 1,
+          ),
+          boxShadow: dark
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withAlpha(64),
+                    blurRadius: 24,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+              : const [],
         ),
+        child: Icon(Icons.search, size: 24, color: accent),
       ),
     );
   }
@@ -542,7 +804,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       decoration: BoxDecoration(
         borderRadius: widget.edgeToEdge
             ? BorderRadius.zero
-            : BorderRadius.circular(glassBarHeight / 2),
+            : BorderRadius.circular(widget.style.spec.barHeight / 2),
         border: Border.all(
           color: Colors.white.withAlpha(36),
           width: 1,
@@ -628,6 +890,11 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
     widget.modalListenable.addListener(_onModalChanged);
     _themeId = homeThemeId.value;
     homeThemeId.addListener(_onThemeChanged);
+    bottomNavStyleController.effective.addListener(_onStyleChanged);
+    // The theme active at startup may already declare a navigation
+    // style; apply it before the first bar paints (main() awaited
+    // loadBottomNavStyle, so the manual pick is loaded too).
+    bottomNavStyleController.applyTheme(homeThemeEntry(_themeId).barStyle);
     _load();
   }
 
@@ -636,7 +903,13 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
     widget.routeListenable.removeListener(_onRouteChanged);
     widget.modalListenable.removeListener(_onModalChanged);
     homeThemeId.removeListener(_onThemeChanged);
+    bottomNavStyleController.effective.removeListener(_onStyleChanged);
     super.dispose();
+  }
+
+  void _onStyleChanged() {
+    if (!mounted) return;
+    setState(() {});
   }
 
   void _onModalChanged() {
@@ -646,7 +919,12 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
 
   void _onThemeChanged() {
     if (!mounted) return;
-    setState(() => _themeId = homeThemeId.value);
+    _themeId = homeThemeId.value;
+    // A declaring theme overrides the manual pick; a
+    // non-declaring theme leaves it alone (see
+    // bottom_nav_style.dart for the priority rule).
+    bottomNavStyleController.applyTheme(homeThemeEntry(_themeId).barStyle);
+    setState(() {});
   }
 
   void _onRouteChanged() {
@@ -722,8 +1000,13 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
                 : 'vod';
     // Theme navigation shape (Lee metadata): floating themes keep
     // the capsule; the rest run the bar edge-to-edge over the
-    // gesture inset.
-    final bool floating = entry.barFloating ?? true;
+    // gesture inset. The 简洁通栏 style is edge-to-edge by
+    // definition, whatever the theme's old boolean says; every
+    // other style keeps the theme's floating choice.
+    final BottomNavStyle style = bottomNavStyleController.effective.value;
+    final bool floating = style == BottomNavStyle.simple
+        ? false
+        : (entry.barFloating ?? true);
     final double inset = MediaQuery.paddingOf(context).bottom;
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
@@ -760,6 +1043,11 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
                       selectedTokenOverride: routeToken,
                       edgeToEdge: !floating,
                       bottomInset: floating ? 0 : inset,
+                      style: style,
+                      // 分体导航's standalone search: the same host
+                      // call the home search pill uses.
+                      onQuickAction: () =>
+                          unawaited(_api.openSearch()),
                     ),
                   ),
                 ),

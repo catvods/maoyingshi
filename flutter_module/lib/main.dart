@@ -25,6 +25,7 @@ import 'b2_keep_page.dart';
 import 'b3_settings_a_page.dart';
 import 'b8_category_page.dart';
 import 'b9_search_page.dart';
+import 'bottom_nav_style.dart';
 import 'c1_about_page.dart';
 import 'c1_subtitle_page.dart';
 import 'c2_history_page.dart';
@@ -175,6 +176,10 @@ void main() async {
   // The persisted home theme selection, so the home opens themed
   // on the first frame when one is picked.
   await loadHomeThemeId();
+  // The persisted manual bottom-nav pick, so the shell bar opens
+  // in the picked style on the first frame (a declaring theme's
+  // style, if any, is applied by the shell host on startup).
+  await loadBottomNavStyle();
   // The current global theme selection (a package id, or 'custom'
   // when the saved profile came from the theme-color editor).
   await loadGlobalThemeId();
@@ -284,6 +289,10 @@ final Map<String, WidgetBuilder> _c0Routes = {
   // entries are untouched.
   '/settings?member=player': (context) =>
       const B3SettingsPage(member: 'player'),
+  // 底部导航栏: the fork-only nav-style page joins the settings
+  // family the same way; only this literal route is added.
+  '/settings?member=bottomnav': (context) =>
+      const B3SettingsPage(member: 'bottomnav'),
 };
 
 /// Route generator for the parameterized families (category,

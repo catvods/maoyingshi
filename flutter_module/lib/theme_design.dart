@@ -36,6 +36,7 @@ class ThemeDesignParams {
     this.navigationOpacity,
     this.floatingNavigation,
     this.glassNavigation,
+    this.navigationStyle,
     this.liquidGlass = false,
     this.cinema = false,
     this.nativeDesign = false,
@@ -75,6 +76,15 @@ class ThemeDesignParams {
   final double? navigationOpacity;
   final bool? floatingNavigation;
   final bool? glassNavigation;
+
+  /// The navigation style preset this theme's meta declares
+  /// (`navigationStyle`, one of the seven BottomNavStyle ids).
+  /// The bar itself consumes it through HomeThemeEntry.barStyle
+  /// (parsed in home_theme.dart from the same header); this field
+  /// is the design layer's typed copy, so the two parsers never
+  /// drift apart. Null = the theme declares none.
+  final String? navigationStyle;
+
   final bool liquidGlass;
   final bool cinema;
   final bool nativeDesign;
@@ -306,6 +316,7 @@ class ThemeDesignParams {
       navigationOpacity: number('navigationOpacity'),
       floatingNavigation: flag('floatingNavigation'),
       glassNavigation: flag('glassNavigation'),
+      navigationStyle: string('navigationStyle'),
       liquidGlass: flag('liquidGlass') ?? false,
       cinema: flag('cinema') ?? false,
       nativeDesign: flag('nativeDesign') ?? false,

@@ -373,30 +373,40 @@ class _StylePreview extends StatelessWidget {
     final Widget bar;
     switch (style) {
       case BottomNavStyle.separate:
-        bar = Row(
-          children: [
-            for (int i = 0; i < _previewTokens.length; i++) ...[
-              if (i > 0) const SizedBox(width: 3),
-              Expanded(
-                child: Container(
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: i == 0
-                        ? Color.lerp(barSurface, accent, 0.20)
-                        : barSurface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.white.withAlpha(36),
-                      width: 1,
+        // 正圆: same true-circle rule as the real bar — diameter
+        // from the preview width (six circles + 3dp gaps).
+        bar = LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double maxW = constraints.maxWidth;
+            final double diameter = maxW.isFinite
+                ? ((maxW - 5 * 3) / 6).clamp(16.0, 30.0).toDouble()
+                : 30.0;
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (int i = 0; i < _previewTokens.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 3),
+                  Container(
+                    width: diameter,
+                    height: diameter,
+                    decoration: BoxDecoration(
+                      color: i == 0
+                          ? Color.lerp(barSurface, accent, 0.20)
+                          : barSurface,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withAlpha(36),
+                        width: 1,
+                      ),
+                    ),
+                    child: Center(
+                      child: miniIcon(_previewTokens[i], selected: i == 0),
                     ),
                   ),
-                  child: Center(
-                    child: miniIcon(_previewTokens[i], selected: i == 0),
-                  ),
-                ),
-              ),
-            ],
-          ],
+                ],
+              ],
+            );
+          },
         );
       case BottomNavStyle.split:
         bar = Row(

@@ -20,7 +20,7 @@ enum BottomNavStyle {
   simple('simple', '简洁通栏', '干净底色，清晰直接'),
   compact('compact', '紧凑悬浮', '轻巧图标，给内容更多空间'),
   labels('labels', '标签展开', '选中时展开当前页面名称'),
-  separate('separate', '分离按钮', '各自独立的圆润入口'),
+  separate('separate', '分离按钮', '各自独立的正圆入口'),
   split('split', '分体导航', '主导航与独立快捷操作');
 
   const BottomNavStyle(this.id, this.displayName, this.description);
@@ -93,8 +93,8 @@ enum BottomNavStyle {
             labelMode: BottomNavLabelMode.selectedOnly,
             pillMode: BottomNavPillMode.inlineExpanded,
           ),
-        // No shared capsule at all: every item is its own rounded
-        // button (selected = accent-tinted, the rest = bar surface),
+        // No shared capsule at all: every item is its own circle
+        // (selected = accent-tinted, the rest = bar surface),
         // solid, no drag, no shared pill.
         BottomNavStyle.separate => const BottomNavStyleSpec(
             barHeight: 64,

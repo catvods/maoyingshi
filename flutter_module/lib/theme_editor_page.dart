@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:rfw/formats.dart' show parseLibraryFile;
 
+import 'bottom_nav_style.dart';
 import 'color_picker.dart';
 import 'global_theme.dart';
 import 'home_theme.dart';
@@ -105,10 +106,12 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   late bool _floatingNavigation;
   late bool _glassNavigation;
   late double _navigationOpacity;
-  // No editor UI for this yet: the field only round-trips, so a
-  // record that already declares a navigation style keeps it
-  // across a re-save instead of silently dropping it.
-  late final String? _navigationStyle;
+  /// The bottom-nav style this theme declares (one of the seven
+  /// [BottomNavStyle] ids), or null for “不声明”: applying the
+  /// theme then leaves the current bar style alone. Picked in the
+  /// 组件 section below; saved into the meta header by [_metaJson]
+  /// and into the record by [_collect].
+  late String? _navigationStyle;
   bool _saving = false;
 
   /// The materialized source the record being edited owns, so a
@@ -212,6 +215,18 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         for (final HomeThemeEntry entry in userThemes.value)
           (entry.id, '${entry.name}（我的源码）'),
       ];
+
+  List<(String, String)> get _navigationStyleOptions =>
+      <(String, String)>[
+        ('', '不声明（跟随当前底栏）'),
+        for (final BottomNavStyle style in BottomNavStyle.values)
+          (style.id, style.displayName),
+      ];
+
+  String _navigationStyleLabel(String? id) {
+    if (id == null) return '不声明（跟随当前底栏）';
+    return BottomNavStyle.fromId(id)?.displayName ?? id;
+  }
 
   String _labelFor(List<(String, String)> options, String value) {
     for (final option in options) {
@@ -887,6 +902,17 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             current: '$_navigationOpacity',
             onPick: (String value) =>
                 setState(() => _navigationOpacity = double.parse(value)),
+          ),
+          _dropdownField(
+            label: '底部导航栏样式',
+            value: _navigationStyleLabel(_navigationStyle),
+            onTap: () => unawaited(_pick(
+              '底部导航栏样式',
+              _navigationStyleOptions,
+              _navigationStyle ?? '',
+              (String value) => setState(
+                  () => _navigationStyle = value.isEmpty ? null : value),
+            )),
           ),
           const SizedBox(height: 10),
           _preview(),

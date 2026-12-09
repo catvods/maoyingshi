@@ -32,10 +32,13 @@ public class LiveListScrimWiringTest {
     }
 
     @Test
-    public void theMobileLiveActivityKeepsTheEmbeddedDrawerOnItsOwnDrawable() throws Exception {
+    public void theMobileLiveActivityThemesTheEmbeddedListAndKeepsTheOverlayScrim() throws Exception {
         String activity = read("src/mobile/java/com/github/maoyingshi/osc/tv/ui/activity/LiveActivity.java");
         assertTrue(activity.contains("mBinding.recycler.setBackground(LiveListScrim.create(this));"));
-        assertTrue(activity.contains("R.drawable.shape_live_embedded_list"));
+        assertTrue("the embedded list must come from the theme tokens, not the black gradient",
+                activity.contains("LiveTvTheme.listBackgroundDrawable(tokens)"));
+        assertFalse("the black embedded-list gradient must not be painted by the activity any more",
+                activity.contains("R.drawable.shape_live_embedded_list"));
     }
 
     @Test

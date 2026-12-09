@@ -29,6 +29,13 @@ import 'widgets/pic_image.dart';
 // (#1A1A1A, item_drama_grid.xml / item_drama_history.xml).
 const Color _dramaRefreshBackground = Color(0xFF1A1A1A);
 
+// Theater channel chips (native TypeAdapter: the selected pill is the
+// app primary color with white 14sp text, the unselected pill is the
+// semi-transparent black pill; the drama tabs in ShortDramaActivity
+// use COLOR_ACCENT 0xFFFF7A29 for the selected state).
+const Color _dramaChannelSelected = Color(0xFFFF7A29);
+const Color _dramaChannelUnselected = Color(0xFF1A1A1A);
+
 /// Theater grid card geometry (native item_drama_grid.xml): 6dp card
 /// padding, 160dp poster, 13sp name, 11sp remarks. The fixed row
 /// height is poster + text block + padding; a little slack beats
@@ -50,6 +57,9 @@ Future<void> _closeScreen() async {
 }
 
 /// The theater grid: `/drama-theater` (native GridAdapter, 3 columns).
+/// The channel bar above the grid lists the site's homeContent types
+/// (native ShortDramaActivity channels); the first channel is the
+/// recommendation feed.
 class B22TheaterPage extends StatefulWidget {
   const B22TheaterPage({super.key});
 
@@ -65,6 +75,22 @@ class _B22TheaterPageState extends State<B22TheaterPage>
   bool _loading = true;
   String? _errorText;
 
+  /// Theater channel selection (native ShortDramaActivity channels):
+  /// index into _screen.channels; 0 is the recommendation feed. The
+  /// selection lives for the life of this page (session memory, like
+  /// native); a fresh snapshot from _load/_refresh resets it to 0.
+  int _selectedChannelIndex = 0;
+  String _selectedChannelTypeId = '';
+  bool _channelLoading = false;
+
+  /// Guards against stale snapshots overwriting a newer load (native
+  /// channelToken discipline, Dart side): only the latest _load /
+  /// _refresh / _loadChannel completion applies.
+  int _snapshotToken = 0;
+  int _channelToken = 0;
+
+  final ScrollController _gridController = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -75,6 +101,7 @@ class _B22TheaterPageState extends State<B22TheaterPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _gridController.dispose();
     super.dispose();
   }
 
@@ -91,16 +118,19 @@ class _B22TheaterPageState extends State<B22TheaterPage>
   }
 
   Future<void> _load() async {
+    final int token = ++_snapshotToken;
     try {
       final B22DramaTheaterScreen screen = await _api.getTheaterScreen();
-      if (!mounted) return;
+      if (!mounted || token != _snapshotToken) return;
       setState(() {
         _screen = screen;
+        _selectedChannelIndex = 0;
+        _selectedChannelTypeId = '';
         _loading = false;
         _errorText = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _snapshotToken) return;
       setState(() {
         _loading = false;
         _errorText = e.toString();
@@ -108,20 +138,104 @@ class _B22TheaterPageState extends State<B22TheaterPage>
     }
   }
 
-  /// Silent refetch (pull-to-refresh and resumed): the old list stays
-  /// visible until the new snapshot arrives; a channel failure keeps
-  /// the old list.
+  /// Silent refetch (pull-to-refresh and resumed): reloads the
+  /// currently selected channel, so the selection survives a return
+  /// from the native page; the old list stays visible until the new
+  /// snapshot arrives; a failure keeps the old list.
   Future<void> _refresh() async {
+    if (_channelLoading) return;
+    if (_selectedChannelIndex > 0 && _selectedChannelTypeId.isNotEmpty) {
+      await _loadChannel(_selectedChannelIndex, _selectedChannelTypeId);
+      return;
+    }
+    final int token = ++_snapshotToken;
     try {
       final B22DramaTheaterScreen screen = await _api.getTheaterScreen();
-      if (!mounted) return;
+      if (!mounted || token != _snapshotToken) return;
       setState(() {
         _screen = screen;
+        _selectedChannelIndex = 0;
+        _selectedChannelTypeId = '';
         _errorText = null;
       });
     } catch (_) {
       // Keep the old list; the next resumed refetch retries.
     }
+  }
+
+  /// Loads one channel's first page (native loadChannel). On success
+  /// the grid shows the channel's items and scrolls to the top; on an
+  /// empty result or an error the old grid stays and the selection
+  /// returns to the previous channel, with the host's no-content text
+  /// as a brief message. While a load is in flight channel taps are
+  /// ignored, so a stale result can never overwrite a newer channel
+  /// (native channelToken discipline, Dart side).
+  Future<void> _loadChannel(int index, String typeId) async {
+    final B22DramaTheaterScreen? screen = _screen;
+    if (screen == null || _channelLoading) return;
+    final int previousIndex = _selectedChannelIndex;
+    final int token = ++_channelToken;
+    setState(() {
+      _selectedChannelIndex = index;
+      _selectedChannelTypeId = typeId;
+      _channelLoading = true;
+    });
+    List<B22DramaItem> items;
+    try {
+      items = await _api.getChannelItems(typeId);
+    } catch (_) {
+      items = <B22DramaItem>[];
+    }
+    if (!mounted || token != _channelToken) return;
+    if (items.isEmpty) {
+      // Channel failure (native loadChannel): restore the previous
+      // selection, keep the old grid, say so briefly.
+      setState(() {
+        _selectedChannelIndex = previousIndex;
+        _selectedChannelTypeId = previousIndex == 0
+            ? ''
+            : screen.channels[previousIndex].typeId;
+        _channelLoading = false;
+      });
+      final String message = screen.stateText;
+      if (message.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+    setState(() {
+      _screen = _screenWithItems(screen, items);
+      _channelLoading = false;
+    });
+    if (_gridController.hasClients) _gridController.jumpTo(0);
+  }
+
+  Future<void> _onChannelTap(int index) async {
+    final B22DramaTheaterScreen? screen = _screen;
+    if (screen == null || _channelLoading) return;
+    if (index == _selectedChannelIndex) return;
+    if (index < 0 || index >= screen.channels.length) return;
+    await _loadChannel(index, screen.channels[index].typeId);
+  }
+
+  /// Same snapshot with a different item list (a channel switch keeps
+  /// the title, channels and state text).
+  B22DramaTheaterScreen _screenWithItems(
+      B22DramaTheaterScreen screen, List<B22DramaItem> items) {
+    return B22DramaTheaterScreen(
+      title: screen.title,
+      stateText: screen.stateText,
+      retryLabel: screen.retryLabel,
+      loadErrorText: screen.loadErrorText,
+      columnCount: screen.columnCount,
+      items: items,
+      channels: screen.channels,
+    );
   }
 
   Future<void> _onCardTap(B22DramaItem item, int index) async {
@@ -214,75 +328,147 @@ class _B22TheaterPageState extends State<B22TheaterPage>
         ),
       );
     }
-    if (screen.items.isEmpty) {
-      // Native showState: centered text, tappable to retry.
-      return Center(
-        child: GestureDetector(
-          onTap: _load,
-          behavior: HitTestBehavior.opaque,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              screen.stateText,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-      );
-    }
-    return RefreshIndicator(
-      color: Colors.white,
-      backgroundColor: _dramaRefreshBackground,
-      onRefresh: _refresh,
-      child: GridView.builder(
-        padding: const EdgeInsets.all(8),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: screen.columnCount,
-          mainAxisExtent: _gridRowHeight,
-        ),
-        itemCount: screen.items.length,
-        itemBuilder: (context, index) {
-          final B22DramaItem item = screen.items[index];
-          return GestureDetector(
-            onTap: () => _onCardTap(item, index),
-            behavior: HitTestBehavior.opaque,
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  PicImage(
-                    picUrl: item.picUrl,
-                    picReferer: item.picReferer,
-                    picCookie: item.picCookie,
-                    picUserAgent: item.picUserAgent,
-                    picExtraHeadersJson: item.picExtraHeadersJson,
-                    fallbackPicUrl: item.fallbackPicUrl,
-                    placeholderText: item.placeholderText,
-                    placeholderColor: item.placeholderColor,
-                    height: _gridPosterHeight,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    item.remarks,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: Color(0x99FFFFFF), fontSize: 11),
-                  ),
-                ],
+    final Widget content = screen.items.isEmpty
+        ? Center(
+            // Native showState: centered text, tappable to retry.
+            child: GestureDetector(
+              onTap: _load,
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  screen.stateText,
+                  style: const TextStyle(color: Colors.white, fontSize: 15),
+                  textAlign: TextAlign.center,
+                ),
               ),
             ),
+          )
+        : RefreshIndicator(
+            color: Colors.white,
+            backgroundColor: _dramaRefreshBackground,
+            onRefresh: _refresh,
+            child: GridView.builder(
+              controller: _gridController,
+              padding: const EdgeInsets.all(8),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: screen.columnCount,
+                mainAxisExtent: _gridRowHeight,
+              ),
+              itemCount: screen.items.length,
+              itemBuilder: (context, index) {
+                final B22DramaItem item = screen.items[index];
+                return GestureDetector(
+                  onTap: () => _onCardTap(item, index),
+                  behavior: HitTestBehavior.opaque,
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        PicImage(
+                          picUrl: item.picUrl,
+                          picReferer: item.picReferer,
+                          picCookie: item.picCookie,
+                          picUserAgent: item.picUserAgent,
+                          picExtraHeadersJson: item.picExtraHeadersJson,
+                          fallbackPicUrl: item.fallbackPicUrl,
+                          placeholderText: item.placeholderText,
+                          placeholderColor: item.placeholderColor,
+                          height: _gridPosterHeight,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 13),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.remarks,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Color(0x99FFFFFF), fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
           );
-        },
+    if (screen.channels.isEmpty) return content;
+    return Column(
+      children: [
+        _channelBar(screen),
+        Expanded(
+          child: Stack(
+            children: [
+              Positioned.fill(child: content),
+              if (_channelLoading)
+                const Center(
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Horizontal channel list above the grid (native channelBar with
+  /// TypeAdapter chips: selected pill in the app primary color, white
+  /// 14sp text; unselected pill dark). Hidden when the site has no
+  /// types, exactly like native refreshChannels.
+  Widget _channelBar(B22DramaTheaterScreen screen) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      child: SizedBox(
+        height: 32,
+        child: ListView.builder(
+          scrollDirection: Axis.horizontal,
+          itemCount: screen.channels.length,
+          itemBuilder: (context, index) {
+            final B22DramaChannel channel = screen.channels[index];
+            final bool selected = index == _selectedChannelIndex;
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: GestureDetector(
+                onTap: () => _onChannelTap(index),
+                behavior: HitTestBehavior.opaque,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? _dramaChannelSelected
+                        : _dramaChannelUnselected,
+                    borderRadius: BorderRadius.circular(28),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 6),
+                    child: Center(
+                      child: Text(
+                        channel.name,
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 14),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }

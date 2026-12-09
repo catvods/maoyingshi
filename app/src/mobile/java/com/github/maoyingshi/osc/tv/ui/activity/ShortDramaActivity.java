@@ -145,6 +145,22 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         pendingJumpPosition = position;
     }
 
+    private static List<Vod> pendingFeedSwap;
+
+    /**
+     * B22 Flutter theater: stage a feed swap for the next jump. The
+     * Flutter theater page shows channels whose dramas are not in the
+     * native feed (the feed is the recommendation list);
+     * B22HostApiImpl calls this (reflectively, like jumpToFeedItem)
+     * just before jumpToFeedItem when the tapped card comes from a
+     * non-default channel. onResume applies it before resolving the
+     * jump — the native GridAdapter tap does the same swap inline —
+     * so playback and up/down swipe continue inside that channel.
+     */
+    public static void setPendingFeedSwap(List<Vod> items) {
+        pendingFeedSwap = items == null ? null : new ArrayList<>(items);
+    }
+
     @Override
     protected ViewBinding getBinding() {
         return mBinding = ActivityShortDramaBinding.inflate(getLayoutInflater());
@@ -983,6 +999,18 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         pendingJumpVodId = null;
         pendingJumpPosition = -1;
         if (vodId == null && position < 0) return;
+        // B22 Flutter theater channel swap (see setPendingFeedSwap):
+        // the tapped card may come from a channel whose dramas are not
+        // in the feed yet; replace the feed first, exactly like the
+        // native grid tap, so the vodId lookup below finds it and
+        // swipe continues inside that channel.
+        List<Vod> swap = pendingFeedSwap;
+        pendingFeedSwap = null;
+        if (swap != null && !swap.isEmpty()) {
+            feed.clear();
+            feed.addAll(swap);
+            pageAdapter.notifyDataSetChanged();
+        }
         int index = -1;
         if (vodId != null) {
             for (int i = 0; i < feed.size(); i++) {

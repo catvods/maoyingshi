@@ -518,8 +518,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       // carries no distortion.
       final double effDistortion = spec.forceGlass
           ? screen.glassDistortionDp.clamp(12.0, 48.0).toDouble()
-          : screen.glassDistortionDp;
-      final double lensScale = 1 + (effDistortion / 600).clamp(0.0, 0.08);
+          : screen.glassDistortionDp.toDouble();
+      final double lensScale = (1 + (effDistortion / 600).clamp(0.0, 0.08)).toDouble();
       final bool useLens = effDistortion > 0 && lensScale > 1.001;
       barBody = Container(
         // Drop shadow outside the clip: two layers for depth — a soft

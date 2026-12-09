@@ -13,6 +13,7 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.SiteApi;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
+import com.github.maoyingshi.osc.tv.bean.Class;
 import com.github.maoyingshi.osc.tv.bean.History;
 import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.bean.Site;
@@ -91,6 +92,15 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
     private volatile AppCompatActivity activity;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ExecutorService executor;
+
+    /** Theater channel list currently shown by the Flutter page (null
+     * = the default recommendation channel). The Vod list the native
+     * feed swaps to when a card from that channel is tapped (native
+     * GridAdapter swap, see ShortDramaActivity.setPendingFeedSwap).
+     * Written on the main thread when a channel load completes,
+     * cleared by getTheaterScreen; read on the main thread in
+     * openFeedItem. */
+    private List<Vod> currentChannelVods;
 
     private B22HostApiImpl(AppCompatActivity activity) {
         this.activity = activity;
@@ -185,6 +195,11 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
             B22Messages.B22DramaTheaterScreen snapshot = buildTheaterScreen();
             handler.post(() -> {
                 if (completion.isDone()) return;
+                // A fresh recommendation snapshot means the Flutter page
+                // is back on the default channel; drop any stored
+                // channel list so a later card tap cannot swap a stale
+                // channel into the feed.
+                currentChannelVods = null;
                 completion.complete(snapshot);
             });
         });
@@ -203,11 +218,15 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
         Site current = currentDramaSite(sites);
         if (current == null) {
             return theaterScreen(mobileString("drama_empty", R.string.widget_empty),
-                    new ArrayList<>());
+                    new ArrayList<>(), new ArrayList<>());
         }
         List<Vod> loaded = new ArrayList<>();
+        // Channels are the homeContent types, captured before fetchPic,
+        // exactly like ShortDramaActivity.loadSource.
+        List<Class> types = new ArrayList<>();
         try {
             Result result = SiteApi.homeContent(current);
+            if (result != null) types.addAll(result.getTypes());
             if (result != null) {
                 try {
                     result = SiteApi.fetchPic(current, result);
@@ -225,11 +244,18 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
         }
         List<B22Messages.B22DramaItem> items = new ArrayList<>();
         for (Vod vod : loaded) items.add(dramaItem(vod));
-        return theaterScreen(mobileString("drama_no_content", R.string.widget_empty), items);
+        List<B22Messages.B22DramaChannel> channels = new ArrayList<>();
+        for (Class type : types) {
+            channels.add(new B22Messages.B22DramaChannel.Builder()
+                    .setTypeId(nn(type.getTypeId()))
+                    .setName(nn(type.getTypeName()))
+                    .build());
+        }
+        return theaterScreen(mobileString("drama_no_content", R.string.widget_empty), items, channels);
     }
 
     private B22Messages.B22DramaTheaterScreen theaterScreen(String stateText,
-            List<B22Messages.B22DramaItem> items) {
+            List<B22Messages.B22DramaItem> items, List<B22Messages.B22DramaChannel> channels) {
         AppCompatActivity act = activity;
         String title = act == null ? "" : mobileString("drama_theater", R.string.app_name);
         String retry = act == null ? "" : act.getString(R.string.error_retry);
@@ -240,6 +266,7 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
                 .setLoadErrorText("")
                 .setColumnCount((long) THEATER_COLUMNS)
                 .setItems(items)
+                .setChannels(channels)
                 .build();
     }
 
@@ -256,7 +283,54 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
                 .setLoadErrorText(timeout)
                 .setColumnCount((long) THEATER_COLUMNS)
                 .setItems(new ArrayList<>())
+                .setChannels(new ArrayList<>())
                 .build();
+    }
+
+    // ------------------------------------------------------------------
+    // Theater channel (native ShortDramaActivity.loadChannel)
+    // ------------------------------------------------------------------
+
+    /**
+     * First page of one theater channel: categoryContent(typeId, "1"),
+     * mirroring native loadChannel. An empty list means the load failed
+     * (or the channel is empty); Dart keeps the old grid and restores
+     * the previous selection. On a non-empty result the loaded Vod list
+     * is remembered: a later card tap from this channel swaps it into
+     * the native feed first (native GridAdapter swap), so playback and
+     * up/down swipe continue inside that channel. Same worker thread
+     * and watchdog shape as getTheaterScreen.
+     */
+    @Override
+    public void getChannelItems(String typeId,
+            B22Messages.Result<List<B22Messages.B22DramaItem>> result) {
+        Completion<List<B22Messages.B22DramaItem>> completion =
+                new Completion<>(result, LOAD_TIMEOUT_MS, new ArrayList<>());
+        executorService().execute(() -> {
+            List<Vod> loaded = loadChannelItems(typeId);
+            List<B22Messages.B22DramaItem> items = new ArrayList<>();
+            for (Vod vod : loaded) items.add(dramaItem(vod));
+            handler.post(() -> {
+                if (completion.isDone()) return;
+                if (!loaded.isEmpty()) {
+                    currentChannelVods = new ArrayList<>(loaded);
+                }
+                completion.complete(items);
+            });
+        });
+    }
+
+    /** Worker thread: categoryContent of one channel, first page only. */
+    private List<Vod> loadChannelItems(String typeId) {
+        List<Vod> loaded = new ArrayList<>();
+        try {
+            Site current = currentDramaSite(detectDramaSites());
+            if (current == null || TextUtils.isEmpty(typeId)) return loaded;
+            Result category = SiteApi.categoryContent(current.getKey(), typeId, "1", false, new HashMap<>());
+            if (category != null && category.getList() != null) loaded = category.getList();
+        } catch (Exception ignored) {
+        }
+        return loaded;
     }
 
     private B22Messages.B22DramaItem dramaItem(Vod vod) {
@@ -380,9 +454,24 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
      * reflectively: the Activity is mobile-only, B11 precedent); the
      * native Activity consumes it in onResume. If reflection fails
      * the screen still finishes, landing on the current feed page.
+     * When the tapped card comes from a non-default channel, the
+     * channel list is staged first (setPendingFeedSwap, same
+     * reflective route): the native feed is the recommendation list,
+     * so without the swap the jump would land on the wrong drama.
+     * This mirrors the native GridAdapter tap, which swaps
+     * theaterList into the feed inline.
      */
     @Override
     public void openFeedItem(String vodId, Long position) {
+        if (currentChannelVods != null && containsVodId(currentChannelVods, vodId)) {
+            try {
+                java.lang.Class<?> clazz = java.lang.Class.forName(SHORT_DRAMA_ACTIVITY_CLASS);
+                clazz.getMethod("setPendingFeedSwap", List.class)
+                        .invoke(null, (Object) currentChannelVods);
+            } catch (Throwable e) {
+                e.printStackTrace();
+            }
+        }
         try {
             java.lang.Class<?> clazz = java.lang.Class.forName(SHORT_DRAMA_ACTIVITY_CLASS);
             clazz.getMethod("jumpToFeedItem", String.class, int.class)
@@ -392,6 +481,12 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
         }
         AppCompatActivity act = activity;
         if (act != null && !act.isFinishing() && !act.isDestroyed()) act.finish();
+    }
+
+    private static boolean containsVodId(List<Vod> vods, String vodId) {
+        if (vodId == null) return false;
+        for (Vod vod : vods) if (vodId.equals(vod.getId())) return true;
+        return false;
     }
 
     /**

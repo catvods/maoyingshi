@@ -11,6 +11,9 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.EpgData;
 import com.github.maoyingshi.osc.tv.databinding.AdapterEpgDataBinding;
 import com.github.maoyingshi.osc.tv.setting.LiveSetting;
+import com.github.maoyingshi.osc.tv.theme.LiveTvTheme;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,10 +22,20 @@ public class EpgDataAdapter extends RecyclerView.Adapter<EpgDataAdapter.ViewHold
 
     private final OnClickListener listener;
     private final List<EpgData> mItems;
+    private boolean menuOverlay;
 
     public EpgDataAdapter(OnClickListener listener) {
         this.listener = listener;
         this.mItems = new ArrayList<>();
+    }
+
+    /**
+     * 菜单是否浮在视频上。浮层时行压在视频画面上，保持黑底白字的老样子；
+     * 嵌入时行压在主题表面上，走 {@link LiveTvTheme}。由宿主在
+     * {@code applyLiveListStyle()} 里随横竖屏切换同步。
+     */
+    public void setMenuOverlay(boolean overlay) {
+        menuOverlay = overlay;
     }
 
     public interface OnClickListener {
@@ -75,9 +88,16 @@ public class EpgDataAdapter extends RecyclerView.Adapter<EpgDataAdapter.ViewHold
 
     private void setListStyle(ViewHolder holder) {
         boolean classic = LiveSetting.isListStyleClassic();
-        holder.binding.getRoot().setBackgroundResource(classic ? R.drawable.shape_live_classic : R.drawable.shape_live);
-        holder.binding.title.setTextColor(ContextCompat.getColorStateList(holder.binding.title.getContext(), classic ? R.color.selector_live_text_classic : R.color.selector_live_text));
-        holder.binding.time.setTextColor(ContextCompat.getColorStateList(holder.binding.time.getContext(), classic ? R.color.selector_live_text_classic : R.color.selector_live_text));
+        if (menuOverlay) {
+            holder.binding.getRoot().setBackgroundResource(classic ? R.drawable.shape_live_classic : R.drawable.shape_live);
+            holder.binding.title.setTextColor(ContextCompat.getColorStateList(holder.binding.title.getContext(), classic ? R.color.selector_live_text_classic : R.color.selector_live_text));
+            holder.binding.time.setTextColor(ContextCompat.getColorStateList(holder.binding.time.getContext(), classic ? R.color.selector_live_text_classic : R.color.selector_live_text));
+            return;
+        }
+        ThemeTokens tokens = ThemeController.current();
+        holder.binding.getRoot().setBackground(LiveTvTheme.rowBackground(holder.binding.getRoot().getContext(), tokens, classic));
+        holder.binding.title.setTextColor(LiveTvTheme.rowTextColors(tokens));
+        holder.binding.time.setTextColor(LiveTvTheme.rowTextColors(tokens));
     }
 
     public class ViewHolder extends RecyclerView.ViewHolder {

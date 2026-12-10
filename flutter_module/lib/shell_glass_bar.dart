@@ -974,7 +974,8 @@ class ShellGlassBarHost extends StatefulWidget {
   State<ShellGlassBarHost> createState() => _ShellGlassBarHostState();
 }
 
-class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
+class _ShellGlassBarHostState extends State<ShellGlassBarHost>
+    with SingleTickerProviderStateMixin {
   final B11HostApi _api = B11HostApi();
   B11HomeScreen? _screen;
   bool _hidden = false;
@@ -982,9 +983,32 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
   String _route = '/';
   String _themeId = '';
 
+  /// Tab-switch slide (upstream 2b3059f5a9 animateTabSwitch, Flutter
+  /// side): on a real bottom-bar tab switch the page content slides
+  /// 32dp in from the switch direction and fades 0.4→1 over 200ms
+  /// (DecelerateInterpolator). Only the page slides — the bar is a
+  /// sibling in this Stack, not inside the animated child. The
+  /// controller starts at 1 (no slide on first paint) and restarts
+  /// from 0 on every switch, so rapid taps cancel the in-flight
+  /// slide instead of stacking one; initial load and rotation
+  /// restores never fire _onRouteChanged, so they never animate.
+  /// _showRoute's zero-duration instant switch is untouched.
+  late final AnimationController _tabSwitchController;
+  late final Animation<double> _tabSwitchAnimation;
+  double _tabSlideDir = 1;
+
   @override
   void initState() {
     super.initState();
+    _tabSwitchController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+      value: 1.0,
+    );
+    _tabSwitchAnimation = CurvedAnimation(
+      parent: _tabSwitchController,
+      curve: Curves.decelerate,
+    );
     _route = widget.routeListenable.value;
     widget.routeListenable.addListener(_onRouteChanged);
     _modal = widget.modalListenable.value > 0;
@@ -1001,6 +1025,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
 
   @override
   void dispose() {
+    _tabSwitchController.dispose();
     widget.routeListenable.removeListener(_onRouteChanged);
     widget.modalListenable.removeListener(_onModalChanged);
     homeThemeId.removeListener(_onThemeChanged);
@@ -1030,11 +1055,53 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
 
   void _onRouteChanged() {
     if (!mounted) return;
+    final String oldRoute = _route;
+    final String newRoute = widget.routeListenable.value;
     setState(() {
-      _route = widget.routeListenable.value;
+      _route = newRoute;
       _hidden = false;
     });
+    _maybeAnimateTabSwitch(oldRoute, newRoute);
     _load();
+  }
+
+  /// Bottom-bar tab token for a route, or null when the route is not
+  /// a tab destination (category, search, history, detail, ...):
+  /// only tab-to-tab switches slide. '/profile' is the following
+  /// tab's destination (upstream b5414850); the bar hides there, but
+  /// the switch into it is still a tab switch.
+  static String? _tabTokenForRoute(String route) {
+    if (route == '/home') return 'vod';
+    if (route == '/drama-theater') return 'drama';
+    if (route == '/following' || route == '/keep' || route == '/profile') {
+      return 'following';
+    }
+    if (route == '/lab') return 'local_source';
+    if (route.startsWith('/settings')) return 'setting';
+    return null;
+  }
+
+  /// Starts the tab-switch slide when both routes are tab
+  /// destinations at different bar positions. Direction comes from
+  /// the snapshot's own nav-item order (the bar's visual order),
+  /// never a hardcoded list; a missing snapshot or token skips the
+  /// animation instead of sliding the wrong way.
+  void _maybeAnimateTabSwitch(String oldRoute, String newRoute) {
+    final String? oldToken = _tabTokenForRoute(oldRoute);
+    final String? newToken = _tabTokenForRoute(newRoute);
+    if (oldToken == null || newToken == null || oldToken == newToken) return;
+    final List<B11NavItem> items = _screen?.navItems
+            .where((B11NavItem item) => item.visible)
+            .toList() ??
+        <B11NavItem>[];
+    final int oldIndex =
+        items.indexWhere((B11NavItem item) => item.token == oldToken);
+    final int newIndex =
+        items.indexWhere((B11NavItem item) => item.token == newToken);
+    if (oldIndex < 0 || newIndex < 0 || oldIndex == newIndex) return;
+    _tabSlideDir = newIndex > oldIndex ? 1 : -1;
+    // Restart from 0: cancels any in-flight slide (rapid taps).
+    _tabSwitchController.forward(from: 0.0);
   }
 
   Future<void> _load() async {
@@ -1113,7 +1180,21 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost> {
       onNotification: _onScroll,
       child: Stack(
         children: [
-          widget.child,
+          AnimatedBuilder(
+            animation: _tabSwitchAnimation,
+            builder: (BuildContext context, Widget? child) {
+              final double t = _tabSwitchAnimation.value;
+              if (t >= 1.0) return child!;
+              return Transform.translate(
+                offset: Offset(_tabSlideDir * 32 * (1 - t), 0),
+                child: Opacity(
+                  opacity: 0.4 + 0.6 * t,
+                  child: child,
+                ),
+              );
+            },
+            child: widget.child,
+          ),
           if (show)
             Positioned(
               left: floating ? glassBarInsetX : 0,

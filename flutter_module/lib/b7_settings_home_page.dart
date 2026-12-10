@@ -87,18 +87,60 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
   final Set<String> _expandedDramas = <String>{};
   final Set<String> _deleteShownDramas = <String>{};
 
+  /// Scroll-fold (upstream 2b3059f5a9 + f5960ac526, Flutter side):
+  /// the settings title is pinned and shrinks 30sp→18sp over 120dp
+  /// of scroll, the header background goes transparent→solid
+  /// surface; past 300dp a back-to-top pill appears. Only the header
+  /// and the pill listen to the notifiers, so scrolling never
+  /// rebuilds the rows. The bottom bar's scroll-hide needs nothing
+  /// new: the shell host already hides it on this page's scroll
+  /// notifications (ShellGlassBarHost._onScroll, depth 0). The title
+  /// color stays onSurface throughout — upstream interpolates
+  /// wallpaper→onSurface, but this page sits on the opaque theme
+  /// surface, not the wallpaper, so there is no wallpaper endpoint
+  /// to interpolate from.
+  final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<double> _foldProgress = ValueNotifier<double>(0);
+  final ValueNotifier<bool> _showBackTop = ValueNotifier<bool>(false);
+
   @override
   void initState() {
     super.initState();
     SettingsSearchRowHandoff.listenable.addListener(_onHandoffRow);
+    _scrollController.addListener(_onScroll);
     load();
   }
 
   @override
   void dispose() {
     SettingsSearchRowHandoff.listenable.removeListener(_onHandoffRow);
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    _foldProgress.dispose();
+    _showBackTop.dispose();
     _pollTimer?.cancel();
     super.dispose();
+  }
+
+  /// Fold progress 0→1 over 120dp of scroll; back-to-top past 300dp.
+  /// Notifiers only, so the rows below never rebuild on scroll.
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final double offset = _scrollController.offset;
+    final double progress = (offset / 120).clamp(0.0, 1.0);
+    if (_foldProgress.value != progress) _foldProgress.value = progress;
+    final bool show = offset > 300;
+    if (_showBackTop.value != show) _showBackTop.value = show;
+  }
+
+  void _scrollToTop() {
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   @override
@@ -330,38 +372,87 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
       );
     }
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        flexibleSpace: const GlassSurface(
-          showRim: false,
-          child: SizedBox.expand(),
+      // PreferredSize wrapper: Scaffold.appBar needs a
+      // PreferredSizeWidget, and the ValueListenableBuilder that
+      // drives the fold is not one.
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(64),
+        child: ValueListenableBuilder<double>(
+          valueListenable: _foldProgress,
+          builder: (BuildContext context, double progress, Widget? _) {
+            final ColorScheme scheme = Theme.of(context).colorScheme;
+            return AppBar(
+              // True-fold header (upstream f5960ac526 applyFoldProgress):
+              // background transparent→solid surface, title 30sp→18sp
+              // (scale 1.0→0.6, left-center pivot, like the native
+              // pivotX=0/pivotY=center). No elevation: the header must
+              // read as the page itself, not a raised bar.
+              backgroundColor: scheme.surface.withValues(alpha: progress),
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              surfaceTintColor: Colors.transparent,
+              // The home is the family root: no leading back button (native
+              // has none either); the system back closes the screen.
+              automaticallyImplyLeading: false,
+              toolbarHeight: 64,
+              title: Transform.scale(
+                scale: 1 - 0.4 * progress,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  info.screenTitle,
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.search),
+                  onPressed: _openSearch,
+                ),
+              ],
+            );
+          },
         ),
-        // The home is the family root: no leading back button (native
-        // has none either); the system back closes the screen.
-        automaticallyImplyLeading: false,
-        title: Text(info.screenTitle),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.search),
-            onPressed: _openSearch,
+      ),
+      body: Stack(
+        children: [
+          SingleChildScrollView(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final B7SettingsGroup group in info.groups) ...[
+                  SettingsGroupHeader(title: group.title),
+                  for (final B7SettingsRow row in group.rows) _buildRow(row),
+                  // The download list lives inside the hidden card in
+                  // native; here it follows the hidden group's rows.
+                  if (group.rows.any((B7SettingsRow r) => r.key == 'download'))
+                    _buildDownloadList(info),
+                ],
+              ],
+            ),
+          ),
+          ValueListenableBuilder<bool>(
+            valueListenable: _showBackTop,
+            builder: (BuildContext context, bool show, Widget? _) {
+              return Positioned(
+                top: 8,
+                right: 16,
+                child: AnimatedOpacity(
+                  opacity: show ? 1 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: IgnorePointer(
+                    ignoring: !show,
+                    child: _BackTopButton(onPressed: _scrollToTop),
+                  ),
+                ),
+              );
+            },
           ),
         ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final B7SettingsGroup group in info.groups) ...[
-              SettingsGroupHeader(title: group.title),
-              for (final B7SettingsRow row in group.rows) _buildRow(row),
-              // The download list lives inside the hidden card in
-              // native; here it follows the hidden group's rows.
-              if (group.rows.any((B7SettingsRow r) => r.key == 'download'))
-                _buildDownloadList(info),
-            ],
-          ],
-        ),
       ),
     );
   }
@@ -860,6 +951,54 @@ class _ConfigButton extends StatelessWidget {
           width: 40,
           height: 40,
           child: Icon(icon, size: 20),
+        ),
+      ),
+    );
+  }
+}
+
+/// Back-to-top pill (upstream ScrollFoldHelper backTopBtn, Flutter
+/// side): up arrow + "回到顶部", 13sp, over the scroll content's top
+/// right. The label is hardcoded: the fork's Flutter pages take all
+/// locale strings from host snapshots and no snapshot carries a
+/// back-to-top string (upstream @string/back_to_top has no Pigeon
+/// field); adding one would need a native snapshot change for a
+/// single label. Per-batch local copy, not shared, so this batch
+/// stays independently revertible.
+class _BackTopButton extends StatelessWidget {
+  const _BackTopButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: glassButtonColor(context, scheme.surfaceContainerHighest),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.arrow_upward,
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '回到顶部',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:material_ui/material_ui.dart';
 
 import 'b5_profile_cards.dart';
@@ -89,17 +90,49 @@ class _B23ProfilePageState extends State<B23ProfilePage>
   List<C2HistoryItem> _watching = <C2HistoryItem>[];
   int _keepCount = 0;
 
+  /// Scroll-fold (upstream 2b3059f5a9, Flutter side): the "我的"
+  /// header row already scrolls away inside the SingleChildScrollView
+  /// and the AppBar title stays as the small title — only the
+  /// back-to-top pill was missing. Past 300dp it appears top-right;
+  /// tapping it scrolls to the top. No bottom-bar forwarding:
+  /// '/profile' has no bar (upstream ProfileActivity has none
+  /// either).
+  final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<bool> _showBackTop = ValueNotifier<bool>(false);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_onScroll);
     _load();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    _showBackTop.dispose();
     super.dispose();
+  }
+
+  /// Back-to-top past 300dp of scroll. Notifier only, so the cards
+  /// below never rebuild on scroll.
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final bool show = _scrollController.offset > 300;
+    if (_showBackTop.value != show) _showBackTop.value = show;
+  }
+
+  void _scrollToTop() {
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   @override
@@ -234,13 +267,37 @@ class _B23ProfilePageState extends State<B23ProfilePage>
                       ],
                     ),
                   )
-                : SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _profileSectionWidgets(),
-                ),
-              ),
+                : Stack(
+                    children: [
+                      SingleChildScrollView(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: _profileSectionWidgets(),
+                        ),
+                      ),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _showBackTop,
+                        builder: (BuildContext context, bool show, Widget? _) {
+                          return Positioned(
+                            top: 8,
+                            right: 16,
+                            child: AnimatedOpacity(
+                              opacity: show ? 1 : 0,
+                              duration: const Duration(milliseconds: 150),
+                              child: IgnorePointer(
+                                ignoring: !show,
+                                child: _BackTopButton(
+                                  onPressed: _scrollToTop,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
       ),
     );
   }
@@ -1158,6 +1215,54 @@ class _B23ProfilePageState extends State<B23ProfilePage>
     }
   }
 
+}
+
+/// Back-to-top pill (upstream ScrollFoldHelper backTopBtn, Flutter
+/// side): up arrow + "回到顶部", 13sp, over the scroll content's top
+/// right. The label is hardcoded: the fork's Flutter pages take all
+/// locale strings from host snapshots and no snapshot carries a
+/// back-to-top string (upstream @string/back_to_top has no Pigeon
+/// field); adding one would need a native snapshot change for a
+/// single label. Per-batch local copy, not shared, so this batch
+/// stays independently revertible.
+class _BackTopButton extends StatelessWidget {
+  const _BackTopButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: glassButtonColor(context, scheme.surfaceContainerHighest),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.arrow_upward,
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '回到顶部',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// One date-group header in the tracking timeline (label + show

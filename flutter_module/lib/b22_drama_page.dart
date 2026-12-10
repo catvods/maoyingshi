@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:material_ui/material_ui.dart';
 
 import 'pigeon/b22_drama_messages.g.dart';
@@ -68,7 +69,7 @@ class B22TheaterPage extends StatefulWidget {
 }
 
 class _B22TheaterPageState extends State<B22TheaterPage>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final B22HostApi _api = B22HostApi();
 
   B22DramaTheaterScreen? _screen;
@@ -91,17 +92,62 @@ class _B22TheaterPageState extends State<B22TheaterPage>
 
   final ScrollController _gridController = ScrollController();
 
+  /// Theater channel-bar fold (upstream f5960ac526, Flutter side):
+  /// the grid's scroll accumulates 24dp down to fold the channel bar
+  /// away and back up / to the top to unfold it. Fold slides the bar
+  /// and the grid up together by the bar height, then hides the bar
+  /// and resets the translations so the grid content does not jump
+  /// (upstream animateChannelBarFold); unfold is the reverse. Past
+  /// the first row a back-to-top pill appears; tapping it scrolls to
+  /// the top and unfolds the bar. Reset on channel switch / source
+  /// change (mode changes are native; this page is theater-only).
+  /// Two-level swipe, channel switching and source loading are
+  /// untouched.
+  late final AnimationController _foldController;
+  late final Animation<double> _foldAnimation;
+  bool _channelBarFolded = false;
+  double _channelFoldDownAccum = 0;
+  double _lastGridOffset = 0;
+  final ValueNotifier<bool> _showBackTop = ValueNotifier<bool>(false);
+
+  /// Channel-bar height by construction (_channelBar: 8 top + 32 bar
+  /// + 4 bottom padding); the fold translates by exactly this.
+  static const double _channelBarHeight = 44;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _foldController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    );
+    _foldAnimation = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _foldController,
+        curve: Curves.decelerate,
+        reverseCurve: Curves.decelerate,
+      ),
+    );
+    // Fold settles only when the forward run reaches the end: the
+    // bar hides and the translations reset at that moment, never
+    // mid-flight.
+    _foldController.addStatusListener((AnimationStatus status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() => _channelBarFolded = true);
+      }
+    });
+    _gridController.addListener(_onGridScrolled);
     _load();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _gridController.removeListener(_onGridScrolled);
     _gridController.dispose();
+    _foldController.dispose();
+    _showBackTop.dispose();
     super.dispose();
   }
 
@@ -118,6 +164,7 @@ class _B22TheaterPageState extends State<B22TheaterPage>
   }
 
   Future<void> _load() async {
+    _resetChannelBarFold();
     final int token = ++_snapshotToken;
     try {
       final B22DramaTheaterScreen screen = await _api.getTheaterScreen();
@@ -143,6 +190,7 @@ class _B22TheaterPageState extends State<B22TheaterPage>
   /// from the native page; the old list stays visible until the new
   /// snapshot arrives; a failure keeps the old list.
   Future<void> _refresh() async {
+    _resetChannelBarFold();
     if (_channelLoading) return;
     if (_selectedChannelIndex > 0 && _selectedChannelTypeId.isNotEmpty) {
       await _loadChannel(_selectedChannelIndex, _selectedChannelTypeId);
@@ -212,6 +260,10 @@ class _B22TheaterPageState extends State<B22TheaterPage>
       _screen = _screenWithItems(screen, items);
       _channelLoading = false;
     });
+    // Channel switch (upstream loadChannel): a folded bar expands.
+    // (The grid's jumpTo below would unfold it too via the scroll
+    // listener, but only when the offset actually changes.)
+    if (_channelBarFolded) _animateChannelBarFold(false);
     if (_gridController.hasClients) _gridController.jumpTo(0);
   }
 
@@ -221,6 +273,87 @@ class _B22TheaterPageState extends State<B22TheaterPage>
     if (index == _selectedChannelIndex) return;
     if (index < 0 || index >= screen.channels.length) return;
     await _loadChannel(index, screen.channels[index].typeId);
+  }
+
+  /// Grid scroll → channel-bar fold + back-to-top (upstream
+  /// f5960ac526 onTheaterGridScrolled). Down-scroll accumulates 24dp
+  /// before folding (a small scroll never hides the bar); up-scroll
+  /// or reaching the top unfolds. Back-to-top shows once the first
+  /// visible item is past the first row (upstream:
+  /// findFirstVisibleItemPosition() > 2). While a fold animation is
+  /// running the accumulators wait — the animation decides the
+  /// settled state, not a scroll tick mid-flight.
+  void _onGridScrolled() {
+    if (!_gridController.hasClients) return;
+    final double offset = _gridController.offset;
+    final double dy = offset - _lastGridOffset;
+    _lastGridOffset = offset;
+    final B22DramaTheaterScreen? screen = _screen;
+    if (screen != null) {
+      final bool show = _firstVisibleItemIndex(offset, screen.columnCount) > 2;
+      if (_showBackTop.value != show) _showBackTop.value = show;
+    }
+    if (_foldController.isAnimating) return;
+    if (dy > 0) {
+      _channelFoldDownAccum += dy;
+      if (!_channelBarFolded && _channelFoldDownAccum > 24) {
+        _animateChannelBarFold(true);
+      }
+    } else if (dy < 0) {
+      _channelFoldDownAccum = 0;
+      if (_channelBarFolded) _animateChannelBarFold(false);
+    } else if (_channelBarFolded && offset <= 0) {
+      _animateChannelBarFold(false);
+    }
+  }
+
+  /// First visible item index for a grid offset: 8dp top padding,
+  /// then _gridRowHeight rows of screen.columnCount items (upstream
+  /// GridLayoutManager.findFirstVisibleItemPosition).
+  static int _firstVisibleItemIndex(double offset, int columnCount) {
+    if (offset <= 8) return 0;
+    final int row = ((offset - 8) / _gridRowHeight).floor();
+    return row * columnCount;
+  }
+
+  /// Slides the channel bar away (fold) or back (unfold) over 200ms,
+  /// bar + grid together. Unfold re-shows the bar first, at the fully
+  /// folded translation, so the grid never jumps; the fold's settle
+  /// (bar hidden, translations reset) happens in the status listener
+  /// when the forward run completes. A fold/unfold requested while
+  /// the opposite run is in flight reverses from the current value.
+  void _animateChannelBarFold(bool fold) {
+    if (fold) {
+      _foldController.forward();
+    } else {
+      if (_channelBarFolded) setState(() => _channelBarFolded = false);
+      _foldController.reverse();
+    }
+  }
+
+  /// Cancels any fold animation and restores the expanded bar
+  /// (upstream resetChannelBarFold): channel list rebuilt / source
+  /// changed, so the fold state of the old list must not carry over.
+  void _resetChannelBarFold() {
+    _foldController.stop();
+    _channelFoldDownAccum = 0;
+    _lastGridOffset =
+        _gridController.hasClients ? _gridController.offset : 0;
+    if (_channelBarFolded || _foldAnimation.value > 0) {
+      setState(() => _channelBarFolded = false);
+      _foldController.value = 0;
+    }
+  }
+
+  void _scrollGridToTop() {
+    if (_channelBarFolded) _animateChannelBarFold(false);
+    if (_gridController.hasClients) {
+      _gridController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   /// Same snapshot with a different item list (a channel switch keeps
@@ -401,26 +534,69 @@ class _B22TheaterPageState extends State<B22TheaterPage>
             ),
           );
     if (screen.channels.isEmpty) return content;
-    return Column(
+    final Widget gridArea = Stack(
       children: [
-        _channelBar(screen),
-        Expanded(
-          child: Stack(
-            children: [
-              Positioned.fill(child: content),
-              if (_channelLoading)
-                const Center(
-                  child: SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 2,
-                    ),
+        Positioned.fill(child: content),
+        if (_channelLoading)
+          const Center(
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(
+                color: Colors.white,
+                strokeWidth: 2,
+              ),
+            ),
+          ),
+      ],
+    );
+    return Stack(
+      children: [
+        AnimatedBuilder(
+          animation: _foldAnimation,
+          builder: (BuildContext context, Widget? child) {
+            final double t = _foldAnimation.value;
+            // Settled-folded hides the bar and clears the shift, so
+            // the grid does not jump when the bar leaves the layout;
+            // mid-flight the bar and the grid slide up together by
+            // the bar height (upstream animateChannelBarFold).
+            final double shift =
+                _channelBarFolded ? 0.0 : -_channelBarHeight * t;
+            return Column(
+              children: [
+                if (_channelBarFolded)
+                  const SizedBox.shrink()
+                else
+                  Transform.translate(
+                    offset: Offset(0, shift),
+                    child: _channelBar(screen),
+                  ),
+                Expanded(
+                  child: Transform.translate(
+                    offset: Offset(0, shift),
+                    child: gridArea,
                   ),
                 ),
-            ],
-          ),
+              ],
+            );
+          },
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: _showBackTop,
+          builder: (BuildContext context, bool show, Widget? _) {
+            return Positioned(
+              right: 16,
+              bottom: 16,
+              child: AnimatedOpacity(
+                opacity: show ? 1 : 0,
+                duration: const Duration(milliseconds: 150),
+                child: IgnorePointer(
+                  ignoring: !show,
+                  child: _BackTopButton(onPressed: _scrollGridToTop),
+                ),
+              ),
+            );
+          },
         ),
       ],
     );
@@ -468,6 +644,46 @@ class _B22TheaterPageState extends State<B22TheaterPage>
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Back-to-top pill (upstream theaterBackTopBtn, Flutter side): up
+/// arrow + "回到顶部", 13sp white on the dark poster-placeholder
+/// pill, bottom-right over the grid. The label is hardcoded: the
+/// fork's Flutter pages take all locale strings from host snapshots
+/// and no snapshot carries a back-to-top string (upstream
+/// @string/back_to_top has no Pigeon field); adding one would need a
+/// native snapshot change for a single label. Per-batch local copy,
+/// not shared, so this batch stays independently revertible.
+class _BackTopButton extends StatelessWidget {
+  const _BackTopButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: _dramaRefreshBackground,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(18),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.arrow_upward, size: 16, color: Colors.white),
+              SizedBox(width: 4),
+              Text(
+                '回到顶部',
+                style: TextStyle(fontSize: 13, color: Colors.white),
+              ),
+            ],
+          ),
         ),
       ),
     );

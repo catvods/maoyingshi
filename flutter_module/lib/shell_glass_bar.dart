@@ -23,8 +23,9 @@ const double glassBarInsetX = 24;
 /// host snapshot. A horizontal drag on the bar slides the single
 /// selection pill with the finger and switches tabs on release
 /// (native DampedDragAnimation, simplified — see
-/// docs/b8-glass-geometry-fix.md); taps and the live long-press are
-/// unchanged. Glass mode layers a BackdropFilter blur +
+/// docs/b8-glass-geometry-fix.md); 简洁通栏 drags the same way,
+/// moving its sliding underline instead of a pill. Taps and the
+/// live long-press are unchanged. Glass mode layers a BackdropFilter blur +
 /// lens-magnification matrix over the wallpaper and scrolled content,
 /// with native-aligned color-control washes, a soft-light saturation
 /// lift, a top highlight and a dispersion fringe (see
@@ -389,12 +390,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               (int i) => (i + 0.5) * cellWidth - widths[i] / 2);
           underlineWidths = widths;
         }
+        // Which styles the bar drag moves: the sliding-pill styles
+        // (classic / liquid / compact / split) and 简洁通栏, whose
+        // sliding underline is its shared selection indicator — the
+        // same drag input, the same start/update/end/cancel below.
+        // 标签展开 draws its own per-item pill and 分离按钮 has no
+        // shared indicator at all, so neither drags.
+        final bool draggableSelection =
+            spec.pillMode == BottomNavPillMode.sliding ||
+            widget.style == BottomNavStyle.simple;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (DragStartDetails details) {
-            // Only the sliding-pill styles drag (see showPill):
-            // without a shared pill a drag has nothing to move.
-            if (spec.pillMode != BottomNavPillMode.sliding) return;
+            if (!draggableSelection) return;
             setState(() {
               _dragging = true;
               _dragStartX = details.globalPosition.dx;
@@ -403,7 +411,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             });
           },
           onHorizontalDragUpdate: (DragUpdateDetails details) {
-            if (spec.pillMode != BottomNavPillMode.sliding) return;
+            if (!draggableSelection) return;
             final double raw = _dragStartIndex +
                 (details.globalPosition.dx - _dragStartX) / cellWidth;
             final double maxIndex = (items.length - 1).toDouble();
@@ -415,7 +423,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             setState(() => _pillTarget = damped);
           },
           onHorizontalDragEnd: (DragEndDetails details) {
-            if (spec.pillMode != BottomNavPillMode.sliding) return;
+            if (!draggableSelection) return;
             final int target =
                 _pillTarget.round().clamp(0, items.length - 1);
             final bool changed = target != selected;
@@ -431,7 +439,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             }
           },
           onHorizontalDragCancel: () {
-            if (spec.pillMode != BottomNavPillMode.sliding) return;
+            if (!draggableSelection) return;
             setState(() {
               _dragging = false;
               _pillTarget = (selected >= 0 ? selected : 0).toDouble();
@@ -482,8 +490,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   ),
                 // 简洁通栏's sliding underline: same fractional
                 // _pillTarget animation as the pill (220ms
-                // easeOutCubic; zero while dragging, though simple
-                // has no drag), interpolating both the left edge
+                // easeOutCubic; zero while dragging, so the
+                // underline follows the finger on a bar drag),
+                // interpolating both the left edge
                 // and the width between the two neighbouring items
                 // so the underline glides and stretches instead of
                 // jumping to the newly selected tab.

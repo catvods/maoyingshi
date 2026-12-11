@@ -1235,6 +1235,55 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                 ),
               ),
             ),
+          // Fold-restore button (upstream 38fc228d27, Flutter side):
+          // when the bar is folded away by scrolling, a small round
+          // button appears at the bottom-right; tapping it slides the
+          // bar back (the bar's own 220ms AnimatedSlide retargets
+          // instead of truncating, so no animation guard is needed —
+          // the upstream navBarAnimating fix has no Flutter
+          // equivalent). Only for scroll-folded bars: when the bar is
+          // hidden by a modal or the route has no bar, there is
+          // nothing to restore, so no button. It sits at the window
+          // bottom (16dp + gesture inset), below the home/lab FABs
+          // (raised ~82dp+ above the bar) and clear of the pages'
+          // top-right back-to-top pills; the theater page has a
+          // bottom-right pill but is not a bar route. The label is
+          // hardcoded like the other Flutter '回到顶部' labels: no
+          // snapshot carries a fold string, and a Pigeon field for
+          // one label is not worth a native snapshot change.
+          if (show)
+            Positioned(
+              right: 16,
+              bottom: 16 + inset,
+              child: IgnorePointer(
+                ignoring: !_hidden || _modal,
+                child: AnimatedOpacity(
+                  opacity: (_hidden && !_modal) ? 1 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.decelerate,
+                  child: AnimatedScale(
+                    scale: (_hidden && !_modal) ? 1 : 0.6,
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.decelerate,
+                    child: FloatingActionButton(
+                      heroTag: null,
+                      backgroundColor: Theme.of(context)
+                          .colorScheme
+                          .secondaryContainer,
+                      foregroundColor: Theme.of(context)
+                          .colorScheme
+                          .onSecondaryContainer,
+                      tooltip: '显示底栏',
+                      onPressed: () {
+                        if (!_hidden) return;
+                        setState(() => _hidden = false);
+                      },
+                      child: const Icon(Icons.home),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

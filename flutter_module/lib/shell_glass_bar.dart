@@ -1,7 +1,7 @@
 import 'dart:async' show unawaited;
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
@@ -15,6 +15,15 @@ import 'pigeon/b11_home_messages.g.dart';
 const double glassBarHeight = 64;
 const double glassBarFloat = 16;
 const double glassBarInsetX = 24;
+
+/// Whether the shell bottom bar is currently folded away by
+/// scrolling (upstream 95fa1b42bb isNavFolded, Flutter side). The
+/// home page listens so its back-to-top FAB can sit directly above
+/// the fold-restore button (same column, 12dp gap) while folded and
+/// return to its usual spot when the bar comes back. Only the
+/// scroll-folded state counts: a modal or a non-bar route is not
+/// folded, matching the fold button's own visibility rule.
+final ValueNotifier<bool> shellBarFolded = ValueNotifier<bool>(false);
 
 /// The Dart copy of the native glass bottom bar (HomeActivity +
 /// GlassNavBar): a floating capsule (64dp tall, 24dp side insets, 16dp
@@ -1041,6 +1050,32 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
   void _onModalChanged() {
     if (!mounted) return;
     setState(() => _modal = widget.modalListenable.value > 0);
+    _syncFolded();
+  }
+
+  /// Publishes the scroll-folded state for the home page's
+  /// back-to-top FAB (see [shellBarFolded]).
+  void _syncFolded() {
+    final bool folded = _barRoute && _hidden && !_modal;
+    if (shellBarFolded.value != folded) shellBarFolded.value = folded;
+  }
+
+  /// Fold-restore button icon follows the current page (upstream
+  /// 95fa1b42bb updateFoldButtonIcon): home is a house, settings a
+  /// gear; the fork's other bar routes (lab, keep/following) use
+  /// their own tab icons the same way.
+  static IconData _foldIconFor(String token) {
+    switch (token) {
+      case 'setting':
+        return Icons.settings;
+      case 'local_source':
+        return Icons.folder_open;
+      case 'following':
+        return Icons.subscriptions;
+      case 'vod':
+      default:
+        return Icons.home;
+    }
   }
 
   void _onThemeChanged() {
@@ -1061,6 +1096,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
       _route = newRoute;
       _hidden = false;
     });
+    _syncFolded();
     _maybeAnimateTabSwitch(oldRoute, newRoute);
     _load();
   }
@@ -1127,8 +1163,10 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
       final double delta = notification.scrollDelta ?? 0;
       if (delta > 3 && !_hidden) {
         setState(() => _hidden = true);
+        _syncFolded();
       } else if (delta < -3 && _hidden) {
         setState(() => _hidden = false);
+        _syncFolded();
       }
     }
     return false;
@@ -1247,7 +1285,11 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
           // bottom (16dp + gesture inset), below the home/lab FABs
           // (raised ~82dp+ above the bar) and clear of the pages'
           // top-right back-to-top pills; the theater page has a
-          // bottom-right pill but is not a bar route. The label is
+          // bottom-right pill but is not a bar route. Folded, this
+          // is the only button in the corner (upstream 95fa1b42bb):
+          // the home back-to-top FAB moves directly above it (see
+          // shellBarFolded) instead of sitting beside it, and the
+          // icon follows the current page. The label is
           // hardcoded like the other Flutter '回到顶部' labels: no
           // snapshot carries a fold string, and a Pigeon field for
           // one label is not worth a native snapshot change.
@@ -1277,8 +1319,9 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                       onPressed: () {
                         if (!_hidden) return;
                         setState(() => _hidden = false);
+                        _syncFolded();
                       },
-                      child: const Icon(Icons.home),
+                      child: Icon(_foldIconFor(routeToken)),
                     ),
                   ),
                 ),

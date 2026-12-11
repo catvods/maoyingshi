@@ -16,6 +16,7 @@ import 'pigeon/c1_messages.g.dart';
 import 'b12_home_block_a.dart';
 import 'b13_home_block_b.dart';
 import 'home_theme.dart';
+import 'shell_glass_bar.dart' show shellBarFolded;
 import 'themed_home.dart';
 import 'widgets/pic_image.dart';
 import 'widgets/vod_card.dart';
@@ -735,19 +736,35 @@ class _B11HomePageState extends State<B11HomePage>
         // overlay itself is zero-size when all three are hidden.
         // Themed homes carry their own tool buttons, so no FABs.
         if (!themed)
-          Positioned(
-          right: _fabMargin,
-          // +26: the shell-resident glass bar floats higher than the
-          // native bottom navigation the pager anchor was measured
-          // against; at +10 the FABs (filter/top/link) sat ~2dp
-          // above the bar's top edge and read as stuck to it, so
-          // they get a clear ~18dp gap above the bar.
-          bottom: _pagerBottom +
-              _fabMargin +
-              26 +
-              MediaQuery.paddingOf(context).bottom,
-          child: _buildFabOverlay(screen),
-        ),
+          ValueListenableBuilder<bool>(
+            valueListenable: shellBarFolded,
+            builder: (BuildContext context, bool folded, Widget? child) {
+              // Folded (upstream 95fa1b42bb setTopFabFolded): the
+              // back-to-top FAB sits directly above the fold-restore
+              // button in the same column — 16dp bottom margin +
+              // 56dp button + 12dp gap = 84dp — instead of beside
+              // it; the bar coming back returns it to its usual
+              // spot. Only the top FAB moves; browse/link keep the
+              // usual anchor. 180ms decelerate, like upstream.
+              final bool topFolded = folded && _fabTopVisible;
+              return AnimatedPositioned(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.decelerate,
+                right: _fabMargin,
+                // +26: the shell-resident glass bar floats higher
+                // than the native bottom navigation the pager anchor
+                // was measured against; at +10 the FABs
+                // (filter/top/link) sat ~2dp above the bar's top
+                // edge and read as stuck to it, so they get a clear
+                // ~18dp gap above the bar.
+                bottom: (topFolded
+                        ? 84
+                        : _pagerBottom + _fabMargin + 26) +
+                    MediaQuery.paddingOf(context).bottom,
+                child: _buildFabOverlay(screen),
+              );
+            },
+          ),
       ],
     );
   }

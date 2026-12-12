@@ -984,7 +984,7 @@ class ShellGlassBarHost extends StatefulWidget {
 }
 
 class _ShellGlassBarHostState extends State<ShellGlassBarHost>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final B11HostApi _api = B11HostApi();
   B11HomeScreen? _screen;
   bool _hidden = false;
@@ -1006,6 +1006,15 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
   late final Animation<double> _tabSwitchAnimation;
   double _tabSlideDir = 1;
 
+  /// Horizontal stow progress (upstream 926aa14952, Flutter side):
+  /// 0 = the whole bar expanded, 1 = shrunk sideways into the
+  /// bottom-right fold-restore button. Scroll-folding stows and
+  /// expanding unstows over 260ms decelerate, reversing from the
+  /// current progress mid-flight; the bar no longer slides down
+  /// off screen for a scroll fold (only a modal still slides it
+  /// away, like upstream's immersive path).
+  late final AnimationController _stowController;
+
   @override
   void initState() {
     super.initState();
@@ -1017,6 +1026,11 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     _tabSwitchAnimation = CurvedAnimation(
       parent: _tabSwitchController,
       curve: Curves.decelerate,
+    );
+    _stowController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+      value: 0.0,
     );
     _route = widget.routeListenable.value;
     widget.routeListenable.addListener(_onRouteChanged);
@@ -1035,6 +1049,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
   @override
   void dispose() {
     _tabSwitchController.dispose();
+    _stowController.dispose();
     widget.routeListenable.removeListener(_onRouteChanged);
     widget.modalListenable.removeListener(_onModalChanged);
     homeThemeId.removeListener(_onThemeChanged);
@@ -1044,12 +1059,51 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
 
   void _onStyleChanged() {
     if (!mounted) return;
+    // Style switch mid-stow: settle instantly, like upstream's
+    // glass/plain form switch (the animation's reference changed).
+    _snapStow();
     setState(() {});
+  }
+
+  /// Runs the stow/unstow animation toward the logical fold state
+  /// from the current progress, duration scaled by the remaining
+  /// distance (upstream startNavStowAnimation, 260ms decelerate,
+  /// 80ms floor).
+  void _animateStow() {
+    final double target = _hidden ? 1.0 : 0.0;
+    final double diff = (target - _stowController.value).abs();
+    if (diff == 0) return;
+    int ms = (260 * diff).round();
+    if (ms < 80) ms = 80;
+    _stowController.animateTo(
+      target,
+      duration: Duration(milliseconds: ms),
+      curve: Curves.decelerate,
+    );
+  }
+
+  /// Settles the stow progress instantly at the logical fold state
+  /// (form switch, modal stepping in mid-animation).
+  void _snapStow() {
+    _stowController.stop();
+    _stowController.value = _hidden ? 1.0 : 0.0;
+  }
+
+  void _setHidden(bool hidden) {
+    if (_hidden == hidden) return;
+    setState(() => _hidden = hidden);
+    _syncFolded();
+    _animateStow();
   }
 
   void _onModalChanged() {
     if (!mounted) return;
     setState(() => _modal = widget.modalListenable.value > 0);
+    // A modal stepping in mid-stow settles the bar instantly
+    // (upstream: fold state changed by immersive entry cancels
+    // the animation and lands on the logical state); the modal
+    // slide below then takes an expanded bar down as before.
+    if (_modal) _snapStow();
     _syncFolded();
   }
 
@@ -1085,6 +1139,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     // non-declaring theme leaves it alone (see
     // bottom_nav_style.dart for the priority rule).
     bottomNavStyleController.applyTheme(homeThemeEntry(_themeId).barStyle);
+    _snapStow();
     setState(() {});
   }
 
@@ -1097,6 +1152,9 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
       _hidden = false;
     });
     _syncFolded();
+    // A tab switch brings a stowed bar back by unstowing it
+    // sideways (upstream: show with progress > 0 expands).
+    _animateStow();
     _maybeAnimateTabSwitch(oldRoute, newRoute);
     _load();
   }
@@ -1162,11 +1220,9 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
         notification.metrics.axis == Axis.vertical) {
       final double delta = notification.scrollDelta ?? 0;
       if (delta > 3 && !_hidden) {
-        setState(() => _hidden = true);
-        _syncFolded();
+        _setHidden(true);
       } else if (delta < -3 && _hidden) {
-        setState(() => _hidden = false);
-        _syncFolded();
+        _setHidden(false);
       }
     }
     return false;
@@ -1240,34 +1296,89 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
               bottom: floating ? glassBarFloat + inset : 0,
               child: IgnorePointer(
                 ignoring: _hidden || _modal,
-                child: AnimatedSlide(
-                  offset:
-                      (_hidden || _modal) ? const Offset(0, 1.8) : Offset.zero,
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOut,
-                  // Material ancestor: at shell level there is
-                  // no Scaffold above the bar, and without one
-                  // its labels fall back to the framework's
-                  // yellow underline text style.
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: GlassBottomBar(
-                      screen: screen,
-                      onTap: _onTap,
-                      onLongPress: _onLongPress,
-                      tintOverride: entry.barTint,
-                      accentOverride: entry.barAccent,
-                      darkOverride:
-                          entry.barTint == null ? null : entry.dark,
-                      opacityOverride: entry.barOpacity,
-                      selectedTokenOverride: routeToken,
-                      edgeToEdge: !floating,
-                      bottomInset: floating ? 0 : inset,
-                      style: style,
-                      // 分体导航's standalone search: the same host
-                      // call the home search pill uses.
-                      onQuickAction: () =>
-                          unawaited(_api.openSearch()),
+                // Horizontal stow (upstream 926aa14952
+                // applyNavStowProgress, Flutter side): anchored at
+                // the bar's bottom-right, the whole bar shrinks
+                // sideways to the 56dp fold button and fades out
+                // over the second half, landing exactly on the
+                // button (right 16, bottom 16 + inset) so the
+                // crossfade does not jump. A floating capsule's
+                // right edge sits at 24dp, so it shifts +8dp; an
+                // edge-to-edge bar shifts -16dp and up by
+                // 16dp + inset. Icons compress with the bar, as
+                // upstream's approximation does; the late fade
+                // covers the most deformed stage. Only scale /
+                // translation / opacity move — no layout width
+                // change, so the glass backdrop is not re-laid-out
+                // per frame. A modal still slides an expanded bar
+                // down (upstream's immersive path), inside the
+                // stow transform.
+                child: AnimatedBuilder(
+                  animation: _stowController,
+                  builder: (BuildContext context, Widget? child) {
+                    final double progress = _stowController.value;
+                    if (progress == 0) return child!;
+                    final double barWidth =
+                        MediaQuery.sizeOf(context).width -
+                            (floating ? glassBarInsetX * 2 : 0);
+                    final double barHeight = style.spec.barHeight +
+                        (floating ? 0 : inset);
+                    final double scaleX = barWidth > 56
+                        ? 1 + (56 / barWidth - 1) * progress
+                        : 1;
+                    final double scaleY =
+                        1 + (56 / barHeight - 1) * progress;
+                    final double opacity = progress < 0.55
+                        ? 1
+                        : (1 - (progress - 0.55) / 0.45)
+                            .clamp(0.0, 1.0)
+                            .toDouble();
+                    return Transform.translate(
+                      offset: Offset(
+                        (floating ? 8 : -16) * progress,
+                        floating ? 0 : -(16 + inset) * progress,
+                      ),
+                      child: Opacity(
+                        opacity: opacity,
+                        child: Transform.scale(
+                          scaleX: scaleX,
+                          scaleY: scaleY,
+                          alignment: Alignment.bottomRight,
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: AnimatedSlide(
+                    offset: (_modal && !_hidden)
+                        ? const Offset(0, 1.8)
+                        : Offset.zero,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOut,
+                    // Material ancestor: at shell level there is
+                    // no Scaffold above the bar, and without one
+                    // its labels fall back to the framework's
+                    // yellow underline text style.
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: GlassBottomBar(
+                        screen: screen,
+                        onTap: _onTap,
+                        onLongPress: _onLongPress,
+                        tintOverride: entry.barTint,
+                        accentOverride: entry.barAccent,
+                        darkOverride:
+                            entry.barTint == null ? null : entry.dark,
+                        opacityOverride: entry.barOpacity,
+                        selectedTokenOverride: routeToken,
+                        edgeToEdge: !floating,
+                        bottomInset: floating ? 0 : inset,
+                        style: style,
+                        // 分体导航's standalone search: the same host
+                        // call the home search pill uses.
+                        onQuickAction: () =>
+                            unawaited(_api.openSearch()),
+                      ),
                     ),
                   ),
                 ),
@@ -1275,12 +1386,10 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
             ),
           // Fold-restore button (upstream 38fc228d27, Flutter side):
           // when the bar is folded away by scrolling, a small round
-          // button appears at the bottom-right; tapping it slides the
-          // bar back (the bar's own 220ms AnimatedSlide retargets
-          // instead of truncating, so no animation guard is needed —
-          // the upstream navBarAnimating fix has no Flutter
-          // equivalent). Only for scroll-folded bars: when the bar is
-          // hidden by a modal or the route has no bar, there is
+          // button appears at the bottom-right as the bar stows
+          // sideways into it (upstream 926aa14952); tapping it
+          // unstows the bar back out. Only for scroll-folded bars:
+          // when the bar is hidden by a modal or the route has no bar, there is
           // nothing to restore, so no button. It sits at the window
           // bottom (16dp + gesture inset), below the home/lab FABs
           // (raised ~82dp+ above the bar) and clear of the pages'
@@ -1299,14 +1408,30 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
               bottom: 16 + inset,
               child: IgnorePointer(
                 ignoring: !_hidden || _modal,
+                // Crossfade with the stowing bar (upstream
+                // applyFoldButtonCrossfade): past 55% progress the
+                // button fades in scaling 0.8 -> 1.0, and reverses
+                // on unstow. The outer AnimatedOpacity only covers
+                // a modal stepping in over a folded bar.
                 child: AnimatedOpacity(
-                  opacity: (_hidden && !_modal) ? 1 : 0,
+                  opacity: _modal ? 0 : 1,
                   duration: const Duration(milliseconds: 180),
                   curve: Curves.decelerate,
-                  child: AnimatedScale(
-                    scale: (_hidden && !_modal) ? 1 : 0.6,
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.decelerate,
+                  child: AnimatedBuilder(
+                    animation: _stowController,
+                    builder: (BuildContext context, Widget? child) {
+                      final double t =
+                          ((_stowController.value - 0.55) / 0.45)
+                              .clamp(0.0, 1.0)
+                              .toDouble();
+                      return Opacity(
+                        opacity: t,
+                        child: Transform.scale(
+                          scale: 0.8 + 0.2 * t,
+                          child: child,
+                        ),
+                      );
+                    },
                     child: FloatingActionButton(
                       heroTag: null,
                       backgroundColor: Theme.of(context)
@@ -1316,11 +1441,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                           .colorScheme
                           .onSecondaryContainer,
                       tooltip: '显示底栏',
-                      onPressed: () {
-                        if (!_hidden) return;
-                        setState(() => _hidden = false);
-                        _syncFolded();
-                      },
+                      onPressed: () => _setHidden(false),
                       child: Icon(_foldIconFor(routeToken)),
                     ),
                   ),

@@ -745,10 +745,12 @@ class _B11HomePageState extends State<B11HomePage>
               // 56dp button + 12dp gap = 84dp — instead of beside
               // it; the bar coming back returns it to its usual
               // spot. Only the top FAB moves; browse/link keep the
-              // usual anchor. 180ms decelerate, like upstream.
+              // usual anchor. 260ms decelerate, in step with the
+              // bar's horizontal stow (upstream 926aa14952
+              // setTopFabFolded duration sync).
               final bool topFolded = folded && _fabTopVisible;
               return AnimatedPositioned(
-                duration: const Duration(milliseconds: 180),
+                duration: const Duration(milliseconds: 260),
                 curve: Curves.decelerate,
                 right: _fabMargin,
                 // +26: the shell-resident glass bar floats higher

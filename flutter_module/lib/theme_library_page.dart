@@ -14,6 +14,8 @@ import 'merged_theme.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'theme_editor_page.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
+import 'ui_style_page.dart';
 import 'widgets/settings_row.dart';
 
 /// The merged theme library (routes /theme, /home-theme and
@@ -638,7 +640,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
           icon: const Icon(Icons.arrow_back),
           onPressed: _onBack,
         ),
-        title: const Text('主题'),
+        title: const Text('主题界面'),
         actions: <Widget>[
           PopupMenuButton<String>(
             icon: const Icon(Icons.file_upload_outlined),
@@ -776,6 +778,27 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
                 builder: (BuildContext routeContext) => BottomNavStylePage(
                   onBack: () => Navigator.of(routeContext).pop(),
                 ),
+              ),
+            ),
+          ),
+        ),
+        // 界面风格入口 (moved here from the B5 personal page,
+        // 2026-12-14, next to 底部导航栏): value follows the
+        // live style; tapping pushes the picker above this
+        // page, back pops straight here.
+        ValueListenableBuilder<UiStyle>(
+          valueListenable: uiStyle,
+          builder:
+              (BuildContext context, UiStyle style, Widget? _) =>
+                  SettingsRow(
+            icon: Icons.style_outlined,
+            iconBackground: Colors.purple,
+            title: '界面风格',
+            value: style.displayName,
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const UiStylePage(),
               ),
             ),
           ),

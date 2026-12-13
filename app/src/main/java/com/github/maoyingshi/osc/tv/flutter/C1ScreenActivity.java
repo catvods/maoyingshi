@@ -1502,6 +1502,15 @@ public class C1ScreenActivity extends AppCompatActivity {
                 getPreferences(MODE_PRIVATE).edit().putString("bottom_nav_style", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
                 result.success(null);
             }
+            // 界面风格 pick (current/ios/harmony/material, "" =
+            // never picked = current): same SharedPreferences
+            // pattern as bottom_nav_style. Dart validates the id
+            // on load (unknown ids parse to current).
+            else if ("getUiStyle".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("ui_style", ""));
+            else if ("setUiStyle".equals(call.method)) {
+                getPreferences(MODE_PRIVATE).edit().putString("ui_style", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
+                result.success(null);
+            }
             else if ("getGlobalThemeId".equals(call.method)) result.success(GlobalThemes.currentId());
             else if ("setGlobalThemeId".equals(call.method)) {
                 // Applying a global theme writes its whole ThemeProfile

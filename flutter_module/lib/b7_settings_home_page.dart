@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'pigeon/b7_settings_home_messages.g.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 import 'widgets/settings_row.dart';
 
 /// B8 B7: Flutter version of the mobile settings home (native
@@ -383,13 +384,28 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
           valueListenable: _foldProgress,
           builder: (BuildContext context, double progress, Widget? _) {
             final ColorScheme scheme = Theme.of(context).colorScheme;
+            // 界面风格： the fold header follows the style's page
+            // background and title treatment (iOS large title,
+            // HarmonyOS bold, M3 titleLarge-ish); 当前 keeps the
+            // historical surface + 30sp bold exactly.
+            final UiStyle style = uiStyle.value;
+            final Color headerBg = style == UiStyle.current
+                ? scheme.surface
+                : Theme.of(context).scaffoldBackgroundColor;
+            final (double titleSize, FontWeight titleWeight) =
+                switch (style) {
+              UiStyle.ios => (34.0, FontWeight.w700),
+              UiStyle.harmony => (28.0, FontWeight.w700),
+              UiStyle.material => (28.0, FontWeight.w400),
+              UiStyle.current => (30.0, FontWeight.bold),
+            };
             return AppBar(
               // True-fold header (upstream f5960ac526 applyFoldProgress):
               // background transparent→solid surface, title 30sp→18sp
               // (scale 1.0→0.6, left-center pivot, like the native
               // pivotX=0/pivotY=center). No elevation: the header must
               // read as the page itself, not a raised bar.
-              backgroundColor: scheme.surface.withValues(alpha: progress),
+              backgroundColor: headerBg.withValues(alpha: progress),
               elevation: 0,
               scrolledUnderElevation: 0,
               surfaceTintColor: Colors.transparent,
@@ -402,9 +418,9 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
                 alignment: Alignment.centerLeft,
                 child: Text(
                   info.screenTitle,
-                  style: const TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.bold,
+                  style: TextStyle(
+                    fontSize: titleSize,
+                    fontWeight: titleWeight,
                   ),
                 ),
               ),

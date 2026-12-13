@@ -633,10 +633,10 @@ public class VideoDanmakuOwnershipTest {
                 + "import android.text.TextUtils; import androidx.media3.common.MediaMetadata;\n"
                 + "import com.github.maoyingshi.osc.tv.bean.*; import com.github.maoyingshi.osc.tv.api.*; import com.github.maoyingshi.osc.tv.title.*;\n"
                 + "import com.github.maoyingshi.osc.tv.player.*; import com.github.maoyingshi.osc.tv.service.PlaybackService;\n"
-                + "import com.github.maoyingshi.osc.tv.setting.*; import com.github.maoyingshi.osc.tv.utils.Notify;\n"
+                + "import com.github.maoyingshi.osc.tv.setting.*; import com.github.maoyingshi.osc.tv.api.config.VodConfig; import com.github.maoyingshi.osc.tv.utils.Notify;\n"
                 + "import com.github.maoyingshi.osc.tv.App; import com.github.catvod.crawler.SpiderDebug;\n"
                 + "import com.github.maoyingshi.osc.tv.utils.Task;\n"
-                + "public class CompiledMobileDanmaku extends VideoDanmakuOwnershipTest.MobileBridge {\n"
+                + "public class CompiledMobileDanmaku extends VideoDanmakuOwnershipTest.MobileBridge implements com.github.maoyingshi.osc.tv.ui.dialog.DanmakuDialog.Host {\n"
                 + "private History mHistory; private boolean decodeSwitchRefreshing; private int decodeSwitchRequestId, playerContentGeneration, playerContentRequestId; private String playerContentKey, playerContentFlag, playerContentEpisode;\n"
                 + "public CompiledMobileDanmaku(VideoDanmakuOwnershipTest.TestVideo host) { super(host); mHistory=history(); }\n"
                 + body + sourceMethod(mobile, "refreshAndSwitchDecode") + sourceMethod(mobile, "switchDecodeWithResult")
@@ -688,6 +688,7 @@ public class VideoDanmakuOwnershipTest {
         public boolean isPlaybackExiting() { return host.isPlaybackExiting(); }
         public boolean isFinishing() { return host.isFinishing(); }
         public boolean isDestroyed() { return host.isDestroyed(); }
+        public boolean isDanmakuFullscreen() { return false; }
         public String getHistoryKey() { return ReflectionHelpers.callInstanceMethod(host, "getHistoryKey"); }
         public String getId() { return ReflectionHelpers.callInstanceMethod(host, "getId"); }
         public int danmakuTmdbId() { return 0; }

@@ -41,6 +41,7 @@ import com.github.maoyingshi.osc.tv.ui.dialog.SiteDialog;
 import com.github.maoyingshi.osc.tv.utils.KeyUtil;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
+import com.github.maoyingshi.osc.tv.utils.SearchScopePolicy;
 import com.github.maoyingshi.osc.tv.utils.SearchSuggest;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.github.maoyingshi.osc.tv.utils.ZhuToPin;
@@ -152,7 +153,7 @@ public class SearchActivity extends BaseActivity implements WordAdapter.OnClickL
 
     @Override
     protected void initView(Bundle savedInstanceState) {
-        mCurrentSite = !TextUtils.isEmpty(getSiteKey()) || isDefaultCurrentSite();
+        mCurrentSite = SearchScopePolicy.shouldDefaultToCurrentSite(getSiteKey(), Setting.isAggregateSearch(), getHome()) || isDefaultCurrentSite();
         CustomKeyboard.init(this, mBinding);
         setRecyclerView();
         checkKeyword();

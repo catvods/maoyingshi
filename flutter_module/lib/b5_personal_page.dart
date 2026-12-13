@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'b7_settings_home_page.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
-import 'ui_style_page.dart';
 import 'pigeon/b5_personal_messages.g.dart';
 import 'widgets/settings_row.dart';
 
@@ -200,26 +199,6 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
             isError: row.hasError,
             onTap: () => _onRowTap(row),
           ),
-        // 界面风格 (fork-only, Dart-side like the bottom-nav style
-        // row): appended after the host rows; the value follows
-        // the live style so returning from the picker shows the
-        // new pick without a host refetch.
-        ValueListenableBuilder<UiStyle>(
-          valueListenable: uiStyle,
-          builder: (BuildContext context, UiStyle style, Widget? _) {
-            return SettingsRow(
-              icon: Icons.style_outlined,
-              iconBackground: Colors.purple,
-              title: '界面风格',
-              value: style.displayName,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const UiStylePage(),
-                ),
-              ),
-            );
-          },
-        ),
       ],
     );
   }

@@ -12,6 +12,7 @@ import 'home_theme.dart';
 import 'merged_theme.dart';
 import 'title_font_loader.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 
 /// The parametric theme editor, modeled on LeeCat's 新增我的主题
 /// dialog: name, description, a palette preset dropdown feeding
@@ -591,27 +592,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                 ],
               ),
             ),
-            Container(
-              width: 46,
-              height: 26,
-              decoration: BoxDecoration(
-                color: value ? scheme.primary : scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(color: scheme.outlineVariant),
-              ),
-              child: Align(
-                alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-                child: Container(
-                  width: 20,
-                  height: 20,
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: BoxDecoration(
-                    color: value ? scheme.onPrimary : scheme.onSurfaceVariant,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ),
+            UiStyleSwitch(value: value, onChanged: onChanged),
           ],
         ),
       ),

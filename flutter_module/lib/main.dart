@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'shell_glass_bar.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 
 import 'b10_collect_page.dart';
 import 'b11_home_page.dart';
@@ -180,6 +181,9 @@ void main() async {
   // in the picked style on the first frame (a declaring theme's
   // style, if any, is applied by the shell host on startup).
   await loadBottomNavStyle();
+  // The persisted interface style （当前/iOS/鸿蒙/安卓原生）, so the
+  // shell opens in the picked skin on the first frame.
+  await loadUiStyle();
   // The current global theme selection (a package id, or 'custom'
   // when the saved profile came from the theme-color editor).
   await loadGlobalThemeId();
@@ -414,9 +418,13 @@ class C0ShellApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<UiConfig>(
-      valueListenable: uiConfig,
-      builder: (BuildContext context, UiConfig cfg, Widget? _) {
+    // The theme rebuilds on either the host config (palette) or
+    // the interface style (component skin): the two are
+    // orthogonal, so both listenables feed one builder.
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[uiConfig, uiStyle]),
+      builder: (BuildContext context, Widget? _) {
+        final UiConfig cfg = uiConfig.value;
         return MaterialApp(
           title: '陌奥影视',
           // The glass bottom bar lives at the shell, above the root
@@ -433,8 +441,9 @@ class C0ShellApp extends StatelessWidget {
           // showRoute handler reset the route stack on engine reuse.
           navigatorKey: _rootNavigatorKey,
           navigatorObservers: [_shellModalObserver],
-          theme: ThemeData(
-            colorScheme: cfg.scheme ??
+          theme: uiStyleTheme(
+            uiStyle.value,
+            cfg.scheme ??
                 ColorScheme.fromSeed(seedColor: const Color(0xFF0B57D0)),
           ),
       initialRoute: initialRoute,

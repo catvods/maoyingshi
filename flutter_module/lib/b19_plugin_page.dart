@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'pigeon/b19_plugin_messages.g.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 
 /// B8 B19: the mobile plugin manager page (native
 /// PluginManagerActivity, 1040 lines) as the literal `/plugins` route
@@ -836,18 +837,33 @@ class _B19PluginPageState extends State<B19PluginPage>
                 item.stateText,
                 style: const TextStyle(fontSize: 12),
               ),
-              Switch(
-                value: item.enabled,
-                activeTrackColor: glassButtonColor(
-                  context,
-                  Theme.of(context).colorScheme.primary,
-                ),
-                trackOutlineColor: WidgetStatePropertyAll<Color?>(
-                  glassFrameSide(context)?.color,
-                ),
-                onChanged: _busy
-                    ? null
-                    : (bool value) => _setEnabled(item, value),
+              // Platform styles paint their own switch; 当前 keeps
+              // the historical glass-tinted stock Switch.
+              ValueListenableBuilder<UiStyle>(
+                valueListenable: uiStyle,
+                builder: (BuildContext context, UiStyle style, Widget? _) {
+                  if (style != UiStyle.current) {
+                    return UiStyleSwitch(
+                      value: item.enabled,
+                      onChanged: _busy
+                          ? null
+                          : (bool value) => _setEnabled(item, value),
+                    );
+                  }
+                  return Switch(
+                    value: item.enabled,
+                    activeTrackColor: glassButtonColor(
+                      context,
+                      Theme.of(context).colorScheme.primary,
+                    ),
+                    trackOutlineColor: WidgetStatePropertyAll<Color?>(
+                      glassFrameSide(context)?.color,
+                    ),
+                    onChanged: _busy
+                        ? null
+                        : (bool value) => _setEnabled(item, value),
+                  );
+                },
               ),
               IconButton(
                 icon: const Icon(Icons.tune),

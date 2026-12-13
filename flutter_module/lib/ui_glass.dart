@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ui_style.dart';
+
 /// Global UI configuration shared by every Flutter screen in the app:
 /// the liquid-glass parameters and the user's theme colors.
 ///
@@ -461,14 +463,26 @@ class _GlassSurfaceState extends State<GlassSurface> {
     // backdrop; read here because the builder below runs under this
     // widget, where the scope it installs must not count itself.
     final bool nested = _GlassBlurScope.of(context);
-    return ValueListenableBuilder<UiConfig>(
-      valueListenable: uiConfig,
-      builder: (BuildContext context, UiConfig cfg, Widget? _) {
+    // Listens to the interface style too: under iOS the fixed
+    // chrome (keepBlurWhileScrolling app-bar surfaces) is frosted
+    // even when the global glass switch is off — through this
+    // same single BackdropFilter, so iOS frost and global glass
+    // never stack two blurs, and the scroll deferral below is
+    // untouched. List-content surfaces stay solid under iOS
+    // (grouped rows are opaque on iOS too), so no per-row blur
+    // cost appears.
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[uiConfig, uiStyle]),
+      builder: (BuildContext context, Widget? _) {
+        final UiConfig cfg = uiConfig.value;
+        final bool iosFrost = uiStyle.value == UiStyle.ios &&
+            widget.keepBlurWhileScrolling &&
+            !cfg.globalGlassActive;
         final BorderRadiusGeometry radius =
             widget.borderRadius ?? BorderRadius.zero;
         final Color solid =
             widget.solidColor ?? Theme.of(context).colorScheme.surface;
-        if (!cfg.globalGlassActive) {
+        if (!cfg.globalGlassActive && !iosFrost) {
           return Container(
             decoration: BoxDecoration(color: solid, borderRadius: radius),
             padding: widget.padding,
@@ -477,13 +491,18 @@ class _GlassSurfaceState extends State<GlassSurface> {
         }
         _queueMeasure();
         final Color base = widget.tintColor ?? solid;
-        final double brightness =
-            (0.5 - cfg.globalTranslucency).clamp(0.0, 0.5) * 0.12;
+        // iOS chrome frost: a denser tint than the global glass
+        // default (content under an iOS nav bar is a wash, not a
+        // readable ghost) and no brightness lift.
+        final double tintAlpha = iosFrost ? 0.72 : cfg.globalTintAlpha;
+        final double brightness = iosFrost
+            ? 0.0
+            : (0.5 - cfg.globalTranslucency).clamp(0.0, 0.5) * 0.12;
         final Widget stack = Stack(
           children: [
             Positioned.fill(
               child: Container(
-                color: base.withAlpha((cfg.globalTintAlpha * 255).round()),
+                color: base.withAlpha((tintAlpha * 255).round()),
               ),
             ),
             if (brightness > 0.001)
@@ -534,7 +553,9 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // A small tint-only surface installs no scope, so its
         // children still blur if they need to.
         final bool wouldBlur = !nested && !_belowBlurThreshold;
-        final double sigma = cfg.globalBlur.clamp(0.0, _glassBlurMaxSigma);
+        final double sigma = iosFrost
+            ? 18.0
+            : cfg.globalBlur.clamp(0.0, _glassBlurMaxSigma);
         // The sigma is animated, never swapped: a hard
         // mount/unmount of the BackdropFilter remounted the
         // subtree for a frame and popped the backdrop between
@@ -581,7 +602,8 @@ class _GlassSurfaceState extends State<GlassSurface> {
               // surface deferring its blur mid-scroll keeps
               // its shadow, so nothing pops when the scroll
               // starts or settles.
-              boxShadow: _glassShadows(cfg.darkMode, cast: wouldBlur),
+              boxShadow:
+                  _glassShadows(cfg.darkMode, cast: wouldBlur && !iosFrost),
             ),
             child: ClipRRect(
               key: _surfaceKey,
@@ -707,16 +729,19 @@ RoundedRectangleBorder? glassFrameShape(
 }
 
 /// Wraps dialog content in a [GlassSurface]-backed transparent
-/// [Dialog], so dialogs join the same glass treatment.
-Widget glassDialog({required Widget child, double radius = 28}) {
+/// [Dialog], so dialogs join the same glass treatment. The corner
+/// radius follows the interface style unless given (当前 28, the
+/// historical default).
+Widget glassDialog({required Widget child, double? radius}) {
+  final double r = radius ?? uiStyle.value.tokens.dialogRadius;
   return Dialog(
     backgroundColor: Colors.transparent,
     elevation: 0,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(radius),
+      borderRadius: BorderRadius.circular(r),
     ),
     child: GlassSurface(
-      borderRadius: BorderRadius.circular(radius),
+      borderRadius: BorderRadius.circular(r),
       child: child,
     ),
   );

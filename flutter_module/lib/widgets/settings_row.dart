@@ -60,15 +60,6 @@ class SettingsRow extends StatelessWidget {
         final Color rowColor = style == UiStyle.ios
             ? scheme.surfaceContainerLowest
             : scheme.surfaceContainerLow;
-        // M3 carries the icon in a secondaryContainer container
-        // (the per-row color coding gives way to the scheme);
-        // the other styles keep the colored badge.
-        final Color badgeColor = style == UiStyle.material
-            ? scheme.secondaryContainer
-            : iconBackground;
-        final Color badgeIconColor = style == UiStyle.material
-            ? scheme.onSecondaryContainer
-            : Colors.white;
         final Widget content = Container(
           constraints: BoxConstraints(minHeight: t.rowMinHeight),
           padding: EdgeInsets.symmetric(
@@ -77,18 +68,10 @@ class SettingsRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
-                width: t.iconBadgeSize,
-                height: t.iconBadgeSize,
-                decoration: BoxDecoration(
-                  color: badgeColor,
-                  borderRadius: BorderRadius.circular(t.iconBadgeRadius),
-                ),
-                child: Icon(
-                  icon,
-                  color: badgeIconColor,
-                  size: t.iconSize,
-                ),
+              UiStyleIconBadge(
+                icon: icon,
+                iconBackground: iconBackground,
+                style: style,
               ),
               SizedBox(width: style == UiStyle.ios ? 12 : 16),
               Expanded(

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
 import 'bottom_nav_style.dart';
+import 'ui_style.dart';
 import 'home_theme.dart';
 import 'pigeon/b11_home_messages.g.dart';
 
@@ -140,6 +141,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final int selected = _selectedIndex(_visibleItems(widget.screen));
     _pillTarget = (selected >= 0 ? selected : 0).toDouble();
     _pillCurrent = _pillTarget;
+    // 界面风格 skin: rebuild when the user picks a style so the
+    // bar restyles instantly with the rest of the shell.
+    uiStyle.addListener(_onUiStyleChanged);
+  }
+
+  void _onUiStyleChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    uiStyle.removeListener(_onUiStyleChanged);
+    super.dispose();
   }
 
   @override
@@ -210,9 +224,26 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final Color accent = widget.accentOverride ?? Color(screen.accentColor);
     final Color surface = widget.tintOverride ??
         (dark ? const Color(0xFF1E1E20) : const Color(0xFFF4F4F6));
-    final Color unselected = dark
-        ? Colors.white.withAlpha(184)
-        : Colors.black.withAlpha(205);
+    // 界面风格 skin over the effective bottom-nav preset: the
+    // preset keeps its geometry, label mode and manual/theme
+    // priority; the style only re-skins surface, selection
+    // indicator and label treatment. UiStyle.current resolves to
+    // every historical value below.
+    final UiStyle skin = uiStyle.value;
+    final Color unselected = switch (skin) {
+      // iOS tab bar: system gray for unselected items.
+      UiStyle.ios => const Color(0xFF8E8E93),
+      UiStyle.harmony => dark
+          ? Colors.white.withAlpha(165)
+          : Colors.black.withAlpha(175),
+      // M3 navigation bar: onSurfaceVariant.
+      UiStyle.material => dark
+          ? Colors.white.withAlpha(170)
+          : Colors.black.withAlpha(160),
+      UiStyle.current => dark
+          ? Colors.white.withAlpha(184)
+          : Colors.black.withAlpha(205),
+    };
     final BorderRadius capsule = widget.edgeToEdge
         ? BorderRadius.zero
         : BorderRadius.circular(barHeight / 2);
@@ -236,7 +267,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           final Color color = selected ? accent : unselected;
           final Widget label = Text(
             item.label,
-            style: TextStyle(fontSize: 11, color: color),
+            style: TextStyle(
+              fontSize: switch (skin) {
+                UiStyle.ios => 10.0,
+                UiStyle.material => 12.0,
+                _ => 11.0,
+              },
+              color: color,
+              fontWeight: selected && skin == UiStyle.harmony
+                  ? FontWeight.w600
+                  : selected && skin == UiStyle.material
+                      ? FontWeight.w500
+                      : FontWeight.normal,
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           );
@@ -360,7 +403,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // pill either — its selection is the sliding underline
         // below, sized to each item's label so both its position
         // and its width slide with the same _pillTarget animation.
-        final bool showPill = spec.pillMode == BottomNavPillMode.sliding &&
+        // iOS tab bars carry selection by accent color alone —
+        // no pill, and no pill drag (taps only, like iOS).
+        final bool showPill = skin != UiStyle.ios &&
+            spec.pillMode == BottomNavPillMode.sliding &&
             (_dragging || selected >= 0);
         // 简洁通栏 underline geometry, measured here (build time
         // only) with TextPainter: one rect per item. The per-frame
@@ -406,8 +452,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // 标签展开 draws its own per-item pill and 分离按钮 has no
         // shared indicator at all, so neither drags.
         final bool draggableSelection =
-            spec.pillMode == BottomNavPillMode.sliding ||
-            widget.style == BottomNavStyle.simple;
+            (spec.pillMode == BottomNavPillMode.sliding &&
+                    skin != UiStyle.ios) ||
+                widget.style == BottomNavStyle.simple;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (DragStartDetails details) {
@@ -475,10 +522,25 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           // flowing lens is accent-tinted.
                           color: widget.style == BottomNavStyle.liquid
                               ? accent.withAlpha(dark ? 70 : 60)
-                              : dark
-                                  ? const Color(0xFF9AA0A6).withAlpha(80)
-                                  : const Color(0xFFE9E9EC).withAlpha(235),
-                          borderRadius: BorderRadius.circular(16),
+                              : switch (skin) {
+                                  // HarmonyOS: soft accent-tint pill.
+                                  UiStyle.harmony =>
+                                    accent.withAlpha(dark ? 72 : 38),
+                                  // M3 active indicator:
+                                  // secondaryContainer tone.
+                                  UiStyle.material => Color.lerp(
+                                      surface, accent, dark ? 0.38 : 0.24)!,
+                                  _ => dark
+                                      ? const Color(0xFF9AA0A6)
+                                          .withAlpha(80)
+                                      : const Color(0xFFE9E9EC)
+                                          .withAlpha(235),
+                                },
+                          borderRadius: BorderRadius.circular(
+                            skin == UiStyle.harmony
+                                ? spec.pillHeight / 2
+                                : 16,
+                          ),
                         ),
                       ),
                     ),
@@ -558,18 +620,33 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     // to glass for the bar); 简洁通栏 forces the opaque path even
     // when the switch is on. 分离按钮 never reaches here (its own
     // branch above returns first).
+    // Skin surface rule: iOS is frosted chrome (blur even when
+    // the liquid-glass switch is off, unless the preset itself
+    // forces opaque — 简洁通栏/分离按钮 keep their solid look);
+    // M3 is a solid surfaceContainer bar (only the 液态玻璃
+    // preset still forces glass); HarmonyOS and 当前 follow the
+    // historical switch rule.
     final bool useGlass = !spec.forceOpaque &&
-        (screen.glassEnabled || spec.forceGlass) &&
-        (blur > 0 || spec.forceGlass);
+        switch (skin) {
+          UiStyle.ios => true,
+          UiStyle.material => spec.forceGlass,
+          _ => (screen.glassEnabled || spec.forceGlass) &&
+              (blur > 0 || spec.forceGlass),
+        };
     late final Widget barBody;
     if (!useGlass) {
       // Glass off: opaque capsule, unchanged (b8-home-glass D3).
+      // M3 navigation bar surface: surfaceContainer tone (the
+      // snapshot surface warmed toward the accent).
+      final Color opaqueSurface = skin == UiStyle.material
+          ? Color.lerp(surface, accent, dark ? 0.08 : 0.05)!
+          : surface;
       barBody = Container(
         height: barHeight + widget.bottomInset,
         decoration: BoxDecoration(
           color: widget.opacityOverride == null
-              ? surface
-              : surface.withValues(alpha: widget.opacityOverride!),
+              ? opaqueSurface
+              : opaqueSurface.withValues(alpha: widget.opacityOverride!),
           borderRadius: capsule,
         ),
         child: Padding(
@@ -592,10 +669,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               (dark ? 0.27 * (2 - 2 * t) : 0.86 - 0.12 * t))
           .clamp(0.05, 0.92);
       // 液态玻璃 reads more transparent than the classic frost.
-      final double effTintAlpha =
-          spec.forceGlass ? tintAlpha * 0.75 : tintAlpha;
-      final double effBlur =
-          (blur * 0.9).clamp(spec.forceGlass ? 12.0 : 0.0, 100.0);
+      final double effTintAlpha = skin == UiStyle.ios &&
+              widget.opacityOverride == null
+          ? 0.72
+          : spec.forceGlass
+              ? tintAlpha * 0.75
+              : tintAlpha;
+      final double effBlur = skin == UiStyle.ios
+          ? (blur * 0.9).clamp(18.0, 24.0)
+          : (blur * 0.9).clamp(spec.forceGlass ? 12.0 : 0.0, 100.0);
       final double brightness = (0.5 - t).clamp(0.0, 0.5) * 0.12;
       // The gray contrast wash muddies the light frost; dark only.
       final double contrast =
@@ -615,9 +697,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       // inside the bar no longer lines up with content outside it.
       // 液态玻璃 guarantees a visible lens even when the snapshot
       // carries no distortion.
+      // The lens is the current style's liquid-glass signature
+      // (and the 液态玻璃 preset's); iOS/HarmonyOS/M3 chrome does
+      // not refract.
       final double effDistortion = spec.forceGlass
           ? screen.glassDistortionDp.clamp(12.0, 48.0).toDouble()
-          : screen.glassDistortionDp.toDouble();
+          : skin == UiStyle.current
+              ? screen.glassDistortionDp.toDouble()
+              : 0.0;
       final double lensScale = (1 + (effDistortion / 600).clamp(0.0, 0.08)).toDouble();
       final bool useLens = effDistortion > 0 && lensScale > 1.001;
       barBody = Container(
@@ -782,7 +869,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   height: diameter,
                   decoration: BoxDecoration(
                     color: items[i].token == effToken
-                        ? Color.lerp(surface, accent, 0.20)
+                        ? Color.lerp(
+                            surface,
+                            accent,
+                            switch (uiStyle.value) {
+                              UiStyle.ios => 0.16,
+                              UiStyle.harmony => 0.14,
+                              UiStyle.material => dark ? 0.38 : 0.24,
+                              UiStyle.current => 0.20,
+                            },
+                          )
                         : (widget.opacityOverride == null
                             ? surface
                             : surface.withValues(
@@ -902,6 +998,21 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   /// from the top edge, with a faint cyan top / magenta bottom split
   /// when dispersion is on. Painted above the tint, below the icons.
   Widget _buildHighlight() {
+    // iOS/M3 chrome has no sheen: a hairline rim only.
+    if (uiStyle.value == UiStyle.ios ||
+        uiStyle.value == UiStyle.material) {
+      return Container(
+        decoration: BoxDecoration(
+          borderRadius: widget.edgeToEdge
+              ? BorderRadius.zero
+              : BorderRadius.circular(widget.style.spec.barHeight / 2),
+          border: Border.all(
+            color: Colors.white.withAlpha(36),
+            width: 1,
+          ),
+        ),
+      );
+    }
     final bool dispersion = widget.screen.glassDispersion;
     // A bright top rim only — light catching the capsule's top edge.
     // (A shaded lower edge was tried for thickness and removed: it

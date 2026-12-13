@@ -286,7 +286,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           final Widget icon = Stack(
             clipBehavior: Clip.none,
             children: [
-              Icon(_iconFor(item.token), size: spec.iconSize, color: color),
+              Icon(uiStyleIcon(_iconFor(item.token), skin, selected: selected),
+                  size: spec.iconSize, color: color),
               if (item.badgeCount > 0)
                 Positioned(
                   right: -6,
@@ -912,7 +913,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           clipBehavior: Clip.none,
                           children: [
                             Icon(
-                              _iconFor(items[i].token),
+                              uiStyleIcon(_iconFor(items[i].token),
+                                  uiStyle.value,
+                                  selected: items[i].token == effToken),
                               size: 20,
                               color: items[i].token == effToken
                                   ? accent

@@ -13,9 +13,11 @@ import 'widgets/settings_row.dart';
 /// and the current-style summary row (preset · light/dark · item
 /// count + 展开).
 ///
-/// A member of the `/settings` family (b3_settings_a_page.dart,
-/// route `/bottomnav`), opened from the 底部导航栏 row at the end
-/// of the B5 personal page. Tapping a card calls
+/// Opened from the 底部导航栏 row in the theme library
+/// (theme_library_page.dart, pushed as a plain route); it also
+/// remains a member of the `/settings` family
+/// (b3_settings_a_page.dart, route `/bottomnav`) for direct
+/// entry. Tapping a card calls
 /// [BottomNavStyleController.pickManual]: the shell bar switches
 /// immediately, no restart or re-entry, and the pick persists
 /// until a theme that declares its own style is applied (see the

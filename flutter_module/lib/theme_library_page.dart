@@ -4,6 +4,8 @@ import 'dart:convert' show jsonDecode;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 
+import 'bottom_nav_style.dart';
+import 'bottom_nav_style_page.dart';
 import 'global_theme.dart';
 import 'global_theme_editor_page.dart';
 import 'home_theme.dart';
@@ -12,6 +14,7 @@ import 'merged_theme.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'theme_editor_page.dart';
 import 'ui_glass.dart';
+import 'widgets/settings_row.dart';
 
 /// The merged theme library (routes /theme, /home-theme and
 /// /global-theme all land here; the latter two open the matching
@@ -754,6 +757,29 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
           _MergedCard(entry: active, active: true, onTap: null)
         else
           _CurrentSummaryCard(scheme: scheme),
+        // 底部导航栏入口 (moved here from the B5 personal page,
+        // 2026-12-13): value follows the live effective style;
+        // tapping pushes the style page above this one (plain
+        // route, like the editors), back pops straight here.
+        ValueListenableBuilder<BottomNavStyle>(
+          valueListenable: bottomNavStyleController.effective,
+          builder:
+              (BuildContext context, BottomNavStyle style, Widget? _) =>
+                  SettingsRow(
+            icon: Icons.navigation_outlined,
+            iconBackground: Colors.purple,
+            title: '底部导航栏',
+            value: style.displayName,
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (BuildContext routeContext) => BottomNavStylePage(
+                  onBack: () => Navigator.of(routeContext).pop(),
+                ),
+              ),
+            ),
+          ),
+        ),
         const SizedBox(height: 16),
         FilledButton(
           style: FilledButton.styleFrom(

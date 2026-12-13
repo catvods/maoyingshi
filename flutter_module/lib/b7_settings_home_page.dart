@@ -759,30 +759,30 @@ class _HomeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: GlassSurface(
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 72),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    // 界面风格 skin, same treatment as SettingsRow: 当前 keeps the
+    // historical glass card; the platform styles paint solid faces
+    // with their own icon badge so the settings home — the first
+    // settings surface — actually changes with the style.
+    return ValueListenableBuilder<UiStyle>(
+      valueListenable: uiStyle,
+      builder: (BuildContext context, UiStyle style, Widget? _) {
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        final UiStyleTokens t = style.tokens;
+        final BorderRadius radius = BorderRadius.circular(t.rowRadius);
+        final Widget content = Container(
+            constraints: BoxConstraints(minHeight: t.rowMinHeight),
+            padding: EdgeInsets.symmetric(
+              horizontal: t.rowPaddingH,
+              vertical: t.rowPaddingV,
+            ),
             child: Row(
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: iconBackground,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(icon, color: Colors.white, size: 24),
+                UiStyleIconBadge(
+                  icon: icon,
+                  iconBackground: iconBackground,
+                  style: style,
                 ),
-                const SizedBox(width: 16),
+                SizedBox(width: style == UiStyle.ios ? 12 : 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -790,8 +790,13 @@ class _HomeRow extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                            fontSize: t.titleSize,
+                            fontWeight: style == UiStyle.current
+                                ? FontWeight.bold
+                                : style == UiStyle.harmony
+                                    ? FontWeight.w600
+                                    : FontWeight.w400),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -828,14 +833,77 @@ class _HomeRow extends StatelessWidget {
                   Icon(
                     Icons.chevron_right,
                     color: scheme.onSurfaceVariant,
-                    size: 20,
+                    size: t.chevronSize,
                   ),
                 ],
               ],
             ),
+        );
+        if (style == UiStyle.current) {
+          return Padding(
+            padding: EdgeInsets.only(top: t.rowTopMargin),
+            child: GlassSurface(
+              borderRadius: radius,
+              child: InkWell(
+                onTap: onTap,
+                onLongPress: onLongPress,
+                borderRadius: radius,
+                child: content,
+              ),
+            ),
+          );
+        }
+        final Color face = switch (style) {
+          UiStyle.ios => scheme.surfaceContainerLowest,
+          UiStyle.harmony => scheme.surfaceContainerLowest,
+          _ => scheme.surfaceContainer,
+        };
+        return Padding(
+          padding: EdgeInsets.only(top: t.rowTopMargin),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              boxShadow: style == UiStyle.harmony
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withAlpha(
+                          scheme.brightness == Brightness.dark ? 70 : 18,
+                        ),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : const [],
+            ),
+            child: Material(
+              color: face,
+              borderRadius: radius,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                onLongPress: onLongPress,
+                child: style == UiStyle.ios
+                    ? Stack(
+                        children: [
+                          content,
+                          Positioned(
+                            left: t.rowPaddingH + t.iconBadgeSize + 12,
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              height: 0.5,
+                              color:
+                                  scheme.outlineVariant.withAlpha(160),
+                            ),
+                          ),
+                        ],
+                      )
+                    : content,
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -867,33 +935,26 @@ class _ConfigRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: GlassSurface(
-        borderRadius: BorderRadius.circular(16),
-        solidColor: scheme.surfaceContainerLow,
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 72),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    return ValueListenableBuilder<UiStyle>(
+      valueListenable: uiStyle,
+      builder: (BuildContext context, UiStyle style, Widget? _) {
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        final UiStyleTokens t = style.tokens;
+        final BorderRadius radius = BorderRadius.circular(t.rowRadius);
+        final Widget content = Container(
+              constraints: BoxConstraints(minHeight: t.rowMinHeight),
+              padding: EdgeInsets.symmetric(
+                horizontal: t.rowPaddingH,
+                vertical: t.rowPaddingV,
+              ),
               child: Row(
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: iconBackground,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(icon, color: Colors.white, size: 24),
+                  UiStyleIconBadge(
+                    icon: icon,
+                    iconBackground: iconBackground,
+                    style: style,
                   ),
-                  const SizedBox(width: 16),
+                  SizedBox(width: style == UiStyle.ios ? 12 : 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -901,8 +962,13 @@ class _ConfigRow extends StatelessWidget {
                       children: [
                         Text(
                           title,
-                          style: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                              fontSize: t.titleSize,
+                              fontWeight: style == UiStyle.current
+                                  ? FontWeight.bold
+                                  : style == UiStyle.harmony
+                                      ? FontWeight.w600
+                                      : FontWeight.w400),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -932,10 +998,43 @@ class _ConfigRow extends StatelessWidget {
                   ),
                 ],
               ),
+        );
+        if (style == UiStyle.current) {
+          return Padding(
+            padding: EdgeInsets.only(top: t.rowTopMargin),
+            child: GlassSurface(
+              borderRadius: radius,
+              solidColor: scheme.surfaceContainerLow,
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: radius,
+                child: InkWell(
+                  onTap: onTap,
+                  borderRadius: radius,
+                  child: content,
+                ),
+              ),
+            ),
+          );
+        }
+        final Color face = switch (style) {
+          UiStyle.ios => scheme.surfaceContainerLowest,
+          UiStyle.harmony => scheme.surfaceContainerLowest,
+          _ => scheme.surfaceContainer,
+        };
+        return Padding(
+          padding: EdgeInsets.only(top: t.rowTopMargin),
+          child: Material(
+            color: face,
+            borderRadius: radius,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: content,
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

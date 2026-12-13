@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -252,10 +253,16 @@ class _GlassBlurScope extends InheritedWidget {
 ///   frame at sigma 20 — the scroll stutter reported with the
 ///   switch on. The tint alpha is unchanged, so mid-scroll
 ///   the row reads the same color over a sharper backdrop,
-///   and the settled appearance is pixel-identical. Fixed
-///   chrome that content scrolls under (app bars) opts out
-///   with [GlassSurface.keepBlurWhileScrolling]: there the
-///   blur is the point, and one bar is cheap.
+///   and the settled appearance is pixel-identical. The
+///   drop/restore is not a hard swap: mounting or unmounting
+///   the filter in one frame flashed (the subtree remounts,
+///   and a blur restored while the content still creeps
+///   samples offset neighbour text into a ghost), so the
+///   sigma fades out as scrolling starts and fades back in
+///   only after the scroll has been settled for a beat.
+///   Fixed chrome that content scrolls under (app bars) opts
+///   out with [GlassSurface.keepBlurWhileScrolling]: there
+///   the blur is the point, and one bar is cheap.
 /// - The effective sigma is capped at [_glassBlurMaxSigma]:
 ///   past that the blur is visually saturated behind the
 ///   tint, while the kernel cost keeps growing.
@@ -315,6 +322,20 @@ const double _glassBlurMinArea = 8192;
 /// cost of every surface on screen for no visible gain.
 const double _glassBlurMaxSigma = 24;
 
+/// How long the scroll must stay settled before a deferred
+/// surface fades its blur back in. Long enough that inertia
+/// creep and pauses between drags do not re-trigger the
+/// restore (each restore is a visible transition), short
+/// enough that the settled page does not sit sharp.
+const Duration _glassBlurRestoreDelay = Duration(milliseconds: 180);
+
+/// Sigma fade durations for the scroll deferral: out fast
+/// as scrolling starts (the blur cost must go before the
+/// scroll gathers speed), back in slower once settled, so
+/// neither edge reads as a flash.
+const Duration _glassBlurFadeOut = Duration(milliseconds: 70);
+const Duration _glassBlurFadeIn = Duration(milliseconds: 160);
+
 class _GlassSurfaceState extends State<GlassSurface> {
   final GlobalKey _surfaceKey = GlobalKey();
 
@@ -330,12 +351,36 @@ class _GlassSurfaceState extends State<GlassSurface> {
   /// doc) and restores its backdrop blur on settle.
   bool _scrolling = false;
 
+  /// Effective blur deferral, lagging [_scrolling] on the way
+  /// back: set the moment scrolling starts (the sigma then
+  /// fades out), cleared only once the scroll has stayed
+  /// settled for [_glassBlurRestoreDelay]. Restoring the
+  /// instant [ScrollPosition.isScrollingNotifier] flips —
+  /// while inertia still creeps or a finger pauses between
+  /// drags — both flashed and re-toggled repeatedly.
+  bool _deferBlur = false;
+  Timer? _restoreTimer;
+
   void _onScrollingChanged() {
     final bool scrolling = _scrollPositions.any(
       (ScrollPosition p) => p.isScrollingNotifier.value,
     );
-    if (scrolling != _scrolling && mounted) {
-      setState(() => _scrolling = scrolling);
+    if (scrolling == _scrolling) return;
+    _scrolling = scrolling;
+    if (scrolling) {
+      _restoreTimer?.cancel();
+      _restoreTimer = null;
+      if (!_deferBlur && mounted) {
+        setState(() => _deferBlur = true);
+      }
+    } else {
+      _restoreTimer?.cancel();
+      _restoreTimer = Timer(_glassBlurRestoreDelay, () {
+        _restoreTimer = null;
+        if (mounted && !_scrolling && _deferBlur) {
+          setState(() => _deferBlur = false);
+        }
+      });
     }
   }
 
@@ -368,10 +413,14 @@ class _GlassSurfaceState extends State<GlassSurface> {
     _scrolling = _scrollPositions.any(
       (ScrollPosition p) => p.isScrollingNotifier.value,
     );
+    _restoreTimer?.cancel();
+    _restoreTimer = null;
+    _deferBlur = _scrolling;
   }
 
   @override
   void dispose() {
+    _restoreTimer?.cancel();
     for (final ScrollPosition p in _scrollPositions) {
       p.isScrollingNotifier.removeListener(_onScrollingChanged);
     }
@@ -485,12 +534,33 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // A small tint-only surface installs no scope, so its
         // children still blur if they need to.
         final bool wouldBlur = !nested && !_belowBlurThreshold;
-        final bool blur = wouldBlur && !_scrolling;
         final double sigma = cfg.globalBlur.clamp(0.0, _glassBlurMaxSigma);
-        final Widget body = blur
-            ? BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        // The sigma is animated, never swapped: a hard
+        // mount/unmount of the BackdropFilter remounted the
+        // subtree for a frame and popped the backdrop between
+        // blurred and sharp — the flash seen at scroll start
+        // and settle. Fading the sigma to zero first means
+        // the filter only unmounts once it is visually a
+        // no-op, and the restore (delayed until the scroll
+        // has truly settled, see _deferBlur) grows the blur
+        // over stationary content. Mid-scroll the factor is
+        // 0 and no filter is mounted, so the scroll cost is
+        // unchanged. The stack rides through as the builder's
+        // child, so the fade never rebuilds the content.
+        final Widget body = wouldBlur
+            ? TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: _deferBlur ? 0.0 : 1.0),
+                duration: _deferBlur ? _glassBlurFadeOut : _glassBlurFadeIn,
+                curve: Curves.easeOutCubic,
                 child: stack,
+                builder: (BuildContext context, double factor, Widget? child) {
+                  if (factor <= 0.001) return child!;
+                  final double s = sigma * factor;
+                  return BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: s, sigmaY: s),
+                    child: child,
+                  );
+                },
               )
             : stack;
         final Widget scoped =

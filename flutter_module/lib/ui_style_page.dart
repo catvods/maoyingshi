@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ui_style.dart';
 
-/// 界面风格 picker, pushed from the 个性设置 row. Four cards, each
+/// 界面风格 picker, pushed from the 主题界面 page row. Four cards, each
 /// with a miniature preview drawn in that style's own geometry
 /// (grouped rows, switch, bottom bar), so the choice reads at a
 /// glance. Tapping applies instantly — the whole app, this page

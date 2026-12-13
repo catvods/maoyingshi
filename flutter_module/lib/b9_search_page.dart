@@ -7,6 +7,7 @@ import 'pigeon/b10_collect_messages.g.dart';
 import 'pigeon/b9_search_messages.g.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 
 /// B8 B9: Flutter version of the mobile search input page
 /// (SearchActivity + SearchFragment, 132 + 479 lines), as a top-level
@@ -376,22 +377,28 @@ class _B9SearchPageState extends State<B9SearchPage>
             icon: const Icon(Icons.arrow_back),
             onPressed: _onBack,
           ),
-          title: TextField(
-            controller: _controller,
-            focusNode: _focusNode,
-            // Native shows the keyboard when the page opens with an
-            // empty keyword (checkKeyword); with a keyword it
-            // auto-submits instead.
-            autofocus: widget.keyword.isEmpty,
-            textInputAction: TextInputAction.search,
-            maxLength: 255,
-            decoration: InputDecoration(
-              hintText: info.hintText,
-              border: InputBorder.none,
-              counterText: '',
-            ),
-            onChanged: _onQueryChanged,
-            onSubmitted: (_) => _submit(),
+          title: ValueListenableBuilder<UiStyle>(
+            valueListenable: uiStyle,
+            builder: (BuildContext context, UiStyle style, Widget? _) {
+              return TextField(
+                controller: _controller,
+                focusNode: _focusNode,
+                // Native shows the keyboard when the page opens with an
+                // empty keyword (checkKeyword); with a keyword it
+                // auto-submits instead.
+                autofocus: widget.keyword.isEmpty,
+                textInputAction: TextInputAction.search,
+                maxLength: 255,
+                decoration: uiStyleSearchDecoration(
+                  context,
+                  style,
+                  hintText: info.hintText,
+                  counterText: '',
+                ),
+                onChanged: _onQueryChanged,
+                onSubmitted: (_) => _submit(),
+              );
+            },
           ),
           actions: [
             // Current scope as the button label, mirroring the native

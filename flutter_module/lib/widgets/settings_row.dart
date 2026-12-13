@@ -69,75 +69,150 @@ class SettingsRow extends StatelessWidget {
         final Color badgeIconColor = style == UiStyle.material
             ? scheme.onSecondaryContainer
             : Colors.white;
+        final Widget content = Container(
+          constraints: BoxConstraints(minHeight: t.rowMinHeight),
+          padding: EdgeInsets.symmetric(
+            horizontal: t.rowPaddingH,
+            vertical: t.rowPaddingV,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: t.iconBadgeSize,
+                height: t.iconBadgeSize,
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  borderRadius: BorderRadius.circular(t.iconBadgeRadius),
+                ),
+                child: Icon(
+                  icon,
+                  color: badgeIconColor,
+                  size: t.iconSize,
+                ),
+              ),
+              SizedBox(width: style == UiStyle.ios ? 12 : 16),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: t.titleSize,
+                    fontWeight: switch (style) {
+                      UiStyle.harmony => FontWeight.w600,
+                      UiStyle.material => FontWeight.w500,
+                      _ => FontWeight.w400,
+                    },
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    color: isError
+                        ? Colors.red
+                        : style == UiStyle.material
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                    fontSize: t.valueSize,
+                    fontWeight: style == UiStyle.material
+                        ? FontWeight.w500
+                        : FontWeight.w400,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                ),
+              ),
+              if (showChevron) ...[
+                const SizedBox(width: 8),
+                Icon(
+                  Icons.chevron_right,
+                  color: scheme.onSurfaceVariant,
+                  size: t.chevronSize,
+                ),
+              ],
+            ],
+          ),
+        );
+        // 当前 keeps the historical glass card exactly. The three
+        // platform styles paint their own solid row face — iOS
+        // grouped rows are opaque, HarmonyOS cards are solid,
+        // M3 rows are tonal — so the global glass tint cannot
+        // wash the style difference out (the run-111 complaint:
+        // with global glass on, every style looked like the same
+        // pink glass card). Global glass still applies to the
+        // chrome (app bars, dialogs) under every style.
+        if (style == UiStyle.current) {
+          return Padding(
+            padding: EdgeInsets.only(top: t.rowTopMargin),
+            child: GlassSurface(
+              borderRadius: radius,
+              solidColor: rowColor,
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: radius,
+                child: InkWell(
+                  onTap: onTap,
+                  onLongPress: onLongPress,
+                  borderRadius: radius,
+                  child: content,
+                ),
+              ),
+            ),
+          );
+        }
+        final Color face = switch (style) {
+          UiStyle.ios => scheme.surfaceContainerLowest,
+          UiStyle.harmony => scheme.surfaceContainerLowest,
+          _ => scheme.surfaceContainer,
+        };
         return Padding(
           padding: EdgeInsets.only(top: t.rowTopMargin),
-          child: GlassSurface(
-            borderRadius: radius,
-            solidColor: rowColor,
-            child: Material(
-              color: Colors.transparent,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
               borderRadius: radius,
+              boxShadow: style == UiStyle.harmony
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withAlpha(
+                          scheme.brightness == Brightness.dark ? 70 : 18,
+                        ),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : const [],
+            ),
+            child: Material(
+              color: face,
+              borderRadius: radius,
+              clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onTap,
                 onLongPress: onLongPress,
-                borderRadius: radius,
-                child: Container(
-                  constraints: BoxConstraints(minHeight: t.rowMinHeight),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: t.rowPaddingH,
-                    vertical: t.rowPaddingV,
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: t.iconBadgeSize,
-                        height: t.iconBadgeSize,
-                        decoration: BoxDecoration(
-                          color: badgeColor,
-                          borderRadius:
-                              BorderRadius.circular(t.iconBadgeRadius),
-                        ),
-                        child: Icon(
-                          icon,
-                          color: badgeIconColor,
-                          size: t.iconSize,
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: TextStyle(fontSize: t.titleSize),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          value,
-                          style: TextStyle(
-                            color: isError
-                                ? Colors.red
-                                : scheme.onSurfaceVariant,
-                            fontSize: t.valueSize,
+                child: style == UiStyle.ios
+                    ? Stack(
+                        children: [
+                          content,
+                          // iOS grouped hairline, inset to the
+                          // title edge; rows merge into one
+                          // grouped block (0 margin, 0 radius).
+                          Positioned(
+                            left: t.rowPaddingH + t.iconBadgeSize + 12,
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              height: 0.5,
+                              color: scheme.outlineVariant
+                                  .withAlpha(160),
+                            ),
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                        ),
-                      ),
-                      if (showChevron) ...[
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.chevron_right,
-                          color: scheme.onSurfaceVariant,
-                          size: t.chevronSize,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                        ],
+                      )
+                    : content,
               ),
             ),
           ),

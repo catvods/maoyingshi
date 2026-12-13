@@ -352,6 +352,32 @@ ThemeData uiStyleTheme(UiStyle style, ColorScheme scheme) {
       ),
     ),
     switchTheme: _switchTheme(style, scheme),
+    checkboxTheme: CheckboxThemeData(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(
+          style == UiStyle.harmony ? 6 : style == UiStyle.ios ? 10 : 2,
+        ),
+      ),
+      fillColor: WidgetStateProperty.resolveWith(
+        (Set<WidgetState> states) =>
+            states.contains(WidgetState.selected)
+                ? (style == UiStyle.ios
+                    ? const Color(0xFF34C759)
+                    : scheme.primary)
+                : Colors.transparent,
+      ),
+      checkColor: const WidgetStatePropertyAll<Color>(Colors.white),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: WidgetStateProperty.resolveWith(
+        (Set<WidgetState> states) =>
+            states.contains(WidgetState.selected)
+                ? (style == UiStyle.ios
+                    ? const Color(0xFF34C759)
+                    : scheme.primary)
+                : scheme.onSurfaceVariant,
+      ),
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(shape: buttonShape),
     ),
@@ -542,4 +568,363 @@ InputDecoration uiStyleSearchDecoration(
       borderSide: BorderSide.none,
     ),
   );
+}
+
+/// ----------------------------------------------------------------
+/// Icon language per style.
+///
+/// The shell's icons are Material glyphs; each platform style maps
+/// them to its own icon language instead of painting the same glyph
+/// four ways (the run-111 complaint: switching style changed only
+/// margins, icons and switches looked identical):
+/// - iOS: SF-Symbols-like line glyphs, filled when selected
+///   (tab bar), white on the vivid rounded-square settings badge.
+/// - HarmonyOS: filled glyphs on a gradient badge (line+fill,
+///   rounded, dual-tone feel).
+/// - Material 3: Material Symbols two-state — outlined unselected,
+///   filled selected; settings icons sit in a secondaryContainer.
+/// - 当前: the historical glyph, untouched.
+///
+/// [uiStyleIcon] resolves a base glyph (callers pass the outlined
+/// form) through the filled/outlined pair tables below. Unknown
+/// glyphs pass through unchanged.
+IconData uiStyleIcon(IconData base, UiStyle style,
+    {bool selected = false}) {
+  return switch (style) {
+    UiStyle.current => base,
+    // SF Symbols: line normally, fill for the selected tab.
+    UiStyle.ios => selected ? _filledIcon(base) : _outlinedIcon(base),
+    // HarmonyOS icons are filled/dual-tone everywhere.
+    UiStyle.harmony => _filledIcon(base),
+    // Material Symbols: outlined unselected, filled selected;
+    // settings badges pass selected: true (filled in container).
+    UiStyle.material => selected ? _filledIcon(base) : _outlinedIcon(base),
+  };
+}
+
+IconData _filledIcon(IconData icon) => _filledPairs[icon] ?? icon;
+IconData _outlinedIcon(IconData icon) => _outlinedPairs[icon] ?? icon;
+
+/// Outlined → filled pairs for every glyph the shell uses
+/// (settings rows, bottom-bar tabs, config buttons).
+const Map<IconData, IconData> _filledPairs = <IconData, IconData>{
+  Icons.account_circle_outlined: Icons.account_circle,
+  Icons.album_outlined: Icons.album,
+  Icons.aspect_ratio_outlined: Icons.aspect_ratio,
+  Icons.assessment_outlined: Icons.assessment,
+  Icons.autorenew_outlined: Icons.autorenew,
+  Icons.backup_outlined: Icons.backup,
+  Icons.badge_outlined: Icons.badge,
+  Icons.bar_chart_outlined: Icons.bar_chart,
+  Icons.block_outlined: Icons.block,
+  Icons.brightness_6_outlined: Icons.brightness_6,
+  Icons.casino_outlined: Icons.casino,
+  Icons.closed_caption_outlined: Icons.closed_caption,
+  Icons.cloud_done_outlined: Icons.cloud_done,
+  Icons.cloud_outlined: Icons.cloud,
+  Icons.cloud_upload_outlined: Icons.cloud_upload,
+  Icons.code_outlined: Icons.code,
+  Icons.color_lens_outlined: Icons.color_lens,
+  Icons.comment_outlined: Icons.comment,
+  Icons.content_paste_outlined: Icons.content_paste,
+  Icons.delete_outline: Icons.delete,
+  Icons.delete_outlined: Icons.delete,
+  Icons.description_outlined: Icons.description,
+  Icons.developer_board_outlined: Icons.developer_board,
+  Icons.dns_outlined: Icons.dns,
+  Icons.download_outlined: Icons.download,
+  Icons.edit_outlined: Icons.edit,
+  Icons.extension_outlined: Icons.extension,
+  Icons.file_upload_outlined: Icons.file_upload,
+  Icons.flag_outlined: Icons.flag,
+  Icons.folder_outlined: Icons.folder,
+  Icons.folder_open_outlined: Icons.folder_open,
+  Icons.fullscreen_outlined: Icons.fullscreen,
+  Icons.grid_view_outlined: Icons.grid_view,
+  Icons.headphones_outlined: Icons.headphones,
+  Icons.health_and_safety_outlined: Icons.health_and_safety,
+  Icons.history_outlined: Icons.history,
+  Icons.home_outlined: Icons.home,
+  Icons.info_outlined: Icons.info,
+  Icons.label_outlined: Icons.label,
+  Icons.lan_outlined: Icons.lan,
+  Icons.language_outlined: Icons.language,
+  Icons.layers_outlined: Icons.layers,
+  Icons.list_outlined: Icons.list,
+  Icons.live_tv_outlined: Icons.live_tv,
+  Icons.memory_outlined: Icons.memory,
+  Icons.menu_book_outlined: Icons.menu_book,
+  Icons.movie_outlined: Icons.movie,
+  Icons.music_note_outlined: Icons.music_note,
+  Icons.navigation_outlined: Icons.navigation,
+  Icons.notifications_outlined: Icons.notifications,
+  Icons.ondemand_video_outlined: Icons.ondemand_video,
+  Icons.palette_outlined: Icons.palette,
+  Icons.person_outline: Icons.person,
+  Icons.play_arrow_outlined: Icons.play_arrow,
+  Icons.play_circle_outlined: Icons.play_circle,
+  Icons.psychology_outlined: Icons.psychology,
+  Icons.recommend_outlined: Icons.recommend,
+  Icons.refresh_outlined: Icons.refresh,
+  Icons.replay_outlined: Icons.replay,
+  Icons.restore_outlined: Icons.restore,
+  Icons.science_outlined: Icons.science,
+  Icons.search_outlined: Icons.search,
+  Icons.settings_outlined: Icons.settings,
+  Icons.skip_next_outlined: Icons.skip_next,
+  Icons.smart_button_outlined: Icons.smart_button,
+  Icons.speed_outlined: Icons.speed,
+  Icons.style_outlined: Icons.style,
+  Icons.subscriptions_outlined: Icons.subscriptions,
+  Icons.subtitles_outlined: Icons.subtitles,
+  Icons.sync_outlined: Icons.sync,
+  Icons.tablet_outlined: Icons.tablet,
+  Icons.touch_app_outlined: Icons.touch_app,
+  Icons.translate_outlined: Icons.translate,
+  Icons.tune_outlined: Icons.tune,
+  Icons.tv_outlined: Icons.tv,
+  Icons.visibility_off_outlined: Icons.visibility_off,
+  Icons.wallpaper_outlined: Icons.wallpaper,
+};
+
+/// Filled → outlined pairs (reverse of [_filledPairs] plus the
+/// glyphs callers pass already filled).
+const Map<IconData, IconData> _outlinedPairs = <IconData, IconData>{
+  Icons.account_circle: Icons.account_circle_outlined,
+  Icons.album: Icons.album_outlined,
+  Icons.aspect_ratio: Icons.aspect_ratio_outlined,
+  Icons.assessment: Icons.assessment_outlined,
+  Icons.autorenew: Icons.autorenew_outlined,
+  Icons.backup: Icons.backup_outlined,
+  Icons.badge: Icons.badge_outlined,
+  Icons.bar_chart: Icons.bar_chart_outlined,
+  Icons.block: Icons.block_outlined,
+  Icons.brightness_6: Icons.brightness_6_outlined,
+  Icons.casino: Icons.casino_outlined,
+  Icons.closed_caption: Icons.closed_caption_outlined,
+  Icons.cloud_done: Icons.cloud_done_outlined,
+  Icons.cloud: Icons.cloud_outlined,
+  Icons.cloud_upload: Icons.cloud_upload_outlined,
+  Icons.code: Icons.code_outlined,
+  Icons.color_lens: Icons.color_lens_outlined,
+  Icons.comment: Icons.comment_outlined,
+  Icons.content_paste: Icons.content_paste_outlined,
+  Icons.delete: Icons.delete_outlined,
+  Icons.description: Icons.description_outlined,
+  Icons.developer_board: Icons.developer_board_outlined,
+  Icons.dns: Icons.dns_outlined,
+  Icons.download: Icons.download_outlined,
+  Icons.edit: Icons.edit_outlined,
+  Icons.extension: Icons.extension_outlined,
+  Icons.file_upload: Icons.file_upload_outlined,
+  Icons.flag: Icons.flag_outlined,
+  Icons.folder: Icons.folder_outlined,
+  Icons.folder_open: Icons.folder_open_outlined,
+  Icons.fullscreen: Icons.fullscreen_outlined,
+  Icons.grid_view: Icons.grid_view_outlined,
+  Icons.headphones: Icons.headphones_outlined,
+  Icons.health_and_safety: Icons.health_and_safety_outlined,
+  Icons.history: Icons.history_outlined,
+  Icons.home: Icons.home_outlined,
+  Icons.info: Icons.info_outlined,
+  Icons.label: Icons.label_outlined,
+  Icons.lan: Icons.lan_outlined,
+  Icons.language: Icons.language_outlined,
+  Icons.layers: Icons.layers_outlined,
+  Icons.list: Icons.list_outlined,
+  Icons.live_tv: Icons.live_tv_outlined,
+  Icons.memory: Icons.memory_outlined,
+  Icons.menu_book: Icons.menu_book_outlined,
+  Icons.movie: Icons.movie_outlined,
+  Icons.music_note: Icons.music_note_outlined,
+  Icons.navigation: Icons.navigation_outlined,
+  Icons.notifications: Icons.notifications_outlined,
+  Icons.ondemand_video: Icons.ondemand_video_outlined,
+  Icons.palette: Icons.palette_outlined,
+  Icons.person: Icons.person_outline,
+  Icons.play_arrow: Icons.play_arrow_outlined,
+  Icons.play_circle: Icons.play_circle_outlined,
+  Icons.psychology: Icons.psychology_outlined,
+  Icons.recommend: Icons.recommend_outlined,
+  Icons.refresh: Icons.refresh_outlined,
+  Icons.replay: Icons.replay_outlined,
+  Icons.restore: Icons.restore_outlined,
+  Icons.science: Icons.science_outlined,
+  Icons.search: Icons.search_outlined,
+  Icons.settings: Icons.settings_outlined,
+  Icons.skip_next: Icons.skip_next_outlined,
+  Icons.smart_button: Icons.smart_button_outlined,
+  Icons.speed: Icons.speed_outlined,
+  Icons.style: Icons.style_outlined,
+  Icons.subscriptions: Icons.subscriptions_outlined,
+  Icons.subtitles: Icons.subtitles_outlined,
+  Icons.sync: Icons.sync_outlined,
+  Icons.tablet: Icons.tablet_outlined,
+  Icons.touch_app: Icons.touch_app_outlined,
+  Icons.translate: Icons.translate_outlined,
+  Icons.tune: Icons.tune_outlined,
+  Icons.tv: Icons.tv_outlined,
+  Icons.visibility_off: Icons.visibility_off_outlined,
+  Icons.wallpaper: Icons.wallpaper_outlined,
+};
+
+/// The settings-row leading icon badge, shared by SettingsRow and
+/// the settings-home rows so every settings surface speaks the
+/// same icon language:
+/// - 当前: historical 48dp colored circle, white glyph.
+/// - iOS: 29dp vivid rounded square (iOS Settings app), white
+///   line glyph.
+/// - HarmonyOS: 44dp gradient rounded square, white filled glyph.
+/// - Material 3: 40dp secondaryContainer circle, filled glyph in
+///   onSecondaryContainer.
+class UiStyleIconBadge extends StatelessWidget {
+  const UiStyleIconBadge({
+    super.key,
+    required this.icon,
+    required this.iconBackground,
+    required this.style,
+  });
+
+  final IconData icon;
+  final Color iconBackground;
+  final UiStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final UiStyleTokens t = style.tokens;
+    final bool filled = style == UiStyle.harmony ||
+        style == UiStyle.material;
+    final Color glyphColor = style == UiStyle.material
+        ? scheme.onSecondaryContainer
+        : Colors.white;
+    return Container(
+      width: t.iconBadgeSize,
+      height: t.iconBadgeSize,
+      decoration: BoxDecoration(
+        color: style == UiStyle.harmony
+            ? null
+            : style == UiStyle.material
+                ? scheme.secondaryContainer
+                : iconBackground,
+        gradient: style == UiStyle.harmony
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  Color.lerp(iconBackground, Colors.white, 0.35)!,
+                  iconBackground,
+                ],
+              )
+            : null,
+        borderRadius: BorderRadius.circular(t.iconBadgeRadius),
+      ),
+      child: Icon(
+        uiStyleIcon(icon, style, selected: filled),
+        color: glyphColor,
+        size: t.iconSize,
+      ),
+    );
+  }
+}
+
+/// A switch painted in the current style's own geometry, for the
+/// places that draw their own toggle instead of using the stock
+/// Switch (whose paint already follows [_switchTheme]):
+/// - iOS: 51×31, green track, 27dp white thumb with soft shadow.
+/// - HarmonyOS: 54×32, accent track, 26dp white thumb.
+/// - Material 3: 52×32 scheme track with outline when off, check
+///   icon inside the thumb when on.
+/// - 当前: the stock Material Switch, untouched.
+class UiStyleSwitch extends StatelessWidget {
+  const UiStyleSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<UiStyle>(
+      valueListenable: uiStyle,
+      builder: (BuildContext context, UiStyle style, Widget? _) {
+        if (style == UiStyle.current) {
+          return Switch(value: value, onChanged: onChanged);
+        }
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        final bool dark = scheme.brightness == Brightness.dark;
+        final (double width, double height, double thumb) =
+            switch (style) {
+          UiStyle.ios => (51.0, 31.0, 27.0),
+          UiStyle.harmony => (54.0, 32.0, 26.0),
+          _ => (52.0, 32.0, 24.0),
+        };
+        final Color track = value
+            ? switch (style) {
+                UiStyle.ios => const Color(0xFF34C759),
+                _ => scheme.primary,
+              }
+            : switch (style) {
+                UiStyle.ios =>
+                  dark ? const Color(0xFF39393D) : const Color(0xFFE9E9EA),
+                UiStyle.harmony =>
+                  dark ? const Color(0xFF3A3F47) : const Color(0xFFD8DCE2),
+                _ => scheme.surfaceContainerHighest,
+              };
+        final Color thumbColor = style == UiStyle.material
+            ? (value ? scheme.onPrimary : scheme.outline)
+            : Colors.white;
+        final double thumbSize =
+            style == UiStyle.material && !value ? 16 : thumb;
+        return GestureDetector(
+          onTap: onChanged == null ? null : () => onChanged!(!value),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            width: width,
+            height: height,
+            decoration: BoxDecoration(
+              color: track,
+              borderRadius: BorderRadius.circular(height / 2),
+              border: style == UiStyle.material && !value
+                  ? Border.all(color: scheme.outline, width: 2)
+                  : null,
+            ),
+            child: AnimatedAlign(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              alignment:
+                  value ? Alignment.centerRight : Alignment.centerLeft,
+              child: Container(
+                width: thumbSize,
+                height: thumbSize,
+                margin: EdgeInsets.symmetric(
+                  horizontal: (height - thumb) / 2,
+                ),
+                decoration: BoxDecoration(
+                  color: thumbColor,
+                  shape: BoxShape.circle,
+                  boxShadow: style == UiStyle.material
+                      ? const <BoxShadow>[]
+                      : <BoxShadow>[
+                          BoxShadow(
+                            color: Colors.black.withAlpha(46),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                ),
+                child: style == UiStyle.material && value
+                    ? Icon(Icons.check, size: 16, color: scheme.primary)
+                    : null,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }

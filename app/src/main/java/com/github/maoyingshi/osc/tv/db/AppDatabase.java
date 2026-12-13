@@ -12,6 +12,8 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.bean.Config;
+import com.github.maoyingshi.osc.tv.bean.HistoryDeletionEvent;
+import com.github.maoyingshi.osc.tv.db.dao.HistoryDeletionEventDao;
 import com.github.maoyingshi.osc.tv.bean.Device;
 import com.github.maoyingshi.osc.tv.bean.History;
 import com.github.maoyingshi.osc.tv.bean.Keep;
@@ -46,13 +48,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-@Database(entities = {Keep.class, Site.class, Live.class, Track.class, Config.class, Device.class, History.class, PlaybackDeleteTombstone.class, TmdbSeasonProgress.class, Want.class}, version = AppDatabase.VERSION, exportSchema = true)
+@Database(entities = {Keep.class, Site.class, Live.class, Track.class, Config.class, Device.class, History.class, PlaybackDeleteTombstone.class, TmdbSeasonProgress.class, Want.class, HistoryDeletionEvent.class}, version = AppDatabase.VERSION, exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
+
+    public abstract HistoryDeletionEventDao getHistoryDeletionEventDao();
 
     // VERSION = 47 was the pre-identity-alias schema; 48 adds migration clues;
     // 49 remembers the playback kernel per line instead of once per show;
-    // 50 adds the Want table for the dice "want to watch" list.
-    public static final int VERSION = 50;
+    // 50 adds the Want table for the dice "want to watch" list (AI影视 only);
+    // 51 adds upstream WebDAV sync metadata (Config sync identity columns and
+    // the HistoryDeletionEvent table), which upstream numbered 50.
+    public static final int VERSION = 51;
     public static final String NAME = "tv";
     public static final String SYMBOL = "@@@";
     private static final int BACKUP_KEEP_COUNT = 7;
@@ -206,6 +212,7 @@ public abstract class AppDatabase extends RoomDatabase {
                 .addMigrations(Migrations.MIGRATION_47_48)
                 .addMigrations(Migrations.MIGRATION_48_49)
                 .addMigrations(Migrations.MIGRATION_49_50)
+                .addMigrations(Migrations.MIGRATION_50_51)
                 .openHelperFactory(new IntegrityRecoveringOpenHelperFactory(new FrameworkSQLiteOpenHelperFactory()))
                 .fallbackToDestructiveMigration(true)
                 .allowMainThreadQueries().build();

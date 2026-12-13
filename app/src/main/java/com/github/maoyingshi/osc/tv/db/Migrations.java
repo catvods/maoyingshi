@@ -272,6 +272,23 @@ public class Migrations {
         }
     };
 
+    /**
+     * 上游 WebDAV 同步元数据（上游编号 49→50；咱们 50 已被 Want 占用，故顺延 50→51）：
+     * Config 加 syncIdentity / syncAddressAliasesJson 两列并给已有行生成 UUID，
+     * 新建 HistoryDeletionEvent 表。列声明与上游 MIGRATION_49_50 原文一致。
+     */
+    public static final Migration MIGRATION_50_51 = new Migration(50, 51) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            addColumnIfMissing(database, "Config", "syncIdentity",
+                    "ALTER TABLE Config ADD COLUMN `syncIdentity` TEXT DEFAULT ''");
+            addColumnIfMissing(database, "Config", "syncAddressAliasesJson",
+                    "ALTER TABLE Config ADD COLUMN `syncAddressAliasesJson` TEXT DEFAULT '[]'");
+            database.execSQL("UPDATE Config SET `syncIdentity` = lower(substr(hex(randomblob(16)),1,8) || '-' || substr(hex(randomblob(16)),1,4) || '-4' || substr(hex(randomblob(16)),1,3) || '-a' || substr(hex(randomblob(16)),1,3) || '-' || substr(hex(randomblob(16)),1,12)) WHERE `syncIdentity` IS NULL OR `syncIdentity` = ''");
+            database.execSQL("CREATE TABLE IF NOT EXISTS HistoryDeletionEvent (`id` TEXT NOT NULL, `sourceId` TEXT NOT NULL, `configType` INTEGER NOT NULL, `scope` TEXT NOT NULL, `historyKey` TEXT NOT NULL, `siteKey` TEXT NOT NULL, `vodId` TEXT NOT NULL, `deletedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))");
+        }
+    };
+
     private static void addColumnIfMissing(
             SupportSQLiteDatabase database,
             String table,

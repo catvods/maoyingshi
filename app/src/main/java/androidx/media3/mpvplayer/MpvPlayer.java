@@ -866,6 +866,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         }
         positionMs = resolveHlsAdSeekTarget(Math.max(0, positionMs));
         cachedPositionMs = Math.max(0, positionMs);
+        if (automaticAdSkip) hlsAdBoundary.skipStarted(cachedPositionMs);
         resetCacheTimelineForSeek(cachedPositionMs);
         if (!fileLoaded) {
             // Keep only the latest target until FILE_LOADED restores it once,
@@ -1006,19 +1007,28 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
     }
 
     private boolean handleHlsAdBoundaryEof() {
-        if (hlsAdBoundary.pending()) return true;
-        if (hlsAdBoundary.range() == null || !currentLikelyHls
-                || !Setting.isAdblock()) return false;
+        return handleHlsAdBoundaryEof(false);
+    }
+
+    private boolean handleHlsAdBoundaryEof(boolean nativeEndFile) {
+        if (!currentLikelyHls || !Setting.isAdblock()) return false;
         // EOF is at the last output frame, normally just before the clip end.
         // playback-time is not in the coalesced time-pos cache.
         long position = doubleSecondsToMs(doubleProperty("playback-time",
                 cachedPositionMs / SECONDS_TO_MS), cachedPositionMs);
-        long target = hlsAdBoundary.consumeEof(position, seekPositionState.hasTarget());
+        long durationMs = currentHlsAdTimeline().durationMsOr(cachedDurationMs);
+        if (hlsAdBoundary.suppressesEof(position, durationMs)) {
+            eofReached = false;
+            return true;
+        }
+        long target = nativeEndFile
+                ? hlsAdBoundary.consumeEndFile(position, seekPositionState.hasTarget())
+                : hlsAdBoundary.consumeEof(position, seekPositionState.hasTarget());
         if (target < 0) return false;
         PlaybackTrace.log("mpv-adblock", playbackTraceId,
                 "clip reached position=%d target=%d mode=native-output-boundary", position, target);
         eofReached = false;
-        if (cachedDurationMs > 0 && target >= cachedDurationMs - 1) {
+        if (durationMs > 0 && target >= durationMs - 1) {
             restoreHlsAdBoundary();
             hlsAdBoundary.clear();
             if (repeatOne) seekToPosition(0, false);
@@ -3023,7 +3033,9 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
         boolean stateChanged = false;
         switch (property) {
             case "time-pos", "time-pos/full" -> {
-                cachedPositionMs = stabilizedPositionMs(doubleSecondsToMs(value, cachedPositionMs));
+                long positionMs = doubleSecondsToMs(value, cachedPositionMs);
+                hlsAdBoundary.playbackPositionChanged(positionMs);
+                cachedPositionMs = stabilizedPositionMs(positionMs);
                 updateHlsAdBoundary(cachedPositionMs);
                 maybeSkipHlsAd();
             }
@@ -3113,7 +3125,9 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             case "idle-active" -> {
                 boolean wasEnded = playbackState == Player.STATE_ENDED;
                 idleActive = Boolean.TRUE.equals(value);
-                if (idleActive && fileLoaded && !stopping) markPlaybackEnded("property:idle-active");
+                if (idleActive && fileLoaded && !stopping && !handleHlsAdBoundaryEof()) {
+                    markPlaybackEnded("property:idle-active");
+                }
                 stateChanged = !wasEnded && playbackState == Player.STATE_ENDED;
             }
             case "width", "height", "video-params/w", "video-params/h", "video-params/dw", "video-params/dh", "video-out-params/w", "video-out-params/h", "video-out-params/dw", "video-out-params/dh", "current-tracks/video/demux-w", "current-tracks/video/demux-h" -> {
@@ -3647,6 +3661,7 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             }
             case MPVLib.MpvEvent.MPV_EVENT_IDLE -> {
                 if (fileLoaded && !stopping) {
+                    if (handleHlsAdBoundaryEof()) return;
                     markPlaybackEnded("event:idle");
                 } else if (loading && !stopping) {
                     playbackState = Player.STATE_BUFFERING;
@@ -3676,9 +3691,15 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
             SpiderDebug.log("mpv", "ignore replaced-media end-file generation=%d reason=%s(%d) error=%s(%d)", mediaReplacementCoordinator.generation(), endFileReasonName(reason), reason, mpvErrorName(error), error);
             return;
         }
+        if (!stopping && fileLoaded
+                && (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_EOF
+                || reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_UNKNOWN)
+                && error == MPVLib.MpvError.MPV_ERROR_SUCCESS
+                && handleHlsAdBoundaryEof(true)) {
+            invalidateState();
+            return;
+        }
         // The file is over however this ends, so no seek inside it can still resolve.
-        // Clearing here rather than per-branch covers the natural-EOF path, which sets
-        // ENDED directly instead of going through markPlaybackEnded().
         endSeekBuffering("end-file");
         lastEndFileReason = reason;
         lastEndFileError = error;

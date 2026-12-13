@@ -84,9 +84,9 @@ enum UiStyle {
         // 29dp rounded-square icon badges, 17pt title/value, small
         // gray chevron; alerts are 14dp-radius.
         UiStyle.ios => const UiStyleTokens(
-            rowRadius: 10,
-            rowMinHeight: 52,
-            rowTopMargin: 8,
+            rowRadius: 0,
+            rowMinHeight: 54,
+            rowTopMargin: 0,
             rowPaddingH: 16,
             rowPaddingV: 10,
             iconBadgeSize: 29,
@@ -104,13 +104,13 @@ enum UiStyle {
         // HarmonyOS: big-radius cards (20dp rows, 24dp dialogs and
         // sheets), 40dp rounded-square icon badges, pill buttons.
         UiStyle.harmony => const UiStyleTokens(
-            rowRadius: 20,
-            rowMinHeight: 64,
-            rowTopMargin: 10,
-            rowPaddingH: 16,
+            rowRadius: 24,
+            rowMinHeight: 68,
+            rowTopMargin: 12,
+            rowPaddingH: 18,
             rowPaddingV: 12,
-            iconBadgeSize: 40,
-            iconBadgeRadius: 12,
+            iconBadgeSize: 44,
+            iconBadgeRadius: 14,
             iconSize: 22,
             titleSize: 16,
             valueSize: 14,
@@ -125,9 +125,9 @@ enum UiStyle {
         // scale (16 title / 14 value), 28dp dialogs and sheets,
         // full-pill buttons.
         UiStyle.material => const UiStyleTokens(
-            rowRadius: 12,
+            rowRadius: 16,
             rowMinHeight: 64,
-            rowTopMargin: 8,
+            rowTopMargin: 6,
             rowPaddingH: 16,
             rowPaddingV: 12,
             iconBadgeSize: 40,
@@ -254,14 +254,14 @@ ThemeData uiStyleTheme(UiStyle style, ColorScheme scheme) {
       UiStyle.ios => Color.lerp(
           scheme.surface,
           dark ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
-          0.65,
+          0.92,
         ),
       UiStyle.harmony => Color.lerp(
           scheme.surface,
           dark ? const Color(0xFF16181D) : const Color(0xFFF1F3F5),
-          0.65,
+          0.88,
         ),
-      _ => scheme.surface,
+      _ => scheme.surfaceContainerLowest,
     },
     appBarTheme: switch (style) {
       // iOS nav bar: centered 17pt semibold title; the frosted
@@ -274,7 +274,7 @@ ThemeData uiStyleTheme(UiStyle style, ColorScheme scheme) {
           backgroundColor: Color.lerp(
             scheme.surface,
             dark ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
-            0.65,
+            0.92,
           ),
           foregroundColor: scheme.onSurface,
           elevation: 0,
@@ -291,15 +291,15 @@ ThemeData uiStyleTheme(UiStyle style, ColorScheme scheme) {
           backgroundColor: Color.lerp(
             scheme.surface,
             dark ? const Color(0xFF16181D) : const Color(0xFFF1F3F5),
-            0.65,
+            0.88,
           ),
           foregroundColor: scheme.onSurface,
           elevation: 0,
           scrolledUnderElevation: 0,
           titleTextStyle: TextStyle(
             color: scheme.onSurface,
-            fontSize: 20,
-            fontWeight: FontWeight.w600,
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
           ),
         ),
       // M3 top app bar: surface, titleLarge, no tint shadow.

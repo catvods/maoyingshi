@@ -629,6 +629,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final bool useGlass = !spec.forceOpaque &&
         switch (skin) {
           UiStyle.ios => true,
+          // HarmonyOS floating bar is a solid soft card and M3
+          // is a solid tonal bar; only the 液态玻璃 preset still
+          // forces glass over them. (Run-111 feedback: with the
+          // liquid-glass switch on, every style's bar was the
+          // same frost and the styles read as no-ops.)
+          UiStyle.harmony => spec.forceGlass,
           UiStyle.material => spec.forceGlass,
           _ => (screen.glassEnabled || spec.forceGlass) &&
               (blur > 0 || spec.forceGlass),
@@ -638,9 +644,18 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       // Glass off: opaque capsule, unchanged (b8-home-glass D3).
       // M3 navigation bar surface: surfaceContainer tone (the
       // snapshot surface warmed toward the accent).
-      final Color opaqueSurface = skin == UiStyle.material
-          ? Color.lerp(surface, accent, dark ? 0.08 : 0.05)!
-          : surface;
+      final Color opaqueSurface = switch (skin) {
+        UiStyle.material =>
+          Color.lerp(surface, accent, dark ? 0.08 : 0.05)!,
+        // HarmonyOS soft card: near-white / deep gray with a
+        // whisper of accent, clearly not the frosted capsule.
+        UiStyle.harmony => Color.lerp(
+            dark ? const Color(0xFF23262D) : Colors.white,
+            accent,
+            dark ? 0.10 : 0.06,
+          )!,
+        _ => surface,
+      };
       barBody = Container(
         height: barHeight + widget.bottomInset,
         decoration: BoxDecoration(

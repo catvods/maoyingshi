@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'pigeon/b5_personal_messages.g.dart';
 import 'pigeon/c2_messages.g.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 import 'widgets/pic_image.dart';
 
 /// B8 B5: the "我的" cards (upstream ProfileFragment at upstream HEAD
@@ -1285,7 +1286,7 @@ Future<void> showProfileLayoutEditor(
                               ),
                             ),
                           ),
-                          Switch(
+                          UiStyleSwitch(
                             value: !hidden.contains(order[i]),
                             onChanged: (bool checked) {
                               setSheetState(() {

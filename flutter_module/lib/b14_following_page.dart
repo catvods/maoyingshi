@@ -734,7 +734,10 @@ class _B14FollowingPageState extends State<B14FollowingPage>
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: Colors.transparent,
-          flexibleSpace: const GlassSurface(child: SizedBox.expand()),
+          flexibleSpace: const GlassSurface(
+            keepBlurWhileScrolling: true,
+            child: SizedBox.expand(),
+          ),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
             onPressed: _onBack,

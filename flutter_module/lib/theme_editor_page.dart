@@ -704,7 +704,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        flexibleSpace: const GlassSurface(child: SizedBox.expand()),
+        flexibleSpace: const GlassSurface(
+          keepBlurWhileScrolling: true,
+          child: SizedBox.expand(),
+        ),
         title: Text(editing ? '编辑我的主题' : '新增我的主题'),
         actions: <Widget>[
           TextButton(

@@ -320,7 +320,10 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        flexibleSpace: const GlassSurface(child: SizedBox.expand()),
+        flexibleSpace: const GlassSurface(
+          keepBlurWhileScrolling: true,
+          child: SizedBox.expand(),
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),

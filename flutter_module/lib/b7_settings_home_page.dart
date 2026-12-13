@@ -350,6 +350,7 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           flexibleSpace: const GlassSurface(
+            keepBlurWhileScrolling: true,
             showRim: false,
             child: SizedBox.expand(),
           ),
@@ -363,6 +364,7 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           flexibleSpace: const GlassSurface(
+            keepBlurWhileScrolling: true,
             showRim: false,
             child: SizedBox.expand(),
           ),

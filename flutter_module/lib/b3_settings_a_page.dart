@@ -358,6 +358,7 @@ mixin _B3MemberState<T extends StatefulWidget> on State<T>
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         flexibleSpace: const GlassSurface(
+          keepBlurWhileScrolling: true,
           showRim: false,
           child: SizedBox.expand(),
         ),
@@ -380,6 +381,7 @@ mixin _B3MemberState<T extends StatefulWidget> on State<T>
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         flexibleSpace: const GlassSurface(
+          keepBlurWhileScrolling: true,
           showRim: false,
           child: SizedBox.expand(),
         ),
@@ -402,6 +404,7 @@ mixin _B3MemberState<T extends StatefulWidget> on State<T>
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         flexibleSpace: const GlassSurface(
+          keepBlurWhileScrolling: true,
           showRim: false,
           child: SizedBox.expand(),
         ),

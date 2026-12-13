@@ -242,6 +242,23 @@ class _GlassBlurScope extends InheritedWidget {
 ///   that really blurs casts one. Below-threshold and nested
 ///   surfaces stay shadowless, so dense lists of small glass
 ///   chips and badges pay no shadow raster at all.
+/// - While any ancestor scrollable is scrolling, the surface
+///   drops its [BackdropFilter] and paints tint + frame only,
+///   restoring the blur when the scroll settles. A settings
+///   page carries eight to ten full-width row surfaces above
+///   the size threshold; each backdrop filter re-samples and
+///   re-blurs its backdrop every frame the row moves, so the
+///   whole screen was being blurred about ten times over per
+///   frame at sigma 20 — the scroll stutter reported with the
+///   switch on. The tint alpha is unchanged, so mid-scroll
+///   the row reads the same color over a sharper backdrop,
+///   and the settled appearance is pixel-identical. Fixed
+///   chrome that content scrolls under (app bars) opts out
+///   with [GlassSurface.keepBlurWhileScrolling]: there the
+///   blur is the point, and one bar is cheap.
+/// - The effective sigma is capped at [_glassBlurMaxSigma]:
+///   past that the blur is visually saturated behind the
+///   tint, while the kernel cost keeps growing.
 class GlassSurface extends StatefulWidget {
   const GlassSurface({
     super.key,
@@ -251,6 +268,7 @@ class GlassSurface extends StatefulWidget {
     this.tintColor,
     this.padding,
     this.showRim = true,
+    this.keepBlurWhileScrolling = false,
   });
 
   final Widget child;
@@ -264,6 +282,14 @@ class GlassSurface extends StatefulWidget {
   final Color? tintColor;
   final EdgeInsetsGeometry? padding;
   final bool showRim;
+
+  /// Keep the backdrop blur while an ancestor scrollable is
+  /// scrolling, instead of dropping to tint-only until the
+  /// scroll settles. For fixed chrome that content scrolls
+  /// under (app-bar flexible spaces): one such surface is
+  /// cheap, and its blur over the passing content is the
+  /// effect itself. List-content surfaces leave this false.
+  final bool keepBlurWhileScrolling;
 
   @override
   State<GlassSurface> createState() => _GlassSurfaceState();
@@ -281,8 +307,76 @@ const double _glassBlurMinHeight = 32;
 /// tint.
 const double _glassBlurMinArea = 8192;
 
+/// Effective backdrop-blur sigma cap. The setting runs to 40,
+/// but behind the tint a sigma-24 blur is already saturated —
+/// 24 and 40 are indistinguishable on these surfaces — while
+/// the blur kernel cost keeps scaling with sigma. Capping
+/// keeps the top of the slider from multiplying the per-frame
+/// cost of every surface on screen for no visible gain.
+const double _glassBlurMaxSigma = 24;
+
 class _GlassSurfaceState extends State<GlassSurface> {
   final GlobalKey _surfaceKey = GlobalKey();
+
+  /// Scroll positions of every ancestor scrollable (a card in
+  /// a horizontal row inside a vertical page must defer for
+  /// either axis). Empty when the surface is not in a
+  /// scrollable, or when it opted out via
+  /// [GlassSurface.keepBlurWhileScrolling].
+  final List<ScrollPosition> _scrollPositions = <ScrollPosition>[];
+
+  /// Whether any ancestor scrollable is currently scrolling:
+  /// the surface then paints tint + frame only (see the class
+  /// doc) and restores its backdrop blur on settle.
+  bool _scrolling = false;
+
+  void _onScrollingChanged() {
+    final bool scrolling = _scrollPositions.any(
+      (ScrollPosition p) => p.isScrollingNotifier.value,
+    );
+    if (scrolling != _scrolling && mounted) {
+      setState(() => _scrolling = scrolling);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final List<ScrollPosition> positions = <ScrollPosition>[];
+    if (!widget.keepBlurWhileScrolling) {
+      context.visitAncestorElements((Element element) {
+        if (element.widget is Scrollable) {
+          positions.add(
+            ((element as StatefulElement).state as ScrollableState).position,
+          );
+        }
+        return true;
+      });
+    }
+    final bool same = positions.length == _scrollPositions.length &&
+        positions.every(_scrollPositions.contains);
+    if (same) return;
+    for (final ScrollPosition p in _scrollPositions) {
+      p.isScrollingNotifier.removeListener(_onScrollingChanged);
+    }
+    _scrollPositions
+      ..clear()
+      ..addAll(positions);
+    for (final ScrollPosition p in _scrollPositions) {
+      p.isScrollingNotifier.addListener(_onScrollingChanged);
+    }
+    _scrolling = _scrollPositions.any(
+      (ScrollPosition p) => p.isScrollingNotifier.value,
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final ScrollPosition p in _scrollPositions) {
+      p.isScrollingNotifier.removeListener(_onScrollingChanged);
+    }
+    super.dispose();
+  }
 
   /// Whether the last measured painted size fell below the blur
   /// threshold. Starts false (blur, the historical behaviour);
@@ -382,23 +476,25 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // Anti-nesting: inside an already-blurred GlassSurface, add
         // only the tint/rim layer — no second BackdropFilter (see
         // _GlassBlurScope). Below-threshold surfaces take the same
-        // filterless path (see _glassBlurMinHeight). The scope is
-        // installed only when the backdrop really is blurred, by
-        // this surface or an ancestor, so a small tint-only
-        // surface does not make its children skip a blur they
-        // still need.
-        final bool blur = !nested && !_belowBlurThreshold;
+        // filterless path (see _glassBlurMinHeight), as does every
+        // surface while an ancestor scrollable is scrolling (see
+        // the class doc): tint + frame mid-scroll, blur restored
+        // on settle. The scope is installed whenever this surface
+        // would blur at rest, so a nested surface does not start
+        // blurring mid-scroll just because its ancestor deferred.
+        // A small tint-only surface installs no scope, so its
+        // children still blur if they need to.
+        final bool wouldBlur = !nested && !_belowBlurThreshold;
+        final bool blur = wouldBlur && !_scrolling;
+        final double sigma = cfg.globalBlur.clamp(0.0, _glassBlurMaxSigma);
         final Widget body = blur
             ? BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: cfg.globalBlur,
-                  sigmaY: cfg.globalBlur,
-                ),
+                filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
                 child: stack,
               )
             : stack;
         final Widget scoped =
-            (blur || nested) ? _GlassBlurScope(child: body) : body;
+            (wouldBlur || nested) ? _GlassBlurScope(child: body) : body;
         // RepaintBoundary: in a scrolling list each surface's
         // glass becomes its own layer, so a neighbour's repaint
         // (a splash, a progress tick) never re-rasterises it.
@@ -411,7 +507,11 @@ class _GlassSurfaceState extends State<GlassSurface> {
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: radius,
-              boxShadow: _glassShadows(cfg.darkMode, cast: blur),
+              // The shadow follows wouldBlur, not blur: a
+              // surface deferring its blur mid-scroll keeps
+              // its shadow, so nothing pops when the scroll
+              // starts or settles.
+              boxShadow: _glassShadows(cfg.darkMode, cast: wouldBlur),
             ),
             child: ClipRRect(
               key: _surfaceKey,

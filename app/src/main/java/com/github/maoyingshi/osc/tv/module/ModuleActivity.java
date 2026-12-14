@@ -1,9 +1,11 @@
 package com.github.maoyingshi.osc.tv.module;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -210,7 +212,9 @@ public class ModuleActivity extends AppCompatActivity {
     // ---------- 行操作 ----------
 
     private void onRowClick(Row row) {
-        if (!row.enabled) {
+        // 未安装时开关显示关且禁用（见 onBindViewHolder），但行本身要能点开下载，
+        // 不能被启用偏好挡住；已安装被关掉的才提示先打开开关。
+        if (!row.enabled && row.status != ModuleStatus.NOT_INSTALLED) {
             Notify.show(R.string.module_disabled_hint);
             return;
         }
@@ -483,15 +487,20 @@ public class ModuleActivity extends AppCompatActivity {
             }
             holder.binding.subtitle.setText(subtitle);
             holder.binding.status.setText(statusText(row.status));
+            boolean notInstalled = row.status == ModuleStatus.NOT_INSTALLED;
             // 关了只留名字和开关：下载箭头、大小/版本、状态都藏起来，行点开也不再给下载/导入。
-            int restVisibility = row.enabled ? View.VISIBLE : View.GONE;
+            // 未安装例外：大小和“未安装”状态要留着，行点开给下载。
+            int restVisibility = row.enabled || notInstalled ? View.VISIBLE : View.GONE;
             holder.binding.icon.setVisibility(restVisibility);
             holder.binding.subtitle.setVisibility(restVisibility);
             holder.binding.status.setVisibility(restVisibility);
             // 先清监听再设选中态，避免复用时误触发；下载进行中不让拨开关。
+            // 未安装不能显示为已启用：开关关且禁用（灰），装好后按启用偏好显示；
+            // 启用偏好本身不动，下载入口走行点击。
             holder.binding.enableSwitch.setOnCheckedChangeListener(null);
-            holder.binding.enableSwitch.setChecked(row.enabled);
-            holder.binding.enableSwitch.setEnabled(row.downloadingPercent == null);
+            holder.binding.enableSwitch.setChecked(row.enabled && !notInstalled);
+            holder.binding.enableSwitch.setEnabled(
+                    row.downloadingPercent == null && !notInstalled);
             holder.binding.enableSwitch.setOnCheckedChangeListener(
                     (button, checked) -> onToggleEnabled(row.definition, checked));
             holder.binding.getRoot().setOnClickListener(v -> onRowClick(row));
@@ -508,6 +517,13 @@ public class ModuleActivity extends AppCompatActivity {
             Holder(ItemModuleBinding binding) {
                 super(binding.getRoot());
                 this.binding = binding;
+                // 下载图标 drawable 是写死的白色（给彩色徽标用），浅色背景上看不见；
+                // 这里按主题 colorOnSurface 染色，浅深色都看得见。
+                TypedValue value = new TypedValue();
+                if (itemView.getContext().getTheme().resolveAttribute(
+                        com.google.android.material.R.attr.colorOnSurface, value, true)) {
+                    binding.icon.setImageTintList(ColorStateList.valueOf(value.data));
+                }
             }
         }
     }

@@ -35,6 +35,15 @@ class SettingsRow extends StatelessWidget {
     // B8 B4: optional long-press (site-health / WebHome-extension clear
     // rows). Additive-only: existing callers are unaffected.
     this.onLongPress,
+    // Boolean rows: when [switchValue] is non-null the row tail is
+    // a graphic UiStyleSwitch instead of the 开/关 value text and
+    // chevron (user direction 2026-12-14: 所有开关弄成图形开关
+    // 而不是开关汉字). Tapping the row still toggles via [onTap];
+    // flipping the switch calls [onSwitchChanged] when given
+    // (rows whose tap opens a page but whose switch toggles, e.g.
+    // SMB browser), otherwise [onTap].
+    this.switchValue,
+    this.onSwitchChanged,
   });
 
   final IconData icon;
@@ -45,6 +54,8 @@ class SettingsRow extends StatelessWidget {
   final bool isError;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final bool? switchValue;
+  final ValueChanged<bool>? onSwitchChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -90,28 +101,35 @@ class SettingsRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  value,
-                  style: TextStyle(
-                    color: isError
-                        ? Colors.red
-                        : scheme.onSurfaceVariant,
-                    fontSize: t.valueSize,
-                    fontWeight: FontWeight.w400,
+              if (switchValue != null)
+                UiStyleSwitch(
+                  value: switchValue!,
+                  onChanged: onSwitchChanged ?? (_) => onTap(),
+                )
+              else ...[
+                Flexible(
+                  child: Text(
+                    value,
+                    style: TextStyle(
+                      color: isError
+                          ? Colors.red
+                          : scheme.onSurfaceVariant,
+                      fontSize: t.valueSize,
+                      fontWeight: FontWeight.w400,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
                 ),
-              ),
-              if (showChevron) ...[
-                const SizedBox(width: 8),
-                Icon(
-                  Icons.chevron_right,
-                  color: scheme.onSurfaceVariant,
-                  size: t.chevronSize,
-                ),
+                if (showChevron) ...[
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.chevron_right,
+                    color: scheme.onSurfaceVariant,
+                    size: t.chevronSize,
+                  ),
+                ],
               ],
             ],
           ),
@@ -420,4 +438,39 @@ List<Widget> settingsGroupedChildren(List<Widget> children) {
   }
   flush();
   return out;
+}
+
+/// Parses a host boolean value text (setting_on/setting_off and
+/// friends) into a switch state, or null when the text is not a
+/// plain on/off word — callers pass the result as
+/// [SettingsRow.switchValue] only for rows they know are boolean,
+/// so an unrecognized text safely keeps the old text tail.
+bool? settingsSwitchValue(String text) {
+  switch (text.trim().toLowerCase()) {
+    case '开':
+    case '開':
+    case '开启':
+    case '開啟':
+    case '已开启':
+    case '已開啟':
+    case '启用':
+    case '啟用':
+    case 'on':
+    case 'enabled':
+    case 'true':
+      return true;
+    case '关':
+    case '關':
+    case '关闭':
+    case '關閉':
+    case '已关闭':
+    case '已關閉':
+    case '禁用':
+    case 'off':
+    case 'disabled':
+    case 'false':
+      return false;
+    default:
+      return null;
+  }
 }

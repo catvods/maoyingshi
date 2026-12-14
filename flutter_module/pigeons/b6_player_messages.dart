@@ -39,6 +39,7 @@ abstract class B6HostApi {
   void toggleLiveSourceFallback();
   void toggleMusicNotification();
   void toggleAudioBookNotification();
+  void toggleBackground();
 
   /// Pad-only row: cycles the pad live mode (+1 mod the option count),
   /// mirroring the native setPadLiveMode().
@@ -68,8 +69,6 @@ abstract class B6HostApi {
   void openOsd();
   @async
   void openOsdMediaBadgePosition();
-  @async
-  void openBackground();
   @async
   void openFailureFallback();
   @async

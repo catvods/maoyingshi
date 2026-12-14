@@ -192,6 +192,54 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         (B11NavItem item) => item.token == _effectiveToken,
       );
 
+  // Shared bar-drag input for every 界面风格 skin and every
+  // bottom-nav preset with a movable selection (sliding pill,
+  // 简洁通栏 underline, 标签展开 expanded pill, 分离按钮 circle
+  // highlight): the indicator follows the finger in tab-index
+  // units with damped end-overshoot, and release snaps to the
+  // nearest tab and switches to it.
+  void _onBarDragStart(DragStartDetails details) {
+    setState(() {
+      _dragging = true;
+      _dragStartX = details.globalPosition.dx;
+      _dragStartIndex = _pillCurrent;
+      _pillTarget = _pillCurrent;
+    });
+  }
+
+  void _onBarDragUpdate(
+      DragUpdateDetails details, double cellWidth, int itemCount) {
+    final double raw = _dragStartIndex +
+        (details.globalPosition.dx - _dragStartX) / cellWidth;
+    final double maxIndex = (itemCount - 1).toDouble();
+    final double damped = raw < 0
+        ? raw * 0.3
+        : (raw > maxIndex ? maxIndex + (raw - maxIndex) * 0.3 : raw);
+    setState(() => _pillTarget = damped);
+  }
+
+  void _onBarDragEnd(List<B11NavItem> items, int selected) {
+    final int target = _pillTarget.round().clamp(0, items.length - 1);
+    final bool changed = target != selected;
+    setState(() {
+      _dragging = false;
+      _pillTarget = target.toDouble();
+    });
+    if (changed) {
+      _settleIndex = target;
+      _settleDeadline =
+          DateTime.now().add(const Duration(milliseconds: 1500));
+      widget.onTap(items[target]);
+    }
+  }
+
+  void _onBarDragCancel(int selected) {
+    setState(() {
+      _dragging = false;
+      _pillTarget = (selected >= 0 ? selected : 0).toDouble();
+    });
+  }
+
   IconData _iconFor(String token) {
     switch (token) {
       case 'live':
@@ -404,10 +452,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // pill either — its selection is the sliding underline
         // below, sized to each item's label so both its position
         // and its width slide with the same _pillTarget animation.
-        // iOS tab bars carry selection by accent color alone —
-        // no pill, and no pill drag (taps only, like iOS).
-        final bool showPill = skin != UiStyle.ios &&
-            spec.pillMode == BottomNavPillMode.sliding &&
+        // Every skin carries the sliding pill, iOS included:
+        // its capsule follows the finger on a bar drag and
+        // snaps to the nearest tab on release (iOS 26 liquid
+        // glass tab bar behaviour), instead of accent color
+        // alone with taps only.
+        final bool showPill = spec.pillMode == BottomNavPillMode.sliding &&
             (_dragging || selected >= 0);
         // 简洁通栏 underline geometry, measured here (build time
         // only) with TextPainter: one rect per item. The per-frame
@@ -447,60 +497,40 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           underlineWidths = widths;
         }
         // Which styles the bar drag moves: the sliding-pill styles
-        // (classic / liquid / compact / split) and 简洁通栏, whose
-        // sliding underline is its shared selection indicator — the
-        // same drag input, the same start/update/end/cancel below.
-        // 标签展开 draws its own per-item pill and 分离按钮 has no
-        // shared indicator at all, so neither drags.
+        // (classic / liquid / compact / split) in every 界面风格
+        // skin, 简洁通栏 (its sliding underline is the shared
+        // selection indicator) and 标签展开 (the expanded pill
+        // follows the finger via effToken) — the same drag input,
+        // the same start/update/end/cancel below. 分离按钮 drags
+        // in its own builder.
+        if (spec.pillMode == BottomNavPillMode.inlineExpanded &&
+            !_dragging &&
+            selected >= 0) {
+          // No pill/underline builder runs for 标签展开 to cache
+          // the position; cache the selection as drag-start.
+          _pillCurrent = selected.toDouble();
+        }
         final bool draggableSelection =
-            (spec.pillMode == BottomNavPillMode.sliding &&
-                    skin != UiStyle.ios) ||
+            spec.pillMode == BottomNavPillMode.sliding ||
+                spec.pillMode == BottomNavPillMode.inlineExpanded ||
                 widget.style == BottomNavStyle.simple;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (DragStartDetails details) {
             if (!draggableSelection) return;
-            setState(() {
-              _dragging = true;
-              _dragStartX = details.globalPosition.dx;
-              _dragStartIndex = _pillCurrent;
-              _pillTarget = _pillCurrent;
-            });
+            _onBarDragStart(details);
           },
           onHorizontalDragUpdate: (DragUpdateDetails details) {
             if (!draggableSelection) return;
-            final double raw = _dragStartIndex +
-                (details.globalPosition.dx - _dragStartX) / cellWidth;
-            final double maxIndex = (items.length - 1).toDouble();
-            final double damped = raw < 0
-                ? raw * 0.3
-                : (raw > maxIndex
-                    ? maxIndex + (raw - maxIndex) * 0.3
-                    : raw);
-            setState(() => _pillTarget = damped);
+            _onBarDragUpdate(details, cellWidth, items.length);
           },
           onHorizontalDragEnd: (DragEndDetails details) {
             if (!draggableSelection) return;
-            final int target =
-                _pillTarget.round().clamp(0, items.length - 1);
-            final bool changed = target != selected;
-            setState(() {
-              _dragging = false;
-              _pillTarget = target.toDouble();
-            });
-            if (changed) {
-              _settleIndex = target;
-              _settleDeadline =
-                  DateTime.now().add(const Duration(milliseconds: 1500));
-              widget.onTap(items[target]);
-            }
+            _onBarDragEnd(items, selected);
           },
           onHorizontalDragCancel: () {
             if (!draggableSelection) return;
-            setState(() {
-              _dragging = false;
-              _pillTarget = (selected >= 0 ? selected : 0).toDouble();
-            });
+            _onBarDragCancel(selected);
           },
           child: ClipRRect(
             borderRadius: capsule,
@@ -524,6 +554,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           color: widget.style == BottomNavStyle.liquid
                               ? accent.withAlpha(dark ? 70 : 60)
                               : switch (skin) {
+                                  // iOS: translucent gray selection
+                                  // capsule over the frosted bar.
+                                  UiStyle.ios => dark
+                                      ? Colors.white.withAlpha(46)
+                                      : Colors.black.withAlpha(18),
                                   // HarmonyOS: soft accent-tint pill.
                                   UiStyle.harmony =>
                                     accent.withAlpha(dark ? 72 : 38),
@@ -538,7 +573,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                           .withAlpha(235),
                                 },
                           borderRadius: BorderRadius.circular(
-                            skin == UiStyle.harmony
+                            skin == UiStyle.harmony ||
+                                    skin == UiStyle.ios
                                 ? spec.pillHeight / 2
                                 : 16,
                           ),
@@ -851,7 +887,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
 
   /// 分离按钮: no shared capsule — every item is its own circle
   /// (selected = accent-tinted, the rest = the bar surface),
-  /// solid, with no drag and no shared pill. The row floats exactly
+  /// solid, with no shared pill; a horizontal drag still moves
+  /// the highlight circle-to-circle and switches on release,
+  /// like every other preset. The row floats exactly
   /// where the capsule floated; the host's hide logic is untouched.
   /// The diameter is derived from the row width (six circles + 6dp
   /// gaps fill the bar exactly) so width == height — a true circle
@@ -864,14 +902,33 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     Color unselected,
     double barHeight,
   ) {
-    final String effToken = _effectiveToken;
+    final int selected = _selectedIndex(items);
+    // While dragging (or waiting for a drag-settle) the highlight
+    // follows the finger, not the stale snapshot selection.
+    final String effToken = (_dragging || _settleIndex != null) &&
+            items.isNotEmpty
+        ? items[_pillTarget.round().clamp(0, items.length - 1)].token
+        : _effectiveToken;
+    if (!_dragging && selected >= 0) {
+      // Cache only (no setState), like the pill builder: the
+      // drag-start position for the next bar drag.
+      _pillCurrent = selected.toDouble();
+    }
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double maxW = constraints.maxWidth;
         final double diameter = maxW.isFinite
             ? ((maxW - 5 * 6) / 6).clamp(40.0, barHeight).toDouble()
             : barHeight;
-        return Row(
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: _onBarDragStart,
+          onHorizontalDragUpdate: (DragUpdateDetails details) =>
+              _onBarDragUpdate(details, diameter + 6, items.length),
+          onHorizontalDragEnd: (DragEndDetails details) =>
+              _onBarDragEnd(items, selected),
+          onHorizontalDragCancel: () => _onBarDragCancel(selected),
+          child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             for (int i = 0; i < items.length; i++) ...[
@@ -965,7 +1022,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
               ),
             ],
-          ],
+            ],
+          ),
         );
       },
     );

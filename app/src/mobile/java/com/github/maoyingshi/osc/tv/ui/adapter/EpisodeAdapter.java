@@ -18,6 +18,7 @@ import com.github.maoyingshi.osc.tv.bean.TmdbEpisode;
 import com.github.maoyingshi.osc.tv.databinding.AdapterEpisodeGridBinding;
 import com.github.maoyingshi.osc.tv.databinding.AdapterEpisodeHoriBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.base.BaseEpisodeHolder;
 import com.github.maoyingshi.osc.tv.ui.base.ViewType;
 import com.github.maoyingshi.osc.tv.ui.custom.EpisodeTitlePopup;
@@ -48,6 +49,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<BaseEpisodeHolder> {
     private int titleRequestId;
     private int viewType;
     private boolean useTmdbCard;
+    private ThemeTokens panelTokens;
     private boolean nativeGridExpanded;
     private String fallbackStillUrl = "";
 
@@ -191,6 +193,11 @@ public class EpisodeAdapter extends RecyclerView.Adapter<BaseEpisodeHolder> {
 
     private void notifyTitleReady() {
         if (titleReadyListener != null) titleReadyListener.onTitleReady();
+    }
+
+    /** 播放器选集面板的主题 token；null（详情页）保持 XML 原样。 */
+    public void setPanelTokens(ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
     }
 
     public void setUseTmdbCard(boolean useTmdbCard) {
@@ -404,6 +411,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<BaseEpisodeHolder> {
         holder.setUseTmdbCard(useTmdbCard);
         holder.setFallbackStillUrl(fallbackStillUrl);
         holder.setNativeGridExpanded(nativeGridExpanded);
+        holder.setPanelTokens(panelTokens);
         holder.initView(mItems.get(position));
         if(episodeLongClickListener!=null && episodeLongClickEnabled.getAsBoolean()) installEpisodeLongClick(holder.itemView,mItems.get(position));
     }

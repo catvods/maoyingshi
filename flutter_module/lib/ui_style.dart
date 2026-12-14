@@ -602,6 +602,56 @@ IconData uiStyleIcon(IconData base, UiStyle style,
   };
 }
 
+
+/// Bottom-bar tab glyphs in each system's own icon language,
+/// chosen per tab against the reference system's tab bar rather
+/// than reusing one glyph set with two states:
+///
+/// - iOS (SF Symbols): house / tv / film / bell / flask /
+///   gearshape / magnifyingglass — line glyph unselected, the
+///   filled SF form selected, like UITabBar.
+/// - HarmonyOS: the same semantics as filled, rounded glyphs in
+///   both states (selection is colour + bold label, no outline
+///   form in the HarmonyOS dock).
+/// - Material (Material Symbols): home / live_tv / movie /
+///   subscriptions / science / settings / search — outlined
+///   unselected, filled selected, the M3 navigation-bar pair.
+/// - 原生: the historical glyphs, untouched (folder for the
+///   lab/local-source tab, outlined even when selected).
+///
+/// The local-source tab only shows while the lab bottom-bar
+/// switch is on and then reads 实验室, so the platform skins use
+/// the flask/science glyph for it; 原生 keeps its folder.
+IconData uiStyleTabIcon(String token, UiStyle style,
+    {bool selected = false, bool currentFilled = false}) {
+  if (style == UiStyle.current) {
+    final IconData base = switch (token) {
+      'live' => Icons.live_tv_outlined,
+      'drama' => Icons.movie_outlined,
+      'following' => Icons.subscriptions_outlined,
+      'local_source' => Icons.folder_open_outlined,
+      'setting' => Icons.settings_outlined,
+      'search' => Icons.search,
+      _ => Icons.home_outlined,
+    };
+    return currentFilled ? _filledIcon(base) : base;
+  }
+  final IconData base = switch (token) {
+    'live' => style == UiStyle.material
+        ? Icons.live_tv_outlined
+        : Icons.tv_outlined,
+    'drama' => Icons.movie_outlined,
+    'following' => style == UiStyle.material
+        ? Icons.subscriptions_outlined
+        : Icons.notifications_outlined,
+    'local_source' => Icons.science_outlined,
+    'setting' => Icons.settings_outlined,
+    'search' => Icons.search_outlined,
+    _ => Icons.home_outlined,
+  };
+  return uiStyleIcon(base, style, selected: selected);
+}
+
 IconData _filledIcon(IconData icon) => _filledPairs[icon] ?? icon;
 IconData _outlinedIcon(IconData icon) => _outlinedPairs[icon] ?? icon;
 

@@ -6,6 +6,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.bean.Episode;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 
 public abstract class BaseEpisodeHolder extends RecyclerView.ViewHolder {
 
@@ -20,6 +21,10 @@ public abstract class BaseEpisodeHolder extends RecyclerView.ViewHolder {
     }
 
     public void setNativeGridExpanded(boolean nativeGridExpanded) {
+    }
+
+    /** 播放器选集面板的主题 token；null（详情页）保持 XML 原样。 */
+    public void setPanelTokens(ThemeTokens panelTokens) {
     }
 
     public abstract void initView(Episode item);

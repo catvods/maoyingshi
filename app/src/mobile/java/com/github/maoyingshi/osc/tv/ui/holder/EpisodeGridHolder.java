@@ -17,6 +17,8 @@ import com.bumptech.glide.Glide;
 import com.github.maoyingshi.osc.tv.bean.Episode;
 import com.github.maoyingshi.osc.tv.bean.TmdbEpisode;
 import com.github.maoyingshi.osc.tv.databinding.AdapterEpisodeGridBinding;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.ui.adapter.EpisodeAdapter;
 import com.github.maoyingshi.osc.tv.ui.base.BaseEpisodeHolder;
 import com.github.maoyingshi.osc.tv.ui.dialog.EpisodeDetailDialog;
@@ -35,6 +37,7 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
     private final AdapterEpisodeGridBinding binding;
     private boolean useTmdbCard;
     private boolean nativeGridExpanded;
+    private ThemeTokens panelTokens;
     private boolean nativeMultiLine;
     private Episode boundItem;
     private String fallbackStillUrl = "";
@@ -78,6 +81,11 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
     }
 
     @Override
+    public void setPanelTokens(ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
+    }
+
+    @Override
     public void initView(Episode item) {
         updateLayout();
         // 验证 TMDB 匹配：只有文件名有有效集号且与 TMDB 集号一致时才匹配
@@ -94,6 +102,7 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         binding.text.setVisibility(View.VISIBLE);
         setCardMarquee(false);
         binding.text.setActivated(item.isSelected());
+        PlaybackPanelTheme.applyChip(binding.text, panelTokens);
         boundItem = item;
         applyNativeLayout(EpisodeAdapter.getNativeFileSize(item));
         binding.text.setText(EpisodeAdapter.getNativeDisplayTitle(item));

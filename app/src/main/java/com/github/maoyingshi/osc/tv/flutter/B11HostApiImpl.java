@@ -466,7 +466,10 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 .setToken("local_source")
                 .setLabel(labNav ? activity.getString(R.string.app_lab)
                         : mobileString("local_source", R.string.error_play_stage_app_local))
-                .setVisible(true)
+                // 底栏实验室开关（底栏显示实验室）关时整格隐藏，
+                // 不再退化成“本地源”入口（2026-12-15 用户定）；
+                // 本地源仍可从设置首页/实验室进入。
+                .setVisible(labNav)
                 .setIsLive(false)
                 .setBadgeCount(0L)
                 .build());

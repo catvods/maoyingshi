@@ -32,7 +32,9 @@ import com.github.maoyingshi.osc.tv.ui.adapter.EpisodeGroupAdapter;
 import com.github.maoyingshi.osc.tv.ui.adapter.FlagAdapter;
 import com.github.maoyingshi.osc.tv.ui.base.ViewType;
 import com.github.maoyingshi.osc.tv.ui.custom.SpaceItemDecoration;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeRangePolicy;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeSeasonSegments;
 import com.github.maoyingshi.osc.tv.utils.EpisodeTitleCompact;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
@@ -148,28 +150,50 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
     }
 
     private void initView() {
+        applyPanelTheme();
         setRecyclerView();
         flagAdapter.addAll(flags == null ? new ArrayList<>() : flags);
         setGroups(getSelectedFlag());
         binding.flag.scrollToPosition(flagAdapter.getPosition());
     }
 
+    /**
+     * 面板跟随主题（此前背景是写死的深蓝渐变、选中黄字黑底，不跟主题/风格）：
+     * 背景与标题、线路/分组/集数 chip 全部走 PlaybackPanelTheme，
+     * 与播放设置面板同一套取色。adapter 只在弹层实例上挂 token，
+     * 详情页共用的 adapter 实例不受影响。
+     */
+    private void applyPanelTheme() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.panelBackground(requireContext(), tokens));
+        binding.flagLabel.setTextColor(tokens.colorOnSurface());
+        binding.seasonLabel.setTextColor(tokens.colorOnSurface());
+        binding.episodeLabel.setTextColor(tokens.colorOnSurface());
+        panelTokens = tokens;
+    }
+
+    private ThemeTokens panelTokens;
+
     private void setRecyclerView() {
         binding.flag.setHasFixedSize(true);
         binding.flag.setItemAnimator(null);
         binding.flag.setAdapter(flagAdapter = new FlagAdapter(this));
+        flagAdapter.setPanelTokens(panelTokens);
         binding.season.setHasFixedSize(true);
         binding.season.setItemAnimator(null);
         // 复用分组按钮的 adapter/布局，季度按钮与选集分组按钮样式自然一致
         binding.season.setAdapter(seasonAdapter = new EpisodeGroupAdapter(this::onSeasonClick));
+        seasonAdapter.setPanelTokens(panelTokens);
         binding.group.setHasFixedSize(true);
         binding.group.setItemAnimator(null);
         binding.group.setAdapter(groupAdapter = new EpisodeGroupAdapter(this));
+        groupAdapter.setPanelTokens(panelTokens);
         binding.episode.setHasFixedSize(true);
         binding.episode.setItemAnimator(null);
         binding.episode.setLayoutManager(new GridLayoutManager(requireContext(), episodeSpanCount));
         binding.episode.addItemDecoration(episodeDecoration = new SpaceItemDecoration(episodeSpanCount, 8));
         binding.episode.setAdapter(episodeAdapter = new EpisodeAdapter(this, ViewType.GRID));
+        episodeAdapter.setPanelTokens(panelTokens);
         episodeAdapter.setUseTmdbCard(tmdbCard);
         // 弹层自建 adapter，不共享播放页那个实例；不设兜底图的话无 TMDB 数据的集永远是无图卡片
         episodeAdapter.setFallbackStillUrl(fallbackStillUrl);

@@ -12,6 +12,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.Episode;
 import com.github.maoyingshi.osc.tv.bean.Flag;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -22,6 +24,7 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
     private final OnClickListener listener;
     private final List<Flag> mItems;
     private boolean tmdbStyle;
+    private ThemeTokens panelTokens;
     private boolean tmdbLight = true;
 
     public FlagAdapter(OnClickListener listener) {
@@ -32,6 +35,11 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
     public interface OnClickListener {
 
         void onItemClick(Flag item);
+    }
+
+    /** 播放器选集面板的主题 token；null（详情页）保持 XML 原样。 */
+    public void setPanelTokens(ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
     }
 
     public void setTmdbStyle(boolean tmdbStyle) {
@@ -127,7 +135,10 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
     }
 
     private void applyTmdbTheme(TextView text) {
-        if (!tmdbStyle) return;
+        if (!tmdbStyle) {
+            PlaybackPanelTheme.applyChip(text, panelTokens);
+            return;
+        }
         text.setBackgroundResource(tmdbLight ? R.drawable.selector_tmdb_flag_item : R.drawable.selector_tmdb_flag_item_dark);
         text.setTextColor(ContextCompat.getColorStateList(text.getContext(), tmdbLight ? R.color.selector_tmdb_flag_text : R.color.selector_tmdb_flag_text_dark));
     }

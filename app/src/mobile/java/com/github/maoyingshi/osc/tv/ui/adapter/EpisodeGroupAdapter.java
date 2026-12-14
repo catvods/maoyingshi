@@ -7,6 +7,8 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.databinding.AdapterEpisodeGroupBinding;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeRangePolicy;
 
 import java.util.ArrayList;
@@ -16,6 +18,7 @@ public class EpisodeGroupAdapter extends RecyclerView.Adapter<EpisodeGroupAdapte
 
     private final OnClickListener listener;
     private final List<Group> items;
+    private ThemeTokens panelTokens;
 
     public EpisodeGroupAdapter(OnClickListener listener) {
         this.listener = listener;
@@ -25,6 +28,11 @@ public class EpisodeGroupAdapter extends RecyclerView.Adapter<EpisodeGroupAdapte
     public interface OnClickListener {
 
         void onItemClick(Group item);
+    }
+
+    /** 播放器选集面板的主题 token；null（详情页）保持 XML 原样。 */
+    public void setPanelTokens(ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
     }
 
     public void addAll(List<Group> items) {
@@ -67,6 +75,7 @@ public class EpisodeGroupAdapter extends RecyclerView.Adapter<EpisodeGroupAdapte
         Group item = items.get(position);
         holder.binding.text.setText(item.name);
         holder.binding.text.setSelected(item.selected);
+        PlaybackPanelTheme.applyChip(holder.binding.text, panelTokens);
         holder.binding.text.setOnClickListener(v -> listener.onItemClick(item));
     }
 

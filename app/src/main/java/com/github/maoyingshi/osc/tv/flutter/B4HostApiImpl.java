@@ -131,7 +131,8 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
         rows.add(safeRow("cspWarmup", R.string.setting_csp_warmup, this::getCspWarmupText));
         rows.add(safeRow("playbackArtworkWall", R.string.setting_playback_artwork_wall,
                 () -> getSwitch(Setting.isPlaybackArtworkWall())));
-        rows.add(safeRow("driveCheck", R.string.setting_drive_check, () -> getSwitch(Setting.isDriveCheck())));
+        // 网盘检测只保留设置首页特色功能组一处（B7 "drive" 行），
+        // 增强页不再重复放同一开关（2026-12-15 用户真机反馈两个）。
         rows.add(safeRow("siteName", R.string.setting_site_name,
                 () -> activity.getString(R.string.setting_site_name_summary, SiteNameStore.count())));
         rows.add(row("localReader", R.string.setting_local_reader,

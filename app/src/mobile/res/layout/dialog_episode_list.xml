@@ -13,6 +13,7 @@
     android:paddingBottom="12dp">
 
     <com.google.android.material.textview.MaterialTextView
+        android:id="@+id/flagLabel"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/detail_flag"
@@ -61,6 +62,7 @@
         tools:visibility="visible" />
 
     <com.google.android.material.textview.MaterialTextView
+        android:id="@+id/episodeLabel"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"

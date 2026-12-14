@@ -240,23 +240,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     });
   }
 
-  IconData _iconFor(String token) {
-    switch (token) {
-      case 'live':
-        return Icons.live_tv_outlined;
-      case 'drama':
-        return Icons.movie_outlined;
-      case 'following':
-        return Icons.subscriptions_outlined;
-      case 'local_source':
-        return Icons.folder_open_outlined;
-      case 'setting':
-        return Icons.settings_outlined;
-      case 'vod':
-      default:
-        return Icons.home_outlined;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -342,7 +325,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           final Widget icon = Stack(
             clipBehavior: Clip.none,
             children: [
-              Icon(uiStyleIcon(_iconFor(item.token), skin, selected: selected),
+              Icon(uiStyleTabIcon(item.token, skin, selected: selected),
                   size: tabIconSize, color: color),
               if (item.badgeCount > 0)
                 Positioned(
@@ -1002,8 +985,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           clipBehavior: Clip.none,
                           children: [
                             Icon(
-                              uiStyleIcon(_iconFor(items[i].token),
-                                  uiStyle.value,
+                              uiStyleTabIcon(items[i].token, uiStyle.value,
                                   selected: items[i].token == effToken),
                               size: switch (uiStyle.value) {
                                 UiStyle.ios => 23.0,
@@ -1103,10 +1085,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               : const [],
         ),
         child: Icon(
-          uiStyle.value == UiStyle.current
-              ? Icons.search
-              : uiStyleIcon(Icons.search_outlined, uiStyle.value,
-                  selected: uiStyle.value == UiStyle.harmony),
+          uiStyleTabIcon('search', uiStyle.value,
+              selected: uiStyle.value == UiStyle.harmony),
           size: uiStyle.value == UiStyle.ios ? 26 : 24,
           color: accent,
         ),
@@ -1344,24 +1324,6 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
   void _syncFolded() {
     final bool folded = _barRoute && _hidden && !_modal;
     if (shellBarFolded.value != folded) shellBarFolded.value = folded;
-  }
-
-  /// Fold-restore button icon follows the current page (upstream
-  /// 95fa1b42bb updateFoldButtonIcon): home is a house, settings a
-  /// gear; the fork's other bar routes (lab, keep/following) use
-  /// their own tab icons the same way.
-  static IconData _foldIconFor(String token) {
-    switch (token) {
-      case 'setting':
-        return Icons.settings;
-      case 'local_source':
-        return Icons.folder_open;
-      case 'following':
-        return Icons.subscriptions;
-      case 'vod':
-      default:
-        return Icons.home;
-    }
   }
 
   void _onThemeChanged() {
@@ -1674,9 +1636,8 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                           .onSecondaryContainer,
                       tooltip: '显示底栏',
                       onPressed: () => _setHidden(false),
-                      child: Icon(uiStyleIcon(
-                          _foldIconFor(routeToken), uiStyle.value,
-                          selected: true)),
+                      child: Icon(uiStyleTabIcon(routeToken, uiStyle.value,
+                          selected: true, currentFilled: true)),
                     ),
                   ),
                 ),

@@ -95,8 +95,6 @@ class _EnhanceSettingsViewState extends State<EnhanceSettingsView>
         afterDialog(api.openCspWarmup());
       case 'playbackArtworkWall':
         act(() => api.togglePlaybackArtworkWall());
-      case 'driveCheck':
-        act(() => api.toggleDriveCheck());
       case 'siteName':
         afterDialog(api.openSiteName());
       case 'localReader':
@@ -229,8 +227,6 @@ IconData _iconFor(String key) {
       return Icons.refresh_outlined;
     case 'playbackArtworkWall':
       return Icons.wallpaper_outlined;
-    case 'driveCheck':
-      return Icons.cloud_outlined;
     case 'siteName':
       return Icons.ondemand_video_outlined;
     case 'localReader':
@@ -290,7 +286,6 @@ Color _colorFor(String key) {
     case 'oneKeySync':
     case 'webdavSync':
     case 'loginState':
-    case 'driveCheck':
     case 'siteName':
     case 'localSourceDialog':
     case 'searchCurrentSite':
@@ -310,7 +305,6 @@ bool _isToggleKey(String key) {
     case 'hkMiniapp':
     case 'webHomeFullscreen':
     case 'playbackArtworkWall':
-    case 'driveCheck':
     case 'debugLog':
     case 'searchCurrentSite':
     case 'homeWidget':
@@ -328,7 +322,6 @@ bool _chevronFor(String key) {
     case 'hkMiniapp':
     case 'webHomeFullscreen':
     case 'playbackArtworkWall':
-    case 'driveCheck':
     case 'searchCurrentSite':
     case 'homeWidget':
       return false;

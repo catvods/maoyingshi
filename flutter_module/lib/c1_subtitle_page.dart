@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'pigeon/c1_messages.g.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 
 /// B8 C1: Flutter version of the native SettingSubtitleFragment.
 ///
@@ -88,6 +89,7 @@ class _C1SubtitlePageState extends State<C1SubtitlePage>
     required String value,
     required bool showChevron,
     required VoidCallback onTap,
+    bool? switchValue,
   }) {
     return Card(
       margin: const EdgeInsets.only(top: 8),
@@ -127,16 +129,22 @@ class _C1SubtitlePageState extends State<C1SubtitlePage>
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                value,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 16,
+              if (switchValue != null)
+                UiStyleSwitch(
+                  value: switchValue,
+                  onChanged: (_) => onTap(),
+                )
+              else
+                Text(
+                  value,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 16,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (showChevron) ...[
+              if (showChevron && switchValue == null) ...[
                 const SizedBox(width: 8),
                 Icon(
                   Icons.chevron_right,
@@ -186,6 +194,7 @@ class _C1SubtitlePageState extends State<C1SubtitlePage>
                         title: info.autoMatchTitle,
                         value: info.autoMatchEnabled ? info.onText : info.offText,
                         showChevron: false,
+                        switchValue: info.autoMatchEnabled,
                         onTap: _toggleAutoMatch,
                       ),
                       _row(
@@ -202,6 +211,7 @@ class _C1SubtitlePageState extends State<C1SubtitlePage>
                         title: info.aiTranslateTitle,
                         value: info.aiTranslateEnabled ? info.onText : info.offText,
                         showChevron: false,
+                        switchValue: info.aiTranslateEnabled,
                         onTap: _toggleAiTranslate,
                       ),
                       _row(

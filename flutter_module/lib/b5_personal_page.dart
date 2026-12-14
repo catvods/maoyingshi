@@ -103,6 +103,8 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
 
   void _onRowTap(B5PersonalRow row) {
     switch (row.key) {
+      case 'aggregateSearch':
+        afterDialog(api.openAggregateSearch());
       case 'searchThread':
         afterDialog(api.openSearchThread());
       case 'following':
@@ -242,6 +244,7 @@ IconData _iconFor(String key) {
     case 'searchResultSort':
       return Icons.list_outlined;
     case 'searchUi':
+    case 'aggregateSearch':
       return Icons.search_outlined;
     case 'resetApp':
       return Icons.delete_outline;
@@ -273,6 +276,7 @@ Color _colorFor(String key) {
       return Colors.orange;
     case 'autoBackup':
     case 'searchUi':
+    case 'aggregateSearch':
       return Colors.blue;
     case 'playbackOverlay':
     case 'dramaCollected':
@@ -301,6 +305,7 @@ Color _colorFor(String key) {
 
 bool _chevronFor(String key) {
   switch (key) {
+    case 'aggregateSearch':
     case 'searchThread':
     case 'playSpeed':
     case 'groupRule':

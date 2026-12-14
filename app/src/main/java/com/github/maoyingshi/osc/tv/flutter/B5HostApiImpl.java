@@ -3,6 +3,7 @@ package com.github.maoyingshi.osc.tv.flutter;
 
 import android.text.TextUtils;
 
+import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 
 import com.github.catvod.utils.Prefers;
@@ -25,6 +26,7 @@ import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.activity.AppBrandingActivity;
 import com.github.maoyingshi.osc.tv.ui.activity.ViewingReportActivity;
+import com.github.maoyingshi.osc.tv.ui.dialog.AggregateSearchDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.GroupRuleDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SliderNumberDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SpeedSettingDialog;
@@ -87,6 +89,8 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
         List<B5Messages.B5PersonalRow> rows = new ArrayList<>();
         // Layout order (fragment_setting_personal.xml) IS the display
         // order for this page, unlike the enhance page.
+        rows.add(row("aggregateSearch", R.string.setting_aggregate_search,
+                () -> AggregateSearchDialog.summary(activity)));
         rows.add(row("searchThread", R.string.setting_search_thread, () -> {
             int value = Setting.getSearchThread();
             return value > 0 ? String.valueOf(value) : activity.getString(R.string.setting_off);
@@ -847,6 +851,33 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
             ConfigEvent.common();
             completeOnce(result, completed);
         });
+    }
+
+    @Override
+    public void openAggregateSearch(B5Messages.VoidResult result) {
+        boolean[] completed = new boolean[]{false};
+        AggregateSearchDialog.show(activity, this::openSearchSiteDialog,
+                () -> completeOnce(result, completed));
+    }
+
+    /** SiteDialog is flavor-only with different show() signatures; open reflectively. */
+    private void openSearchSiteDialog() {
+        try {
+            Class<?> dialogClass = Class.forName(
+                    "com.github.maoyingshi.osc.tv.ui.dialog.SiteDialog");
+            Object dialog = dialogClass.getMethod("create").invoke(null);
+            dialog = dialogClass.getMethod("search").invoke(dialog);
+            try {
+                dialogClass.getMethod("show", FragmentActivity.class).invoke(dialog, activity);
+            } catch (NoSuchMethodException e) {
+                Fragment host = new Fragment();
+                activity.getSupportFragmentManager().beginTransaction()
+                        .add(host, "b5_aggregate_site_host").commitNow();
+                dialogClass.getMethod("show", Fragment.class).invoke(dialog, host);
+            }
+        } catch (Throwable e) {
+            e.printStackTrace();
+        }
     }
 
     @Override

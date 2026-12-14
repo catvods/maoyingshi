@@ -38,6 +38,7 @@ import com.github.maoyingshi.osc.tv.setting.SiteGroupOrderStore;
 import com.github.maoyingshi.osc.tv.setting.SiteHealthStore;
 import com.github.maoyingshi.osc.tv.ui.activity.HistoryResumeCoordinator;
 import com.github.maoyingshi.osc.tv.ui.activity.VideoActivity;
+import com.github.maoyingshi.osc.tv.ui.dialog.AggregateSourceDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.LightDialog;
 import com.github.maoyingshi.osc.tv.utils.ColorGenerator;
 import com.github.maoyingshi.osc.tv.utils.ImgUtil;
@@ -45,6 +46,7 @@ import com.github.maoyingshi.osc.tv.utils.KeyUtil;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.SearchGridLayout;
 import com.github.maoyingshi.osc.tv.utils.SearchPageState;
+import com.github.maoyingshi.osc.tv.utils.SearchResultAggregator;
 import com.github.maoyingshi.osc.tv.utils.SearchResultFilter;
 import com.github.maoyingshi.osc.tv.utils.SearchSourceVisibility;
 import com.github.maoyingshi.osc.tv.utils.TmdbProxy;
@@ -140,6 +142,8 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
     private String activeSiteKey = "all";
     private int collectWidthPx;
     private String lastErrorMessage = "";
+    private boolean mAggregateMerge;
+    private final Map<String, List<Vod>> mAggregateSources = new HashMap<>();
     private B10Messages.Result<B10Messages.B10CollectScreen> pendingSearchResult;
     private Runnable searchWatchdog;
     private B10Messages.Result<B10Messages.B10CollectScreen> pendingLoadMoreResult;
@@ -183,6 +187,8 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
             this.resolvedSiteKey = this.entrySiteKey;
         }
         mSimilarity = Setting.getSearchSimilarity();
+        mAggregateMerge = Setting.isAggregateSearchMerge();
+        mAggregateSources.clear();
         mFilterGroup = this.entryGroup;
         activeSiteKey = "all";
         mSearchCompleted = false;
@@ -611,6 +617,23 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
     }
 
     @Override
+    public B10Messages.B10CollectScreen setAggregateMerge(Boolean enabled) {
+        mAggregateMerge = Boolean.TRUE.equals(enabled);
+        Setting.putAggregateSearchMerge(mAggregateMerge);
+        if (!mAggregateMerge) mAggregateSources.clear();
+        revision++;
+        return buildSnapshot();
+    }
+
+    private boolean canAggregateMerge() {
+        return !isSiteSearch();
+    }
+
+    private boolean isAggregateMergeActive() {
+        return canAggregateMerge() && mAggregateMerge;
+    }
+
+    @Override
     public void openSimilarityDialog(B10Messages.Result<B10Messages.B10CollectScreen> result) {
         // SliderNumberDialog.show() exposes no dismiss hook, so the
         // dialog is built here from the same LightDialog primitive with
@@ -716,6 +739,18 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
     public void openCollectItem(String itemId, String itemName, String itemPic, Boolean itemIsFolder,
             String itemSiteKey) {
         String id = text(itemId);
+        if (isAggregateMergeActive() && "all".equals(activeSiteKey)) {
+            List<Vod> sources = mAggregateSources.get(id);
+            if (sources != null && sources.size() > 1) {
+                List<Vod> sorted = new ArrayList<>(sources);
+                if (Setting.getSearchResultSort() != 1) sorted.sort(SiteHealthStore::compareVods);
+                AggregateSourceDialog.show(activity, text(itemName), sorted,
+                        item -> openCollectItem(item.getId(), item.getName(), item.getPic(),
+                                item.isFolder(), item.getSiteKey()),
+                        () -> {});
+                return;
+            }
+        }
         String name = text(itemName);
         String rawPic = text(itemPic);
         String key = text(itemSiteKey);
@@ -794,8 +829,16 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
         List<Collect> rows = getFilteredCollectItems();
         Collect active = getSelectedCollect(rows);
         String activeKey = active.getSite().getKey();
+        List<Vod> displayList = active.getList();
+        if (isAggregateMergeActive() && "all".equals(activeKey)) {
+            SearchResultAggregator.Result aggregated = SearchResultAggregator.aggregate(displayList,
+                    count -> activity.getString(R.string.search_aggregate_source_count, count));
+            mAggregateSources.clear();
+            mAggregateSources.putAll(aggregated.sourceMap());
+            displayList = aggregated.items();
+        }
         List<B10Messages.B10CollectItem> items = new ArrayList<>();
-        for (Vod item : active.getList()) items.add(toItem(item));
+        for (Vod item : displayList) items.add(toItem(item));
         boolean horizontal = Setting.getSearchUi() == 0;
         int columnCount = getCount();
         boolean isGrid = columnCount == 2;
@@ -871,6 +914,10 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
                 .setHasPendingPage(mPaging.hasPending())
                 .setCanLoadMore(canLoadMore(activeKey))
                 .setRevision((long) revision)
+                .setCanAggregateMerge(canAggregateMerge())
+                .setAggregateMerge(mAggregateMerge)
+                .setAggregateMergeLabel(activity.getString(mAggregateMerge
+                        ? R.string.search_aggregate_on : R.string.search_aggregate_off))
                 .build();
     }
 

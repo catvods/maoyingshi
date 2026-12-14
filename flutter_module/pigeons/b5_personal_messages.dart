@@ -73,6 +73,13 @@ abstract class B5HostApi {
   @async
   void openSearchThread();
 
+  /// Aggregate search row: opens the native AggregateSearchDialog
+  /// (default all-site scope + same-title merge + searchable-site
+  /// management, upstream SettingPersonal). Async: completes when the
+  /// dialog dismisses so Dart re-fetches the row summary.
+  @async
+  void openAggregateSearch();
+
   /// Opens the native speed dialog (0.5-5, step 0.25). Async: completes
   /// when a value is picked.
   @async

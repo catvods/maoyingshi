@@ -254,6 +254,12 @@ class _B10CollectPageState extends State<B10CollectPage>
     );
   }
 
+  Future<void> _onAggregateMergeToggle() async {
+    final B10CollectScreen? screen = _screen;
+    if (screen == null) return;
+    await _applyScreen(_api.setAggregateMerge(!screen.aggregateMerge));
+  }
+
   Future<void> _onSimilarity() async {
     if (_dialogBusy) return;
     setState(() => _dialogBusy = true);
@@ -354,6 +360,19 @@ class _B10CollectPageState extends State<B10CollectPage>
                     ),
                   ),
                 ),
+              ),
+            if (screen != null && screen.canAggregateMerge)
+              TextButton(
+                onPressed: _onAggregateMergeToggle,
+                style: screen.aggregateMerge
+                    ? TextButton.styleFrom(
+                        foregroundColor:
+                            Theme.of(context).colorScheme.onPrimaryContainer,
+                        backgroundColor:
+                            Theme.of(context).colorScheme.primaryContainer,
+                      )
+                    : null,
+                child: Text(screen.aggregateMergeLabel),
               ),
             if (screen != null)
               TextButton(

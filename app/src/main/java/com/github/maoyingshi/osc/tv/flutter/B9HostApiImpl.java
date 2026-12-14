@@ -18,6 +18,7 @@ import com.github.maoyingshi.osc.tv.bean.Word;
 import com.github.maoyingshi.osc.tv.impl.Callback;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.utils.AiSearchSuggest;
+import com.github.maoyingshi.osc.tv.utils.SearchScopePolicy;
 import com.github.maoyingshi.osc.tv.utils.SearchSuggest;
 import com.google.common.net.HttpHeaders;
 import com.google.gson.reflect.TypeToken;
@@ -103,10 +104,11 @@ public class B9HostApiImpl implements B9Messages.B9HostApi {
                 .build();
     }
 
-    /** Mirrors SearchFragment.initView: a siteKey entry, or the "current site by default" preference with a searchable home site. */
+    /** Mirrors SearchFragment.initView: explicit siteKey wins; aggregate search on (default) means all sites; off falls back to a searchable home site (upstream SearchScopePolicy). */
     private boolean initialCurrentSite(String siteKey) {
-        if (!TextUtils.isEmpty(siteKey)) return true;
-        return Setting.isSearchCurrentSiteDefault() && currentSiteAvailable();
+        Site home = null;
+        try { home = VodConfig.get().getHome(); } catch (Throwable ignored) {}
+        return SearchScopePolicy.shouldDefaultToCurrentSite(siteKey, Setting.isAggregateSearch(), home);
     }
 
     /** Mirrors SearchFragment.isDefaultCurrentSite's site check (without the preference gate). */

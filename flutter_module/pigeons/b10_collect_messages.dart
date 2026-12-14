@@ -83,6 +83,11 @@ abstract class B10HostApi {
   /// snapshot.
   B10CollectScreen setColumn(int column);
 
+  /// Same-title merge toggle (upstream CollectFragment aggregate
+  /// merge): persists Setting.putAggregateSearchMerge and returns the
+  /// fresh snapshot; the host aggregates the "all" list when on.
+  B10CollectScreen setAggregateMerge(bool enabled);
+
   /// Opens the native similarity slider (the SliderNumberDialog
   /// content, built inline so the dismiss listener can complete the
   /// call — the dialog helper itself exposes no dismiss hook, see
@@ -153,6 +158,9 @@ class B10CollectScreen {
     required this.hasPendingPage,
     required this.canLoadMore,
     required this.revision,
+    required this.canAggregateMerge,
+    required this.aggregateMerge,
+    required this.aggregateMergeLabel,
   });
 
   /// Toolbar title (search_result_all / _current / _group, with the
@@ -236,6 +244,14 @@ class B10CollectScreen {
   /// Bumps on every session mutation; Dart re-reads the snapshot when
   /// the polled progress reports a new revision.
   int revision;
+
+  /// Same-title merge (upstream aggregate search): canAggregateMerge
+  /// gates the toolbar toggle (not a single-site search),
+  /// aggregateMerge is the persisted switch, aggregateMergeLabel is
+  /// the host-resolved toggle text (search_aggregate_on/off).
+  bool canAggregateMerge;
+  bool aggregateMerge;
+  String aggregateMergeLabel;
 }
 
 /// One source row ("all" or one site), mirroring CollectAdapter rows.

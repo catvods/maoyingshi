@@ -40,7 +40,7 @@ enum UiStyle {
   current('current', '原生', '应用原来的样子，不做任何改变'),
   ios('ios', 'iOS', '分组列表、毛玻璃顶栏底栏、细分隔线'),
   harmony('harmony', '鸿蒙', '大圆角卡片、悬浮底栏、整体圆润'),
-  material('material', '安卓原生', 'Material 3 组件规范，取色跟随主题');
+  material('material', 'Material', 'Material 3 组件规范，取色跟随主题');
 
   const UiStyle(this.id, this.displayName, this.description);
 

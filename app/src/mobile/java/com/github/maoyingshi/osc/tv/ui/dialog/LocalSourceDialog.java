@@ -92,13 +92,21 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
      */
     private void launchDirectoryPicker() {
         FragmentActivity host = requireActivity();
-        if (host instanceof C1ScreenActivity) {
-            pendingPickHandler = this::onBrowserPick;
-            C1ScreenActivity.setLocalBrowserPickHandler(pendingPickHandler);
-            host.startActivity(FlutterNav.localBrowserIntent(true));
-        } else {
-            FileChooser.from(launcher).showDirectory();
-        }
+        // Always the in-process handler path, even when hosted in
+        // LocalSourceDialogActivity (lab page): launching the picker
+        // through the launcher stacks a second C1 instance on the
+        // shared engine (singleTop only reuses the top instance, and
+        // the dialog host is on top), and the two instances fight
+        // over route assertion — backing out of the picker left a
+        // blank page with only the bottom bar (2026-12-14 recording).
+        // CLEAR_TOP|SINGLE_TOP reuses the task-root C1 via
+        // onNewIntent instead (popping this dialog host), so the
+        // pick returns through the handler and back pops the /local
+        // route straight to the lab page, cancel included.
+        pendingPickHandler = this::onBrowserPick;
+        C1ScreenActivity.setLocalBrowserPickHandler(pendingPickHandler);
+        host.startActivity(FlutterNav.localBrowserIntent(true)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
     /** Shared by the launcher result and the C1 in-process hand-off: run the pending pick mode for the picked Uri. */
@@ -134,10 +142,13 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
 
     @Override
     public void onDestroy() {
-        if (pendingPickHandler != null) {
-            C1ScreenActivity.clearLocalBrowserPickHandler(pendingPickHandler);
-            pendingPickHandler = null;
-        }
+        // Deliberately do not clear the pick handler here: with the
+        // CLEAR_TOP launch above, this dialog host is popped (and
+        // this fragment destroyed) before the user picks, so
+        // clearing would drop the result. The slot is one-shot —
+        // take() clears it on delivery and every launch registers a
+        // fresh handler, so a backed-out pick can never fire stale.
+        pendingPickHandler = null;
         super.onDestroy();
     }
 
@@ -198,6 +209,7 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
     }
 
     private void refreshScanDir() {
+        if (!isAdded()) return; // dialog host popped by picker launch; lab page polls instead
         String dir = LocalSource.getScanDir();
         binding.scanDir.setText(TextUtils.isEmpty(dir) ? getString(R.string.local_source_scan_dir_empty) : dir);
     }
@@ -219,6 +231,7 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
     }
 
     private void refreshList() {
+        if (!isAdded()) return; // dialog host popped by picker launch; lab page polls instead
         all = new ArrayList<>(LocalSource.getSites());
         List<String> categories = LocalSource.categoriesOf(all);
         if (!categories.contains(category)) category = "全部";
@@ -244,11 +257,13 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
     }
 
     private void refreshSecret() {
+        if (!isAdded()) return; // dialog host popped by picker launch; lab page polls instead
         boolean show = LocalSource.isShowSecret();
         binding.secret.setText(getString(R.string.local_source_secret) + (show ? "：开" : "：关"));
     }
 
     private void refreshPhpRoot() {
+        if (!isAdded()) return; // dialog host popped by picker launch; lab page polls instead
         String root = LocalSource.getPhpRoot();
         binding.phpRoot.setText(getString(R.string.local_source_php_root_label, TextUtils.isEmpty(root) ? getString(R.string.local_source_php_root_empty) : root));
     }
@@ -298,7 +313,7 @@ public class LocalSourceDialog extends BaseAlertDialog implements LocalSourceAda
             refreshList();
             // 有文件夹因文件过多被跳过：只提示这句，不再报导入数。
             if (skippedLarge) Notify.show(R.string.local_source_too_many_files);
-            else Notify.show(getString(R.string.local_source_imported, count));
+            else Notify.show(App.get().getString(R.string.local_source_imported, count));
             if (pruned > 0) Notify.show(getString(R.string.local_source_pruned, pruned));
             // 有新源或清掉了失效条目都要重载，配置里的站点列表才跟得上。
             if (count > 0 || pruned > 0) reloadConfig();

@@ -199,6 +199,9 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
             value: row.text,
             showChevron: _chevronFor(row.key),
             isError: row.hasError,
+            switchValue: _isToggleKey(row.key)
+                ? settingsSwitchValue(row.text)
+                : null,
             onTap: () => _onRowTap(row),
           ),
       ],
@@ -300,6 +303,24 @@ Color _colorFor(String key) {
       return Colors.purple;
     default:
       return Colors.grey;
+  }
+}
+
+/// Boolean rows render a graphic switch instead of 开/关 text.
+bool _isToggleKey(String key) {
+  switch (key) {
+    case 'following':
+    case 'playbackOverlay':
+    case 'playBackToDetail':
+    case 'episodeHistory':
+    case 'touchOptimization':
+    case 'liquidGlass':
+    case 'glassGlobal':
+    case 'dramaCollected':
+    case 'glassDispersion':
+      return true;
+    default:
+      return false;
   }
 }
 

@@ -495,8 +495,11 @@ public class ModuleActivity extends AppCompatActivity {
             holder.binding.subtitle.setVisibility(restVisibility);
             holder.binding.status.setVisibility(restVisibility);
             // 先清监听再设选中态，避免复用时误触发；下载进行中不让拨开关。
-            // 未安装不能显示为已启用：开关关且禁用（灰），装好后按启用偏好显示；
-            // 启用偏好本身不动，下载入口走行点击。
+            // 未安装不能显示为已启用：开关关且禁用，装好后按启用偏好显示；
+            // 启用偏好本身不动，下载入口走行点击。开关形态跟随界面风格
+            // （UiStyleSwitchView，与外面 Flutter 页的图形开关一致），
+            // 禁用态不淡化，未安装的关态也看得清。
+            holder.binding.enableSwitch.refreshStyle();
             holder.binding.enableSwitch.setOnCheckedChangeListener(null);
             holder.binding.enableSwitch.setChecked(row.enabled && !notInstalled);
             holder.binding.enableSwitch.setEnabled(

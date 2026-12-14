@@ -18,7 +18,7 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// [UiStyle.current] is the historical look, byte-for-byte: every
 /// consumer below resolves to exactly what it painted before this
-/// system existed, so picking 当前 (or never picking) changes
+/// system existed, so picking 原生 (or never picking) changes
 /// nothing.
 ///
 /// How a style reaches the tree:
@@ -37,7 +37,7 @@ import 'package:material_ui/material_ui.dart';
 /// - The shell bottom bar reads it as a skin over whichever of
 ///   the seven presets is effective.
 enum UiStyle {
-  current('current', '当前', '现在的样子，不做任何改变'),
+  current('current', '原生', '应用原来的样子，不做任何改变'),
   ios('ios', 'iOS', '分组列表、毛玻璃顶栏底栏、细分隔线'),
   harmony('harmony', '鸿蒙', '大圆角卡片、悬浮底栏、整体圆润'),
   material('material', '安卓原生', 'Material 3 组件规范，取色跟随主题');
@@ -216,7 +216,7 @@ Future<void> loadUiStyle() async {
     final String? id = await _channel.invokeMethod<String>('getUiStyle');
     uiStyle.value = UiStyle.fromId(id);
   } catch (_) {
-    // Keep 当前 when the host cannot answer.
+    // Keep 原生 when the host cannot answer.
   }
 }
 
@@ -520,7 +520,7 @@ InputDecorationTheme _inputTheme(UiStyle style, ColorScheme scheme) {
 
 /// Search-field decoration for the app-bar search inputs (B9 search
 /// page, settings search): the historical borderless field under
-/// 当前， a filled platform search field under the other styles
+/// 原生， a filled platform search field under the other styles
 /// (iOS 10dp-radius gray field with a magnifier, HarmonyOS 16dp,
 /// M3 full-pill surfaceContainerHigh).
 InputDecoration uiStyleSearchDecoration(
@@ -583,7 +583,7 @@ InputDecoration uiStyleSearchDecoration(
 ///   rounded, dual-tone feel).
 /// - Material 3: Material Symbols two-state — outlined unselected,
 ///   filled selected; settings icons sit in a secondaryContainer.
-/// - 当前: the historical glyph, untouched.
+/// - 原生: the historical glyph, untouched.
 ///
 /// [uiStyleIcon] resolves a base glyph (callers pass the outlined
 /// form) through the filled/outlined pair tables below. Unknown
@@ -771,7 +771,7 @@ final Map<IconData, IconData> _outlinedPairs = <IconData, IconData>{
 /// The settings-row leading icon badge, shared by SettingsRow and
 /// the settings-home rows so every settings surface speaks the
 /// same icon language:
-/// - 当前: historical 48dp colored circle, white glyph.
+/// - 原生: historical 48dp colored circle, white glyph.
 /// - iOS: 29dp vivid rounded square (iOS Settings app), white
 ///   line glyph.
 /// - HarmonyOS: 44dp gradient rounded square, white filled glyph.
@@ -835,7 +835,7 @@ class UiStyleIconBadge extends StatelessWidget {
 /// - HarmonyOS: 54×32, accent track, 26dp white thumb.
 /// - Material 3: 52×32 scheme track with outline when off, check
 ///   icon inside the thumb when on.
-/// - 当前: the stock Material Switch, untouched.
+/// - 原生: the stock Material Switch, untouched.
 class UiStyleSwitch extends StatelessWidget {
   const UiStyleSwitch({
     super.key,

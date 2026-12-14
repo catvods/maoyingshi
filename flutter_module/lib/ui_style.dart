@@ -85,7 +85,7 @@ enum UiStyle {
         // gray chevron; alerts are 14dp-radius.
         UiStyle.ios => const UiStyleTokens(
             rowRadius: 0,
-            rowMinHeight: 54,
+            rowMinHeight: 52,
             rowTopMargin: 0,
             rowPaddingH: 16,
             rowPaddingV: 10,
@@ -126,10 +126,10 @@ enum UiStyle {
         // full-pill buttons.
         UiStyle.material => const UiStyleTokens(
             rowRadius: 16,
-            rowMinHeight: 64,
+            rowMinHeight: 68,
             rowTopMargin: 6,
             rowPaddingH: 16,
-            rowPaddingV: 12,
+            rowPaddingV: 14,
             iconBadgeSize: 40,
             iconBadgeRadius: 20,
             iconSize: 22,

@@ -331,11 +331,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           );
+          // Tab glyph size per system: iOS tab bar symbols are
+          // ~25pt, HarmonyOS dock and M3 navigation bar icons
+          // 24dp; 原生 keeps the preset's own size.
+          final double tabIconSize = switch (skin) {
+            UiStyle.ios => spec.iconSize + 3,
+            UiStyle.harmony || UiStyle.material => spec.iconSize + 2,
+            UiStyle.current => spec.iconSize,
+          };
           final Widget icon = Stack(
             clipBehavior: Clip.none,
             children: [
               Icon(uiStyleIcon(_iconFor(item.token), skin, selected: selected),
-                  size: spec.iconSize, color: color),
+                  size: tabIconSize, color: color),
               if (item.badgeCount > 0)
                 Positioned(
                   right: -6,
@@ -346,7 +354,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       vertical: 1,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.red,
+                      // System badge red: iOS/HarmonyOS #FF3B30,
+                      // M3 error tone; 原生 keeps Colors.red.
+                      color: switch (skin) {
+                        UiStyle.ios || UiStyle.harmony =>
+                          const Color(0xFFFF3B30),
+                        UiStyle.material => const Color(0xFFBA1A1A),
+                        UiStyle.current => Colors.red,
+                      },
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
@@ -442,9 +457,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       builder: (BuildContext context, BoxConstraints constraints) {
         if (!constraints.maxWidth.isFinite) return rowContent;
         final double cellWidth = constraints.maxWidth / items.length;
-        final double pillWidth = (cellWidth - 10)
-            .clamp(spec.pillMinWidth, spec.pillMaxWidth);
-        final double pillHeight = spec.pillHeight;
+        // M3 navigation bar active indicator: a 64x32 pill behind
+        // the icon only (label sits below it), not a full-cell
+        // capsule. Other skins keep the preset pill geometry.
+        final bool m3Indicator = skin == UiStyle.material &&
+            spec.pillMode == BottomNavPillMode.sliding;
+        final double pillWidth = m3Indicator
+            ? 64.0.clamp(0.0, cellWidth - 8).toDouble()
+            : (cellWidth - 10).clamp(spec.pillMinWidth, spec.pillMaxWidth);
+        final double pillHeight = m3Indicator ? 32 : spec.pillHeight;
         final int selected = _selectedIndex(items);
         // The shared pill only exists for the sliding styles
         // (classic / liquid / compact / split); 标签展开 draws its
@@ -574,8 +595,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                 },
                           borderRadius: BorderRadius.circular(
                             skin == UiStyle.harmony ||
-                                    skin == UiStyle.ios
-                                ? spec.pillHeight / 2
+                                    skin == UiStyle.ios ||
+                                    skin == UiStyle.material
+                                ? pillHeight / 2
                                 : 16,
                           ),
                         ),
@@ -589,7 +611,17 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       return Positioned(
                         left:
                             (pillIndex + 0.5) * cellWidth - pillWidth / 2,
-                        top: (barHeight - pillHeight) / 2,
+                        // M3 indicator centers on the icon, which
+                        // sits above the label in the cell column.
+                        top: m3Indicator &&
+                                spec.labelMode ==
+                                    BottomNavLabelMode.all
+                            ? (barHeight -
+                                        (spec.iconSize + 2 + 2 + 15)) /
+                                    2 +
+                                (spec.iconSize + 2) / 2 -
+                                pillHeight / 2
+                            : (barHeight - pillHeight) / 2,
                         width: pillWidth,
                         height: pillHeight,
                         child: child!,
@@ -973,7 +1005,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               uiStyleIcon(_iconFor(items[i].token),
                                   uiStyle.value,
                                   selected: items[i].token == effToken),
-                              size: 20,
+                              size: switch (uiStyle.value) {
+                                UiStyle.ios => 23.0,
+                                UiStyle.harmony ||
+                                UiStyle.material =>
+                                  22.0,
+                                UiStyle.current => 20.0,
+                              },
                               color: items[i].token == effToken
                                   ? accent
                                   : unselected,
@@ -1064,7 +1102,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ]
               : const [],
         ),
-        child: Icon(Icons.search, size: 24, color: accent),
+        child: Icon(
+          uiStyle.value == UiStyle.current
+              ? Icons.search
+              : uiStyleIcon(Icons.search_outlined, uiStyle.value,
+                  selected: uiStyle.value == UiStyle.harmony),
+          size: uiStyle.value == UiStyle.ios ? 26 : 24,
+          color: accent,
+        ),
       ),
     );
   }
@@ -1629,7 +1674,9 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                           .onSecondaryContainer,
                       tooltip: '显示底栏',
                       onPressed: () => _setHidden(false),
-                      child: Icon(_foldIconFor(routeToken)),
+                      child: Icon(uiStyleIcon(
+                          _foldIconFor(routeToken), uiStyle.value,
+                          selected: true)),
                     ),
                   ),
                 ),

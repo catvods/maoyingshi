@@ -18,7 +18,9 @@ import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.databinding.DialogLiveEpgBinding;
 import com.github.maoyingshi.osc.tv.setting.LiveEpgSetting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.LiveEpgAdapter;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
@@ -61,10 +63,23 @@ public class LiveEpgDialog extends BaseBottomSheetDialog implements LiveEpgAdapt
 
     @Override
     protected void initView() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        if (binding.getRoot() instanceof ViewGroup root && root.getChildCount() > 0) {
+            root.getChildAt(0).setBackground(null);
+        }
+        binding.title.setTextColor(tokens.colorOnSurface());
+        binding.clear.setTextColor(tokens.colorOnSurfaceVariant());
+        binding.add.setTextColor(tokens.colorOnSurfaceVariant());
+        binding.input.setBackground(PlaybackPanelTheme.inputBackground(requireContext(), tokens));
+        binding.input.setTextColor(tokens.colorOnSurface());
+        binding.input.setHintTextColor(tokens.colorOnSurfaceVariant());
         binding.input.setText(LiveEpgSetting.getUrl());
         binding.recycler.setHasFixedSize(false);
         binding.recycler.setItemAnimator(null);
-        binding.recycler.setAdapter(adapter = new LiveEpgAdapter(this));
+        adapter = new LiveEpgAdapter(this);
+        adapter.setPanelTokens(tokens);
+        binding.recycler.setAdapter(adapter);
     }
 
     @Override

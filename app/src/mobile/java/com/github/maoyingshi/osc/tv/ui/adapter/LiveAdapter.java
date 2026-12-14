@@ -19,6 +19,13 @@ public class LiveAdapter extends RecyclerView.Adapter<LiveAdapter.ViewHolder> {
     private final List<Live> mItems;
     private boolean action;
 
+    private com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens;
+
+    /** 直播浮层面板的主题 token；null 保持 XML 原样。 */
+    public void setPanelTokens(com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
+    }
+
     public LiveAdapter(OnClickListener listener) {
         this.listener = listener;
         this.mItems = LiveConfig.get().getLives();
@@ -55,6 +62,11 @@ public class LiveAdapter extends RecyclerView.Adapter<LiveAdapter.ViewHolder> {
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         Live item = mItems.get(position);
+        if (panelTokens != null) {
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyChip(holder.binding.text, panelTokens);
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyIconButton(holder.binding.boot, panelTokens);
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyIconButton(holder.binding.pass, panelTokens);
+        }
         holder.binding.text.setText(item.getDisplayName());
         holder.binding.text.setSelected(item.isSelected());
         holder.binding.boot.setImageResource(item.getBootIcon());

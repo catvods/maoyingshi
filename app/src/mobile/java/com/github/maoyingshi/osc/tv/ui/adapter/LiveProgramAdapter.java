@@ -20,6 +20,13 @@ public class LiveProgramAdapter extends RecyclerView.Adapter<LiveProgramAdapter.
     private final OnClickListener listener;
     private final List<EpgData> items;
 
+    private com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens;
+
+    /** 直播浮层面板的主题 token；null 保持 XML 原样。 */
+    public void setPanelTokens(com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
+    }
+
     public LiveProgramAdapter(OnClickListener listener) {
         this.listener = listener;
         this.items = new ArrayList<>();
@@ -55,6 +62,12 @@ public class LiveProgramAdapter extends RecyclerView.Adapter<LiveProgramAdapter.
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         EpgData item = items.get(position);
+        if (panelTokens != null) {
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyRow(holder.binding.getRoot(), panelTokens);
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyRowText(holder.binding.time, panelTokens, true);
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyRowText(holder.binding.title, panelTokens, false);
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyRowText(holder.binding.status, panelTokens, true);
+        }
         holder.binding.time.setText(item.getTime());
         holder.binding.title.setText(item.getTitle());
         holder.binding.status.setVisibility(item.isSelected() ? View.VISIBLE : View.GONE);

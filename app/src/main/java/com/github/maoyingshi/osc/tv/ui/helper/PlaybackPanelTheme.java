@@ -6,6 +6,8 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.view.View;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import com.github.maoyingshi.osc.tv.setting.Setting;
@@ -15,9 +17,9 @@ import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 
 /**
- * 播放器浮层面板（选集/线路等）的主题取色，与播放设置面板
- * （ControlDialog.applyControlPanelTheme）同一套逻辑：亮/暗取全局主题
- * （ThemeController.isNight），色值取详情页 token
+ * 播放器浮层面板（选集/线路、直播选源/EPG/线路/节目单、TMDB 播放弹窗等）
+ * 的主题取色，与播放设置面板（ControlDialog.applyControlPanelTheme）同一套
+ * 逻辑：亮/暗取全局主题（ThemeController.isNight），色值取详情页 token
  * （ThemeController.tokensForDetail），面板保留原玻璃面板的
  * 315° 三段渐变 + 1dp 描边结构，只把写死的深蓝换成主题 surface 系，
  * alpha 阶梯 E6/D6/CC 沿用原值，压在视频上仍可读。
@@ -42,12 +44,29 @@ public final class PlaybackPanelTheme {
 
     /** 面板背景：主题 surface 三段渐变 + outline 描边，四角圆角跟风格。 */
     public static Drawable panelBackground(Context context, ThemeTokens tokens) {
+        float radius = ResUtil.dp2px(panelRadiusDp(context));
+        return panelGradient(tokens, new float[]{radius, radius, radius, radius, radius, radius, radius, radius});
+    }
+
+    /** 底部浮层背景：只有上两角圆角（与原 shape_dialog_control_glass_panel 一致），半径跟风格。 */
+    public static Drawable sheetBackground(Context context, ThemeTokens tokens) {
+        float radius = ResUtil.dp2px(panelRadiusDp(context));
+        return panelGradient(tokens, new float[]{radius, radius, radius, radius, 0f, 0f, 0f, 0f});
+    }
+
+    /** 右侧抽屉背景：只有左两角圆角，半径跟风格。 */
+    public static Drawable drawerBackground(Context context, ThemeTokens tokens) {
+        float radius = ResUtil.dp2px(panelRadiusDp(context));
+        return panelGradient(tokens, new float[]{radius, radius, 0f, 0f, 0f, 0f, radius, radius});
+    }
+
+    private static Drawable panelGradient(ThemeTokens tokens, float[] radii) {
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{withAlpha(tokens.colorSurfaceContainer(), 0xE6),
                         withAlpha(tokens.colorSurface(), 0xD6),
                         withAlpha(tokens.colorSurfaceContainer(), 0xCC)});
-        background.setCornerRadius(ResUtil.dp2px(panelRadiusDp(context)));
+        background.setCornerRadii(radii);
         background.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
         return background;
     }
@@ -61,7 +80,48 @@ public final class PlaybackPanelTheme {
      */
     public static void applyChip(TextView chip, ThemeTokens tokens) {
         if (chip == null || tokens == null) return;
-        float radius = ResUtil.dp2px(chipRadiusDp(chip.getContext()));
+        chip.setBackground(chipBackground(chip.getContext(), tokens));
+        chip.setTextColor(textColors(tokens, false));
+    }
+
+    /** 整行条目（EPG/节目单行）的主题底：状态阶梯与 chip 一致，字色走 applyRowText。 */
+    public static void applyRow(View row, ThemeTokens tokens) {
+        if (row == null || tokens == null) return;
+        row.setBackground(chipBackground(row.getContext(), tokens));
+    }
+
+    /**
+     * 行内文字的主题字色：常态 onSurface（muted 时 onSurfaceVariant），
+     * 选中/激活 onPrimaryContainer，禁用态半透明。子 view 需
+     * duplicateParentState 才能跟随整行选中态。
+     */
+    public static void applyRowText(TextView text, ThemeTokens tokens, boolean muted) {
+        if (text == null || tokens == null) return;
+        text.setTextColor(textColors(tokens, muted));
+    }
+
+    /** 行尾小图标按钮（直播源的启动/密码图标）：主题底 + onSurface 图标色。 */
+    public static void applyIconButton(ImageView icon, ThemeTokens tokens) {
+        if (icon == null || tokens == null) return;
+        icon.setBackground(chipBackground(icon.getContext(), tokens));
+        icon.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
+    }
+
+    /** 输入框底：surfaceContainerHigh + outlineVariant 描边，圆角跟风格。 */
+    public static Drawable inputBackground(Context context, ThemeTokens tokens) {
+        return shape(tokens.colorSurfaceContainerHigh(), tokens.colorOutlineVariant(), 1,
+                ResUtil.dp2px(chipRadiusDp(context)));
+    }
+
+    /** 标题栏底（TMDB 播放弹窗）：surfaceContainer 半透明，与面板同族。 */
+    public static Drawable toolbarBackground(ThemeTokens tokens) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(withAlpha(tokens.colorSurfaceContainer(), 0xE6));
+        return background;
+    }
+
+    private static Drawable chipBackground(Context context, ThemeTokens tokens) {
+        float radius = ResUtil.dp2px(chipRadiusDp(context));
         GradientDrawable pressed = shape(tokens.colorSurfaceContainerHighest(),
                 tokens.colorPrimary(), 2, radius);
         GradientDrawable selected = shape(tokens.colorPrimaryContainer(),
@@ -74,19 +134,22 @@ public final class PlaybackPanelTheme {
         states.addState(new int[]{android.R.attr.state_selected}, selected);
         states.addState(new int[]{android.R.attr.state_focused}, pressed);
         states.addState(new int[]{}, def);
-        chip.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(withAlpha(tokens.colorOnSurface(), 0x33)), states, null));
+        return new RippleDrawable(
+                ColorStateList.valueOf(withAlpha(tokens.colorOnSurface(), 0x33)), states, null);
+    }
+
+    private static ColorStateList textColors(ThemeTokens tokens, boolean muted) {
         int[][] textStates = new int[][]{
                 new int[]{-android.R.attr.state_enabled},
                 new int[]{android.R.attr.state_activated},
                 new int[]{android.R.attr.state_selected},
                 new int[]{}};
-        int[] textColors = new int[]{
+        int[] colors = new int[]{
                 withAlpha(tokens.colorOnSurfaceVariant(), 0x99),
                 tokens.colorOnPrimaryContainer(),
                 tokens.colorOnPrimaryContainer(),
-                tokens.colorOnSurface()};
-        chip.setTextColor(new ColorStateList(textStates, textColors));
+                muted ? tokens.colorOnSurfaceVariant() : tokens.colorOnSurface()};
+        return new ColorStateList(textStates, colors);
     }
 
     private static GradientDrawable shape(int fill, int stroke, int strokeWidthDp, float radius) {

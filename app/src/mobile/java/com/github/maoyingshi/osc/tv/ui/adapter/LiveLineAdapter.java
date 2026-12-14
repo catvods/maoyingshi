@@ -15,6 +15,13 @@ public class LiveLineAdapter extends RecyclerView.Adapter<LiveLineAdapter.ViewHo
     private final OnClickListener listener;
     private final Channel channel;
 
+    private com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens;
+
+    /** 直播浮层面板的主题 token；null 保持 XML 原样。 */
+    public void setPanelTokens(com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
+    }
+
     public LiveLineAdapter(OnClickListener listener, Channel channel) {
         this.listener = listener;
         this.channel = channel;
@@ -39,6 +46,9 @@ public class LiveLineAdapter extends RecyclerView.Adapter<LiveLineAdapter.ViewHo
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         holder.binding.text.setText(getName(position));
+        if (panelTokens != null) {
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyChip(holder.binding.text, panelTokens);
+        }
         holder.binding.text.setSelected(channel.getIndex() == position);
         holder.binding.text.setOnClickListener(view -> listener.onLineClick(position));
     }

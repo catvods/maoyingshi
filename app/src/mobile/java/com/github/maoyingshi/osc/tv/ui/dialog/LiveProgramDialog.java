@@ -21,7 +21,9 @@ import com.github.maoyingshi.osc.tv.bean.Epg;
 import com.github.maoyingshi.osc.tv.bean.EpgData;
 import com.github.maoyingshi.osc.tv.databinding.DialogLiveProgramBinding;
 import com.github.maoyingshi.osc.tv.ui.adapter.LiveProgramAdapter;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.LiveProgramDateAdapter;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.Formatters;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
@@ -90,13 +92,23 @@ public class LiveProgramDialog extends BaseBottomSheetDialog implements LiveProg
     protected void initView() {
         if (channel == null) return;
         if (zoneId == null) zoneId = ZoneId.systemDefault();
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        if (binding.getRoot() instanceof ViewGroup root && root.getChildCount() > 0) {
+            root.getChildAt(0).setBackground(null);
+        }
+        binding.title.setTextColor(tokens.colorOnSurface());
         binding.title.setText(channel.getShow());
         binding.date.setHasFixedSize(false);
         binding.date.setItemAnimator(null);
         binding.program.setHasFixedSize(false);
         binding.program.setItemAnimator(null);
-        binding.date.setAdapter(dateAdapter = new LiveProgramDateAdapter(this));
-        binding.program.setAdapter(programAdapter = new LiveProgramAdapter(this));
+        dateAdapter = new LiveProgramDateAdapter(this);
+        dateAdapter.setPanelTokens(tokens);
+        binding.date.setAdapter(dateAdapter);
+        programAdapter = new LiveProgramAdapter(this);
+        programAdapter.setPanelTokens(tokens);
+        binding.program.setAdapter(programAdapter);
         List<Epg> items = new ArrayList<>(channel.getDataList());
         items.sort(Comparator.comparing(Epg::getDate));
         String today = LocalDate.now(zoneId).format(Formatters.DATE);

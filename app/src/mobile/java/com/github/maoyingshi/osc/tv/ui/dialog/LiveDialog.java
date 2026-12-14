@@ -26,7 +26,9 @@ import com.github.maoyingshi.osc.tv.bean.Live;
 import com.github.maoyingshi.osc.tv.databinding.DialogLiveBinding;
 import com.github.maoyingshi.osc.tv.impl.LiveListener;
 import com.github.maoyingshi.osc.tv.ui.adapter.LiveAdapter;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.custom.SpaceItemDecoration;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -89,7 +91,14 @@ public class LiveDialog extends BaseBottomSheetDialog implements LiveAdapter.OnC
 
     @Override
     protected void initView() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(drawer
+                ? PlaybackPanelTheme.drawerBackground(requireContext(), tokens)
+                : PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        clearScrim();
+        binding.title.setTextColor(tokens.colorOnSurface());
         adapter = new LiveAdapter(this);
+        adapter.setPanelTokens(tokens);
         adapter.setAction(!isFull());
         binding.recycler.setAdapter(adapter);
         binding.recycler.setItemAnimator(null);
@@ -180,13 +189,20 @@ public class LiveDialog extends BaseBottomSheetDialog implements LiveAdapter.OnC
     }
 
     private void fillDrawer() {
-        binding.getRoot().setBackgroundResource(R.drawable.shape_dialog_control_glass_panel);
-        binding.getRoot().getChildAt(0).setBackgroundResource(R.drawable.shape_dialog_control_glass_scrim);
+        // 背景已在 initView 按主题设置（抽屉形态左圆角），这里只调列表高度
+        clearScrim();
         ViewGroup.LayoutParams params = binding.recycler.getLayoutParams();
         if (params instanceof LinearLayoutCompat.LayoutParams layoutParams) {
             layoutParams.height = 0;
             layoutParams.weight = 1;
             binding.recycler.setLayoutParams(layoutParams);
+        }
+    }
+
+    /** 原布局的白色高光 scrim 与主题面板圆角/色调不一致，主题化后清掉。 */
+    private void clearScrim() {
+        if (binding.getRoot() instanceof ViewGroup root && root.getChildCount() > 0) {
+            root.getChildAt(0).setBackground(null);
         }
     }
 

@@ -20,6 +20,13 @@ public class LiveEpgAdapter extends RecyclerView.Adapter<LiveEpgAdapter.ViewHold
     private final OnClickListener listener;
     private final List<String> items;
 
+    private com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens;
+
+    /** 直播浮层面板的主题 token；null 保持 XML 原样。 */
+    public void setPanelTokens(com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
+    }
+
     public LiveEpgAdapter(OnClickListener listener) {
         this.listener = listener;
         this.items = new ArrayList<>();
@@ -60,6 +67,12 @@ public class LiveEpgAdapter extends RecyclerView.Adapter<LiveEpgAdapter.ViewHold
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         String item = items.get(position);
+        if (panelTokens != null) {
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyRow(holder.binding.getRoot(), panelTokens);
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyRowText(holder.binding.text, panelTokens, false);
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyRowText(holder.binding.edit, panelTokens, true);
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyRowText(holder.binding.delete, panelTokens, true);
+        }
         boolean editable = !item.isEmpty();
         holder.binding.text.setText(item.isEmpty() ? ResUtil.getString(R.string.live_epg_default) : item);
         holder.binding.getRoot().setSelected(item.equals(LiveEpgSetting.getUrl()));

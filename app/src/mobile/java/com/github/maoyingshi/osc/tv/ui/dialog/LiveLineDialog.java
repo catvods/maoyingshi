@@ -18,7 +18,9 @@ import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.bean.Channel;
 import com.github.maoyingshi.osc.tv.databinding.DialogLiveLineBinding;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.LiveLineAdapter;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.flexbox.FlexDirection;
 import com.google.android.flexbox.FlexWrap;
@@ -95,6 +97,9 @@ public class LiveLineDialog extends BaseBottomSheetDialog implements LiveLineAda
     @Override
     protected void initView() {
         if (channel == null) return;
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        binding.title.setTextColor(tokens.colorOnSurface());
         int ratio = ResUtil.isLand(requireContext()) ? 46 : 58;
         binding.title.setText(channel.getShow());
         binding.recycler.setMaxHeight(ResUtil.getScreenHeight(requireContext()) * ratio / 100);
@@ -103,7 +108,9 @@ public class LiveLineDialog extends BaseBottomSheetDialog implements LiveLineAda
         FlexboxLayoutManager manager = new FlexboxLayoutManager(requireContext(), FlexDirection.ROW);
         manager.setFlexWrap(FlexWrap.WRAP);
         binding.recycler.setLayoutManager(manager);
-        binding.recycler.setAdapter(adapter = new LiveLineAdapter(this, channel));
+        adapter = new LiveLineAdapter(this, channel);
+        adapter.setPanelTokens(tokens);
+        binding.recycler.setAdapter(adapter);
         binding.recycler.post(() -> binding.recycler.scrollToPosition(Math.max(channel.getIndex(), 0)));
     }
 

@@ -44,6 +44,8 @@ import com.github.maoyingshi.osc.tv.player.engine.PlayerEngine;
 import com.github.maoyingshi.osc.tv.player.exo.ExoUtil;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.ui.activity.PlaybackActivity;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbVideoPlayback;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Task;
@@ -153,6 +155,7 @@ public final class TmdbVideoPlayerDialog extends DialogFragment implements Playe
         title = view.findViewById(R.id.tmdbVideoTitle);
         ImageButton close = view.findViewById(R.id.tmdbVideoClose);
         fullscreenButton = view.findViewById(R.id.tmdbVideoFullscreen);
+        applyPanelTheme(view, close);
         close.setOnClickListener(v -> dismissAllowingStateLoss());
         fullscreenButton.setOnClickListener(v -> setFullscreen(!fullscreen));
         renderLaunch();
@@ -173,6 +176,20 @@ public final class TmdbVideoPlayerDialog extends DialogFragment implements Playe
         outState.putSerializable(ARG_LAUNCH, launch);
         outState.putBoolean(ARG_RESUME_PARENT, resumeParent);
         outState.putBoolean(STATE_FULLSCREEN, fullscreen);
+    }
+
+    /** 面板/标题栏/错误提示跟随主题（此前写死深蓝玻璃+白字），视频区保持黑底。 */
+    private void applyPanelTheme(View view, ImageButton close) {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        container.setBackground(PlaybackPanelTheme.panelBackground(requireContext(), tokens));
+        if (container.getChildCount() > 1) {
+            container.getChildAt(1).setBackground(PlaybackPanelTheme.toolbarBackground(tokens));
+        }
+        title.setTextColor(tokens.colorOnSurface());
+        close.setColorFilter(tokens.colorOnSurface());
+        fullscreenButton.setColorFilter(tokens.colorOnSurface());
+        PlaybackPanelTheme.applyChip(error, tokens);
+        loading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(tokens.colorPrimary()));
     }
 
     private void replaceLaunch(TmdbVideoPlayback.Launch next) {

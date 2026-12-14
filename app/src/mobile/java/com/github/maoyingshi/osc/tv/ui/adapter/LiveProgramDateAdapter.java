@@ -20,6 +20,13 @@ public class LiveProgramDateAdapter extends RecyclerView.Adapter<LiveProgramDate
     private final List<Epg> items;
     private int selected;
 
+    private com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens;
+
+    /** 直播浮层面板的主题 token；null 保持 XML 原样。 */
+    public void setPanelTokens(com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
+    }
+
     public LiveProgramDateAdapter(OnClickListener listener) {
         this.listener = listener;
         this.items = new ArrayList<>();
@@ -60,6 +67,9 @@ public class LiveProgramDateAdapter extends RecyclerView.Adapter<LiveProgramDate
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         Epg item = items.get(position);
+        if (panelTokens != null) {
+            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.applyChip(holder.binding.text, panelTokens);
+        }
         holder.binding.text.setText(label(item.getDate()));
         holder.binding.text.setSelected(position == selected);
         holder.binding.text.setOnClickListener(v -> {

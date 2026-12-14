@@ -96,13 +96,9 @@ class SettingsRow extends StatelessWidget {
                   style: TextStyle(
                     color: isError
                         ? Colors.red
-                        : style == UiStyle.material
-                            ? scheme.primary
-                            : scheme.onSurfaceVariant,
+                        : scheme.onSurfaceVariant,
                     fontSize: t.valueSize,
-                    fontWeight: style == UiStyle.material
-                        ? FontWeight.w500
-                        : FontWeight.w400,
+                    fontWeight: FontWeight.w400,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -144,6 +140,21 @@ class SettingsRow extends StatelessWidget {
                   child: content,
                 ),
               ),
+            ),
+          );
+        }
+        // Inside a SettingsGroup the container owns the face,
+        // radius and dividers (iOS grouped block / HarmonyOS
+        // card / M3 flat list); the row paints nothing but its
+        // content and ripple.
+        if (style != UiStyle.current &&
+            SettingsGroupScope.of(context)) {
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              child: content,
             ),
           );
         }
@@ -221,17 +232,34 @@ class SettingsGroupHeader extends StatelessWidget {
       valueListenable: uiStyle,
       builder: (BuildContext context, UiStyle style, Widget? _) {
         final ColorScheme scheme = Theme.of(context).colorScheme;
-        final (double top, double left, TextStyle textStyle) =
+        final (double top, double left, double bottom, TextStyle textStyle) =
             switch (style) {
+          // iOS Settings: footnote-size gray label above the
+          // grouped card, inset to the card edge.
           UiStyle.ios => (
-              20.0,
+              24.0,
               16.0,
+              6.0,
               TextStyle(
                 color: scheme.onSurfaceVariant,
                 fontSize: 13,
+                letterSpacing: 0.4,
               ),
             ),
+          // HarmonyOS Settings: semibold label above the card.
+          UiStyle.harmony => (
+              20.0,
+              8.0,
+              8.0,
+              TextStyle(
+                color: scheme.onSurface,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          // Pixel Settings: primary label, aligned with the rows.
           UiStyle.material => (
+              20.0,
               16.0,
               4.0,
               TextStyle(
@@ -243,6 +271,7 @@ class SettingsGroupHeader extends StatelessWidget {
           _ => (
               16.0,
               4.0,
+              4.0,
               TextStyle(
                 color: scheme.onSurfaceVariant,
                 fontSize: 14,
@@ -251,10 +280,144 @@ class SettingsGroupHeader extends StatelessWidget {
             ),
         };
         return Padding(
-          padding: EdgeInsets.only(top: top, left: left, bottom: 4),
+          padding: EdgeInsets.only(top: top, left: left, bottom: bottom),
           child: Text(title, style: textStyle),
         );
       },
     );
   }
+}
+
+/// Marks rows that live inside a [SettingsGroup] container, so
+/// they paint flat (no own face/margin) and let the container
+/// own radius, face and dividers.
+class SettingsGroupScope extends InheritedWidget {
+  const SettingsGroupScope({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SettingsGroupScope>() !=
+      null;
+
+  @override
+  bool updateShouldNotify(SettingsGroupScope oldWidget) => false;
+}
+
+/// One group of settings rows, organized the way each platform's
+/// own Settings app organizes its list (user direction
+/// 2026-12-14: 设置项列表参考各系统设置列表样式):
+/// - iOS Settings: one white 10dp-radius grouped container on
+///   the grouped gray background, hairline separators inset to
+///   the title edge between rows.
+/// - HarmonyOS Settings: one big-radius (24dp) white card with
+///   soft shadow, light inset separators, airy rows.
+/// - Pixel Settings (M3): no container — flat rows straight on
+///   the surface, full-width hairline dividers, tall rows.
+/// - 当前: rows exactly as before (individual glass cards), the
+///   group is a plain column and changes nothing.
+class SettingsGroup extends StatelessWidget {
+  const SettingsGroup({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    return ValueListenableBuilder<UiStyle>(
+      valueListenable: uiStyle,
+      builder: (BuildContext context, UiStyle style, Widget? _) {
+        if (style == UiStyle.current) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          );
+        }
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        final UiStyleTokens t = style.tokens;
+        final double dividerIndent = switch (style) {
+          UiStyle.ios => t.rowPaddingH + t.iconBadgeSize + 12,
+          UiStyle.harmony => t.rowPaddingH + t.iconBadgeSize + 16,
+          _ => 0,
+        };
+        final List<Widget> rows = <Widget>[];
+        for (int i = 0; i < children.length; i++) {
+          if (i > 0) {
+            rows.add(
+              Padding(
+                padding: EdgeInsets.only(left: dividerIndent),
+                child: Container(
+                  height: style == UiStyle.material ? 1 : 0.5,
+                  color: scheme.outlineVariant.withAlpha(
+                    style == UiStyle.harmony ? 90 : 140,
+                  ),
+                ),
+              ),
+            );
+          }
+          rows.add(children[i]);
+        }
+        final Widget column = SettingsGroupScope(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rows,
+          ),
+        );
+        if (style == UiStyle.material) {
+          return column;
+        }
+        final double radius = style == UiStyle.ios ? 10 : 24;
+        return Padding(
+          padding: EdgeInsets.only(top: style == UiStyle.ios ? 2 : 4),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              boxShadow: style == UiStyle.harmony
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withAlpha(
+                          scheme.brightness == Brightness.dark ? 70 : 14,
+                        ),
+                        blurRadius: 18,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : const [],
+            ),
+            child: Material(
+              color: scheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(radius),
+              clipBehavior: Clip.antiAlias,
+              child: column,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Wraps each run of consecutive [SettingsRow]s in a
+/// [SettingsGroup], leaving headers and other widgets in place.
+/// The settings pages build flat child lists (header, rows,
+/// header, rows…); this turns them into each platform's grouped
+/// list organization without touching row order or handlers.
+/// Under 当前 the groups are plain columns, so nothing changes.
+List<Widget> settingsGroupedChildren(List<Widget> children) {
+  final List<Widget> out = <Widget>[];
+  List<Widget> run = <Widget>[];
+  void flush() {
+    if (run.isEmpty) return;
+    out.add(SettingsGroup(children: run));
+    run = <Widget>[];
+  }
+
+  for (final Widget child in children) {
+    if (child is SettingsRow) {
+      run.add(child);
+    } else {
+      flush();
+      out.add(child);
+    }
+  }
+  flush();
+  return out;
 }

@@ -425,9 +425,20 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
                 ),
               ),
               actions: [
-                IconButton(
-                  icon: const Icon(Icons.search),
-                  onPressed: _openSearch,
+                // Platform styles move search into the field
+                // under the title (see body); 当前 keeps the icon.
+                ValueListenableBuilder<UiStyle>(
+                  valueListenable: uiStyle,
+                  builder:
+                      (BuildContext context, UiStyle style, Widget? _) {
+                    if (style != UiStyle.current) {
+                      return const SizedBox.shrink();
+                    }
+                    return IconButton(
+                      icon: const Icon(Icons.search),
+                      onPressed: _openSearch,
+                    );
+                  },
                 ),
               ],
             );
@@ -442,9 +453,31 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Platform styles put the settings search field
+                // under the large title, like iOS/HarmonyOS/Pixel
+                // Settings; 当前 keeps the app-bar search icon.
+                // Same destination either way (/search).
+                ValueListenableBuilder<UiStyle>(
+                  valueListenable: uiStyle,
+                  builder:
+                      (BuildContext context, UiStyle style, Widget? _) {
+                    if (style == UiStyle.current) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 8),
+                      child: _SettingsSearchField(onTap: _openSearch),
+                    );
+                  },
+                ),
                 for (final B7SettingsGroup group in info.groups) ...[
                   SettingsGroupHeader(title: group.title),
-                  for (final B7SettingsRow row in group.rows) _buildRow(row),
+                  SettingsGroup(
+                    children: [
+                      for (final B7SettingsRow row in group.rows)
+                        _buildRow(row),
+                    ],
+                  ),
                   // The download list lives inside the hidden card in
                   // native; here it follows the hidden group's rows.
                   if (group.rows.any((B7SettingsRow r) => r.key == 'download'))
@@ -853,6 +886,17 @@ class _HomeRow extends StatelessWidget {
             ),
           );
         }
+        if (style != UiStyle.current &&
+            SettingsGroupScope.of(context)) {
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              child: content,
+            ),
+          );
+        }
         final Color face = switch (style) {
           UiStyle.ios => scheme.surfaceContainerLowest,
           UiStyle.harmony => scheme.surfaceContainerLowest,
@@ -1014,6 +1058,16 @@ class _ConfigRow extends StatelessWidget {
                   child: content,
                 ),
               ),
+            ),
+          );
+        }
+        if (style != UiStyle.current &&
+            SettingsGroupScope.of(context)) {
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              child: content,
             ),
           );
         }
@@ -1305,6 +1359,71 @@ class _DownloadEpisodeRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The settings-home search field shown under the title in the
+/// platform styles, mirroring each system's Settings app:
+/// iOS gray 10dp-radius field, HarmonyOS filled capsule-ish
+/// field, Pixel M3 full-pill search bar. Tapping opens the
+/// existing settings search (/search) — it is the same search
+/// entry the app-bar icon opens under 当前， restyled and moved.
+class _SettingsSearchField extends StatelessWidget {
+  const _SettingsSearchField({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<UiStyle>(
+      valueListenable: uiStyle,
+      builder: (BuildContext context, UiStyle style, Widget? _) {
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        final bool dark = scheme.brightness == Brightness.dark;
+        final double radius = switch (style) {
+          UiStyle.ios => 10,
+          UiStyle.harmony => 20,
+          _ => 28,
+        };
+        final Color fill = switch (style) {
+          UiStyle.ios => dark
+              ? const Color(0xFF1C1C1E)
+              : const Color(0xFFE3E3E8).withAlpha(170),
+          UiStyle.harmony =>
+            scheme.surfaceContainerHighest.withAlpha(140),
+          _ => scheme.surfaceContainerHigh,
+        };
+        return Material(
+          color: fill,
+          borderRadius: BorderRadius.circular(radius),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              height: style == UiStyle.material ? 56 : 40,
+              child: Row(
+                children: [
+                  const SizedBox(width: 14),
+                  Icon(
+                    Icons.search,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '搜索设置',
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: style == UiStyle.ios ? 17 : 16,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

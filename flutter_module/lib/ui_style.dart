@@ -91,7 +91,7 @@ enum UiStyle {
             rowPaddingV: 10,
             iconBadgeSize: 29,
             iconBadgeRadius: 7,
-            iconSize: 17,
+            iconSize: 18,
             titleSize: 17,
             valueSize: 17,
             chevronSize: 14,
@@ -111,7 +111,7 @@ enum UiStyle {
             rowPaddingV: 12,
             iconBadgeSize: 44,
             iconBadgeRadius: 14,
-            iconSize: 22,
+            iconSize: 23,
             titleSize: 16,
             valueSize: 14,
             chevronSize: 18,
@@ -768,15 +768,117 @@ final Map<IconData, IconData> _outlinedPairs = <IconData, IconData>{
   Icons.wallpaper: Icons.wallpaper_outlined,
 };
 
+/// Fixed per-glyph badge color in the platform's own settings
+/// palette, keyed by the outlined glyph. The colors copy the
+/// systems' own Settings apps rather than the caller's ad-hoc
+/// Material color (which was mostly purple and read the same in
+/// every style):
+/// - iOS Settings: Notifications red, Sounds/Music pink-red,
+///   Focus/Screen Time purple, General gray gear, Accessibility
+///   blue, Wallpaper teal-blue, iCloud blue, Messages green,
+///   Notes/Books orange, Health red, Display blue.
+/// - HarmonyOS Settings uses the same semantic hues, rendered as
+///   a diagonal gradient squircle with a soft colored shadow.
+/// Unknown glyphs keep the caller's [fallback].
+Color _systemBadgeColor(IconData icon, Color fallback) {
+  return switch (_outlinedIcon(icon)) {
+    Icons.settings_outlined => const Color(0xFF8E8E93),
+    Icons.tune_outlined => const Color(0xFF8E8E93),
+    Icons.developer_board_outlined => const Color(0xFF8E8E93),
+    Icons.tablet_outlined => const Color(0xFF8E8E93),
+    Icons.search_outlined => const Color(0xFF8E8E93),
+    Icons.notifications_outlined => const Color(0xFFFF3B30),
+    Icons.health_and_safety_outlined => const Color(0xFFFF2D55),
+    Icons.music_note_outlined => const Color(0xFFFF2D55),
+    Icons.headphones_outlined => const Color(0xFFFF2D55),
+    Icons.play_circle_outlined => const Color(0xFFFF2D55),
+    Icons.play_arrow_outlined => const Color(0xFFFF2D55),
+    Icons.skip_next_outlined => const Color(0xFFFF2D55),
+    Icons.live_tv_outlined => const Color(0xFFFF3B30),
+    Icons.subscriptions_outlined => const Color(0xFFFF3B30),
+    Icons.delete_outlined => const Color(0xFFFF3B30),
+    Icons.block_outlined => const Color(0xFFFF3B30),
+    Icons.visibility_off_outlined => const Color(0xFF636366),
+    Icons.movie_outlined => const Color(0xFFAF52DE),
+    Icons.psychology_outlined => const Color(0xFFAF52DE),
+    Icons.science_outlined => const Color(0xFFAF52DE),
+    Icons.casino_outlined => const Color(0xFFAF52DE),
+    Icons.palette_outlined => const Color(0xFFAF52DE),
+    Icons.recommend_outlined => const Color(0xFFFF2D92),
+    Icons.album_outlined => const Color(0xFFFF2D92),
+    Icons.extension_outlined => const Color(0xFF5856D6),
+    Icons.code_outlined => const Color(0xFF5856D6),
+    Icons.translate_outlined => const Color(0xFF5856D6),
+    Icons.tv_outlined => const Color(0xFF5856D6),
+    Icons.aspect_ratio_outlined => const Color(0xFF5856D6),
+    Icons.fullscreen_outlined => const Color(0xFF5856D6),
+    Icons.grid_view_outlined => const Color(0xFF5856D6),
+    Icons.cloud_outlined => const Color(0xFF007AFF),
+    Icons.cloud_upload_outlined => const Color(0xFF007AFF),
+    Icons.cloud_done_outlined => const Color(0xFF007AFF),
+    Icons.backup_outlined => const Color(0xFF007AFF),
+    Icons.sync_outlined => const Color(0xFF007AFF),
+    Icons.file_upload_outlined => const Color(0xFF007AFF),
+    Icons.dns_outlined => const Color(0xFF007AFF),
+    Icons.lan_outlined => const Color(0xFF007AFF),
+    Icons.navigation_outlined => const Color(0xFF007AFF),
+    Icons.touch_app_outlined => const Color(0xFF007AFF),
+    Icons.info_outlined => const Color(0xFF007AFF),
+    Icons.brightness_6_outlined => const Color(0xFF007AFF),
+    Icons.assessment_outlined => const Color(0xFF007AFF),
+    Icons.bar_chart_outlined => const Color(0xFF007AFF),
+    Icons.list_outlined => const Color(0xFF007AFF),
+    Icons.subtitles_outlined => const Color(0xFF007AFF),
+    Icons.closed_caption_outlined => const Color(0xFF007AFF),
+    Icons.language_outlined => const Color(0xFF32ADE6),
+    Icons.wallpaper_outlined => const Color(0xFF32ADE6),
+    Icons.folder_outlined => const Color(0xFF32ADE6),
+    Icons.folder_open_outlined => const Color(0xFF32ADE6),
+    Icons.memory_outlined => const Color(0xFF30B0C7),
+    Icons.color_lens_outlined => const Color(0xFF30B0C7),
+    Icons.style_outlined => const Color(0xFF30B0C7),
+    Icons.layers_outlined => const Color(0xFF30B0C7),
+    Icons.person_outline => const Color(0xFF5856D6),
+    Icons.account_circle_outlined => const Color(0xFF8E8E93),
+    Icons.badge_outlined => const Color(0xFFFF9500),
+    Icons.comment_outlined => const Color(0xFF34C759),
+    Icons.download_outlined => const Color(0xFF34C759),
+    Icons.smart_button_outlined => const Color(0xFF34C759),
+    Icons.edit_outlined => const Color(0xFFFF9500),
+    Icons.menu_book_outlined => const Color(0xFFFF9500),
+    Icons.description_outlined => const Color(0xFFFF9500),
+    Icons.content_paste_outlined => const Color(0xFFFF9500),
+    Icons.label_outlined => const Color(0xFFFF9500),
+    Icons.flag_outlined => const Color(0xFFFF9500),
+    Icons.history_outlined => const Color(0xFFFF9500),
+    Icons.restore_outlined => const Color(0xFFFF9500),
+    Icons.replay_outlined => const Color(0xFFFF9500),
+    Icons.autorenew_outlined => const Color(0xFFFF9500),
+    Icons.refresh_outlined => const Color(0xFFFF9500),
+    Icons.speed_outlined => const Color(0xFFFF9500),
+    Icons.home_outlined => const Color(0xFF007AFF),
+    Icons.ondemand_video_outlined => const Color(0xFFFF2D55),
+    Icons.toggle_on => const Color(0xFF34C759),
+    Icons.format_list_numbered => const Color(0xFFFF9500),
+    _ => fallback,
+  };
+}
+
 /// The settings-row leading icon badge, shared by SettingsRow and
 /// the settings-home rows so every settings surface speaks the
-/// same icon language:
-/// - 原生: historical 48dp colored circle, white glyph.
-/// - iOS: 29dp vivid rounded square (iOS Settings app), white
-///   line glyph.
-/// - HarmonyOS: 44dp gradient rounded square, white filled glyph.
+/// same icon language, copied from each system's own Settings
+/// app:
+/// - 原生: historical 48dp colored circle, white glyph, untouched.
+/// - iOS: 29dp rounded square in the item's fixed iOS Settings
+///   color (see [_systemBadgeColor]) with a subtle top-light
+///   vertical gradient and a solid white SF-style symbol — the
+///   iOS Settings badges carry filled white symbols, not line
+///   glyphs. Same colors in light and dark, like iOS.
+/// - HarmonyOS: 44dp gradient squircle (light top-left to deep
+///   bottom-right in the item's hue) with a soft colored shadow
+///   and a white filled glyph, like HarmonyOS Settings.
 /// - Material 3: 40dp secondaryContainer circle, filled glyph in
-///   onSecondaryContainer.
+///   onSecondaryContainer (Pixel/M3 tonal container).
 class UiStyleIconBadge extends StatelessWidget {
   const UiStyleIconBadge({
     super.key,
@@ -793,8 +895,18 @@ class UiStyleIconBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final UiStyleTokens t = style.tokens;
-    final bool filled = style == UiStyle.harmony ||
-        style == UiStyle.material;
+    if (style == UiStyle.current) {
+      return Container(
+        width: t.iconBadgeSize,
+        height: t.iconBadgeSize,
+        decoration: BoxDecoration(
+          color: iconBackground,
+          borderRadius: BorderRadius.circular(t.iconBadgeRadius),
+        ),
+        child: Icon(icon, color: Colors.white, size: t.iconSize),
+      );
+    }
+    final Color base = _systemBadgeColor(icon, iconBackground);
     final Color glyphColor = style == UiStyle.material
         ? scheme.onSecondaryContainer
         : Colors.white;
@@ -802,25 +914,49 @@ class UiStyleIconBadge extends StatelessWidget {
       width: t.iconBadgeSize,
       height: t.iconBadgeSize,
       decoration: BoxDecoration(
-        color: style == UiStyle.harmony
-            ? null
-            : style == UiStyle.material
-                ? scheme.secondaryContainer
-                : iconBackground,
-        gradient: style == UiStyle.harmony
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: <Color>[
-                  Color.lerp(iconBackground, Colors.white, 0.35)!,
-                  iconBackground,
-                ],
-              )
-            : null,
+        color: style == UiStyle.material ? scheme.secondaryContainer : null,
+        gradient: switch (style) {
+          // iOS Settings badge: near-flat vivid color with a
+          // whisper of top light, no shadow.
+          UiStyle.ios => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[
+                Color.lerp(base, Colors.white, 0.16)!,
+                base,
+                Color.lerp(base, Colors.black, 0.06)!,
+              ],
+              stops: const <double>[0, 0.55, 1],
+            ),
+          // HarmonyOS Settings badge: diagonal gradient in the
+          // item's hue, light corner to deep corner.
+          UiStyle.harmony => LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[
+                Color.lerp(base, Colors.white, 0.38)!,
+                base,
+                Color.lerp(base, Colors.black, 0.14)!,
+              ],
+              stops: const <double>[0, 0.55, 1],
+            ),
+          _ => null,
+        },
         borderRadius: BorderRadius.circular(t.iconBadgeRadius),
+        boxShadow: style == UiStyle.harmony
+            ? <BoxShadow>[
+                BoxShadow(
+                  color: base.withAlpha(89),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
       child: Icon(
-        uiStyleIcon(icon, style, selected: filled),
+        // Solid white symbol in the iOS/HarmonyOS badge and the
+        // filled Material Symbol in the tonal container.
+        uiStyleIcon(icon, style, selected: true),
         color: glyphColor,
         size: t.iconSize,
       ),

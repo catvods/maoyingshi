@@ -755,7 +755,7 @@ mixin _B5MemberState<T extends StatefulWidget> on State<T>
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
+          children: settingsGroupedChildren(children),
         ),
       ),
     );

@@ -16,6 +16,7 @@ import com.github.maoyingshi.osc.tv.module.ModulePrompt;
 import com.github.maoyingshi.osc.tv.player.lut.LutSetting;
 import com.github.maoyingshi.osc.tv.player.lut.LutStore;
 import com.github.maoyingshi.osc.tv.player.mpv.MpvConfigStore;
+import com.github.maoyingshi.osc.tv.setting.BackgroundPlaybackPolicy;
 import com.github.maoyingshi.osc.tv.setting.LiveSetting;
 import com.github.maoyingshi.osc.tv.setting.PlaybackPerformanceSetting;
 import com.github.maoyingshi.osc.tv.setting.PlayerButtonSetting;
@@ -211,6 +212,13 @@ public class B6HostApiImpl implements B6Messages.B6HostApi {
     }
 
     @Override
+    public void toggleBackground() {
+        // select_background 只有关闭(0)/开启(1) 两项，与原弹窗选择同一键。
+        PlayerSetting.putBackground(PlayerSetting.isBackgroundOn()
+                ? BackgroundPlaybackPolicy.OFF : BackgroundPlaybackPolicy.ON);
+    }
+
+    @Override
     public void cyclePadLiveMode() {
         String[] modes = mobileStringArray("select_pad_live_mode");
         if (modes.length == 0) return;
@@ -402,25 +410,6 @@ public class B6HostApiImpl implements B6Messages.B6HostApi {
         }
     }
 
-    @Override
-    public void openBackground(B6Messages.VoidResult result) {
-        boolean[] completed = new boolean[1];
-        try {
-            String[] options = mobileStringArray("select_background");
-            if (options.length == 0) throw new IllegalStateException("select_background missing");
-            ChoiceDialog.showSingle(activity, R.string.player_background, options,
-                    PlayerSetting.getBackground(), which -> {
-                        PlayerSetting.putBackground(which);
-                        completeOnce(result, completed);
-                    });
-        } catch (Throwable e) {
-            e.printStackTrace();
-            if (!completed[0]) {
-                completed[0] = true;
-                result.error(e);
-            }
-        }
-    }
 
     @Override
     public void openFailureFallback(B6Messages.VoidResult result) {

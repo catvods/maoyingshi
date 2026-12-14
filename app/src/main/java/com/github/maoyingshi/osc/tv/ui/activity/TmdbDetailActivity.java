@@ -125,6 +125,7 @@ import com.github.maoyingshi.osc.tv.ui.detail.TmdbDetailModeController;
 import com.github.maoyingshi.osc.tv.ui.host.TmdbDetailHost;
 import com.github.maoyingshi.osc.tv.playback.PlaybackEventCollector;
 import com.github.maoyingshi.osc.tv.playback.HistoryResumePayload;
+import com.github.maoyingshi.osc.tv.playback.HistoryWriteQueue;
 import com.github.maoyingshi.osc.tv.playback.PlaybackOrientation;
 import com.github.maoyingshi.osc.tv.playback.SubtitleRestoreCoordinator;
 import com.github.maoyingshi.osc.tv.player.IntroSkipKinds;
@@ -8293,10 +8294,13 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (!changed) return;
         saved.setVodName(playbackHistoryName());
         saved.setVodPic(playbackHistoryPic());
-        saved.save();
+        saved.markSynced();
         history = saved;
         syncDanmakuCompatHistory();
-        RefreshEvent.history();
+        History snapshot = saved.copy();
+        HistoryWriteQueue.execute(() -> {
+            if (snapshot.saveSnapshot(false)) RefreshEvent.history();
+        });
     }
 
     private EpisodePosition historyEpisodePosition(Episode episode) {
@@ -11966,7 +11970,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (history == null || !history.isNearEnding()) return;
         SpiderDebug.log("tmdb-inline", "reset near-end history position=%d duration=%d key=%s", history.getPosition(), history.getDuration(), getHistoryKey());
         history.resetPlaybackPosition();
-        if (!Setting.isIncognito()) Task.execute(() -> history.save());
+        if (!Setting.isIncognito()) {
+            history.markSynced();
+            History snapshot = history.copy();
+            HistoryWriteQueue.execute(() -> snapshot.saveSnapshot(false));
+        }
     }
 
     private long getInlineStartPosition() {
@@ -12440,10 +12448,14 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
         updateInlineHistoryProgress();
         if (history.canSave() && !Setting.isIncognito()) {
-            history.merge().save();
-            // 持久化集数位置缓存
-            Task.execute(() -> EpisodePositionCache.get().save());
-            RefreshEvent.history();
+            history.markSynced();
+            History snapshot = history.copy();
+            HistoryWriteQueue.execute(() -> {
+                boolean saved = snapshot.saveSnapshot(true);
+                // 持久化集数位置缓存
+                EpisodePositionCache.get().save();
+                if (saved) RefreshEvent.history();
+            });
         }
     }
 
@@ -12456,7 +12468,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private void syncInlineHistory() {
         if (isOriginSession()) { persistOriginProgress(false); return; }
         updateInlineHistoryProgress();
-        if (history != null && !Setting.isIncognito()) Task.execute(() -> history.save());
+        if (history != null && !Setting.isIncognito()) {
+            history.markSynced();
+            History snapshot = history.copy();
+            HistoryWriteQueue.execute(() -> snapshot.saveSnapshot(false));
+        }
     }
 
     @Override
@@ -12474,8 +12490,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
      */
     private void persistHistorySubtitleSource() {
         if (history == null || Setting.isIncognito()) return;
+        history.markSynced();
         History snapshot = history.copy();
-        Task.execute(snapshot::save);
+        HistoryWriteQueue.execute(() -> snapshot.saveSnapshot(false));
     }
 
     private void updateInlineHistoryProgress() {

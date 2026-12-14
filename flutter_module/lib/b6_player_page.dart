@@ -271,8 +271,9 @@ class _PlayerSettingsViewState extends State<PlayerSettingsView>
           iconBackground: Colors.teal,
           title: info.backgroundTitle,
           value: info.backgroundText,
-          showChevron: true,
-          onTap: () => afterDialog(api.openBackground()),
+          switchValue: settingsSwitchValue(info.backgroundText),
+          showChevron: false,
+          onTap: () => act(() => api.toggleBackground()),
         ),
         SettingsRow(
           icon: Icons.language_outlined,

@@ -158,7 +158,6 @@ class _B21LabListViewState extends State<_B21LabListView>
   /// (R.string.setting_local_source_dialog, R.string.setting_on /
   /// R.string.setting_off), from the latest list snapshot.
   String _localSourceDialogTitle = '';
-  String _localSourceDialogText = '';
   String _currentGroup = 'all';
   bool _loading = true;
   bool _busy = false;
@@ -308,7 +307,6 @@ class _B21LabListViewState extends State<_B21LabListView>
       _miniappSites = list.miniappSites;
       _isLocalSourceDialog = list.isLocalSourceDialog;
       _localSourceDialogTitle = list.localSourceDialogTitle;
-      _localSourceDialogText = list.localSourceDialogText;
       _errorText = list.loadErrorText.isEmpty ? null : list.loadErrorText;
       if (list.groups.isNotEmpty &&
           !list.groups.any((B21LabGroup g) => g.id == _currentGroup)) {
@@ -1074,7 +1072,6 @@ class _B21LabListViewState extends State<_B21LabListView>
         children: <Widget>[
           SwitchListTile(
             title: Text(_localSourceDialogTitle),
-            subtitle: Text(_localSourceDialogText),
             value: _isLocalSourceDialog,
             onChanged: _busy ? null : (_) => _toggleLocalSourceDialog(),
           ),

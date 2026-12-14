@@ -1,5 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.adapter;
 
+import android.graphics.Color;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -103,6 +105,23 @@ public class LocalSourceAdapter extends RecyclerView.Adapter<LocalSourceAdapter.
     }
 
     /** 卡片底只在实验室页开：行套 shape_lab_card（与包列表行同款：12dp 圆角 + 黑 20% 底），白字压在亮壁纸上能看清；关掉时恢复弹窗的裸底（无背景、无边距、无内边距）。 */
+    /** 文字色：弹窗裸底走主题色（布局 ?attr/colorOnSurface(Variant)，浅深色都可读）；
+     * 实验室卡片底是黑 20% 压壁纸，必须白字。布局曾写死白色，弹窗浅底上看不见。 */
+    private void applyTextColors(ItemLocalSourceBinding binding) {
+        if (cardBackground) {
+            binding.name.setTextColor(Color.WHITE);
+            binding.api.setTextColor(0xE6FFFFFF);
+        } else {
+            binding.name.setTextColor(resolveAttr(binding, com.google.android.material.R.attr.colorOnSurface, Color.BLACK));
+            binding.api.setTextColor(resolveAttr(binding, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
+        }
+    }
+
+    private int resolveAttr(ItemLocalSourceBinding binding, int attr, int fallback) {
+        TypedValue value = new TypedValue();
+        return binding.getRoot().getContext().getTheme().resolveAttribute(attr, value, true) ? value.data : fallback;
+    }
+
     private void applyCardBackground(View root) {
         int side = cardBackground ? ResUtil.dp2px(12) : 0;
         int vertical = cardBackground ? ResUtil.dp2px(6) : 0;
@@ -125,6 +144,7 @@ public class LocalSourceAdapter extends RecyclerView.Adapter<LocalSourceAdapter.
         holder.binding.name.setText(site.getName());
         holder.binding.api.setText(site.getApi());
         applyCardBackground(holder.binding.getRoot());
+        applyTextColors(holder.binding);
         holder.binding.check.setVisibility(checkable ? View.VISIBLE : View.GONE);
         holder.binding.check.setChecked(selected.contains(site.getKey()));
         holder.binding.check.setOnCheckedChangeListener((button, checked) -> {

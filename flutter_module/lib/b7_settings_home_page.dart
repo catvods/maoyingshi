@@ -529,6 +529,13 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
       title: row.title,
       subtitle: row.subtitle,
       value: row.value,
+      // Boolean home rows (drive check / incognito / download)
+      // show a graphic switch instead of 开/关 text.
+      switchValue: switch (row.key) {
+        'drive' || 'incognito' || 'download' =>
+          settingsSwitchValue(row.value),
+        _ => null,
+      },
       showChevron: true,
       isError: row.hasError,
       onTap: () => _onRowTap(row),
@@ -774,6 +781,7 @@ class _HomeRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.value,
+    this.switchValue,
     this.showChevron = true,
     this.isError = false,
     required this.onTap,
@@ -785,6 +793,7 @@ class _HomeRow extends StatelessWidget {
   final String title;
   final String subtitle;
   final String value;
+  final bool? switchValue;
   final bool showChevron;
   final bool isError;
   final VoidCallback onTap;
@@ -846,28 +855,37 @@ class _HomeRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (value.isNotEmpty) ...[
+                if (switchValue != null) ...[
                   const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      value,
-                      style: TextStyle(
-                        color: isError ? Colors.red : scheme.onSurfaceVariant,
-                        fontSize: 14,
+                  UiStyleSwitch(
+                    value: switchValue!,
+                    onChanged: (_) => onTap(),
+                  ),
+                ] else ...[
+                  if (value.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        value,
+                        style: TextStyle(
+                          color:
+                              isError ? Colors.red : scheme.onSurfaceVariant,
+                          fontSize: 14,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.end,
                     ),
-                  ),
-                ],
-                if (showChevron) ...[
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.chevron_right,
-                    color: scheme.onSurfaceVariant,
-                    size: t.chevronSize,
-                  ),
+                  ],
+                  if (showChevron) ...[
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.chevron_right,
+                      color: scheme.onSurfaceVariant,
+                      size: t.chevronSize,
+                    ),
+                  ],
                 ],
               ],
             ),

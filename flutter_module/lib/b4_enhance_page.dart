@@ -172,6 +172,14 @@ class _EnhanceSettingsViewState extends State<EnhanceSettingsView>
             value: row.text,
             showChevron: _chevronFor(row.key),
             isError: row.hasError,
+            switchValue: _isToggleKey(row.key)
+                ? settingsSwitchValue(row.text)
+                : null,
+            // SMB browser: row tap opens the browser, the switch
+            // flips the feature (the old long-press toggle).
+            onSwitchChanged: row.key == 'smbBrowser'
+                ? (_) => act(() => api.toggleSmbBrowser())
+                : null,
             onTap: () => _onRowTap(row),
             onLongPress: _hasLongPress(row.key)
                 ? () => _onRowLongPress(row)
@@ -291,6 +299,25 @@ Color _colorFor(String key) {
       return Colors.blue;
     default:
       return Colors.grey;
+  }
+}
+
+/// Boolean rows render a graphic switch instead of 开/关 text.
+bool _isToggleKey(String key) {
+  switch (key) {
+    case 'labNav':
+    case 'localSourceDialog':
+    case 'hkMiniapp':
+    case 'webHomeFullscreen':
+    case 'playbackArtworkWall':
+    case 'driveCheck':
+    case 'debugLog':
+    case 'searchCurrentSite':
+    case 'homeWidget':
+    case 'smbBrowser':
+      return true;
+    default:
+      return false;
   }
 }
 

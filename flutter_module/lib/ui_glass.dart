@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -245,29 +244,31 @@ class _GlassBlurScope extends InheritedWidget {
 ///   that really blurs casts one. Below-threshold and nested
 ///   surfaces stay shadowless, so dense lists of small glass
 ///   chips and badges pay no shadow raster at all.
-/// - While any ancestor scrollable is scrolling, the surface
-///   drops its [BackdropFilter] and paints tint + frame only,
-///   restoring the blur when the scroll settles. A settings
-///   page carries eight to ten full-width row surfaces above
-///   the size threshold; each backdrop filter re-samples and
-///   re-blurs its backdrop every frame the row moves, so the
-///   whole screen was being blurred about ten times over per
-///   frame at sigma 20 — the scroll stutter reported with the
-///   switch on. The tint alpha is unchanged, so mid-scroll
-///   the row reads the same color over a sharper backdrop,
-///   and the settled appearance is pixel-identical. The
-///   drop/restore is not a hard swap: mounting or unmounting
-///   the filter in one frame flashed (the subtree remounts,
-///   and a blur restored while the content still creeps
-///   samples offset neighbour text into a ghost), so the
-///   sigma fades out as scrolling starts and fades back in
-///   only after the scroll has been settled for a beat.
-///   Fixed chrome that content scrolls under (app bars) opts
-///   out with [GlassSurface.keepBlurWhileScrolling]: there
-///   the blur is the point, and one bar is cheap.
-/// - The effective sigma is capped at [_glassBlurMaxSigma]:
-///   past that the blur is visually saturated behind the
-///   tint, while the kernel cost keeps growing.
+/// - A surface inside a scrollable never gets a
+///   [BackdropFilter] at all — not while scrolling, not at
+///   rest. It paints tint + frame + shadow only. This is
+///   the third iteration of the scroll behaviour and the
+///   first that is actually stable on device: per-row
+///   backdrop filters ghosted neighbour text through the
+///   tint while the list moved (the backdrop a row samples
+///   includes the rows around it), dropping the filter
+///   mid-scroll flashed on the mount/unmount frame, and
+///   fading the sigma in and out still ghosted, because a
+///   changing sigma over moving content smears offset text
+///   for the whole fade. No timing tweak fixes a filter
+///   whose backdrop is the moving list itself, so list
+///   surfaces simply do not filter. The tint alpha, rim
+///   and shadow are unchanged, so a row still reads as a
+///   glass plate; only the backdrop behind it stays sharp
+///   instead of blurred. Real blur remains where the
+///   backdrop is not the moving content: fixed chrome
+///   that content scrolls under (app bars, opted in with
+///   [GlassSurface.keepBlurWhileScrolling]) and surfaces
+///   outside any scrollable (dialogs). There the global
+///   blur setting still applies, capped at
+///   [_glassBlurMaxSigma]: past that the blur is visually
+///   saturated behind the tint, while the kernel cost
+///   keeps growing.
 class GlassSurface extends StatefulWidget {
   const GlassSurface({
     super.key,
@@ -292,12 +293,11 @@ class GlassSurface extends StatefulWidget {
   final EdgeInsetsGeometry? padding;
   final bool showRim;
 
-  /// Keep the backdrop blur while an ancestor scrollable is
-  /// scrolling, instead of dropping to tint-only until the
-  /// scroll settles. For fixed chrome that content scrolls
-  /// under (app-bar flexible spaces): one such surface is
-  /// cheap, and its blur over the passing content is the
-  /// effect itself. List-content surfaces leave this false.
+  /// Blur even though an ancestor is a scrollable. For fixed
+  /// chrome that content scrolls under (app-bar flexible
+  /// spaces): one such surface is cheap, and its blur over
+  /// the passing content is the effect itself. List-content
+  /// surfaces leave this false and never backdrop-blur.
   final bool keepBlurWhileScrolling;
 
   @override
@@ -324,109 +324,33 @@ const double _glassBlurMinArea = 8192;
 /// cost of every surface on screen for no visible gain.
 const double _glassBlurMaxSigma = 24;
 
-/// How long the scroll must stay settled before a deferred
-/// surface fades its blur back in. Long enough that inertia
-/// creep and pauses between drags do not re-trigger the
-/// restore (each restore is a visible transition), short
-/// enough that the settled page does not sit sharp.
-const Duration _glassBlurRestoreDelay = Duration(milliseconds: 180);
-
-/// Sigma fade durations for the scroll deferral: out fast
-/// as scrolling starts (the blur cost must go before the
-/// scroll gathers speed), back in slower once settled, so
-/// neither edge reads as a flash.
-const Duration _glassBlurFadeOut = Duration(milliseconds: 70);
-const Duration _glassBlurFadeIn = Duration(milliseconds: 160);
-
 class _GlassSurfaceState extends State<GlassSurface> {
   final GlobalKey _surfaceKey = GlobalKey();
 
-  /// Scroll positions of every ancestor scrollable (a card in
-  /// a horizontal row inside a vertical page must defer for
-  /// either axis). Empty when the surface is not in a
-  /// scrollable, or when it opted out via
-  /// [GlassSurface.keepBlurWhileScrolling].
-  final List<ScrollPosition> _scrollPositions = <ScrollPosition>[];
-
-  /// Whether any ancestor scrollable is currently scrolling:
-  /// the surface then paints tint + frame only (see the class
-  /// doc) and restores its backdrop blur on settle.
-  bool _scrolling = false;
-
-  /// Effective blur deferral, lagging [_scrolling] on the way
-  /// back: set the moment scrolling starts (the sigma then
-  /// fades out), cleared only once the scroll has stayed
-  /// settled for [_glassBlurRestoreDelay]. Restoring the
-  /// instant [ScrollPosition.isScrollingNotifier] flips —
-  /// while inertia still creeps or a finger pauses between
-  /// drags — both flashed and re-toggled repeatedly.
-  bool _deferBlur = false;
-  Timer? _restoreTimer;
-
-  void _onScrollingChanged() {
-    final bool scrolling = _scrollPositions.any(
-      (ScrollPosition p) => p.isScrollingNotifier.value,
-    );
-    if (scrolling == _scrolling) return;
-    _scrolling = scrolling;
-    if (scrolling) {
-      _restoreTimer?.cancel();
-      _restoreTimer = null;
-      if (!_deferBlur && mounted) {
-        setState(() => _deferBlur = true);
-      }
-    } else {
-      _restoreTimer?.cancel();
-      _restoreTimer = Timer(_glassBlurRestoreDelay, () {
-        _restoreTimer = null;
-        if (mounted && !_scrolling && _deferBlur) {
-          setState(() => _deferBlur = false);
-        }
-      });
-    }
-  }
+  /// Whether any ancestor is a [Scrollable]. Such a surface
+  /// never backdrop-blurs (see the class doc): its backdrop
+  /// would be the moving list content itself. Fixed chrome
+  /// opts out of the check with
+  /// [GlassSurface.keepBlurWhileScrolling] — an app bar sits
+  /// over the scrollable, not in it, but some bars are built
+  /// inside the scroll view's subtree, and their blur over
+  /// the passing content is the effect itself.
+  bool _inScrollable = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final List<ScrollPosition> positions = <ScrollPosition>[];
+    bool found = false;
     if (!widget.keepBlurWhileScrolling) {
       context.visitAncestorElements((Element element) {
         if (element.widget is Scrollable) {
-          positions.add(
-            ((element as StatefulElement).state as ScrollableState).position,
-          );
+          found = true;
+          return false;
         }
         return true;
       });
     }
-    final bool same = positions.length == _scrollPositions.length &&
-        positions.every(_scrollPositions.contains);
-    if (same) return;
-    for (final ScrollPosition p in _scrollPositions) {
-      p.isScrollingNotifier.removeListener(_onScrollingChanged);
-    }
-    _scrollPositions
-      ..clear()
-      ..addAll(positions);
-    for (final ScrollPosition p in _scrollPositions) {
-      p.isScrollingNotifier.addListener(_onScrollingChanged);
-    }
-    _scrolling = _scrollPositions.any(
-      (ScrollPosition p) => p.isScrollingNotifier.value,
-    );
-    _restoreTimer?.cancel();
-    _restoreTimer = null;
-    _deferBlur = _scrolling;
-  }
-
-  @override
-  void dispose() {
-    _restoreTimer?.cancel();
-    for (final ScrollPosition p in _scrollPositions) {
-      p.isScrollingNotifier.removeListener(_onScrollingChanged);
-    }
-    super.dispose();
+    _inScrollable = found;
   }
 
   /// Whether the last measured painted size fell below the blur
@@ -467,8 +391,8 @@ class _GlassSurfaceState extends State<GlassSurface> {
     // chrome (keepBlurWhileScrolling app-bar surfaces) is frosted
     // even when the global glass switch is off — through this
     // same single BackdropFilter, so iOS frost and global glass
-    // never stack two blurs, and the scroll deferral below is
-    // untouched. List-content surfaces stay solid under iOS
+    // never stack two blurs. List-content surfaces stay solid
+    // under iOS
     // (grouped rows are opaque on iOS too), so no per-row blur
     // cost appears.
     return ListenableBuilder(
@@ -543,45 +467,28 @@ class _GlassSurfaceState extends State<GlassSurface> {
         );
         // Anti-nesting: inside an already-blurred GlassSurface, add
         // only the tint/rim layer — no second BackdropFilter (see
-        // _GlassBlurScope). Below-threshold surfaces take the same
-        // filterless path (see _glassBlurMinHeight), as does every
-        // surface while an ancestor scrollable is scrolling (see
-        // the class doc): tint + frame mid-scroll, blur restored
-        // on settle. The scope is installed whenever this surface
-        // would blur at rest, so a nested surface does not start
-        // blurring mid-scroll just because its ancestor deferred.
-        // A small tint-only surface installs no scope, so its
-        // children still blur if they need to.
-        final bool wouldBlur = !nested && !_belowBlurThreshold;
+        // _GlassBlurScope). Below-threshold surfaces and surfaces
+        // inside a scrollable take the same filterless path (see
+        // _glassBlurMinHeight and the class doc). The scope is
+        // installed whenever this surface would blur, so a nested
+        // surface never starts a second filter. A small tint-only
+        // surface installs no scope, so its children still blur
+        // if they need to.
+        final bool wouldBlur =
+            !nested && !_belowBlurThreshold && !_inScrollable;
         final double sigma = iosFrost
             ? 18.0
             : cfg.globalBlur.clamp(0.0, _glassBlurMaxSigma);
-        // The sigma is animated, never swapped: a hard
-        // mount/unmount of the BackdropFilter remounted the
-        // subtree for a frame and popped the backdrop between
-        // blurred and sharp — the flash seen at scroll start
-        // and settle. Fading the sigma to zero first means
-        // the filter only unmounts once it is visually a
-        // no-op, and the restore (delayed until the scroll
-        // has truly settled, see _deferBlur) grows the blur
-        // over stationary content. Mid-scroll the factor is
-        // 0 and no filter is mounted, so the scroll cost is
-        // unchanged. The stack rides through as the builder's
-        // child, so the fade never rebuilds the content.
+        // No animation, no scroll listener, no mount/unmount
+        // transitions: a surface either always filters (fixed
+        // chrome, dialogs) or never does (anything in a
+        // scrollable). The tree shape is constant for the
+        // surface's whole life, so scrolling cannot flash,
+        // ghost or re-rasterise it.
         final Widget body = wouldBlur
-            ? TweenAnimationBuilder<double>(
-                tween: Tween<double>(end: _deferBlur ? 0.0 : 1.0),
-                duration: _deferBlur ? _glassBlurFadeOut : _glassBlurFadeIn,
-                curve: Curves.easeOutCubic,
+            ? BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
                 child: stack,
-                builder: (BuildContext context, double factor, Widget? child) {
-                  if (factor <= 0.001) return child!;
-                  final double s = sigma * factor;
-                  return BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: s, sigmaY: s),
-                    child: child,
-                  );
-                },
               )
             : stack;
         final Widget scoped =
@@ -598,12 +505,14 @@ class _GlassSurfaceState extends State<GlassSurface> {
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: radius,
-              // The shadow follows wouldBlur, not blur: a
-              // surface deferring its blur mid-scroll keeps
-              // its shadow, so nothing pops when the scroll
-              // starts or settles.
-              boxShadow:
-                  _glassShadows(cfg.darkMode, cast: wouldBlur && !iosFrost),
+              // The shadow follows size, not blur: a large
+              // list surface keeps its drop shadow even
+              // though it no longer backdrop-blurs, so the
+              // glass plate depth survives the change.
+              boxShadow: _glassShadows(
+                cfg.darkMode,
+                cast: !nested && !_belowBlurThreshold && !iosFrost,
+              ),
             ),
             child: ClipRRect(
               key: _surfaceKey,

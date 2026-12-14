@@ -607,7 +607,7 @@ IconData _outlinedIcon(IconData icon) => _outlinedPairs[icon] ?? icon;
 
 /// Outlined → filled pairs for every glyph the shell uses
 /// (settings rows, bottom-bar tabs, config buttons).
-const Map<IconData, IconData> _filledPairs = <IconData, IconData>{
+final Map<IconData, IconData> _filledPairs = <IconData, IconData>{
   Icons.account_circle_outlined: Icons.account_circle,
   Icons.album_outlined: Icons.album,
   Icons.aspect_ratio_outlined: Icons.aspect_ratio,
@@ -689,7 +689,7 @@ const Map<IconData, IconData> _filledPairs = <IconData, IconData>{
 
 /// Filled → outlined pairs (reverse of [_filledPairs] plus the
 /// glyphs callers pass already filled).
-const Map<IconData, IconData> _outlinedPairs = <IconData, IconData>{
+final Map<IconData, IconData> _outlinedPairs = <IconData, IconData>{
   Icons.account_circle: Icons.account_circle_outlined,
   Icons.album: Icons.album_outlined,
   Icons.aspect_ratio: Icons.aspect_ratio_outlined,

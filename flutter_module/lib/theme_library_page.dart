@@ -763,6 +763,8 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
         // 2026-12-13): value follows the live effective style;
         // tapping pushes the style page above this one (plain
         // route, like the editors), back pops straight here.
+        SettingsGroup(
+          children: <Widget>[
         ValueListenableBuilder<BottomNavStyle>(
           valueListenable: bottomNavStyleController.effective,
           builder:
@@ -802,6 +804,8 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
               ),
             ),
           ),
+        ),
+          ],
         ),
         const SizedBox(height: 16),
         FilledButton(

@@ -310,6 +310,7 @@ Color _colorFor(String key) {
 bool _isToggleKey(String key) {
   switch (key) {
     case 'following':
+    case 'autoBackup':
     case 'playbackOverlay':
     case 'playBackToDetail':
     case 'episodeHistory':

@@ -1068,6 +1068,50 @@ public class Setting {
         Prefers.put("wall_color", color);
     }
 
+    /** Sampled average relative luminance of the current wallpaper, x1000; -1 = not sampled yet. */
+    public static int getWallLuma() {
+        return Prefers.getInt("wall_luma", -1);
+    }
+
+    public static void putWallLuma(int luma) {
+        Prefers.put("wall_luma", luma);
+    }
+
+    /** WCAG relative luminance of an ARGB color, 0..1. */
+    public static double luminanceOf(int color) {
+        double r = channel((color >> 16) & 0xFF);
+        double g = channel((color >> 8) & 0xFF);
+        double b = channel(color & 0xFF);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double channel(int value) {
+        double c = value / 255.0;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    /**
+     * Whether text painted straight on the wallpaper should be dark.
+     * White and near-black text cross over at luminance ~0.20; bias a
+     * little toward white (busy wallpapers read better with light text).
+     * Before the wallpaper has been sampled, fall back to the stored
+     * wall seed color; with neither, keep the historical white.
+     */
+    public static boolean isWallLight() {
+        int luma = getWallLuma();
+        if (luma >= 0) return luma > 220;
+        int color = getWallColor();
+        return color != 0 && luminanceOf(color) > 0.22;
+    }
+
+    public static int getOnWallpaperColor() {
+        return isWallLight() ? 0xFF1C1B1F : 0xFFFFFFFF;
+    }
+
+    public static int getOnWallpaperVariantColor() {
+        return isWallLight() ? 0xB31C1B1F : 0xCCFFFFFF;
+    }
+
     public static int getDynamicColor() {
         int color = getThemeColor();
         if (color == -1) return 0;

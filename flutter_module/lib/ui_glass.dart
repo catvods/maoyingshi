@@ -672,3 +672,229 @@ Widget glassDialog({required Widget child, double? radius}) {
     ),
   );
 }
+
+/// Shared floating chrome: the fold-restore button, the home/lab
+/// FABs and the back-to-top pills. One treatment per interface
+/// style, colours always from the live theme scheme, so these
+/// buttons restyle with everything else instead of keeping a
+/// hardcoded grey-green FAB face:
+///
+/// - 原生: the historical face each caller passes in
+///   ([StyleFloatingButton.currentBackground] /
+///   [StyleBackTopPill.currentBackground]), zero visual change.
+/// - iOS: frosted circle/pill (GlassSurface chrome frost, the
+///   same material as the iOS bars) with an accent symbol.
+/// - 鸿蒙: soft surface card, big radius, soft shadow, accent
+///   symbol — the HarmonyOS floating-button form.
+/// - Material: tonal container (primaryContainer for the round
+///   button, secondaryContainer for the pill), M3 FAB radius.
+///
+/// Global glass composes through [GlassSurface] (tint + rim; these
+/// are below the blur size threshold, so no backdrop filter over
+/// scrolling content and no scroll flash). The surface is fixed
+/// chrome, hence keepBlurWhileScrolling: that is also what turns
+/// the iOS frost on.
+class _FloatingChromeFace {
+  const _FloatingChromeFace(this.background, this.foreground, this.radius,
+      this.shadow);
+
+  final Color background;
+  final Color foreground;
+  final double radius;
+  final List<BoxShadow> shadow;
+}
+
+_FloatingChromeFace _floatingChromeFace(
+  BuildContext context, {
+  required bool pill,
+  Color? currentBackground,
+  Color? currentForeground,
+}) {
+  final ColorScheme scheme = Theme.of(context).colorScheme;
+  final bool dark = scheme.brightness == Brightness.dark;
+  final List<BoxShadow> soft = <BoxShadow>[
+    BoxShadow(
+      color: Colors.black.withAlpha(dark ? 90 : 36),
+      offset: const Offset(0, 4),
+      blurRadius: 14,
+    ),
+  ];
+  return switch (uiStyle.value) {
+    UiStyle.current => _FloatingChromeFace(
+        currentBackground ??
+            (pill
+                ? scheme.surfaceContainerHighest
+                : scheme.secondaryContainer),
+        currentForeground ??
+            (pill
+                ? scheme.onSurfaceVariant
+                : scheme.onSecondaryContainer),
+        pill ? 18 : 16,
+        soft,
+      ),
+    UiStyle.ios => _FloatingChromeFace(
+        scheme.surface,
+        pill ? scheme.onSurface : scheme.primary,
+        999,
+        soft,
+      ),
+    UiStyle.harmony => _FloatingChromeFace(
+        scheme.surfaceContainerLow,
+        pill ? scheme.onSurface : scheme.primary,
+        pill ? 999 : 20,
+        <BoxShadow>[
+          BoxShadow(
+            color: scheme.primary.withAlpha(dark ? 40 : 28),
+            offset: const Offset(0, 6),
+            blurRadius: 18,
+          ),
+          ...soft,
+        ],
+      ),
+    UiStyle.material => _FloatingChromeFace(
+        pill ? scheme.secondaryContainer : scheme.primaryContainer,
+        pill ? scheme.onSecondaryContainer : scheme.onPrimaryContainer,
+        pill ? 16 : 16,
+        soft,
+      ),
+  };
+}
+
+Widget _floatingChromeShell(
+  BuildContext context, {
+  required _FloatingChromeFace face,
+  required VoidCallback onPressed,
+  required Widget child,
+}) {
+  final BorderRadius radius = BorderRadius.circular(face.radius);
+  return DecoratedBox(
+    decoration: BoxDecoration(borderRadius: radius, boxShadow: face.shadow),
+    child: GlassSurface(
+      borderRadius: radius,
+      solidColor: face.background,
+      tintColor: face.background,
+      keepBlurWhileScrolling: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: radius,
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Round floating button (fold-restore, home/lab FABs) in the
+/// current interface style. [icon] should already be resolved
+/// through uiStyleIcon/uiStyleTabIcon by the caller.
+class StyleFloatingButton extends StatelessWidget {
+  const StyleFloatingButton({
+    super.key,
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.currentBackground,
+    this.currentForeground,
+    this.size = 56,
+  });
+
+  final IconData icon;
+  final VoidCallback onPressed;
+  final String? tooltip;
+
+  /// 原生-style face; platform styles ignore these and take their
+  /// own treatment from the scheme.
+  final Color? currentBackground;
+  final Color? currentForeground;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<UiStyle>(
+      valueListenable: uiStyle,
+      builder: (BuildContext context, UiStyle style, Widget? _) {
+        final _FloatingChromeFace face = _floatingChromeFace(
+          context,
+          pill: false,
+          currentBackground: currentBackground,
+          currentForeground: currentForeground,
+        );
+        final Widget button = _floatingChromeShell(
+          context,
+          face: face,
+          onPressed: onPressed,
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Icon(
+              icon,
+              size: 24,
+              color: face.foreground,
+            ),
+          ),
+        );
+        return tooltip == null
+            ? button
+            : Tooltip(message: tooltip!, child: button);
+      },
+    );
+  }
+}
+
+/// Back-to-top pill (up arrow + 回到顶部) in the current
+/// interface style. The label stays hardcoded like every other
+/// Flutter back-to-top label: no host snapshot carries the
+/// string.
+class StyleBackTopPill extends StatelessWidget {
+  const StyleBackTopPill({
+    super.key,
+    required this.onPressed,
+    this.currentBackground,
+    this.currentForeground,
+  });
+
+  final VoidCallback onPressed;
+  final Color? currentBackground;
+  final Color? currentForeground;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<UiStyle>(
+      valueListenable: uiStyle,
+      builder: (BuildContext context, UiStyle style, Widget? _) {
+        final _FloatingChromeFace face = _floatingChromeFace(
+          context,
+          pill: true,
+          currentBackground: currentBackground,
+          currentForeground: currentForeground,
+        );
+        return _floatingChromeShell(
+          context,
+          face: face,
+          onPressed: onPressed,
+          child: Padding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  uiStyleIcon(Icons.arrow_upward, style, selected: true),
+                  size: 16,
+                  color: face.foreground,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '回到顶部',
+                  style: TextStyle(fontSize: 13, color: face.foreground),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
 import 'bottom_nav_style.dart';
-import 'ui_glass.dart' show uiConfig;
+import 'ui_glass.dart' show StyleFloatingButton, uiConfig;
 import 'ui_style.dart';
 import 'home_theme.dart';
 import 'pigeon/b11_home_messages.g.dart';
@@ -1675,18 +1675,17 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                         ),
                       );
                     },
-                    child: FloatingActionButton(
-                      heroTag: null,
-                      backgroundColor: Theme.of(context)
-                          .colorScheme
-                          .secondaryContainer,
-                      foregroundColor: Theme.of(context)
-                          .colorScheme
-                          .onSecondaryContainer,
-                      tooltip: '显示底栏',
-                      onPressed: () => _setHidden(false),
-                      child: Icon(uiStyleTabIcon(routeToken, uiStyle.value,
-                          selected: true, currentFilled: true)),
+                    child: ValueListenableBuilder<UiStyle>(
+                      valueListenable: uiStyle,
+                      builder:
+                          (BuildContext context, UiStyle style, Widget? _) {
+                        return StyleFloatingButton(
+                          icon: uiStyleTabIcon(routeToken, style,
+                              selected: true, currentFilled: true),
+                          tooltip: '显示底栏',
+                          onPressed: () => _setHidden(false),
+                        );
+                      },
                     ),
                   ),
                 ),

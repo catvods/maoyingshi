@@ -10,6 +10,7 @@ import 'main.dart';
 import 'pigeon/b21_lab_messages.g.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 
 /// B8 B21: the mobile lab list + detail pages (native LabActivity,
 /// 940 lines, + LabDetailActivity, 435 lines) as the `/lab` family
@@ -1263,14 +1264,21 @@ class _B21LabListViewState extends State<_B21LabListView>
       // home page FABs.
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(bottom: 82),
-        child: FloatingActionButton(
-          backgroundColor: glassButtonColor(
-            context,
-            Theme.of(context).colorScheme.primaryContainer,
-          ),
-          tooltip: shell?.switchGroupLabel,
-          onPressed: _showGroupSheet,
-          child: const Icon(Icons.tune),
+        child: ValueListenableBuilder<UiStyle>(
+          valueListenable: uiStyle,
+          builder: (BuildContext context, UiStyle style, Widget? _) {
+            return StyleFloatingButton(
+              icon: uiStyleIcon(Icons.tune, style, selected: true),
+              currentBackground: glassButtonColor(
+                context,
+                Theme.of(context).colorScheme.primaryContainer,
+              ),
+              currentForeground:
+                  Theme.of(context).colorScheme.onPrimaryContainer,
+              tooltip: shell?.switchGroupLabel,
+              onPressed: _showGroupSheet,
+            );
+          },
         ),
       ),
     );

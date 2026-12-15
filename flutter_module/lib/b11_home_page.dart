@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'pigeon/b11_home_messages.g.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 import 'pigeon/b8_category_messages.g.dart';
 import 'pigeon/c1_messages.g.dart';
 
@@ -794,35 +795,31 @@ class _B11HomePageState extends State<B11HomePage>
     // colorOnSecondaryContainer approximation (native FAB tint).
     final Color fabIcon =
         screen.darkMode ? Colors.white : const Color(0xFF1D1B20);
+    // Floating chrome follows the theme + interface style; the
+    // translucent native face above is the 原生 treatment only.
+    Widget styleFab(String key, IconData icon, VoidCallback onPressed) {
+      return ValueListenableBuilder<UiStyle>(
+        valueListenable: uiStyle,
+        builder: (BuildContext context, UiStyle style, Widget? _) {
+          return StyleFloatingButton(
+            key: ValueKey(key),
+            icon: uiStyleIcon(icon, style, selected: true),
+            currentBackground: fabBg,
+            currentForeground: fabIcon,
+            onPressed: onPressed,
+          );
+        },
+      );
+    }
+
     Widget? fab;
     if (_fabTopVisible) {
-      fab = FloatingActionButton(
-        key: const ValueKey('fab-top'),
-        heroTag: null,
-        backgroundColor: fabBg,
-        foregroundColor: fabIcon,
-        onPressed: _onTopFab,
-        child: const Icon(Icons.arrow_upward),
-      );
+      fab = styleFab('fab-top', Icons.arrow_upward, _onTopFab);
     } else if (!_fabsScrolledAway) {
       if (screen.tabs.isNotEmpty) {
-        fab = FloatingActionButton(
-          key: const ValueKey('fab-browse'),
-          heroTag: null,
-          backgroundColor: fabBg,
-          foregroundColor: fabIcon,
-          onPressed: _openTypeFilterDialog,
-          child: const Icon(Icons.tune),
-        );
+        fab = styleFab('fab-browse', Icons.tune, _openTypeFilterDialog);
       } else {
-        fab = FloatingActionButton(
-          key: const ValueKey('fab-link'),
-          heroTag: null,
-          backgroundColor: fabBg,
-          foregroundColor: fabIcon,
-          onPressed: _openLinkDialog,
-          child: const Icon(Icons.link),
-        );
+        fab = styleFab('fab-link', Icons.link, _openLinkDialog);
       }
     }
     return AnimatedSwitcher(

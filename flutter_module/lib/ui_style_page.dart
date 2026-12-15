@@ -154,7 +154,45 @@ class _StylePreview extends StatelessWidget {
     final Color switchOn = style == UiStyle.ios
         ? const Color(0xFF34C759)
         : scheme.primary;
-    Widget miniRow(double badgeScale) {
+    // Badge in the style's own icon language, like the real
+    // settings rows: iOS vivid rounded square + white symbol,
+    // HarmonyOS gradient square + white symbol, Material tonal
+    // circle + filled glyph, 原生 the historical primary circle.
+    Widget miniBadge(IconData glyph, Color vivid) {
+      final double size = 12 * (style == UiStyle.current ? 1.3 : 1);
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: switch (style) {
+            UiStyle.material => scheme.secondaryContainer,
+            UiStyle.current => scheme.primary,
+            _ => vivid,
+          },
+          gradient: style == UiStyle.harmony
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: <Color>[
+                    Color.lerp(vivid, Colors.white, 0.35)!,
+                    vivid,
+                    Color.lerp(vivid, Colors.black, 0.18)!,
+                  ],
+                )
+              : null,
+          borderRadius: BorderRadius.circular(t.iconBadgeRadius * 0.35),
+        ),
+        child: Icon(
+          uiStyleIcon(glyph, style, selected: true),
+          size: size * 0.72,
+          color: style == UiStyle.material
+              ? scheme.onSecondaryContainer
+              : Colors.white,
+        ),
+      );
+    }
+
+    Widget miniRow(IconData glyph, Color vivid) {
       return Container(
         height: 20,
         decoration: BoxDecoration(
@@ -164,15 +202,7 @@ class _StylePreview extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(
           children: [
-            Container(
-              width: 12 * badgeScale,
-              height: 12 * badgeScale,
-              decoration: BoxDecoration(
-                color: scheme.primary,
-                borderRadius:
-                    BorderRadius.circular(t.iconBadgeRadius * 0.35),
-              ),
-            ),
+            miniBadge(glyph, vivid),
             const SizedBox(width: 5),
             Container(
               width: 26,
@@ -201,6 +231,9 @@ class _StylePreview extends StatelessWidget {
                     color: Colors.white,
                     shape: BoxShape.circle,
                   ),
+                  child: style == UiStyle.material
+                      ? Icon(Icons.check, size: 7, color: scheme.primary)
+                      : null,
                 ),
               ),
             ),
@@ -220,9 +253,9 @@ class _StylePreview extends StatelessWidget {
       ),
       child: Column(
         children: [
-          miniRow(style == UiStyle.current ? 1.3 : 1),
+          miniRow(Icons.settings_outlined, const Color(0xFF8E8E93)),
           const SizedBox(height: 5),
-          miniRow(style == UiStyle.current ? 1.3 : 1),
+          miniRow(Icons.notifications_outlined, const Color(0xFFFF3B30)),
           const Spacer(),
           // Mini bottom bar: frosted capsule (iOS/current), round
           // floating bar (HarmonyOS), M3 bar with indicator pill.
@@ -239,7 +272,12 @@ class _StylePreview extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                for (int i = 0; i < 4; i++)
+                for (final (int i, String token) in <String>[
+                  'vod',
+                  'live',
+                  'local_source',
+                  'setting',
+                ].indexed)
                   Container(
                     width: i == 0 && style == UiStyle.material ? 18 : 10,
                     height: 10,
@@ -252,7 +290,7 @@ class _StylePreview extends StatelessWidget {
                       borderRadius: BorderRadius.circular(5),
                     ),
                     child: Icon(
-                      i == 0 ? Icons.home : Icons.circle_outlined,
+                      uiStyleTabIcon(token, style, selected: i == 0),
                       size: 8,
                       color: i == 0
                           ? scheme.primary

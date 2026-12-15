@@ -4,6 +4,7 @@ import 'bottom_nav_style.dart';
 import 'home_theme.dart';
 import 'pigeon/b11_home_messages.g.dart';
 import 'ui_glass.dart';
+import 'ui_style.dart';
 import 'widgets/settings_row.dart';
 
 /// 底部导航栏 settings page: the seven presets of the reference
@@ -262,23 +263,6 @@ const List<String> _previewTokens = <String>[
   'setting',
 ];
 
-IconData _previewIcon(String token) {
-  switch (token) {
-    case 'live':
-      return Icons.live_tv_outlined;
-    case 'drama':
-      return Icons.movie_outlined;
-    case 'following':
-      return Icons.subscriptions_outlined;
-    case 'local_source':
-      return Icons.folder_open_outlined;
-    case 'setting':
-      return Icons.settings_outlined;
-    case 'vod':
-    default:
-      return Icons.home_outlined;
-  }
-}
 
 /// A schematic mini bar for one preset: the preset's own geometry
 /// (capsule / full-width strip / separate buttons / split with a
@@ -288,195 +272,215 @@ class _StylePreview extends StatelessWidget {
   const _StylePreview({required this.style, required this.dark});
 
   final BottomNavStyle style;
+
+  /// The real bar's light/dark (theme tint or app dark mode);
+  /// kept for the summary, the preview itself paints from the
+  /// live scheme so it matches the page it sits on.
   final bool dark;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Color accent = scheme.primary;
-    final Color barSurface =
-        dark ? const Color(0xFF3A3A3E) : Colors.white;
-    final Color iconColor = dark
-        ? Colors.white.withAlpha(184)
-        : Colors.black.withAlpha(160);
-    final BottomNavStyleSpec spec = style.spec;
-    Widget miniIcon(String token, {bool selected = false}) {
-      final IconData icon = _previewIcon(token);
-      final Widget glyph =
-          Icon(icon, size: 12, color: selected ? accent : iconColor);
-      if (!selected) return glyph;
-      return Container(
-        width: 18,
-        height: 18,
-        decoration: BoxDecoration(
-          color: accent.withAlpha(spec.pillMode == BottomNavPillMode.sliding
-              ? 40
-              : 70),
-          shape: BoxShape.circle,
-        ),
-        child: glyph,
-      );
-    }
-
-    Widget capsule({required double height, required Widget child}) {
-      return Container(
-        height: height,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: style == BottomNavStyle.liquid
-              ? barSurface.withAlpha(200)
-              : barSurface,
-          borderRadius: BorderRadius.circular(height / 2),
-          border: Border.all(
-            color: Colors.white.withAlpha(36),
-            width: 1,
-          ),
-        ),
-        child: child,
-      );
-    }
-
-    Widget iconRow({bool selectedOnlyLabel = false}) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          for (int i = 0; i < _previewTokens.length; i++)
-            if (selectedOnlyLabel && i == 0)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 5,
-                  vertical: 2,
-                ),
-                decoration: BoxDecoration(
-                  color: accent.withAlpha(40),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _previewIcon(_previewTokens[i]),
-                      size: 12,
-                      color: accent,
-                    ),
-                    const SizedBox(width: 2),
-                    const Text(
-                      '首页',
-                      style: TextStyle(fontSize: 8),
-                    ),
-                  ],
-                ),
-              )
-            else
-              miniIcon(_previewTokens[i], selected: i == 0),
-        ],
-      );
-    }
-
-    final Widget bar;
-    switch (style) {
-      case BottomNavStyle.separate:
-        // 正圆: same true-circle rule as the real bar — diameter
-        // from the preview width (six circles + 3dp gaps).
-        bar = LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            final double maxW = constraints.maxWidth;
-            final double diameter = maxW.isFinite
-                ? ((maxW - 5 * 3) / 6).clamp(16.0, 30.0).toDouble()
-                : 30.0;
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (int i = 0; i < _previewTokens.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 3),
-                  Container(
-                    width: diameter,
-                    height: diameter,
-                    decoration: BoxDecoration(
-                      color: i == 0
-                          ? Color.lerp(barSurface, accent, 0.20)
-                          : barSurface,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.white.withAlpha(36),
-                        width: 1,
-                      ),
-                    ),
-                    child: Center(
-                      child: miniIcon(_previewTokens[i], selected: i == 0),
-                    ),
-                  ),
-                ],
-              ],
-            );
-          },
-        );
-      case BottomNavStyle.split:
-        bar = Row(
-          children: [
-            Expanded(
-              child: capsule(
-                height: 30,
-                child: iconRow(),
-              ),
+    // Preview in the current theme + interface style: scheme
+    // tokens for the bar face and icons (a dark theme previews a
+    // dark bar), the real per-system tab glyphs, and a selected
+    // pill/label in the paired container colours — never a
+    // hardcoded light bar with washed-out icons on a dark card.
+    return ValueListenableBuilder<UiStyle>(
+      valueListenable: uiStyle,
+      builder: (BuildContext context, UiStyle ui, Widget? _) {
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        final Color accent = scheme.primary;
+        final Color barSurface = switch (ui) {
+          UiStyle.ios => scheme.surfaceContainerLowest,
+          UiStyle.harmony => scheme.surfaceContainerLow,
+          UiStyle.material => scheme.surfaceContainer,
+          UiStyle.current => scheme.surfaceContainerHigh,
+        };
+        final Color iconColor = scheme.onSurfaceVariant;
+        final Color rim = scheme.outlineVariant;
+        Widget miniIcon(String token, {bool selected = false}) {
+          final Widget glyph = Icon(
+            uiStyleTabIcon(token, ui, selected: selected),
+            size: 12,
+            color: selected ? scheme.onSecondaryContainer : iconColor,
+          );
+          if (!selected) return glyph;
+          return Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              color: scheme.secondaryContainer,
+              shape: BoxShape.circle,
             ),
-            const SizedBox(width: 4),
-            Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                color: barSurface,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.white.withAlpha(36),
-                  width: 1,
-                ),
-              ),
-              child: Icon(Icons.search, size: 12, color: accent),
+            child: glyph,
+          );
+        }
+
+        Widget capsule({required double height, required Widget child}) {
+          return Container(
+            height: height,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: style == BottomNavStyle.liquid
+                  ? barSurface.withAlpha(200)
+                  : barSurface,
+              borderRadius: BorderRadius.circular(height / 2),
+              border: Border.all(color: rim, width: 1),
             ),
-          ],
-        );
-      case BottomNavStyle.simple:
-        bar = Container(
-          height: 30,
-          color: barSurface,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
+            child: child,
+          );
+        }
+
+        Widget iconRow({bool selectedOnlyLabel = false}) {
+          return Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
               for (int i = 0; i < _previewTokens.length; i++)
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    miniIcon(_previewTokens[i], selected: i == 0),
-                    if (i == 0)
-                      Container(
-                        margin: const EdgeInsets.only(top: 1),
-                        width: 10,
-                        height: 2,
-                        color: accent,
-                      ),
-                  ],
-                ),
+                if (selectedOnlyLabel && i == 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: scheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          uiStyleTabIcon(_previewTokens[i], ui,
+                              selected: true),
+                          size: 12,
+                          color: scheme.onSecondaryContainer,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          '首页',
+                          style: TextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.bold,
+                            color: scheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  miniIcon(_previewTokens[i], selected: i == 0),
             ],
+          );
+        }
+
+        final Widget bar;
+        switch (style) {
+          case BottomNavStyle.separate:
+            // 正圆: same true-circle rule as the real bar — diameter
+            // from the preview width (six circles + 3dp gaps).
+            bar = LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                final double maxW = constraints.maxWidth;
+                final double diameter = maxW.isFinite
+                    ? ((maxW - 5 * 3) / 6).clamp(16.0, 30.0).toDouble()
+                    : 30.0;
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (int i = 0; i < _previewTokens.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 3),
+                      Container(
+                        width: diameter,
+                        height: diameter,
+                        decoration: BoxDecoration(
+                          color: i == 0
+                              ? scheme.secondaryContainer
+                              : barSurface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: rim, width: 1),
+                        ),
+                        child: Center(
+                          child: miniIcon(_previewTokens[i],
+                              selected: i == 0),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
+            );
+          case BottomNavStyle.split:
+            bar = Row(
+              children: [
+                Expanded(
+                  child: capsule(
+                    height: 30,
+                    child: iconRow(),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: barSurface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: rim, width: 1),
+                  ),
+                  child: Icon(
+                    uiStyleTabIcon('search', ui, selected: true),
+                    size: 12,
+                    color: accent,
+                  ),
+                ),
+              ],
+            );
+          case BottomNavStyle.simple:
+            bar = Container(
+              height: 30,
+              decoration: BoxDecoration(
+                color: barSurface,
+                border: Border.all(color: rim, width: 1),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (int i = 0; i < _previewTokens.length; i++)
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        miniIcon(_previewTokens[i], selected: i == 0),
+                        if (i == 0)
+                          Container(
+                            margin: const EdgeInsets.only(top: 1),
+                            width: 10,
+                            height: 2,
+                            color: accent,
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            );
+          case BottomNavStyle.labels:
+            bar = capsule(height: 30, child: iconRow(selectedOnlyLabel: true));
+          case BottomNavStyle.compact:
+            bar = capsule(height: 24, child: iconRow());
+          case BottomNavStyle.classic:
+          case BottomNavStyle.liquid:
+            bar = capsule(height: 30, child: iconRow());
+        }
+        return Container(
+          height: 64,
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(12),
           ),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Center(child: bar),
         );
-      case BottomNavStyle.labels:
-        bar = capsule(height: 30, child: iconRow(selectedOnlyLabel: true));
-      case BottomNavStyle.compact:
-        bar = capsule(height: 24, child: iconRow());
-      case BottomNavStyle.classic:
-      case BottomNavStyle.liquid:
-        bar = capsule(height: 30, child: iconRow());
-    }
-    return Container(
-      height: 64,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Center(child: bar),
+      },
     );
   }
 }
@@ -563,7 +567,7 @@ class _SummaryRow extends StatelessWidget {
                       child: Row(
                         children: [
                           Icon(
-                            _previewIcon(item.token),
+                            uiStyleTabIcon(item.token, uiStyle.value),
                             size: 18,
                             color: scheme.onSurfaceVariant,
                           ),

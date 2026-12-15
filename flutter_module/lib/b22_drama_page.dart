@@ -664,27 +664,13 @@ class _BackTopButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: _dramaRefreshBackground,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(18),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.arrow_upward, size: 16, color: Colors.white),
-              SizedBox(width: 4),
-              Text(
-                '回到顶部',
-                style: TextStyle(fontSize: 13, color: Colors.white),
-              ),
-            ],
-          ),
-        ),
-      ),
+    // Shared floating-chrome treatment: follows the theme scheme
+    // and the interface style; 原生 keeps the historical dark
+    // poster-placeholder pill with white text.
+    return StyleBackTopPill(
+      onPressed: onPressed,
+      currentBackground: _dramaRefreshBackground,
+      currentForeground: Colors.white,
     );
   }
 }

@@ -1047,10 +1047,20 @@ class _B11HomePageState extends State<B11HomePage>
               ),
               selected: selected,
               selectedColor: glassButtonColor(context, accent),
+              // Unselected chips keep their own light surface, so the
+              // label must pair with that surface (onSurface), not
+              // with the wallpaper behind it — onWallpaper white on
+              // the default light chip fill was invisible.
+              backgroundColor: glassButtonColor(
+                context,
+                Theme.of(context).colorScheme.surfaceContainerHighest,
+              ),
+              checkmarkColor: Colors.white,
               side: glassFrameSide(context),
               labelStyle: TextStyle(
-                color:
-                    selected ? Colors.white : uiConfig.value.onWallpaper,
+                color: selected
+                    ? Colors.white
+                    : Theme.of(context).colorScheme.onSurface,
               ),
               onSelected: (_) => _switchTab(index),
             ),

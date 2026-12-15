@@ -29,6 +29,8 @@ import androidx.fragment.app.FragmentActivity;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
 import com.github.maoyingshi.osc.tv.player.codec.CodecCapabilityInspector;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
@@ -50,6 +52,7 @@ public final class CodecCapabilityDialog {
     private ScrollView scroll;
     private Dialog dialog;
     private String reportText = "";
+    private ThemeTokens tokens;
     private int mode = MODE_CURRENT;
 
     private CodecCapabilityDialog(FragmentActivity activity, PlayerManager player) {
@@ -69,12 +72,13 @@ public final class CodecCapabilityDialog {
     }
 
     private View createContent() {
+        tokens = PlaybackPanelTheme.tokens(activity);
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
 
         MaterialTextView note = new MaterialTextView(activity);
         note.setText("芯片 " + chipText());
-        note.setTextColor(Color.parseColor("#5F6368"));
+        PlaybackPanelTheme.applyMuted(note, tokens);
         note.setTextSize(12);
         note.setLineSpacing(0, 1.12f);
         LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -86,10 +90,10 @@ public final class CodecCapabilityDialog {
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setHint(R.string.codec_capability_search);
         search.setTextSize(14);
-        search.setTextColor(Color.parseColor("#202124"));
-        search.setHintTextColor(Color.parseColor("#7A7F85"));
+        search.setTextColor(tokens.colorOnSurface());
+        search.setHintTextColor(tokens.colorOnSurfaceVariant());
         search.setPadding(ResUtil.dp2px(12), 0, ResUtil.dp2px(12), 0);
-        search.setBackground(searchBackground());
+        search.setBackground(PlaybackPanelTheme.inputBackground(activity, tokens));
         search.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -194,19 +198,11 @@ public final class CodecCapabilityDialog {
         return Math.min(ResUtil.dp2px(330), Math.round(screen * (ResUtil.isLand(activity) ? 0.44f : 0.36f)));
     }
 
-    private GradientDrawable searchBackground() {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(Color.parseColor("#F8F9FA"));
-        drawable.setCornerRadius(ResUtil.dp2px(6));
-        drawable.setStroke(ResUtil.dp2px(1), Color.parseColor("#DADCE0"));
-        return drawable;
-    }
-
     private GradientDrawable reportBackground() {
         GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(Color.parseColor("#F8F9FA"));
+        drawable.setColor(tokens.colorSurfaceContainerHigh());
         drawable.setCornerRadius(ResUtil.dp2px(6));
-        drawable.setStroke(ResUtil.dp2px(1), Color.parseColor("#E0E3E7"));
+        drawable.setStroke(ResUtil.dp2px(1), tokens.colorOutlineVariant());
         return drawable;
     }
 
@@ -268,7 +264,7 @@ public final class CodecCapabilityDialog {
     private void addHeader(String text) {
         MaterialTextView header = new MaterialTextView(activity);
         header.setText(text);
-        header.setTextColor(Color.parseColor("#5F6368"));
+        PlaybackPanelTheme.applyMuted(header, tokens);
         header.setTextSize(13);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setSingleLine(true);

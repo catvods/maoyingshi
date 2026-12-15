@@ -8,6 +8,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -17,9 +18,12 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.databinding.DialogDiscMenuBinding;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.button.MaterialButton;
 
 public final class DiscMenuDialog extends BaseBottomSheetDialog {
 
@@ -43,6 +47,7 @@ public final class DiscMenuDialog extends BaseBottomSheetDialog {
 
     @Override
     protected void initView() {
+        applyPanelTheme();
         if (player == null || !player.isDiscMenuAvailable()) {
             dismiss();
             return;
@@ -56,6 +61,36 @@ public final class DiscMenuDialog extends BaseBottomSheetDialog {
         binding.popup.setOnClickListener(view -> activate("popup"));
         binding.previous.setOnClickListener(view -> activate("prev"));
         binding.close.setOnClickListener(view -> dismiss());
+    }
+
+    /**
+     * 面板跟随主题（此前 dialog_disc_menu.xml 是写死深色 panel +
+     * DiscMenuButton 写死 #3A414E 底白字）：root 走主题 panel 背景
+     * （悬浮底栏形态，四角圆角），标题 onSurface、提示
+     * onSurfaceVariant、关闭图标 onSurface tint，方向/菜单按钮
+     * chip 化。标题与提示在布局里没有 id，按 root 子 view 顺序取
+     * （首行首个子 view 为标题、root 第二个子 view 为提示）。
+     * MaterialButton 须先清 backgroundTint，否则样式里的写死 tint
+     * 会染到 chip 的状态 drawable 上。
+     */
+    private void applyPanelTheme() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.panelBackground(requireContext(), tokens));
+        if (binding.getRoot() instanceof ViewGroup group) {
+            if (group.getChildCount() > 0 && group.getChildAt(0) instanceof ViewGroup header
+                    && header.getChildCount() > 0 && header.getChildAt(0) instanceof TextView title) {
+                PlaybackPanelTheme.applyTitle(title, tokens);
+            }
+            if (group.getChildCount() > 1 && group.getChildAt(1) instanceof TextView hint) {
+                PlaybackPanelTheme.applyMuted(hint, tokens);
+            }
+        }
+        PlaybackPanelTheme.applyIcon(binding.close, tokens);
+        for (MaterialButton button : new MaterialButton[]{binding.up, binding.down, binding.left,
+                binding.right, binding.select, binding.rootMenu, binding.popup, binding.previous}) {
+            button.setBackgroundTintList(null);
+            PlaybackPanelTheme.applyChip(button, tokens);
+        }
     }
 
     private void activate(String action) {

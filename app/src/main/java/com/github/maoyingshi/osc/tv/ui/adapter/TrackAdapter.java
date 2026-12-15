@@ -9,6 +9,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.bean.Track;
 import com.github.maoyingshi.osc.tv.databinding.AdapterTrackBinding;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,6 +20,7 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.ViewHolder> 
 
     private final OnClickListener listener;
     private final List<Track> mItems;
+    private ThemeTokens panelTokens;
 
     public TrackAdapter(OnClickListener listener) {
         this.listener = listener;
@@ -27,6 +30,13 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.ViewHolder> 
     public interface OnClickListener {
 
         void onItemClick(Track item);
+    }
+
+    /** 播放器轨道面板的主题 token；null（其他入口）保持 XML 原样。 */
+    public void setPanelTokens(ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
+        // dialog 在 initEvent（数据已入 adapter）才挂 token，已绑定的行要重绑换色。
+        if (!mItems.isEmpty()) notifyDataSetChanged();
     }
 
     public TrackAdapter addAll(List<Track> items) {
@@ -79,6 +89,7 @@ public class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.ViewHolder> 
         Track item = mItems.get(position);
         holder.binding.text.setText(item.getName());
         holder.binding.text.setActivated(item.isSelected());
+        PlaybackPanelTheme.applyChip(holder.binding.text, panelTokens);
     }
 
     public class ViewHolder extends RecyclerView.ViewHolder implements View.OnClickListener {

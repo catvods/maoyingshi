@@ -20,6 +20,8 @@ import androidx.fragment.app.Fragment;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.player.danmaku.DanmakuFonts;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.FileChooser;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
@@ -116,19 +118,20 @@ final class DanmakuFontSelector {
         boolean restoreFocus = target.hasFocus();
         Context context = target.getContext();
         target.removeAllViews();
-        View selectedView = addFontChip(target, context, "", context.getString(R.string.danmaku_font_default), Typeface.DEFAULT);
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(context);
+        View selectedView = addFontChip(target, context, "", context.getString(R.string.danmaku_font_default), Typeface.DEFAULT, tokens);
         List<DanmakuFonts.Entry> list = entries == null ? List.of() : entries;
         for (DanmakuFonts.Entry entry : list) {
             String label = entry.sourceLabel().isEmpty() ? entry.displayName() : entry.displayName() + " (" + entry.sourceLabel() + ")";
-            View view = addFontChip(target, context, entry.storageKey(), label, entry.typeface());
+            View view = addFontChip(target, context, entry.storageKey(), label, entry.typeface(), tokens);
             if (entry.storageKey().equals(selectedKey)) selectedView = view;
         }
-        addImportChip(target, context);
+        addImportChip(target, context, tokens);
         if (restoreFocus && selectedView != null) selectedView.requestFocus();
     }
 
-    private TextView addFontChip(ChipGroup target, Context context, String key, String label, @Nullable Typeface typeface) {
-        com.google.android.material.chip.Chip chip = createChip(context, label);
+    private TextView addFontChip(ChipGroup target, Context context, String key, String label, @Nullable Typeface typeface, ThemeTokens tokens) {
+        com.google.android.material.chip.Chip chip = createChip(context, label, tokens);
         // Keep selector labels readable even when the selected file lacks glyphs in the UI locale.
         boolean isSelected = key.equals(selectedKey);
         chip.setSelected(isSelected);
@@ -141,8 +144,8 @@ final class DanmakuFontSelector {
         return chip;
     }
 
-    private void addImportChip(ChipGroup target, Context context) {
-        com.google.android.material.chip.Chip chip = createChip(context, context.getString(R.string.danmaku_font_import));
+    private void addImportChip(ChipGroup target, Context context, ThemeTokens tokens) {
+        com.google.android.material.chip.Chip chip = createChip(context, context.getString(R.string.danmaku_font_import), tokens);
         chip.setEnabled(!loading);
         chip.setOnClickListener(view -> {
             if (launcher == null || loading) return;
@@ -151,16 +154,21 @@ final class DanmakuFontSelector {
         target.addView(chip);
     }
 
-    private com.google.android.material.chip.Chip createChip(Context context, String label) {
+    private com.google.android.material.chip.Chip createChip(Context context, String label, ThemeTokens tokens) {
         com.google.android.material.chip.Chip chip = new com.google.android.material.chip.Chip(context);
         chip.setId(View.generateViewId());
         chip.setEnsureMinTouchTargetSize(false);
         chip.setChipMinHeight(ResUtil.dp2px(48));
         chip.setChipCornerRadius(ResUtil.dp2px(6));
         chip.setChipStrokeWidth(ResUtil.dp2px(1));
-        chip.setChipBackgroundColor(new android.content.res.ColorStateList(new int[][]{new int[]{android.R.attr.state_focused}, new int[]{android.R.attr.state_selected}, new int[]{}}, new int[]{0xB35955A5, 0xA83A7088, 0x2EFFFFFF}));
-        chip.setChipStrokeColor(new android.content.res.ColorStateList(new int[][]{new int[]{android.R.attr.state_focused}, new int[]{android.R.attr.state_selected}, new int[]{}}, new int[]{0xE6C7C2FF, 0xCC73DDF7, 0x24FFFFFF}));
-        chip.setTextColor(0xfff5f8ff);
+        // 字体 chip 跟随主题（此前写死紫底/青描边/近白字，浅色面板上不可读；
+        // chip 会异步重渲染，取色必须在这里做，面板遍历染了留不住）：
+        // 与 DanmakuSettingPanel 的选项 chip 同一套状态色。
+        int[][] states = new int[][]{new int[]{android.R.attr.state_focused}, new int[]{android.R.attr.state_selected}, new int[]{-android.R.attr.state_enabled}, new int[]{}};
+        chip.setChipBackgroundColor(new android.content.res.ColorStateList(states, new int[]{tokens.colorSurfaceContainerHighest(), tokens.colorPrimaryContainer(), tokens.colorSurfaceContainerHigh(), tokens.colorSurfaceContainerHigh()}));
+        chip.setChipStrokeColor(new android.content.res.ColorStateList(states, new int[]{tokens.colorPrimary(), tokens.colorPrimary(), tokens.colorOutlineVariant(), tokens.colorOutlineVariant()}));
+        chip.setTextColor(new android.content.res.ColorStateList(states, new int[]{tokens.colorOnSurface(), tokens.colorOnPrimaryContainer(), (tokens.colorOnSurfaceVariant() & 0x00FFFFFF) | 0x99000000, tokens.colorOnSurface()}));
+        chip.setRippleColor(android.content.res.ColorStateList.valueOf((tokens.colorOnSurface() & 0x00FFFFFF) | 0x33000000));
         chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         chip.setFocusable(true);
         chip.setFocusableInTouchMode(true);

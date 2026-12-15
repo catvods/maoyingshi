@@ -13,10 +13,12 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.DialogDanmakuSettingBinding;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
 import com.github.maoyingshi.osc.tv.setting.DanmakuSetting;
-import com.github.maoyingshi.osc.tv.utils.ResUtil;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.SliderUtil;
-import com.github.maoyingshi.osc.tv.utils.Util;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
 
 import java.util.Locale;
@@ -28,9 +30,6 @@ import java.util.function.IntUnaryOperator;
 import java.util.function.LongConsumer;
 
 final class DanmakuSettingPanel {
-
-    private static final ColorStateList TAB_ACTIVE = ColorStateList.valueOf(0xFFB9C6FF);
-    private static final ColorStateList TAB_INACTIVE = ColorStateList.valueOf(0x99FFFFFF);
 
     private final DialogDanmakuSettingBinding binding;
     @Nullable private final PlayerManager player;
@@ -172,43 +171,178 @@ final class DanmakuSettingPanel {
         }
     }
 
-    private void applySheetColors() {
-        tintText(binding.getRoot());
-        tintSlider(binding.appearance.textSizeSlider);
-        tintSlider(binding.appearance.alphaSlider);
-        tintSlider(binding.appearance.shadowAlphaSlider);
-        tintSlider(binding.appearance.strokeWidthSlider);
-        tintSlider(binding.appearance.projectionOffsetXSlider);
-        tintSlider(binding.appearance.projectionOffsetYSlider);
-        tintSlider(binding.appearance.projectionAlphaSlider);
-        tintSlider(binding.timing.timeOffsetSlider);
-        tintSlider(binding.timing.durationSlider);
-        tintSlider(binding.timing.fixedDurationSlider);
-        tintSlider(binding.density.maxOnScreenSlider);
-        tintSlider(binding.density.scrollAreaSlider);
-        tintSlider(binding.density.scrollGapSlider);
-        tintSlider(binding.density.lineSpacingSlider);
-        tintSlider(binding.density.maxScrollLinesSlider);
-        tintSlider(binding.density.maxTopLinesSlider);
-        tintSlider(binding.density.maxBottomLinesSlider);
+    /**
+     * 面板内全部取色跟随主题（此前标签写死 white_90、滑杆写死蓝紫 0xCC6F86E8、
+     * leanback 页签写死 0xFFB9C6FF/0x99FFFFFF，浅色主题下不可读）：标签/标题
+     * onSurface，数值 primary（沿用 mobile XML 的 ?attr/colorPrimary 意图），
+     * 覆盖提示 colorError（沿用 XML 的 ?attr/colorError），页签/重置/选项 chip 化，
+     * 开关/滑杆 primary tint。根背景由 BottomSheet/SideSheet 各自按形态设置
+     * （sheetBackground/drawerBackground），这里只管面板内部。
+     * BottomSheet 在 initEvent 里会再调一次（bindDialogTheme 之后），幂等。
+     */
+    void applySheetColors() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(binding.getRoot().getContext());
+        tintText(binding.getRoot(), tokens);
+        for (TextView value : valueViews()) value.setTextColor(tokens.colorPrimary());
+        binding.appearance.colorOverrideHint.setTextColor(tokens.colorError());
+        applyTab(binding.tabAppearance, tokens);
+        applyTab(binding.tabTiming, tokens);
+        applyTab(binding.tabDensity, tokens);
+        applyTab(binding.tabDisplay, tokens);
+        applyTab(binding.reset, tokens);
+        for (TextView choice : choiceViews()) applyChoice(choice, tokens);
+        for (MaterialSwitch switchView : switchViews()) tintSwitch(switchView, tokens);
+        tintSlider(binding.appearance.textSizeSlider, tokens);
+        tintSlider(binding.appearance.alphaSlider, tokens);
+        tintSlider(binding.appearance.shadowAlphaSlider, tokens);
+        tintSlider(binding.appearance.strokeWidthSlider, tokens);
+        tintSlider(binding.appearance.projectionOffsetXSlider, tokens);
+        tintSlider(binding.appearance.projectionOffsetYSlider, tokens);
+        tintSlider(binding.appearance.projectionAlphaSlider, tokens);
+        tintSlider(binding.timing.timeOffsetSlider, tokens);
+        tintSlider(binding.timing.durationSlider, tokens);
+        tintSlider(binding.timing.fixedDurationSlider, tokens);
+        tintSlider(binding.density.maxOnScreenSlider, tokens);
+        tintSlider(binding.density.scrollAreaSlider, tokens);
+        tintSlider(binding.density.scrollGapSlider, tokens);
+        tintSlider(binding.density.lineSpacingSlider, tokens);
+        tintSlider(binding.density.maxScrollLinesSlider, tokens);
+        tintSlider(binding.density.maxTopLinesSlider, tokens);
+        tintSlider(binding.density.maxBottomLinesSlider, tokens);
     }
 
-    private void tintText(View view) {
+    private TextView[] valueViews() {
+        var appearance = binding.appearance;
+        var timing = binding.timing;
+        var density = binding.density;
+        return new TextView[]{
+                appearance.textSizeValue, appearance.alphaValue, appearance.shadowAlphaValue,
+                appearance.strokeWidthValue, appearance.projectionOffsetXValue,
+                appearance.projectionOffsetYValue, appearance.projectionAlphaValue,
+                timing.timeOffsetValue, timing.durationValue, timing.fixedDurationValue,
+                density.maxOnScreenValue, density.scrollAreaValue, density.scrollGapValue,
+                density.lineSpacingValue, density.maxScrollLinesValue,
+                density.maxTopLinesValue, density.maxBottomLinesValue};
+    }
+
+    private TextView[] choiceViews() {
+        var appearance = binding.appearance;
+        return new TextView[]{appearance.styleNone, appearance.styleShadow,
+                appearance.styleStroke, appearance.styleProjection,
+                appearance.colorDefault, appearance.colorColorful, appearance.colorGradient};
+    }
+
+    private MaterialSwitch[] switchViews() {
+        var display = binding.display;
+        return new MaterialSwitch[]{binding.appearance.textBoldSwitch,
+                display.showScrollSwitch, display.showTopSwitch, display.showBottomSwitch,
+                display.showReverseSwitch, display.showPositionedSwitch,
+                display.showSubtitleSwitch, display.showSpecialSwitch};
+    }
+
+    /**
+     * 遍历标签/标题统一 onSurface。页签/重置/选项/开关在 applySheetColors 里
+     * 单独接（状态色），字体 chip 由 DanmakuFontSelector 自己接（它会异步
+     * 重渲染，这里染了也留不住），故都跳过；数值/提示随后覆盖。
+     */
+    private void tintText(View view, ThemeTokens tokens) {
         if (view == binding.reset || view == binding.tabAppearance || view == binding.tabTiming || view == binding.tabDensity || view == binding.tabDisplay || view == binding.appearance.fontGroup) return;
-        if (view instanceof MaterialButton) return;
-        if (view instanceof TextView) ((TextView) view).setTextColor(ResUtil.getColor(R.color.white_90));
+        if (view instanceof MaterialButton || view instanceof CompoundButton) return;
+        if (view instanceof TextView) PlaybackPanelTheme.applyTitle((TextView) view, tokens);
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) tintText(group.getChildAt(i));
+            for (int i = 0; i < group.getChildCount(); i++) tintText(group.getChildAt(i), tokens);
         }
     }
 
-    private void tintSlider(Slider slider) {
-        ColorStateList active = ColorStateList.valueOf(0xCC6F86E8);
-        slider.setTrackActiveTintList(active);
-        slider.setTrackInactiveTintList(ColorStateList.valueOf(0x24FFFFFF));
-        slider.setThumbTintList(active);
-        slider.setHaloTintList(ColorStateList.valueOf(0x226F86E8));
+    /**
+     * 页签/重置：mobile 是普通 TextView，走 applyChip（选中态靠 state_selected）；
+     * leanback 是 MaterialButton（页签在 ToggleGroup 里、重置是 TonalButton），
+     * 不能用 setBackground 覆盖它的背景体系，改走 backgroundTint/描边/字色的
+     * 状态表（checked 与 selected 都算选中，焦点切换页签时 ToggleGroup 未必
+     * 已 check，靠 showTab 的 setSelected 兜底）。
+     */
+    private void applyTab(TextView tab, ThemeTokens tokens) {
+        if (!(tab instanceof MaterialButton button)) {
+            PlaybackPanelTheme.applyChip(tab, tokens);
+            return;
+        }
+        int[][] states = chipStates();
+        button.setBackgroundTintList(new ColorStateList(states, new int[]{
+                tokens.colorSurfaceContainerHigh(), tokens.colorPrimaryContainer(),
+                tokens.colorPrimaryContainer(), tokens.colorSurfaceContainerHighest(),
+                tokens.colorSurfaceContainerHighest(), tokens.colorSurfaceContainerHigh()}));
+        button.setTextColor(new ColorStateList(states, chipTextColors(tokens)));
+        button.setStrokeColor(new ColorStateList(states, new int[]{
+                tokens.colorOutlineVariant(), tokens.colorPrimary(), tokens.colorPrimary(),
+                tokens.colorPrimary(), tokens.colorPrimary(), tokens.colorOutlineVariant()}));
+        button.setRippleColor(ColorStateList.valueOf(withAlpha(tokens.colorOnSurface(), 0x33)));
+    }
+
+    /**
+     * 样式/颜色选项：mobile 是普通 TextView，走 applyChip；leanback 是
+     * Material Chip，走 chipBackground/chipStroke/字色状态表（选中靠
+     * state_checked，setChoiceSelected 同时 setSelected+setChecked）。
+     */
+    private void applyChoice(TextView choice, ThemeTokens tokens) {
+        if (!(choice instanceof Chip chip)) {
+            PlaybackPanelTheme.applyChip(choice, tokens);
+            return;
+        }
+        int[][] states = chipStates();
+        chip.setChipBackgroundColor(new ColorStateList(states, new int[]{
+                tokens.colorSurfaceContainerHigh(), tokens.colorPrimaryContainer(),
+                tokens.colorPrimaryContainer(), tokens.colorSurfaceContainerHighest(),
+                tokens.colorSurfaceContainerHighest(), tokens.colorSurfaceContainerHigh()}));
+        chip.setChipStrokeColor(new ColorStateList(states, new int[]{
+                tokens.colorOutlineVariant(), tokens.colorPrimary(), tokens.colorPrimary(),
+                tokens.colorPrimary(), tokens.colorPrimary(), tokens.colorOutlineVariant()}));
+        chip.setTextColor(new ColorStateList(states, chipTextColors(tokens)));
+        chip.setCheckedIconTint(ColorStateList.valueOf(tokens.colorOnPrimaryContainer()));
+        chip.setRippleColor(ColorStateList.valueOf(withAlpha(tokens.colorOnSurface(), 0x33)));
+    }
+
+    private int[][] chipStates() {
+        return new int[][]{
+                new int[]{-android.R.attr.state_enabled},
+                new int[]{android.R.attr.state_checked},
+                new int[]{android.R.attr.state_selected},
+                new int[]{android.R.attr.state_focused},
+                new int[]{android.R.attr.state_pressed},
+                new int[]{}};
+    }
+
+    private int[] chipTextColors(ThemeTokens tokens) {
+        return new int[]{
+                withAlpha(tokens.colorOnSurfaceVariant(), 0x99),
+                tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                tokens.colorOnSurface(), tokens.colorOnSurface(), tokens.colorOnSurface()};
+    }
+
+    private void tintSwitch(MaterialSwitch switchView, ThemeTokens tokens) {
+        int[][] states = new int[][]{
+                new int[]{-android.R.attr.state_enabled},
+                new int[]{android.R.attr.state_checked},
+                new int[]{}};
+        switchView.setThumbTintList(new ColorStateList(states, new int[]{
+                tokens.colorSurfaceContainerHighest(), tokens.colorOnPrimary(), tokens.colorOutline()}));
+        switchView.setTrackTintList(new ColorStateList(states, new int[]{
+                tokens.colorSurfaceContainerHigh(), tokens.colorPrimary(), tokens.colorSurfaceContainerHighest()}));
+        switchView.setThumbIconTintList(new ColorStateList(states, new int[]{
+                tokens.colorOnSurfaceVariant(), tokens.colorPrimary(), tokens.colorOnSurfaceVariant()}));
+    }
+
+    private void tintSlider(Slider slider, ThemeTokens tokens) {
+        slider.setTrackActiveTintList(ColorStateList.valueOf(tokens.colorPrimary()));
+        slider.setTrackInactiveTintList(ColorStateList.valueOf(tokens.colorSurfaceContainerHighest()));
+        slider.setThumbTintList(ColorStateList.valueOf(tokens.colorPrimary()));
+        slider.setHaloTintList(ColorStateList.valueOf(withAlpha(tokens.colorPrimary(), 0x22)));
+        slider.setTickActiveTintList(ColorStateList.valueOf(tokens.colorOnPrimary()));
+        slider.setTickInactiveTintList(ColorStateList.valueOf(tokens.colorOutlineVariant()));
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
     private void checkOnFocus(TextView button) {
@@ -279,8 +413,9 @@ final class DanmakuSettingPanel {
         View[] roots = {binding.appearance.getRoot(), binding.timing.getRoot(), binding.density.getRoot(), binding.display.getRoot()};
         TextView[] tabs = {binding.tabAppearance, binding.tabTiming, binding.tabDensity, binding.tabDisplay};
         for (int i = 0; i < roots.length; i++) roots[i].setVisibility(visibleIf(index == i));
+        // 选中态字色/底色由 applyTab 的状态表跟随 state_selected（mobile applyChip
+        // 与 leanback MaterialButton 状态表都含 selected），不再写死 leanback 页签色。
         for (int i = 0; i < tabs.length; i++) tabs[i].setSelected(index == i);
-        if (Util.isLeanback()) for (int i = 0; i < tabs.length; i++) tabs[i].setTextColor(index == i ? TAB_ACTIVE : TAB_INACTIVE);
         binding.reset.setNextFocusDownId(tabs[currentTab = index].getId());
     }
 

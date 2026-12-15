@@ -107,6 +107,24 @@ public final class PlaybackPanelTheme {
         icon.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
     }
 
+    /** 面板标题/主文字：onSurface（不再是写死的白字/壁纸色）。 */
+    public static void applyTitle(TextView text, ThemeTokens tokens) {
+        if (text == null || tokens == null) return;
+        text.setTextColor(tokens.colorOnSurface());
+    }
+
+    /** 面板次要文字（副标题/状态/数值）：onSurfaceVariant。 */
+    public static void applyMuted(TextView text, ThemeTokens tokens) {
+        if (text == null || tokens == null) return;
+        text.setTextColor(tokens.colorOnSurfaceVariant());
+    }
+
+    /** 面板内裸图标（标题栏动作图标）：onSurface tint，不加底。 */
+    public static void applyIcon(ImageView icon, ThemeTokens tokens) {
+        if (icon == null || tokens == null) return;
+        icon.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
+    }
+
     /** 输入框底：surfaceContainerHigh + outlineVariant 描边，圆角跟风格。 */
     public static Drawable inputBackground(Context context, ThemeTokens tokens) {
         return shape(tokens.colorSurfaceContainerHigh(), tokens.colorOutlineVariant(), 1,

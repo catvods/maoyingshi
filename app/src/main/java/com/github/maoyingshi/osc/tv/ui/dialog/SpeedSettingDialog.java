@@ -2,13 +2,14 @@ package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.view.View;
 import android.widget.FrameLayout;
 
 import androidx.fragment.app.FragmentActivity;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.KeyUtil;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.slider.Slider;
@@ -36,12 +37,13 @@ public final class SpeedSettingDialog {
         slider.setLabelFormatter(value -> format(value));
         slider.setFocusable(true);
         slider.setFocusableInTouchMode(true);
-        ColorStateList active = ColorStateList.valueOf(Color.parseColor("#1A73E8"));
-        ColorStateList inactive = ColorStateList.valueOf(Color.parseColor("#D0D5DD"));
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(activity);
+        ColorStateList active = ColorStateList.valueOf(tokens.colorPrimary());
+        ColorStateList inactive = ColorStateList.valueOf(tokens.colorSurfaceContainerHighest());
         slider.setTrackActiveTintList(active);
         slider.setTrackInactiveTintList(inactive);
         slider.setThumbTintList(active);
-        slider.setHaloTintList(ColorStateList.valueOf(Color.parseColor("#1F1A73E8")));
+        slider.setHaloTintList(ColorStateList.valueOf((tokens.colorPrimary() & 0x00FFFFFF) | (0x1F << 24)));
         slider.setValue(snap(currentValue, minValue, maxValue, stepSize));
 
         FrameLayout container = new FrameLayout(activity);

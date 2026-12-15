@@ -1,6 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.fragment.app.Fragment;
@@ -9,6 +10,8 @@ import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.databinding.DialogDisplayBinding;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -53,11 +56,35 @@ public class DisplayDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        applyPanelTheme();
         if (mode == Mode.PLAYER_OSD) {
             initPlayerOsdView();
             return;
         }
         initDisplayView();
+    }
+
+    /**
+     * 面板跟随主题（此前 dialog_display.xml 是写死深色 panel +
+     * DisplayControl 写死底/字色）：root 走主题 panel 背景，
+     * 标题 onSurface，选项 chip 化（选中 primaryContainer）。
+     * 标题在布局里没有 id，取 root 首个子 view（即标题行）。
+     */
+    private void applyPanelTheme() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.panelBackground(requireContext(), tokens));
+        if (binding.getRoot() instanceof ViewGroup group && group.getChildCount() > 0
+                && group.getChildAt(0) instanceof TextView title) {
+            PlaybackPanelTheme.applyTitle(title, tokens);
+        }
+        PlaybackPanelTheme.applyChip(binding.displayTime, tokens);
+        PlaybackPanelTheme.applyChip(binding.displayTraffic, tokens);
+        PlaybackPanelTheme.applyChip(binding.displaySize, tokens);
+        PlaybackPanelTheme.applyChip(binding.displayProgress, tokens);
+        PlaybackPanelTheme.applyChip(binding.displayMini, tokens);
+        PlaybackPanelTheme.applyChip(binding.displayTitle, tokens);
+        PlaybackPanelTheme.applyChip(binding.displayParams, tokens);
+        PlaybackPanelTheme.applyChip(binding.displayMediaBadges, tokens);
     }
 
     private void initDisplayView() {

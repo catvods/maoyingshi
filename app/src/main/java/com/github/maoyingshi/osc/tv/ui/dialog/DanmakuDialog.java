@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -27,8 +28,10 @@ import com.github.maoyingshi.osc.tv.databinding.DialogDanmakuBinding;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
 import com.github.maoyingshi.osc.tv.player.PlaybackTrace;
 import com.github.maoyingshi.osc.tv.setting.DanmakuSetting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.DanmakuAdapter;
 import com.github.maoyingshi.osc.tv.ui.custom.SpaceItemDecoration;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.FileChooser;
 import com.github.maoyingshi.osc.tv.utils.Util;
 
@@ -203,6 +206,7 @@ public final class DanmakuDialog extends BaseBottomSheetDialog implements Danmak
 
     @Override
     protected void initEvent() {
+        applyPanelTheme();
         binding.search.setOnClickListener(this::onSearch);
         binding.content.setOnClickListener(this::onContent);
         binding.load.setOnCheckedChangeListener((button, checked) -> onLoadChanged(checked));
@@ -214,6 +218,39 @@ public final class DanmakuDialog extends BaseBottomSheetDialog implements Danmak
         if (loadHost != null && loadHost != binding.load) loadHost.setOnClickListener(view -> binding.load.toggle());
         binding.choose.setOnClickListener(this::onChoose);
         binding.setting.setOnClickListener(this::onSetting);
+    }
+
+    /**
+     * 面板跟随主题（此前底是写死的深蓝渐变 shape_dialog_danmaku_sheet_glass_panel、
+     * 标题/图标是壁纸白字/white_90）：底走 sheetBackground，标题 onSurface，
+     * 图标只换 tint 不动底（leanback 的 selector_glass_icon_action 焦点环保留），
+     * 列表行走 adapter 的 applyChip。initEvent 在 bindDialogTheme 之后跑，
+     * 显式颜色不会再被 ThemeBinder 改写（与 QuickSearchDialog 同一口径）。
+     * load 是 MaterialSwitch（不是进度圈），按开关接 primary tint。
+     */
+    private void applyPanelTheme() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyTitle(binding.title, tokens);
+        PlaybackPanelTheme.applyIcon(binding.search, tokens);
+        PlaybackPanelTheme.applyIcon(binding.content, tokens);
+        PlaybackPanelTheme.applyIcon(binding.choose, tokens);
+        PlaybackPanelTheme.applyIcon(binding.setting, tokens);
+        tintLoadSwitch(tokens);
+        adapter.setPanelTokens(tokens);
+    }
+
+    private void tintLoadSwitch(ThemeTokens tokens) {
+        int[][] states = new int[][]{
+                new int[]{-android.R.attr.state_enabled},
+                new int[]{android.R.attr.state_checked},
+                new int[]{}};
+        binding.load.setThumbTintList(new ColorStateList(states, new int[]{
+                tokens.colorSurfaceContainerHighest(), tokens.colorOnPrimary(), tokens.colorOutline()}));
+        binding.load.setTrackTintList(new ColorStateList(states, new int[]{
+                tokens.colorSurfaceContainerHigh(), tokens.colorPrimary(), tokens.colorSurfaceContainerHighest()}));
+        binding.load.setThumbIconTintList(new ColorStateList(states, new int[]{
+                tokens.colorOnSurfaceVariant(), tokens.colorPrimary(), tokens.colorOnSurfaceVariant()}));
     }
 
     private void onLoadChanged(boolean enabled) {

@@ -26,6 +26,8 @@ import androidx.viewbinding.ViewBinding;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.DialogDanmakuSettingBinding;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
@@ -144,6 +146,19 @@ public final class DanmakuSettingDialog {
             player = currentOwner(this, player);
             panel = new DanmakuSettingPanel(binding, player, fontSelector);
             panel.bind();
+        }
+
+        /**
+         * 底部浮层根背景跟随主题（此前布局写死 shape_danmaku_setting_panel
+         * 深蓝渐变）：sheetBackground 只有上两角圆角，与原形态一致。
+         * initEvent 在 bindDialogTheme 之后跑，根背景与面板内显式颜色
+         * 一并在这里落定，不会被 ThemeBinder 改写。
+         */
+        @Override
+        protected void initEvent() {
+            ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+            binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+            if (panel != null) panel.applySheetColors();
         }
 
         private void rebindPanel() {
@@ -275,7 +290,10 @@ public final class DanmakuSettingDialog {
         @Override
         public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
             binding = DanmakuSettingDialog.inflate(inflater, container);
-            binding.getRoot().setBackgroundResource(R.drawable.shape_dialog_glass_panel);
+            // 右侧抽屉根背景跟随主题（此前写死 shape_dialog_glass_panel 深蓝渐变）：
+            // drawerBackground 只有左两角圆角，贴右缘的形态与选集抽屉一致。
+            ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+            binding.getRoot().setBackground(PlaybackPanelTheme.drawerBackground(requireContext(), tokens));
             FrameLayout overlay = new FrameLayout(requireContext());
             overlay.setBackgroundColor(Color.TRANSPARENT);
             overlay.setOnClickListener(view -> dismiss());

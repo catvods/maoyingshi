@@ -3,7 +3,6 @@ package com.github.maoyingshi.osc.tv.ui.dialog;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ImageView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -16,9 +15,10 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.databinding.DialogSubtitleBinding;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
-import com.github.bassaer.library.MDColor;
 
 public final class SubtitleDialog extends BaseBottomSheetDialog {
 
@@ -79,14 +79,13 @@ public final class SubtitleDialog extends BaseBottomSheetDialog {
 
     @Override
     protected void initView() {
-        int count = binding.getRoot().getChildCount();
-        if (isFull()) for (int i = 0; i < count; i++) ((ImageView) binding.getRoot().getChildAt(i)).getDrawable().setTint(MDColor.WHITE);
         binding.search.setVisibility(searchAction == null ? View.GONE : View.VISIBLE);
         binding.aiTranslate.setVisibility(translateAction == null ? View.GONE : View.VISIBLE);
     }
 
     @Override
     protected void initEvent() {
+        applyPanelTheme();
         binding.up.setOnClickListener(this::onUp);
         binding.down.setOnClickListener(this::onDown);
         binding.large.setOnClickListener(this::onLarge);
@@ -94,6 +93,26 @@ public final class SubtitleDialog extends BaseBottomSheetDialog {
         binding.reset.setOnClickListener(this::onReset);
         binding.search.setOnClickListener(this::onSearch);
         binding.aiTranslate.setOnClickListener(this::onTranslate);
+    }
+
+    /**
+     * 工具条跟随主题（此前底是写死的深蓝渐变 shape_dialog_glass_toolbar，
+     * 图标只在全屏时染白、非全屏用 drawable 原色）：底走 panelBackground
+     * （四角圆角跟风格，与原 22dp 圆角工具条同形态；toolbarBackground 是
+     * 方角，会把圆角吃掉，故不用），图标统一 onSurface tint、不动底
+     * （leanback 的 selector_subtitle 焦点底保留）。initEvent 在
+     * bindDialogTheme 之后跑，显式颜色不会再被 ThemeBinder 改写。
+     */
+    private void applyPanelTheme() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.panelBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyIcon(binding.large, tokens);
+        PlaybackPanelTheme.applyIcon(binding.small, tokens);
+        PlaybackPanelTheme.applyIcon(binding.up, tokens);
+        PlaybackPanelTheme.applyIcon(binding.down, tokens);
+        PlaybackPanelTheme.applyIcon(binding.reset, tokens);
+        PlaybackPanelTheme.applyIcon(binding.search, tokens);
+        PlaybackPanelTheme.applyIcon(binding.aiTranslate, tokens);
     }
 
     private void onUp(View view) {

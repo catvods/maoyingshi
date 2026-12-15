@@ -9,6 +9,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.bean.Danmaku;
 import com.github.maoyingshi.osc.tv.databinding.AdapterDanmakuBinding;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +19,7 @@ public class DanmakuAdapter extends RecyclerView.Adapter<DanmakuAdapter.ViewHold
 
     private final OnClickListener listener;
     private final List<Danmaku> mItems;
+    private ThemeTokens panelTokens;
 
     public DanmakuAdapter(OnClickListener listener) {
         this.listener = listener;
@@ -26,6 +29,11 @@ public class DanmakuAdapter extends RecyclerView.Adapter<DanmakuAdapter.ViewHold
     public interface OnClickListener {
 
         void onItemClick(Danmaku item);
+    }
+
+    /** 弹幕选择面板的主题 token；null 时保持 XML 原样（与 FlagAdapter 同一模式）。 */
+    public void setPanelTokens(ThemeTokens panelTokens) {
+        this.panelTokens = panelTokens;
     }
 
     public void clear() {
@@ -62,6 +70,7 @@ public class DanmakuAdapter extends RecyclerView.Adapter<DanmakuAdapter.ViewHold
         Danmaku item = mItems.get(position);
         holder.binding.text.setText(item.getName());
         holder.binding.text.setSelected(item.isSelected());
+        PlaybackPanelTheme.applyChip(holder.binding.text, panelTokens);
     }
 
     public class ViewHolder extends RecyclerView.ViewHolder implements View.OnClickListener {

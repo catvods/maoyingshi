@@ -6,12 +6,9 @@ import static android.view.View.VISIBLE;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -46,7 +43,9 @@ import com.github.maoyingshi.osc.tv.player.PlayerManager;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.title.MediaTitleLearningExample;
 import com.github.maoyingshi.osc.tv.title.MediaTitleLearningStore;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.custom.CustomRecyclerView;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.KeyUtil;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
@@ -99,6 +98,7 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
     private int tmdbId;
     private int tmdbSeasonNumber;
     private final DanmakuSearchIntent searchIntent = new DanmakuSearchIntent();
+    private ThemeTokens panelTokens;
 
     public static DanmakuSearchDialog create() {
         return new DanmakuSearchDialog();
@@ -260,7 +260,8 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         root.setPadding(dp(20), dp(18), dp(20), dp(20));
         root.setClipChildren(false);
         root.setClipToPadding(false);
-        root.setBackground(round(Color.parseColor("#171A20"), 20, Color.parseColor("#343C48")));
+        // 面板跟随主题（此前写死 #171A20 深底 + 白字 + 蓝按钮）
+        root.setBackground(PlaybackPanelTheme.panelBackground(requireContext(), tokens()));
         root.addView(createTitleRow(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         boolean wideForm = isWideSearchForm();
         root.addView(createSearchRow(), createTopParams(16));
@@ -281,7 +282,6 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         AppCompatButton orderButton = new AppCompatButton(requireContext());
         orderButton.setAllCaps(false);
         orderButton.setSingleLine(true);
-        orderButton.setTextColor(Color.WHITE);
         orderButton.setTextSize(Util.isLeanback() ? 16 : 14);
         orderButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         orderButton.setPadding(dp(8), 0, dp(8), 0);
@@ -289,9 +289,7 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         orderView = orderButton;
         orderView.setId(View.generateViewId());
         orderView.setText(adapter.reverseOrder ? R.string.setting_order_reverse : R.string.setting_order_normal);
-        orderView.setBackground(new android.graphics.drawable.RippleDrawable(
-                ColorStateList.valueOf(Color.parseColor("#40FFFFFF")),
-                buttonBackground("#FF3A7AFE", "#4DFFFFFF", 7), null));
+        PlaybackPanelTheme.applyChip(orderView, tokens());
         orderView.setVisibility(GONE);
         orderView.setOnClickListener(view -> {
             adapter.setReverseOrder(!adapter.reverseOrder);
@@ -305,7 +303,7 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
     private MaterialTextView createTitleView() {
         MaterialTextView title = new MaterialTextView(requireContext());
         title.setText(getString(R.string.danmaku) + getString(R.string.play_search));
-        title.setTextColor(Color.parseColor("#F4F6FA"));
+        PlaybackPanelTheme.applyTitle(title, tokens());
         title.setTextSize(Util.isLeanback() ? 20 : 19);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setGravity(Gravity.CENTER_VERTICAL);
@@ -359,25 +357,25 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         edit.setMaxLines(1);
         edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT | InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE);
         edit.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        edit.setTextColor(Color.parseColor("#F4F6FA"));
-        edit.setHintTextColor(Color.parseColor("#B4BEC9"));
+        edit.setTextColor(tokens().colorOnSurface());
+        edit.setHintTextColor(tokens().colorOnSurfaceVariant());
         edit.setTextSize(16);
         edit.setHint(R.string.danmaku_search_keyword);
         edit.setPadding(dp(14), 0, dp(14), 0);
-        edit.setBackgroundResource(R.drawable.selector_danmaku_content_row);
+        edit.setSupportBackgroundTintList(null);
+        edit.setBackground(PlaybackPanelTheme.inputBackground(requireContext(), tokens()));
         return edit;
     }
 
     private MaterialTextView createSearchButton() {
         MaterialTextView view = new MaterialTextView(requireContext());
         view.setText(R.string.play_search);
-        view.setTextColor(Color.WHITE);
         view.setTextSize(Util.isLeanback() ? 16 : 14);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         view.setGravity(Gravity.CENTER);
         view.setClickable(true);
         view.setFocusable(true);
-        view.setBackground(buttonBackground("#FF2B7FFF", "#FF1A73E8", 12));
+        PlaybackPanelTheme.applyChip(view, tokens());
         return view;
     }
 
@@ -406,7 +404,7 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
 
         progress = new CircularProgressIndicator(requireContext());
         progress.setIndeterminate(true);
-        progress.setIndicatorColor(Color.parseColor("#4C8DFF"));
+        progress.setIndicatorColor(tokens().colorPrimary());
         progress.setIndicatorSize(dp(Util.isLeanback() ? 36 : 32));
         progress.setTrackThickness(dp(Util.isLeanback() ? 3 : 2));
         progress.setVisibility(GONE);
@@ -417,7 +415,7 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         empty = new TextView(requireContext());
         empty.setGravity(Gravity.CENTER);
         empty.setText(R.string.error_empty);
-        empty.setTextColor(Color.parseColor("#B4BEC9"));
+        PlaybackPanelTheme.applyMuted(empty, tokens());
         empty.setTextSize(Util.isLeanback() ? 16 : 14);
         empty.setVisibility(GONE);
         frame.addView(empty, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(Util.isLeanback() ? 96 : 72), Gravity.CENTER));
@@ -427,6 +425,7 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         recycler.setItemAnimator(null);
         recycler.setHasFixedSize(false);
         recycler.setMaxHeight(dp(Util.isLeanback() ? 312 : 260));
+        adapter.setPanelTokens(tokens());
         recycler.setAdapter(adapter);
         recycler.setVisibility(GONE);
         recycler.setClipChildren(false);
@@ -639,8 +638,7 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         view.setEllipsize(TextUtils.TruncateAt.END);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         view.setTextSize(Util.isLeanback() ? 15 : 13);
-        view.setTextColor(sourceTextColor());
-        view.setBackground(sourceBackground());
+        PlaybackPanelTheme.applyChip(view, tokens());
         view.setClickable(true);
         view.setFocusable(true);
         view.setOnClickListener(this::onSourceClick);
@@ -691,59 +689,6 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         return TextUtils.isEmpty(source) || "默认".equals(source) ? getString(R.string.danmaku) : source;
     }
 
-    private Drawable round(int color, int radius, int stroke) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(radius));
-        if (stroke != Color.TRANSPARENT) drawable.setStroke(dp(1), stroke);
-        return drawable;
-    }
-
-    private Drawable buttonBackground(String focused, String normal, int radius) {
-        GradientDrawable focusedDrawable = new GradientDrawable();
-        focusedDrawable.setColor(Color.parseColor(focused));
-        focusedDrawable.setCornerRadius(dp(radius));
-        focusedDrawable.setStroke(dp(2), Color.WHITE);
-
-        GradientDrawable normalDrawable = new GradientDrawable();
-        normalDrawable.setColor(Color.parseColor(normal));
-        normalDrawable.setCornerRadius(dp(radius));
-        return new android.graphics.drawable.StateListDrawable() {{
-            addState(new int[]{android.R.attr.state_focused}, focusedDrawable);
-            addState(new int[]{}, normalDrawable);
-        }};
-    }
-
-    private Drawable sourceBackground() {
-        GradientDrawable selected = new GradientDrawable();
-        selected.setColor(Color.parseColor("#FF1A73E8"));
-        selected.setCornerRadius(dp(10));
-        selected.setStroke(dp(1), Color.parseColor("#4C8DFF"));
-
-        GradientDrawable focused = new GradientDrawable();
-        focused.setColor(Color.parseColor("#FF2B7FFF"));
-        focused.setCornerRadius(dp(10));
-        focused.setStroke(dp(2), Color.WHITE);
-
-        GradientDrawable normal = new GradientDrawable();
-        normal.setColor(Color.parseColor("#222831"));
-        normal.setCornerRadius(dp(10));
-        normal.setStroke(dp(1), Color.parseColor("#3B4452"));
-
-        return new android.graphics.drawable.StateListDrawable() {{
-            addState(new int[]{android.R.attr.state_focused, android.R.attr.state_selected}, focused);
-            addState(new int[]{android.R.attr.state_selected}, selected);
-            addState(new int[]{android.R.attr.state_focused}, focused);
-            addState(new int[]{}, normal);
-        }};
-    }
-
-    private ColorStateList sourceTextColor() {
-        return new ColorStateList(
-                new int[][]{new int[]{android.R.attr.state_selected}, new int[]{android.R.attr.state_focused}, new int[]{}},
-                new int[]{Color.WHITE, Color.WHITE, Color.parseColor("#E6FFFFFF")});
-    }
-
     @Override
     public void onResponse(@NonNull Call call, @NonNull Response response) {
         if (call != activeCall || !searchIntent.complete(call)) {
@@ -772,6 +717,11 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         });
     }
 
+    private ThemeTokens tokens() {
+        if (panelTokens == null) panelTokens = PlaybackPanelTheme.tokens(requireContext());
+        return panelTokens;
+    }
+
     private int dp(int value) {
         return ResUtil.dp2px(value);
     }
@@ -784,6 +734,11 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
         private final OnClickListener listener;
         private final List<Object> rows;
         private boolean reverseOrder;
+        private ThemeTokens panelTokens;
+
+        private void setPanelTokens(ThemeTokens panelTokens) {
+            this.panelTokens = panelTokens;
+        }
 
         private interface OnClickListener {
 
@@ -920,7 +875,6 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
                 this.text.setEllipsize(TextUtils.TruncateAt.END);
                 this.text.setTextSize(Util.isLeanback() ? 16 : 14);
                 this.text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-                this.text.setTextColor(Color.WHITE);
                 this.text.setClickable(true);
                 this.text.setFocusable(true);
                 this.text.setOnClickListener(this);
@@ -928,7 +882,8 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
 
             private void bind(Header header, int position) {
                 text.setText(DanmakuTitle.headerTitle(header.title, header.items.size(), header.expanded));
-                text.setBackground(headerBackground(text.getContext(), header.expanded));
+                text.setSelected(header.expanded);
+                PlaybackPanelTheme.applyChip(text, panelTokens);
             }
 
             @Override
@@ -952,7 +907,6 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
                 this.text.setSingleLine(true);
                 this.text.setEllipsize(TextUtils.TruncateAt.MARQUEE);
                 this.text.setTextSize(Util.isLeanback() ? 16 : 14);
-                this.text.setTextColor(Color.parseColor("#E6FFFFFF"));
                 this.text.setClickable(true);
                 this.text.setFocusable(true);
                 this.text.setOnClickListener(this);
@@ -961,7 +915,7 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
             private void bind(Danmaku item) {
                 text.setText(item.getName());
                 text.setSelected(item.isSelected());
-                text.setBackground(rowBackground(text.getContext(), item.isSelected()));
+                PlaybackPanelTheme.applyChip(text, panelTokens);
             }
 
             @Override
@@ -983,35 +937,6 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
                 this.items = items;
                 this.expanded = expanded;
             }
-        }
-
-        private static Drawable rowBackground(Context context, boolean selected) {
-            GradientDrawable selectedDrawable = row(Color.parseColor("#1E314A"), Color.parseColor("#4C8DFF"), context);
-            GradientDrawable focusedDrawable = row(Color.parseColor("#25303F"), Color.parseColor("#4C8DFF"), context);
-            GradientDrawable normalDrawable = row(Color.parseColor("#222831"), Color.parseColor("#3B4452"), context);
-            return new android.graphics.drawable.StateListDrawable() {{
-                addState(new int[]{android.R.attr.state_focused}, focusedDrawable);
-                addState(new int[]{android.R.attr.state_selected}, selectedDrawable);
-                addState(new int[]{}, normalDrawable);
-            }};
-        }
-
-        private static Drawable headerBackground(Context context, boolean expanded) {
-            GradientDrawable expandedDrawable = row(Color.parseColor("#3326282C"), Color.parseColor("#806FA8FF"), context);
-            GradientDrawable focusedDrawable = row(Color.parseColor("#333A7AFE"), Color.WHITE, context);
-            GradientDrawable normalDrawable = row(Color.parseColor("#2EFFFFFF"), Color.parseColor("#40FFFFFF"), context);
-            return new android.graphics.drawable.StateListDrawable() {{
-                addState(new int[]{android.R.attr.state_focused}, focusedDrawable);
-                addState(new int[]{}, expanded ? expandedDrawable : normalDrawable);
-            }};
-        }
-
-        private static GradientDrawable row(int color, int stroke, Context context) {
-            GradientDrawable drawable = new GradientDrawable();
-            drawable.setColor(color);
-            drawable.setCornerRadius(dp(context, 12));
-            drawable.setStroke(dp(context, stroke == Color.parseColor("#4C8DFF") ? 2 : 1), stroke);
-            return drawable;
         }
 
         private static int dp(Context context, int value) {

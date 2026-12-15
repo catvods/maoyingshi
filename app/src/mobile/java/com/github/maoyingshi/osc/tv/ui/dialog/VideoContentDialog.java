@@ -1,7 +1,6 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -23,6 +22,7 @@ import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -84,22 +84,17 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
         applySheetTheme();
     }
 
-    /** 简介弹层跟详情页底色走同一口径：主题 surface 三段渐变 + 主题 onSurface 文字。
-     * 旧底是写死紫渐变（shape_player_child_sheet_panel），ThemeBinder 只改写基线角色色、碰不到它，
-     * 所以这里运行时覆盖（initEvent 在 bindDialogTheme 之后跑，显式颜色不会再被改写）。
-     * 文字用的 ?attr/webhtvColorOnWallpaper 是壁纸白字，浅底下不可读，一并改成 onSurface。 */
+    /** 简介弹层跟详情页底色走同一口径，但取色统一走 PlaybackPanelTheme
+     * （sheet 背景圆角跟界面风格，标题 onSurface、正文 onSurfaceVariant）。
+     * token 仍按详情页亮/暗（lightTheme）取，不用 PlaybackPanelTheme.tokens 的
+     * 全局夜模式口径，避免详情页亮/暗与全局不一致时弹层翻色。
+     * initEvent 在 bindDialogTheme 之后跑，显式颜色不会再被 ThemeBinder 改写。 */
     private void applySheetTheme() {
         if (binding == null) return;
         ThemeTokens tokens = detailThemeTokens(lightTheme);
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(tokens.colorSurfaceContainer(), 0xE6), withAlpha(tokens.colorSurface(), 0xD6), withAlpha(tokens.colorSurfaceContainer(), 0xCC)});
-        float radius = ResUtil.dp2px(22);
-        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
-        background.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
-        binding.getRoot().setBackground(background);
-        binding.title.setTextColor(tokens.colorOnSurface());
-        binding.content.setTextColor(tokens.colorOnSurface());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyTitle(binding.title, tokens);
+        PlaybackPanelTheme.applyMuted(binding.content, tokens);
     }
 
     private ThemeTokens detailThemeTokens(boolean light) {
@@ -109,11 +104,6 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
         int explicit = themeColor == 0 ? 0 : themeColor;
         return ThemeController.tokensForDetail(ThemeController.activeProfile(), seed,
                 explicit, Setting.getWallColor(), !light);
-    }
-
-    /** Replaces only the alpha of an opaque theme colour. */
-    private static int withAlpha(int color, int alpha) {
-        return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
     @Override

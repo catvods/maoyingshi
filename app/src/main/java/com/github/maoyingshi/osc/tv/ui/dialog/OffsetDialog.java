@@ -12,6 +12,8 @@ import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.databinding.DialogOffsetBinding;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
 
@@ -48,6 +50,7 @@ public final class OffsetDialog {
     public static final class BottomSheet extends BaseBottomSheetDialog {
 
         private DialogOffsetBinding binding;
+        private OffsetPanel panel;
         private final PlayerManager player;
         private final int type;
 
@@ -63,7 +66,16 @@ public final class OffsetDialog {
 
         @Override
         protected void initView() {
-            new OffsetPanel(binding, player, type).bind();
+            panel = new OffsetPanel(binding, player, type);
+            panel.bind();
+        }
+
+        @Override
+        protected void initEvent() {
+            // initEvent 在 bindDialogTheme 之后跑，显式主题色不会再被 ThemeBinder 改写。
+            ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+            binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+            panel.applyTheme(tokens);
         }
 
         @Override
@@ -80,6 +92,7 @@ public final class OffsetDialog {
     public static final class SideSheet extends BaseSideSheetDialog {
 
         private DialogOffsetBinding binding;
+        private OffsetPanel panel;
         private final PlayerManager player;
         private final int type;
 
@@ -100,7 +113,15 @@ public final class OffsetDialog {
 
         @Override
         protected void initView() {
-            new OffsetPanel(binding, player, type).bind();
+            panel = new OffsetPanel(binding, player, type);
+            panel.bind();
+        }
+
+        @Override
+        protected void initEvent() {
+            ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+            binding.getRoot().setBackground(PlaybackPanelTheme.drawerBackground(requireContext(), tokens));
+            panel.applyTheme(tokens);
         }
     }
 }

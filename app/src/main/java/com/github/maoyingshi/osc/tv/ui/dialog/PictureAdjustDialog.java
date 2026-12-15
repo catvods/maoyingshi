@@ -2,7 +2,6 @@ package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
 import android.content.res.ColorStateList;
-import android.graphics.Color;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -13,6 +12,8 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
 import com.github.maoyingshi.osc.tv.player.picture.PictureAdjust;
 import com.github.maoyingshi.osc.tv.player.picture.PictureAdjustSetting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.slider.Slider;
@@ -38,6 +39,7 @@ public final class PictureAdjustDialog {
         PictureAdjust current = PictureAdjustSetting.getAdjust();
         String adjustReason = player.getPictureAdjustUnavailableReason();
         String anime4kReason = player.getAnime4kUnavailableReason();
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(activity);
         int[] values = new int[]{
                 current.getBrightness(), current.getContrast(), current.getSaturation(),
                 current.getHue(), current.getGamma()};
@@ -49,7 +51,7 @@ public final class PictureAdjustDialog {
         container.setPadding(horizontal, 0, horizontal, 0);
 
         if (adjustReason != null) {
-            container.addView(reasonView(activity, adjustReason));
+            container.addView(reasonView(activity, adjustReason, tokens));
         }
 
         MaterialTextView[] labels = new MaterialTextView[NAME_RES.length];
@@ -57,7 +59,7 @@ public final class PictureAdjustDialog {
         for (int i = 0; i < NAME_RES.length; i++) {
             MaterialTextView label = new MaterialTextView(activity);
             label.setText(formatLabel(activity, NAME_RES[i], values[i]));
-            label.setTextColor(Color.parseColor("#202124"));
+            PlaybackPanelTheme.applyTitle(label, tokens);
             label.setTextSize(15);
             container.addView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             labels[i] = label;
@@ -72,12 +74,12 @@ public final class PictureAdjustDialog {
             slider.setFocusable(true);
             slider.setFocusableInTouchMode(true);
             slider.setEnabled(adjustReason == null);
-            ColorStateList active = ColorStateList.valueOf(Color.parseColor("#0B57D0"));
-            ColorStateList inactive = ColorStateList.valueOf(Color.parseColor("#D0D5DD"));
+            ColorStateList active = ColorStateList.valueOf(tokens.colorPrimary());
+            ColorStateList inactive = ColorStateList.valueOf(tokens.colorSurfaceContainerHighest());
             slider.setTrackActiveTintList(active);
             slider.setTrackInactiveTintList(inactive);
             slider.setThumbTintList(active);
-            slider.setHaloTintList(active);
+            slider.setHaloTintList(ColorStateList.valueOf((tokens.colorPrimary() & 0x00FFFFFF) | (0x1F << 24)));
             container.addView(slider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             sliders[i] = slider;
         }
@@ -92,7 +94,7 @@ public final class PictureAdjustDialog {
 
         MaterialTextView hint = new MaterialTextView(activity);
         hint.setText(anime4kReason == null ? activity.getString(R.string.pic_anime4k_hint) : anime4kReason);
-        hint.setTextColor(Color.parseColor("#5F6368"));
+        PlaybackPanelTheme.applyMuted(hint, tokens);
         hint.setTextSize(13);
         container.addView(hint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -141,10 +143,10 @@ public final class PictureAdjustDialog {
         return activity.getString(nameRes) + "  " + (value > 0 ? "+" : "") + value;
     }
 
-    private static MaterialTextView reasonView(FragmentActivity activity, String reason) {
+    private static MaterialTextView reasonView(FragmentActivity activity, String reason, ThemeTokens tokens) {
         MaterialTextView view = new MaterialTextView(activity);
         view.setText(reason);
-        view.setTextColor(Color.parseColor("#5F6368"));
+        PlaybackPanelTheme.applyMuted(view, tokens);
         view.setTextSize(14);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = ResUtil.dp2px(8);

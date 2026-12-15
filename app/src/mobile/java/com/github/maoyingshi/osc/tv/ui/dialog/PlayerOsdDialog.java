@@ -67,6 +67,11 @@ public final class PlayerOsdDialog extends DialogFragment {
     @Override
     public void onStart() {
         super.onStart();
+        // 裸 DialogFragment 不走 BaseBottomSheetDialog.bindDialogTheme，手动绑一次：
+        // shell（shape_shell_proxy_dialog）/标题 ?attr/colorOnSurface/关闭按钮
+        // dialog_tonal_* 才跟自定义主题走。行主题在 onBindViewHolder 里由
+        // PlayerSettingsRowTheme 逐行重刷，不受 bindDialog 遍历影响。
+        ThemeController.bindDialog(getDialog());
         Dialog dialog = getDialog();
         Window window = dialog == null ? null : dialog.getWindow();
         if (window == null) return;

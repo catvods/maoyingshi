@@ -7,6 +7,7 @@ import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -43,8 +44,10 @@ import com.github.maoyingshi.osc.tv.subtitle.RealtimeSubtitleController;
 import com.github.maoyingshi.osc.tv.subtitle.model.SubtitleAsset;
 import com.github.maoyingshi.osc.tv.subtitle.translate.SubtitleTranslationRequest;
 import com.github.maoyingshi.osc.tv.subtitle.translate.SubtitleTranslationResult;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.TrackAdapter;
 import com.github.maoyingshi.osc.tv.ui.custom.SpaceItemDecoration;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.FileChooser;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
@@ -155,6 +158,8 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
 
     @Override
     protected void initEvent() {
+        // initEvent 在 bindDialogTheme 之后跑，显式主题色不会再被 ThemeBinder 改写。
+        applyPanelTheme();
         binding.secondary.setOnClickListener(this::onSecondary);
         binding.offset.setOnClickListener(this::onOffset);
         binding.choose.setOnClickListener(this::onChoose);
@@ -164,6 +169,33 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
         binding.realtimeLanguage.setOnClickListener(this::onRealtimeLanguage);
         binding.aiRegenerate.setOnClickListener(this::onAiRegenerate);
         binding.subtitle.setOnClickListener(this::onSubtitle);
+    }
+
+    /**
+     * 面板跟随主题：背景/标题/行文字/图标/轨道 chip 全部走 PlaybackPanelTheme，
+     * 与选集面板同一套取色（此前是写死的深蓝玻璃 + 壁纸白字）。
+     * 图标只换 tint，leanback 的 selector_glass_icon_action 焦点环底保留。
+     */
+    private void applyPanelTheme() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyTitle(binding.title, tokens);
+        PlaybackPanelTheme.applyTitle(binding.secondary, tokens);
+        // realtimeLanguage 行首的标签 TextView 在布局里没有 id，取行内第一个子 view。
+        if (binding.realtimeLanguage.getChildCount() > 0
+                && binding.realtimeLanguage.getChildAt(0) instanceof TextView label) {
+            PlaybackPanelTheme.applyTitle(label, tokens);
+        }
+        PlaybackPanelTheme.applyMuted(binding.realtimeLanguageText, tokens);
+        PlaybackPanelTheme.applyMuted(binding.aiStatus, tokens);
+        PlaybackPanelTheme.applyIcon(binding.choose, tokens);
+        PlaybackPanelTheme.applyIcon(binding.search, tokens);
+        PlaybackPanelTheme.applyIcon(binding.ai, tokens);
+        PlaybackPanelTheme.applyIcon(binding.realtimeAi, tokens);
+        PlaybackPanelTheme.applyIcon(binding.aiRegenerate, tokens);
+        PlaybackPanelTheme.applyIcon(binding.subtitle, tokens);
+        PlaybackPanelTheme.applyIcon(binding.offset, tokens);
+        adapter.setPanelTokens(tokens);
     }
 
     private void refreshTrackList() {

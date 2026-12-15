@@ -2,8 +2,6 @@ package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
 import android.content.Context;
-import android.content.res.ColorStateList;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -30,6 +28,7 @@ import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.QuickAdapter;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
@@ -164,42 +163,27 @@ public class QuickSearchDialog extends BaseBottomSheetDialog implements QuickAda
         applySheetTheme();
     }
 
-    /** 快搜弹层跟详情页底色走同一口径：主题 surface 三段渐变 + 主题 onSurface 文字。
-     * 旧底是写死紫渐变（shape_quick_search_panel），与简介弹层同一份色值，
-     * ThemeBinder 只改写基线角色色、碰不到它，所以这里运行时覆盖（initEvent 在
-     * bindDialogTheme 之后跑，显式颜色不会再被改写）。文字用的
-     * ?attr/webhtvColorOnWallpaper 是壁纸白字，浅底下不可读，一并改成 onSurface；
-     * 浅色下搜索框、搜索按钮与结果卡片也换成主题容器色（深色沿用 XML 的半透明白，配深底正好）。 */
+    /** 快搜弹层跟随主题，统一走 PlaybackPanelTheme（此前手写同一套渐变，且只在
+     * 浅色时换搜索框/按钮/结果卡片，深色仍用 XML 的半透明白底+壁纸白字）：
+     * 根底 sheetBackground（圆角跟风格），标题 onSurface，输入框 inputBackground
+     * + onSurface 字色/onSurfaceVariant 提示色，搜索按钮 applyIconButton，
+     * 空状态 onSurfaceVariant，结果行经 QuickAdapter.setItemTheme 换主题容器色
+     * （深浅都换）。token 仍取 detailThemeTokens(lightTheme)：亮/暗由详情页
+     * 传入的 lightTheme 决定，不改成 PlaybackPanelTheme.tokens 的 isNight 口径。
+     * initEvent 在 bindDialogTheme 之后跑，显式颜色不会再被 ThemeBinder 改写。 */
     private void applySheetTheme() {
         if (binding == null) return;
         ThemeTokens tokens = detailThemeTokens(lightTheme);
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(tokens.colorSurfaceContainer(), 0xE6), withAlpha(tokens.colorSurface(), 0xD6), withAlpha(tokens.colorSurfaceContainer(), 0xCC)});
-        float radius = ResUtil.dp2px(22);
-        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
-        background.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
-        binding.getRoot().setBackground(background);
-        binding.title.setTextColor(tokens.colorOnSurface());
-        binding.keyword.setTextColor(tokens.colorOnSurface());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyTitle(binding.title, tokens);
+        binding.keyword.setBackground(PlaybackPanelTheme.inputBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyTitle(binding.keyword, tokens);
         binding.keyword.setHintTextColor(tokens.colorOnSurfaceVariant());
-        binding.search.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
-        if (lightTheme) {
-            binding.keyword.setBackground(sheetFieldBackground(tokens));
-            binding.search.setBackground(sheetFieldBackground(tokens));
-            if (adapter != null) adapter.setItemTheme(tokens.colorOnSurface(), tokens.colorOnSurfaceVariant(),
-                    tokens.colorSurfaceContainerHigh(), withAlpha(tokens.colorOutline(), 0x66),
-                    withAlpha(tokens.colorOnSurface(), 0x1A));
-        }
-    }
-
-    /** 搜索框/搜索按钮的浅色底：主题容器色 + 描边，6dp 圆角（沿用 XML 形状）。 */
-    private GradientDrawable sheetFieldBackground(ThemeTokens tokens) {
-        GradientDrawable field = new GradientDrawable();
-        field.setColor(tokens.colorSurfaceContainer());
-        field.setCornerRadius(ResUtil.dp2px(6));
-        field.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
-        return field;
+        PlaybackPanelTheme.applyIconButton(binding.search, tokens);
+        PlaybackPanelTheme.applyMuted(binding.empty, tokens);
+        if (adapter != null) adapter.setItemTheme(tokens.colorOnSurface(), tokens.colorOnSurfaceVariant(),
+                tokens.colorSurfaceContainerHigh(), withAlpha(tokens.colorOutline(), 0x66),
+                withAlpha(tokens.colorOnSurface(), 0x1A));
     }
 
     private ThemeTokens detailThemeTokens(boolean light) {

@@ -1,9 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
-import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Gravity;
@@ -29,6 +27,8 @@ import com.github.maoyingshi.osc.tv.player.PlayerManager;
 import com.github.maoyingshi.osc.tv.player.lut.LutPreset;
 import com.github.maoyingshi.osc.tv.player.lut.LutSetting;
 import com.github.maoyingshi.osc.tv.player.lut.LutStore;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.catvod.crawler.SpiderDebug;
@@ -43,12 +43,6 @@ import java.util.Set;
 public class LutPanelDialog extends BaseBottomSheetDialog {
 
     private static final long FAVORITE_DOUBLE_CLICK_MS = 450;
-    private static final int[] PANEL_COLORS = new int[]{0xE62F315E, 0xD6282955, 0xCC303463};
-    private static final int BUTTON_COLOR = 0x1FFFFFFF;
-    private static final int BUTTON_FOCUS_COLOR = 0x2EFFFFFF;
-    private static final int BUTTON_SELECTED_COLOR = 0x3DFFFFFF;
-    private static final int BUTTON_STROKE_COLOR = 0x24FFFFFF;
-    private static final int BUTTON_ACTIVE_STROKE_COLOR = 0x4DFFFFFF;
 
     private MaterialTextView title;
     private MaterialTextView all;
@@ -59,6 +53,7 @@ public class LutPanelDialog extends BaseBottomSheetDialog {
     private PanelAdapter adapter;
     private PlayerManager player;
     private boolean favoriteOnly;
+    private ThemeTokens panelTokens;
     private String lastClickId;
     private long lastClickTime;
 
@@ -119,7 +114,8 @@ public class LutPanelDialog extends BaseBottomSheetDialog {
         root.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.setOrientation(LinearLayoutCompat.VERTICAL);
         root.setPadding(dp(16), dp(16), dp(9), dp(20));
-        root.setBackground(panelBackground());
+        // 底部浮层：主题 sheet 背景（上两角圆角，与原写死深蓝面板同形态）
+        root.setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens()));
 
         LinearLayoutCompat header = new LinearLayoutCompat(requireContext());
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -150,12 +146,10 @@ public class LutPanelDialog extends BaseBottomSheetDialog {
 
         all = chip(R.string.lut_all);
         all.setOnClickListener(view -> showAll());
-        all.setOnFocusChangeListener((v, focused) -> setBackground((MaterialTextView) v, !favoriteOnly, focused));
         tools.addView(all);
 
         favorite = chip(R.string.lut_favorite);
         favorite.setOnClickListener(view -> toggleFavoriteOnly());
-        favorite.setOnFocusChangeListener((v, focused) -> setBackground((MaterialTextView) v, favoriteOnly, focused));
         tools.addView(favorite);
 
         MaterialTextView importView = chip(R.string.lut_local);
@@ -167,6 +161,7 @@ public class LutPanelDialog extends BaseBottomSheetDialog {
         tools.addView(dirView);
 
         empty = text(R.string.lut_empty_presets, 14, false);
+        PlaybackPanelTheme.applyMuted(empty, tokens());
         empty.setGravity(Gravity.CENTER);
         root.addView(empty, new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
 
@@ -289,12 +284,12 @@ public class LutPanelDialog extends BaseBottomSheetDialog {
 
     private void updateAllButton() {
         if (all == null) return;
-        setBackground(all, !favoriteOnly, all.hasFocus());
+        setBackground(all, !favoriteOnly);
     }
 
     private void updateFavoriteButton() {
         if (favorite == null) return;
-        setBackground(favorite, favoriteOnly, favorite.hasFocus());
+        setBackground(favorite, favoriteOnly);
     }
 
     private void refreshControlDialog() {
@@ -320,34 +315,32 @@ public class LutPanelDialog extends BaseBottomSheetDialog {
         LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
         params.setMarginStart(dp(7));
         view.setLayoutParams(params);
-        setBackground(view, false, false);
-        view.setOnFocusChangeListener((v, focused) -> setBackground((MaterialTextView) v, false, focused));
+        setBackground(view, false);
         return view;
     }
 
     private MaterialTextView text(int resId, int sp, boolean bold) {
         MaterialTextView view = new MaterialTextView(requireContext());
         if (resId != 0) view.setText(resId);
-        view.setTextColor(0xE6FFFFFF);
+        PlaybackPanelTheme.applyTitle(view, tokens());
         view.setTextSize(sp);
         if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return view;
     }
 
-    private void setBackground(MaterialTextView view, boolean selected, boolean focused) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(selected ? BUTTON_SELECTED_COLOR : focused ? BUTTON_FOCUS_COLOR : BUTTON_COLOR);
-        drawable.setStroke(dp(1), selected || focused ? BUTTON_ACTIVE_STROKE_COLOR : BUTTON_STROKE_COLOR);
-        drawable.setCornerRadius(dp(6));
-        view.setBackground(drawable);
-        view.setTextColor(selected ? Color.WHITE : 0xE6FFFFFF);
+    /**
+     * chip/条目的主题底+字色：选中走 selected 状态
+     * （primaryContainer + onPrimaryContainer），焦点/按下由
+     * applyChip 的状态 drawable 处理，不再手动换底。
+     */
+    private void setBackground(MaterialTextView view, boolean selected) {
+        view.setSelected(selected);
+        PlaybackPanelTheme.applyChip(view, tokens());
     }
 
-    private GradientDrawable panelBackground() {
-        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TL_BR, PANEL_COLORS);
-        drawable.setCornerRadii(new float[]{dp(22), dp(22), dp(22), dp(22), 0, 0, 0, 0});
-        drawable.setStroke(dp(1), 0x66FFFFFF);
-        return drawable;
+    private ThemeTokens tokens() {
+        if (panelTokens == null) panelTokens = PlaybackPanelTheme.tokens(requireContext());
+        return panelTokens;
     }
 
     private int dp(int value) {
@@ -424,8 +417,7 @@ public class LutPanelDialog extends BaseBottomSheetDialog {
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
             Entry entry = items.get(position);
             holder.text.setText(entry.getText());
-            setBackground(holder.text, entry.isSelected(), holder.text.hasFocus());
-            holder.text.setOnFocusChangeListener((view, focused) -> setBackground((MaterialTextView) view, entry.isSelected(), focused));
+            setBackground(holder.text, entry.isSelected());
             holder.text.setOnClickListener(view -> onEntryClick(entry));
         }
 

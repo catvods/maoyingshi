@@ -13,8 +13,10 @@ import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.databinding.DialogTitleBinding;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.TitleAdapter;
 import com.github.maoyingshi.osc.tv.ui.custom.SpaceItemDecoration;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.Util;
 
 public final class TitleDialog extends BaseBottomSheetDialog implements TitleAdapter.OnClickListener {
@@ -54,6 +56,15 @@ public final class TitleDialog extends BaseBottomSheetDialog implements TitleAda
         binding.recycler.setAdapter(adapter.addAll(player.getCurrentMediaEditions()));
         binding.recycler.post(() -> binding.recycler.scrollToPosition(adapter.getSelected()));
         binding.recycler.setVisibility(adapter.getItemCount() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    @Override
+    protected void initEvent() {
+        // initEvent 在 bindDialogTheme 之后跑，显式主题色不会再被 ThemeBinder 改写。
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyTitle(binding.title, tokens);
+        adapter.setPanelTokens(tokens);
     }
 
     @Override

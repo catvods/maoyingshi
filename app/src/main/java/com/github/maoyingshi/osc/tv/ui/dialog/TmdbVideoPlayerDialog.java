@@ -182,8 +182,8 @@ public final class TmdbVideoPlayerDialog extends DialogFragment implements Playe
     private void applyPanelTheme(View view, ImageButton close) {
         ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
         container.setBackground(PlaybackPanelTheme.panelBackground(requireContext(), tokens));
-        if (container.getChildCount() > 1) {
-            container.getChildAt(1).setBackground(PlaybackPanelTheme.toolbarBackground(tokens));
+        if (container instanceof ViewGroup group && group.getChildCount() > 1) {
+            group.getChildAt(1).setBackground(PlaybackPanelTheme.toolbarBackground(tokens));
         }
         title.setTextColor(tokens.colorOnSurface());
         close.setColorFilter(tokens.colorOnSurface());

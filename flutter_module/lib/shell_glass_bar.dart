@@ -1684,6 +1684,15 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                               selected: true, currentFilled: true),
                           tooltip: '显示底栏',
                           onPressed: () => _setHidden(false),
+                          // Shape/material follow the current
+                          // bottom-nav preset （底部导航栏 7 种样式）;
+                          // 标签展开 expands with the page name.
+                          followNavPreset: true,
+                          label: screen.navItems
+                              .where((B11NavItem item) =>
+                                  item.token == routeToken)
+                              .map((B11NavItem item) => item.label)
+                              .firstOrNull,
                         );
                       },
                     ),

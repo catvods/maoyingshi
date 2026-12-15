@@ -7,8 +7,10 @@ import androidx.fragment.app.FragmentActivity;
 import com.github.maoyingshi.osc.tv.BuildConfig;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.setting.SubtitleServiceSetting;
 import com.github.maoyingshi.osc.tv.subtitle.provider.SubtitleProviderRegistry;
 import com.github.maoyingshi.osc.tv.ui.dialog.AboutDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.SubtitleServicesDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SubtitleSettingsDialog;
 import com.github.maoyingshi.osc.tv.utils.AppVersion;
 import com.github.maoyingshi.osc.tv.utils.Notify;
@@ -119,6 +121,9 @@ public class C1HostApiImpl implements C1Messages.C1HostApi {
                 .setAiTranslateEnabled(Setting.isAiSubtitleTranslate())
                 .setAiTargetLanguageTitle(activity.getString(R.string.subtitle_ai_translate_target_language))
                 .setAiTargetLanguageText(getAiSubtitleTargetLanguageText())
+                .setServicesTitle(activity.getString(R.string.subtitle_service_title))
+                .setServicesText(activity.getString(R.string.subtitle_service_summary,
+                        SubtitleServiceSetting.getReadyOptions().size()))
                 .build();
     }
 
@@ -160,6 +165,11 @@ public class C1HostApiImpl implements C1Messages.C1HostApi {
         // onSaved is null: Dart re-fetches getSubtitleInfo() on resume.
         SubtitleSettingsDialog.showSourceSummary(activity,
                 SubtitleProviderRegistry.get().providers(), null);
+    }
+
+    @Override
+    public void openSubtitleServices() {
+        SubtitleServicesDialog.show(activity.getSupportFragmentManager());
     }
 
     @Override

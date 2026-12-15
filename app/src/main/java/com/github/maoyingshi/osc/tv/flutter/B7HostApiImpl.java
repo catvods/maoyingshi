@@ -37,6 +37,7 @@ import com.github.maoyingshi.osc.tv.theme.ThemePresets;
 import com.github.maoyingshi.osc.tv.theme.ThemeProfileStore;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.lab.LabActivity;
+import com.github.maoyingshi.osc.tv.lab.LabFilePicker;
 import com.github.maoyingshi.osc.tv.module.ModuleActivity;
 import com.github.maoyingshi.osc.tv.ui.activity.VideoActivity;
 import com.github.maoyingshi.osc.tv.ui.dialog.AboutDialog;
@@ -320,6 +321,17 @@ public class B7HostApiImpl implements B7Messages.B7HostApi {
         RowText download = safeRow(() -> getSwitch(Setting.isDownloadEnabled()));
         rows.add(row("download", R.string.setting_download, R.string.setting_download_sub,
                 download.text, download.error, false, ""));
+        if (Setting.isDownloadEnabled()) {
+            RowText path = safeRow(() -> TextUtils.isEmpty(Setting.getDownloadPath())
+                    ? activity.getString(R.string.setting_download_path_default)
+                    : Setting.getDownloadPath());
+            rows.add(row("downloadPath", R.string.setting_download_path, R.string.setting_download_path_sub,
+                    path.text, path.error, false, ""));
+            RowText concurrent = safeRow(() -> activity.getString(
+                    R.string.setting_download_concurrent_value, Setting.getDownloadConcurrent()));
+            rows.add(row("downloadConcurrent", R.string.setting_download_concurrent, R.string.setting_download_concurrent_sub,
+                    concurrent.text, concurrent.error, false, ""));
+        }
         return group(activity.getString(R.string.setting_group_hidden), rows);
     }
 
@@ -1037,6 +1049,45 @@ public class B7HostApiImpl implements B7Messages.B7HostApi {
             Setting.putHiddenSettingsEnabled(false);
             Notify.show(R.string.hidden_settings_disabled);
         }
+    }
+
+    @Override
+    public void openDownloadPath() {
+        // Mirrors upstream SettingFragment.onDownloadPath (497f0f4bb).
+        CharSequence[] items = new CharSequence[]{
+                activity.getString(R.string.setting_download_path_default),
+                activity.getString(R.string.setting_download_path_pick)};
+        ChoiceDialog.showSingle(activity, R.string.setting_download_path, items,
+                TextUtils.isEmpty(Setting.getDownloadPath()) ? 0 : 1, which -> {
+                    if (which == 0) setDownloadPath("");
+                    else LabFilePicker.pick(activity, true, this::setDownloadPath);
+                });
+    }
+
+    private void setDownloadPath(String path) {
+        if (path == null) return;
+        if (!TextUtils.isEmpty(path)) {
+            java.io.File dir = new java.io.File(path);
+            boolean usable = dir.isDirectory() || dir.mkdirs();
+            if (usable) usable = dir.canWrite();
+            if (!usable) {
+                Notify.show(R.string.setting_download_path_invalid);
+                return;
+            }
+        }
+        Setting.putDownloadPath(path);
+        Notify.show(R.string.setting_download_path_changed);
+    }
+
+    @Override
+    public void openDownloadConcurrent() {
+        CharSequence[] items = new CharSequence[5];
+        for (int i = 0; i < 5; i++) items[i] = activity.getString(R.string.setting_download_concurrent_value, i + 1);
+        ChoiceDialog.showSingle(activity, R.string.setting_download_concurrent, items,
+                Setting.getDownloadConcurrent() - 1, which -> {
+                    Setting.putDownloadConcurrent(which + 1);
+                    VideoDownloadManager.get().refreshConcurrency();
+                });
     }
 
     /** B5 openSearchEntry pattern; routing lives in FlutterNav.openHomeAt. */

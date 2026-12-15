@@ -64,6 +64,11 @@ abstract class C1HostApi {
   /// getSubtitleInfo() on resume.
   void openSubtitleSource();
 
+  /// Opens the native subtitle-services dialog (upstream PR #652-#657:
+  /// Assrt/Shooter/Xunlei service setup). Dart re-fetches
+  /// getSubtitleInfo() on resume.
+  void openSubtitleServices();
+
   /// Finishes the host Activity (the "I understand" button).
   void closeScreen();
 }
@@ -110,6 +115,8 @@ class C1SubtitleInfo {
     required this.aiTranslateEnabled,
     required this.aiTargetLanguageTitle,
     required this.aiTargetLanguageText,
+    required this.servicesTitle,
+    required this.servicesText,
   });
 
   String screenTitle;
@@ -128,4 +135,6 @@ class C1SubtitleInfo {
   bool aiTranslateEnabled;
   String aiTargetLanguageTitle;
   String aiTargetLanguageText;
+  String servicesTitle;
+  String servicesText;
 }

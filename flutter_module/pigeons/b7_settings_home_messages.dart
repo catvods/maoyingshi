@@ -183,6 +183,13 @@ abstract class B7HostApi {
   /// SettingFragment.setDownloadEnabled). Dart re-fetches afterwards.
   void toggleDownloadEnabled();
 
+  /// Download-path row (upstream 497f0f4bb): default folder or a
+  /// picked folder; only affects new tasks. Dart re-fetches on resume.
+  void openDownloadPath();
+
+  /// Simultaneous-downloads row (upstream 497f0f4bb): 1-5 picker.
+  void openDownloadConcurrent();
+
   /// One download episode row tap. Mirrors
   /// SettingFragment.onEpisodeRowClick: DONE plays the downloaded
   /// file, FAILED retries, PAUSED resumes, QUEUED / RESOLVING /

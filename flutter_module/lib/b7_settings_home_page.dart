@@ -294,6 +294,10 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
         api.openAbout();
       case 'download':
         act(() => api.toggleDownloadEnabled());
+      case 'downloadPath':
+        afterDialog(api.openDownloadPath());
+      case 'downloadConcurrent':
+        afterDialog(api.openDownloadConcurrent());
     }
   }
 
@@ -764,6 +768,10 @@ mixin _B7MemberState<T extends StatefulWidget> on State<T>
       return (Icons.info_outlined, Colors.blue);
     case 'download':
       return (Icons.download_outlined, Colors.blue);
+    case 'downloadPath':
+      return (Icons.folder_outlined, Colors.blue);
+    case 'downloadConcurrent':
+      return (Icons.layers_outlined, Colors.blue);
     default:
       return (Icons.settings_outlined, Colors.blue);
   }

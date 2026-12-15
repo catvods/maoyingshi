@@ -419,6 +419,23 @@ public class Setting {
         return Prefers.getBoolean("download_enabled");
     }
 
+    public static String getDownloadPath() {
+        return Prefers.getString("download_path", "");
+    }
+
+    public static void putDownloadPath(String path) {
+        Prefers.put("download_path", path == null ? "" : path);
+    }
+
+    /** 同时下载任务数，1–5，默认 1。 */
+    public static int getDownloadConcurrent() {
+        return Math.max(1, Math.min(5, Prefers.getInt("download_concurrent", 1)));
+    }
+
+    public static void putDownloadConcurrent(int count) {
+        Prefers.put("download_concurrent", Math.max(1, Math.min(5, count)));
+    }
+
     public static void putDownloadEnabled(boolean enabled) {
         Prefers.put("download_enabled", enabled);
     }

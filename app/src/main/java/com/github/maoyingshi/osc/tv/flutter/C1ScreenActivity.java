@@ -1855,13 +1855,13 @@ public class C1ScreenActivity extends AppCompatActivity {
         map.put("inversePrimary", tokens.colorInversePrimary());
         map.put("scrim", tokens.colorScrim());
         map.put("shadow", tokens.colorShadow());
-        // Text drawn straight on the home wallpaper: the built-in
-        // walls are dark in both modes, so native keeps this role
-        // light (webhtvColorOnWallpaper) instead of colorOnSurface,
-        // which is near-black in light mode. Dart's home blocks
-        // paint over the same wallpaper and need the same role.
-        map.put("onWallpaper", getResources().getColor(R.color.webhtv_on_wallpaper, null));
-        map.put("onWallpaperVariant", getResources().getColor(R.color.webhtv_on_wallpaper_variant, null));
+        // Text drawn straight on the home wallpaper. colorOnSurface is
+        // near-black in light mode but the default wall is dark in both
+        // modes, so this role follows the wallpaper's sampled luminance
+        // instead: white on dark walls, near-black on light ones
+        // (CustomWallView samples and stores it; see Setting.isWallLight).
+        map.put("onWallpaper", Setting.getOnWallpaperColor());
+        map.put("onWallpaperVariant", Setting.getOnWallpaperVariantColor());
         return map;
     }
 

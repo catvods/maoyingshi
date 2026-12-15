@@ -451,14 +451,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             : (cellWidth - 10).clamp(spec.pillMinWidth, spec.pillMaxWidth);
         final double pillHeight = m3Indicator ? 32 : spec.pillHeight;
         final int selected = _selectedIndex(items);
-    final cfg = uiConfig.value;
-    final bool glassOn = cfg.glassEnabled;
-    final double sepBlur = (cfg.glassBlur * 0.9).clamp(0.0, 100.0);
-    final double sepT = cfg.glassTranslucency;
-    final double sepAlpha = (dark
-            ? 0.27 * (2 - 2 * sepT)
-            : (sepT <= 0.5 ? 0.88 - 0.16 * sepT : 0.80 - 0.90 * (sepT - 0.5)))
-        .clamp(0.05, 0.92);
         // The shared pill only exists for the sliding styles
         // (classic / liquid / compact / split); 标签展开 draws its
         // own pill per item and 分离按钮 has none. 简洁通栏 has no
@@ -916,6 +908,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     Color unselected,
     double barHeight,
   ) {
+    final cfg = uiConfig.value;
+    final bool glassOn = cfg.glassEnabled;
+    final double sepBlur = (cfg.glassBlur * 0.9).clamp(0.0, 100.0);
+    final double sepT = cfg.glassTranslucency;
+    final double sepAlpha = (dark
+            ? 0.27 * (2 - 2 * sepT)
+            : (sepT <= 0.5 ? 0.88 - 0.16 * sepT : 0.80 - 0.90 * (sepT - 0.5)))
+        .clamp(0.05, 0.92);
     final int selected = _selectedIndex(items);
     // While dragging (or waiting for a drag-settle) the highlight
     // follows the finger, not the stale snapshot selection.

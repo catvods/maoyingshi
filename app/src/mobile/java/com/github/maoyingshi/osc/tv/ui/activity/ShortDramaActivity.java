@@ -367,7 +367,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         Result channels = new Result();
         channels.setTypes(new ArrayList<>(channelTypes));
         channels.setList(new ArrayList<>());
-        channelAdapter.addAll(channels);
+        channelAdapter.setItems(channels);
         selectedChannel = 0;
         channelAdapter.setSelected(0);
         mBinding.channelBar.setVisibility(View.VISIBLE);

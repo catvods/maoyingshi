@@ -111,6 +111,7 @@ import com.github.maoyingshi.osc.tv.playback.HistoryResumePayload;
 import com.github.maoyingshi.osc.tv.playback.PlaybackOrientation;
 import com.github.maoyingshi.osc.tv.playback.SubtitleRestoreCoordinator;
 import com.github.maoyingshi.osc.tv.playback.vod.EpisodeNavigator;
+import com.github.maoyingshi.osc.tv.playback.vod.VodPlaybackController;
 import com.github.maoyingshi.osc.tv.playback.origin.OriginHistoryPlayback;
 import com.github.maoyingshi.osc.tv.player.IntroSkipKinds;
 import com.github.maoyingshi.osc.tv.player.IntroSkipPlayback;

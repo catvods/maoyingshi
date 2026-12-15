@@ -13,6 +13,7 @@ import com.github.maoyingshi.osc.tv.bean.Site;
 import com.github.maoyingshi.osc.tv.event.RefreshEvent;
 import com.github.maoyingshi.osc.tv.exception.ExtractException;
 import com.github.maoyingshi.osc.tv.playback.vod.VodEpisodeQueue;
+import com.github.maoyingshi.osc.tv.playback.vod.VodPlaybackController;
 import com.github.maoyingshi.osc.tv.player.karaoke.KaraokeResult;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.setting.Setting;
@@ -59,6 +60,7 @@ public class SiteViewModel extends ViewModel {
     private final AtomicInteger searchEpoch;
     private final Object searchLock;
     private final Object isolatedPlayerLock;
+    private final VodPlaybackController playback = new VodPlaybackController();
     private final AtomicInteger isolatedPlayerId;
     private ListeningExecutorService searchExecutor;
     private ListenableFuture<Result> isolatedPlayerFuture;
@@ -423,6 +425,11 @@ public class SiteViewModel extends ViewModel {
 
     private void execute(TaskType type, MutableLiveData<Result> liveData, Callable<Result> callable) {
         execute(type, liveData, callable, null, null);
+    }
+
+    private void execute(TaskType type, MutableLiveData<Result> liveData, Callable<Result> callable, Consumer<Result> onSuccess, Consumer<Throwable> onError, boolean guardDelivery) {
+        // Fork execute() already guards delivery by taskId generation.
+        execute(type, liveData, callable, onSuccess, onError);
     }
 
     private void execute(TaskType type, MutableLiveData<Result> liveData, Callable<Result> callable, Consumer<Result> onSuccess, Consumer<Throwable> onError) {

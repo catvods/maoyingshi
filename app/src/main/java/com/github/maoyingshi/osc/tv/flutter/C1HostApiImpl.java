@@ -162,9 +162,8 @@ public class C1HostApiImpl implements C1Messages.C1HostApi {
 
     @Override
     public void openSubtitleSource() {
-        // onSaved is null: Dart re-fetches getSubtitleInfo() on resume.
-        SubtitleSettingsDialog.showSourceSummary(activity,
-                SubtitleProviderRegistry.get().providers(), null);
+        // Upstream replaced the source summary with subtitle services.
+        SubtitleServicesDialog.show(activity.getSupportFragmentManager());
     }
 
     @Override

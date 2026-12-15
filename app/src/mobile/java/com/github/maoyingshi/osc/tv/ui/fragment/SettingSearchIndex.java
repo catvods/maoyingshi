@@ -51,13 +51,13 @@ public final class SettingSearchIndex {
         entries.add(main(R.string.setting_wall, 0, "wall"));
         entries.add(main(R.string.setting_appearance, R.string.setting_appearance_sub, "appearance"));
         entries.add(main(R.string.setting_enhance, R.string.setting_enhance_sub, "widget"));
+        entries.add(main(R.string.setting_personal, R.string.setting_personal_sub, "personal"));
         entries.add(main(R.string.setting_player, R.string.setting_player_sub, "player"));
         entries.add(main(R.string.setting_danmaku, R.string.setting_danmaku_sub, "danmaku"));
         entries.add(main(R.string.setting_subtitle, R.string.setting_subtitle_sub, "subtitle"));
         entries.add(main(R.string.setting_ai, R.string.setting_ai_sub, "ai"));
         entries.add(main(R.string.setting_ad, R.string.setting_ad_sub, "ad"));
         entries.add(main(R.string.setting_tmdb, R.string.setting_tmdb_sub, "account"));
-        entries.add(main(R.string.setting_personal, R.string.setting_personal_sub, "personal"));
         entries.add(main(R.string.setting_local_source, R.string.setting_local_source_sub, "local_source"));
         entries.add(main(R.string.setting_lab, R.string.setting_lab_sub, "lab"));
         entries.add(main(R.string.setting_git_cloud, R.string.setting_gitcloud_sub, "gitcloud"));

@@ -60,12 +60,6 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
   B5PersonalSettings? _info;
   String? _error;
 
-
-  /// AI 观影报告按钮状态（上游 9435fc86 #22）：null 时按钮缺席（开关关或
-  /// 首取失败），不影响本页其它区。
-  B5AiReportState? _aiReport;
-
-
   @override
   void initState() {
     super.initState();
@@ -88,16 +82,6 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = '加载失败：$e');
-    }
-    // AI report button state: same best-effort contract as tracking —
-    // a channel break here must not hide the settings rows, and a
-    // failed refetch keeps the previous state.
-    try {
-      final B5AiReportState report = await api.getAiReportState();
-      if (!mounted) return;
-      setState(() => _aiReport = report);
-    } catch (_) {
-      // Button stays as it was (absent on first load).
     }
   }
 
@@ -179,18 +163,6 @@ class _PersonalSettingsViewState extends State<PersonalSettingsView>
       title: info.screenTitle,
       onBack: widget.onBack,
       children: [
-        if (_aiReport != null && _aiReport!.visible)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => api.openAiReport(),
-                icon: const Icon(Icons.assessment_outlined),
-                label: Text(_aiReport!.buttonTitle),
-              ),
-            ),
-          ),
         for (final B5PersonalRow row in info.rows)
           SettingsRow(
             icon: _iconFor(row.key),

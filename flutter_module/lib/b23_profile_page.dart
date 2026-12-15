@@ -74,6 +74,11 @@ class _B23ProfilePageState extends State<B23ProfilePage>
   B5ProfileStats? _profileStats;
   B5ProfileLayout? _profileLayout;
 
+  /// AI 观影报告按钮状态（上游 9435fc86 #22；2026-12-15 用户定从
+  /// 个性设置页挪到本页）：null 时按钮缺席（开关关或首取失败），
+  /// 不影响本页其它卡。
+  B5AiReportState? _aiReport;
+
   /// Set once the first _load() attempt has settled (success or
   /// failure): while it is false the page shows a spinner; after it,
   /// a null stats only omits the stats-gated cards — the tracking /
@@ -184,6 +189,16 @@ class _B23ProfilePageState extends State<B23ProfilePage>
       setState(() => _profileStats = stats);
     } catch (_) {
       // Cards stay as they were (absent on first load).
+    }
+    // AI report button state: same best-effort contract as the
+    // other snapshots — a channel break here must not hide the
+    // cards, and a failed refetch keeps the previous state.
+    try {
+      final B5AiReportState report = await api.getAiReportState();
+      if (!mounted) return;
+      setState(() => _aiReport = report);
+    } catch (_) {
+      // Button stays as it was (absent on first load).
     }
     try {
       final B5ProfileLayout layout = await api.getProfileLayout();
@@ -321,6 +336,8 @@ class _B23ProfilePageState extends State<B23ProfilePage>
   /// recover the full cards without leaving.
   List<Widget> _standaloneSections() {
     final List<Widget> out = <Widget>[];
+    final Widget? aiReport = _aiReportButton();
+    if (aiReport != null) out.add(aiReport);
     if (_tracking != null) out.add(_buildTrackingSection(_tracking!));
     if (_historyStats != null) {
       out.add(_buildHistorySection(_historyStats!));
@@ -370,6 +387,8 @@ class _B23ProfilePageState extends State<B23ProfilePage>
         .where((String key) => !layout.hidden.contains(key))
         .toList();
     final List<Widget> out = <Widget>[_profileHeaderRow(stats)];
+    final Widget? aiReport = _aiReportButton();
+    if (aiReport != null) out.add(aiReport);
     if (visible.isEmpty) {
       out.add(
         Padding(
@@ -471,6 +490,24 @@ class _B23ProfilePageState extends State<B23ProfilePage>
     // empty branch above), so the user can always bring cards back.
     out.add(_profileManageButton(stats));
     return out;
+  }
+
+  /// AI 观影报告入口（整行描边按钮，与卡片同宽同边距；开关关
+  /// 或状态未到时缺席）。
+  Widget? _aiReportButton() {
+    final B5AiReportState? report = _aiReport;
+    if (report == null || !report.visible) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 14),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: () => api.openAiReport(),
+          icon: const Icon(Icons.assessment_outlined),
+          label: Text(report.buttonTitle),
+        ),
+      ),
+    );
   }
 
   Widget _profileManageButton(B5ProfileStats stats) {

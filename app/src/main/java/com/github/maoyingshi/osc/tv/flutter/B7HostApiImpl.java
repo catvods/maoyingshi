@@ -242,6 +242,8 @@ public class B7HostApiImpl implements B7Messages.B7HostApi {
                 appearance.text, appearance.error, false, ""));
         rows.add(row("widget", R.string.setting_enhance, R.string.setting_enhance_sub,
                 "", false, false, "enhance"));
+        rows.add(row("personal", R.string.setting_personal, R.string.setting_personal_sub,
+                "", false, false, "personal"));
         rows.add(row("player", R.string.setting_player, R.string.setting_player_sub,
                 "", false, false, "player"));
         rows.add(row("danmaku", R.string.setting_danmaku, R.string.setting_danmaku_sub,
@@ -261,8 +263,6 @@ public class B7HostApiImpl implements B7Messages.B7HostApi {
                 ? R.string.setting_configured : R.string.setting_unconfigured));
         rows.add(row("account", R.string.setting_tmdb, R.string.setting_tmdb_sub,
                 tmdb.text, tmdb.error, false, "tmdb"));
-        rows.add(row("personal", R.string.setting_personal, R.string.setting_personal_sub,
-                "", false, false, "personal"));
         return group(activity.getString(R.string.setting_group_account), rows);
     }
 

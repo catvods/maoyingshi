@@ -160,9 +160,55 @@ public class CustomWallView extends FrameLayout implements DefaultLifecycleObser
     private void theme() {
         int newColor = getWallColor();
         int oldColor = Setting.getWallColor();
-        if (newColor == oldColor) return;
+        int newLuma = sampleWallLuma();
+        int oldLuma = Setting.getWallLuma();
+        boolean sideChanged = newLuma >= 0 && (oldLuma < 0 || (newLuma > 220) != (oldLuma > 220));
+        if (newColor == oldColor && newLuma == oldLuma) return;
         Setting.putWallColor(newColor);
-        if (Setting.getThemeColor() == 0) RefreshEvent.theme();
+        if (newLuma >= 0) Setting.putWallLuma(newLuma);
+        // A light/dark flip changes on-wallpaper text color even when the
+        // theme seed is pinned, so refresh then too.
+        if (Setting.getThemeColor() == 0 || sideChanged) RefreshEvent.theme();
+    }
+
+    /** Average relative luminance (x1000) of the wallpaper actually shown; -1 if unknown. */
+    private int sampleWallLuma() {
+        try {
+            if (!hasMotionWall()) {
+                Drawable backdrop = binding.image.getDrawable();
+                if (backdrop instanceof BitmapDrawable bitmap) return averageLuma(bitmap.getBitmap());
+                if (backdrop instanceof ColorDrawable color) return (int) Math.round(Setting.luminanceOf(color.getColor()) * 1000);
+                return -1;
+            }
+            File file = FileUtil.getWallCache();
+            if (!file.exists()) return -1;
+            Bitmap bitmap = decodeBitmap(file);
+            if (bitmap == null) return -1;
+            try {
+                return averageLuma(bitmap);
+            } finally {
+                bitmap.recycle();
+            }
+        } catch (OutOfMemoryError | RuntimeException e) {
+            return -1;
+        }
+    }
+
+    private int averageLuma(Bitmap bitmap) {
+        if (bitmap == null || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0) return -1;
+        int stepX = Math.max(1, bitmap.getWidth() / 64);
+        int stepY = Math.max(1, bitmap.getHeight() / 64);
+        double sum = 0;
+        int count = 0;
+        for (int y = 0; y < bitmap.getHeight(); y += stepY) {
+            for (int x = 0; x < bitmap.getWidth(); x += stepX) {
+                int pixel = bitmap.getPixel(x, y);
+                if ((pixel >>> 24) < 128) continue;
+                sum += Setting.luminanceOf(pixel);
+                count++;
+            }
+        }
+        return count == 0 ? -1 : (int) Math.round(sum / count * 1000);
     }
 
     private void loadRes(int resId) {

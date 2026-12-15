@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'bottom_nav_style.dart';
 import 'ui_style.dart';
 
 /// Global UI configuration shared by every Flutter screen in the app:
@@ -696,12 +697,142 @@ Widget glassDialog({required Widget child, double? radius}) {
 /// the iOS frost on.
 class _FloatingChromeFace {
   const _FloatingChromeFace(this.background, this.foreground, this.radius,
-      this.shadow);
+      this.shadow,
+      {this.presetMaterial = false,
+      this.glassBlur = 0,
+      this.dispersion = false,
+      this.borderColor,
+      this.underline = false,
+      this.size,
+      this.iconSize = 24});
 
   final Color background;
   final Color foreground;
   final double radius;
   final List<BoxShadow> shadow;
+
+  /// True when the face comes from the bottom-nav preset
+  /// ([_navPresetFace]): the shell then paints the preset's own
+  /// material (real backdrop blur + bar tint formula when the
+  /// liquid-glass switch is on) instead of the global-glass
+  /// [GlassSurface] treatment.
+  final bool presetMaterial;
+
+  /// Backdrop blur sigma for the preset glass material; 0 = solid.
+  final double glassBlur;
+  final bool dispersion;
+  final Color? borderColor;
+
+  /// 简洁通栏 selection underline under the icon.
+  final bool underline;
+
+  /// Preset diameter/height override (紧凑悬浮 smaller, …).
+  final double? size;
+  final double iconSize;
+}
+
+/// The fold-restore button / back-to-top pill face in the current
+/// bottom-nav preset （底部导航栏 7 种样式）: the preset owns the
+/// shape and material, the theme scheme owns the colours, the
+/// interface style keeps its icon language (resolved by callers
+/// through uiStyleTabIcon/uiStyleIcon). Material mirrors the bar
+/// itself: the liquid-glass switch is the master gate in every
+/// preset (液态玻璃 forces glass), glass faces use the bar's tint
+/// formula and blur parameter, solid faces use the scheme surface.
+/// - 经典磨砂： frosted circle, bar tint + white rim.
+/// - 液态玻璃： forced glass, thinner tint, dispersion fringe.
+/// - 简洁通栏： solid square (4dp), accent underline, no pill.
+/// - 紧凑悬浮： smaller 44dp circle, 20dp icon.
+/// - 标签展开： expanded pill, icon + current page name on the
+///   accent-tint pill face for the fold button; back-to-top
+///   keeps its own label on the same material.
+/// - 分离按钮： true circle like the preset's own buttons,
+///   accent-tinted selected face.
+/// - 分体导航： standalone circle like the split search button.
+_FloatingChromeFace _navPresetFace(
+  BuildContext context, {
+  required bool pill,
+}) {
+  final ColorScheme scheme = Theme.of(context).colorScheme;
+  final bool dark = scheme.brightness == Brightness.dark;
+  final UiConfig cfg = uiConfig.value;
+  final BottomNavStyle preset = bottomNavStyleController.effective.value;
+  final bool glassOn = cfg.glassEnabled || preset == BottomNavStyle.liquid;
+  final double t = cfg.glassTranslucency;
+  double alpha = (dark
+          ? 0.27 * (2 - 2 * t)
+          : (t <= 0.5 ? 0.88 - 0.16 * t : 0.80 - 0.90 * (t - 0.5)))
+      .clamp(0.05, 0.92)
+      .toDouble();
+  if (preset == BottomNavStyle.liquid) alpha *= 0.75;
+  final Color tintBase = dark
+      ? scheme.surface
+      : Color.lerp(scheme.surface, Colors.white, 0.78)!;
+  Color background = glassOn
+      ? tintBase.withValues(alpha: alpha)
+      : scheme.surfaceContainerLow;
+  if (preset == BottomNavStyle.separate && !pill) {
+    // The preset's selected circle: accent-tinted face.
+    background = Color.lerp(
+      glassOn ? background : scheme.surface,
+      scheme.primary,
+      dark ? 0.20 : 0.16,
+    )!;
+  }
+  if (preset == BottomNavStyle.labels && !pill) {
+    // The expanded selected pill face, over the bar material.
+    background = Color.alphaBlend(
+      scheme.primary.withAlpha(dark ? 70 : 40),
+      background,
+    );
+  }
+  final List<BoxShadow> shadow = dark
+      ? <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withAlpha(64),
+            blurRadius: 24,
+            offset: const Offset(0, 6),
+          ),
+        ]
+      : (glassOn
+          ? const <BoxShadow>[]
+          : <BoxShadow>[
+              BoxShadow(
+                color: Colors.black.withAlpha(28),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
+              ),
+            ]);
+  return _FloatingChromeFace(
+    background,
+    pill && preset != BottomNavStyle.labels
+        ? scheme.onSurface
+        : scheme.primary,
+    switch (preset) {
+      BottomNavStyle.simple => 4,
+      BottomNavStyle.labels => pill ? 999 : 20,
+      _ => 999,
+    },
+    shadow,
+    presetMaterial: true,
+    glassBlur: glassOn ? (cfg.glassBlur * 0.9).clamp(0.0, 100.0).toDouble() : 0,
+    dispersion: glassOn && cfg.glassDispersion,
+    borderColor: preset == BottomNavStyle.simple
+        ? scheme.outlineVariant
+        : Colors.white.withAlpha(36),
+    underline: preset == BottomNavStyle.simple && !pill,
+    size: switch (preset) {
+      BottomNavStyle.compact => 44,
+      BottomNavStyle.separate => 52,
+      BottomNavStyle.labels => pill ? null : 48,
+      _ => 56,
+    },
+    iconSize: switch (preset) {
+      BottomNavStyle.compact => 20,
+      BottomNavStyle.separate || BottomNavStyle.labels => 22,
+      _ => 24,
+    },
+  );
 }
 
 _FloatingChromeFace _floatingChromeFace(
@@ -767,6 +898,66 @@ Widget _floatingChromeShell(
   required Widget child,
 }) {
   final BorderRadius radius = BorderRadius.circular(face.radius);
+  if (face.presetMaterial) {
+    // The bottom-nav preset's own material, mirroring the bar:
+    // backdrop blur + tint when glass is on (the fold button is
+    // fixed chrome over scrolling content, like the bar itself),
+    // plain solid face when off. Dispersion adds the same cyan
+    // fringe the bar's glass circles carry.
+    Widget body = Stack(
+      children: [
+        Positioned.fill(
+          child: Container(
+            decoration: BoxDecoration(
+              color: face.background,
+              borderRadius: radius,
+              border: face.borderColor == null
+                  ? null
+                  : Border.all(color: face.borderColor!, width: 1),
+            ),
+          ),
+        ),
+        if (face.dispersion)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: const Color(0xFFE8FFFF).withAlpha(64),
+                    width: 1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: radius,
+            child: child,
+          ),
+        ),
+      ],
+    );
+    if (face.glassBlur > 0) {
+      body = ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: face.glassBlur,
+            sigmaY: face.glassBlur,
+          ),
+          child: body,
+        ),
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: face.shadow),
+      child: body,
+    );
+  }
   return DecoratedBox(
     decoration: BoxDecoration(borderRadius: radius, boxShadow: face.shadow),
     child: GlassSurface(
@@ -789,6 +980,12 @@ Widget _floatingChromeShell(
 /// Round floating button (fold-restore, home/lab FABs) in the
 /// current interface style. [icon] should already be resolved
 /// through uiStyleIcon/uiStyleTabIcon by the caller.
+///
+/// With [followNavPreset] (the fold-restore button) the shape and
+/// material come from the current bottom-nav preset instead —
+/// see [_navPresetFace]; [label] is the current page name the
+/// 标签展开 preset expands into its pill. Colours stay on the
+/// theme scheme either way.
 class StyleFloatingButton extends StatelessWidget {
   const StyleFloatingButton({
     super.key,
@@ -798,6 +995,8 @@ class StyleFloatingButton extends StatelessWidget {
     this.currentBackground,
     this.currentForeground,
     this.size = 56,
+    this.followNavPreset = false,
+    this.label,
   });
 
   final IconData icon;
@@ -810,30 +1009,90 @@ class StyleFloatingButton extends StatelessWidget {
   final Color? currentForeground;
   final double size;
 
+  /// Render in the current bottom-nav preset's shape/material
+  /// (fold-restore button), listening to preset and glass
+  /// parameter changes so a switch repaints it at once.
+  final bool followNavPreset;
+
+  /// Current page name for the 标签展开 expanded pill.
+  final String? label;
+
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<UiStyle>(
-      valueListenable: uiStyle,
-      builder: (BuildContext context, UiStyle style, Widget? _) {
-        final _FloatingChromeFace face = _floatingChromeFace(
-          context,
-          pill: false,
-          currentBackground: currentBackground,
-          currentForeground: currentForeground,
-        );
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[
+        uiStyle,
+        bottomNavStyleController.effective,
+        uiConfig,
+      ]),
+      builder: (BuildContext context, Widget? _) {
+        final _FloatingChromeFace face = followNavPreset
+            ? _navPresetFace(context, pill: false)
+            : _floatingChromeFace(
+                context,
+                pill: false,
+                currentBackground: currentBackground,
+                currentForeground: currentForeground,
+              );
+        final double buttonSize = face.size ?? size;
+        final bool expanded = followNavPreset &&
+            bottomNavStyleController.effective.value ==
+                BottomNavStyle.labels &&
+            label != null &&
+            label!.isNotEmpty;
+        final Widget content = expanded
+            ? SizedBox(
+                height: buttonSize,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: face.iconSize, color: face.foreground),
+                      const SizedBox(width: 6),
+                      Text(
+                        label!,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: face.foreground,
+                        ),
+                        maxLines: 1,
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : SizedBox(
+                width: buttonSize,
+                height: buttonSize,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      icon,
+                      size: followNavPreset ? face.iconSize : 24,
+                      color: face.foreground,
+                    ),
+                    if (face.underline) ...[
+                      const SizedBox(height: 4),
+                      Container(
+                        width: 16,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: face.foreground,
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
         final Widget button = _floatingChromeShell(
           context,
           face: face,
           onPressed: onPressed,
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(
-              icon,
-              size: 24,
-              color: face.foreground,
-            ),
-          ),
+          child: content,
         );
         return tooltip == null
             ? button
@@ -843,10 +1102,13 @@ class StyleFloatingButton extends StatelessWidget {
   }
 }
 
-/// Back-to-top pill (up arrow + 回到顶部) in the current
-/// interface style. The label stays hardcoded like every other
-/// Flutter back-to-top label: no host snapshot carries the
-/// string.
+/// Back-to-top pill (up arrow + 回到顶部). Shape/material follow
+/// the current bottom-nav preset like the fold button (square
+/// under 简洁通栏， smaller under 紧凑悬浮， glass tint/blur with
+/// the liquid-glass switch), colours from the theme scheme, icon
+/// glyph from the interface style. The label stays hardcoded
+/// like every other Flutter back-to-top label: no host snapshot
+/// carries the string.
 class StyleBackTopPill extends StatelessWidget {
   const StyleBackTopPill({
     super.key,
@@ -856,39 +1118,50 @@ class StyleBackTopPill extends StatelessWidget {
   });
 
   final VoidCallback onPressed;
+
+  /// Kept for call-site compatibility; the preset material now
+  /// owns the face in every style.
   final Color? currentBackground;
   final Color? currentForeground;
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<UiStyle>(
-      valueListenable: uiStyle,
-      builder: (BuildContext context, UiStyle style, Widget? _) {
-        final _FloatingChromeFace face = _floatingChromeFace(
-          context,
-          pill: true,
-          currentBackground: currentBackground,
-          currentForeground: currentForeground,
-        );
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[
+        uiStyle,
+        bottomNavStyleController.effective,
+        uiConfig,
+      ]),
+      builder: (BuildContext context, Widget? _) {
+        final BottomNavStyle preset =
+            bottomNavStyleController.effective.value;
+        final _FloatingChromeFace face = _navPresetFace(context, pill: true);
+        final bool compact = preset == BottomNavStyle.compact;
         return _floatingChromeShell(
           context,
           face: face,
           onPressed: onPressed,
           child: Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 12,
+              vertical: compact ? 6 : 8,
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  uiStyleIcon(Icons.arrow_upward, style, selected: true),
-                  size: 16,
+                  uiStyleIcon(Icons.arrow_upward, uiStyle.value,
+                      selected: true),
+                  size: compact ? 14 : 16,
                   color: face.foreground,
                 ),
                 const SizedBox(width: 4),
                 Text(
                   '回到顶部',
-                  style: TextStyle(fontSize: 13, color: face.foreground),
+                  style: TextStyle(
+                    fontSize: compact ? 12 : 13,
+                    color: face.foreground,
+                  ),
                 ),
               ],
             ),

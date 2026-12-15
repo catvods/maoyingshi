@@ -32,6 +32,8 @@ class UiConfig {
     required this.glassDispersion,
     required this.darkMode,
     required this.scheme,
+    this.onWallpaper = const Color(0xFFFFFFFF),
+    this.onWallpaperVariant = const Color(0xCCFFFFFF),
   });
 
   /// Liquid glass master switch (Setting.isLiquidGlass). Gates the
@@ -76,6 +78,15 @@ class UiConfig {
   /// the host's current ThemeTokens. Null until the host answers, in
   /// which case main.dart falls back to its historical seed theme.
   final ColorScheme? scheme;
+
+  /// Foreground for text drawn straight on the home wallpaper
+  /// (native webhtvColorOnWallpaper / ...Variant). The built-in
+  /// walls are dark in both modes, so this stays light even when
+  /// the scheme is light: scheme onSurface over the default dream
+  /// purple wall was near-black on near-black. Defaults mirror the
+  /// native token values until the host answers.
+  final Color onWallpaper;
+  final Color onWallpaperVariant;
 
   /// Defaults matching the host's own defaults, used before the first
   /// channel answer (and if the channel is unavailable).
@@ -184,6 +195,12 @@ Future<void> loadUiConfig() async {
       glassDispersion: map['glassDispersion'] == true,
       darkMode: dark,
       scheme: scheme,
+      onWallpaper: map['onWallpaper'] == null
+          ? const Color(0xFFFFFFFF)
+          : _argb(map['onWallpaper']),
+      onWallpaperVariant: map['onWallpaperVariant'] == null
+          ? const Color(0xCCFFFFFF)
+          : _argb(map['onWallpaperVariant']),
     );
   } catch (_) {
     // Keep the previous config; a later route assertion retries.

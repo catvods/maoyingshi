@@ -189,6 +189,32 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
                         ),
                       ),
                     ),
+                    // Bottom scrim: the white title must stay readable
+                    // over light posters and the loading placeholder.
+                    const Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 72,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.only(
+                              bottomLeft: Radius.circular(16),
+                              bottomRight: Radius.circular(16),
+                            ),
+                            gradient: LinearGradient(
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.topCenter,
+                              colors: [
+                                Color(0x99000000),
+                                Color(0x00000000),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                     if (items.length > 1)
                       Positioned(
                         top: 12,
@@ -330,9 +356,10 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
             padding: const EdgeInsets.only(left: 16),
             child: Text(
               screen.title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
+                color: uiConfig.value.onWallpaper,
               ),
             ),
           ),
@@ -428,7 +455,10 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
                         const SizedBox(height: 4),
                         Text(
                           item.displayName,
-                          style: const TextStyle(fontSize: 12),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: uiConfig.value.onWallpaper,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -437,9 +467,7 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
                             item.remarks,
                             style: TextStyle(
                               fontSize: 12,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
+                              color: uiConfig.value.onWallpaperVariant,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -523,9 +551,10 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
             padding: const EdgeInsets.only(left: 16),
             child: Text(
               screen.title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
+                color: uiConfig.value.onWallpaper,
               ),
             ),
           ),
@@ -568,7 +597,10 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
                         const SizedBox(height: 4),
                         Text(
                           item.title,
-                          style: const TextStyle(fontSize: 12),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: uiConfig.value.onWallpaper,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -577,9 +609,7 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
                             item.reason,
                             style: TextStyle(
                               fontSize: 12,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
+                              color: uiConfig.value.onWallpaperVariant,
                             ),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,

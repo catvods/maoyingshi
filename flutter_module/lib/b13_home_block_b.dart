@@ -109,9 +109,10 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
                 Expanded(
                   child: Text(
                     section.title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
+                      color: uiConfig.value.onWallpaper,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -174,7 +175,10 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
                         const SizedBox(height: 4),
                         Text(
                           item.title,
-                          style: const TextStyle(fontSize: 12),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: uiConfig.value.onWallpaper,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -183,9 +187,7 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
                             item.remarks,
                             style: TextStyle(
                               fontSize: 12,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
+                              color: uiConfig.value.onWallpaperVariant,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

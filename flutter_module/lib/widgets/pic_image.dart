@@ -83,8 +83,12 @@ class _PicImageState extends State<PicImage> {
   Widget build(BuildContext context) {
     final String url = _triedFallback ? widget.fallbackPicUrl : widget.picUrl;
     if (url.isEmpty) return _placeholder();
+    // Loading backdrop is the placeholder color (saturated, like
+    // the failure placeholder), never the light surface container:
+    // white banner/card titles over a near-white loading card were
+    // invisible in light mode.
     return Container(
-      color: Theme.of(context).colorScheme.surfaceContainer,
+      color: Color(widget.placeholderColor),
       child: Image.network(
         url,
         headers: _headers(),

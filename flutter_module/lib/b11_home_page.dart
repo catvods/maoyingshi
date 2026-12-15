@@ -927,7 +927,10 @@ class _B11HomePageState extends State<B11HomePage>
       child: Row(
         children: [
           IconButton(
-            icon: const Icon(Icons.local_movies_outlined),
+            icon: Icon(
+              Icons.local_movies_outlined,
+              color: uiConfig.value.onWallpaper,
+            ),
             onPressed: () async {
               try {
                 await _b11Api.openLogoDialog();
@@ -943,7 +946,10 @@ class _B11HomePageState extends State<B11HomePage>
               onLongPress: _reloadConfig,
               child: Text(
                 screen.title,
-                style: const TextStyle(fontSize: 16),
+                style: TextStyle(
+                  fontSize: 16,
+                  color: uiConfig.value.onWallpaper,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1043,9 +1049,8 @@ class _B11HomePageState extends State<B11HomePage>
               selectedColor: glassButtonColor(context, accent),
               side: glassFrameSide(context),
               labelStyle: TextStyle(
-                color: selected
-                    ? Colors.white
-                    : Theme.of(context).colorScheme.onSurface,
+                color:
+                    selected ? Colors.white : uiConfig.value.onWallpaper,
               ),
               onSelected: (_) => _switchTab(index),
             ),
@@ -1070,16 +1075,24 @@ class _B11HomePageState extends State<B11HomePage>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.inbox_outlined, size: 48),
+                  Icon(
+                    Icons.inbox_outlined,
+                    size: 48,
+                    color: uiConfig.value.onWallpaperVariant,
+                  ),
                   const SizedBox(height: 12),
                   Text(
                     screen.emptyTitle,
-                    style: const TextStyle(fontSize: 16),
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: uiConfig.value.onWallpaper,
+                    ),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 8),
                   Text(
                     screen.emptyDescription,
+                    style: TextStyle(color: uiConfig.value.onWallpaperVariant),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 16),
@@ -1102,6 +1115,7 @@ class _B11HomePageState extends State<B11HomePage>
           child: Center(
             child: Text(
               screen.tabPlaceholderEmptyText,
+              style: TextStyle(color: uiConfig.value.onWallpaperVariant),
               textAlign: TextAlign.center,
             ),
           ),
@@ -1525,6 +1539,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
           child: Center(
             child: Text(
               widget.emptyText,
+              style: TextStyle(color: uiConfig.value.onWallpaperVariant),
               textAlign: TextAlign.center,
             ),
           ),
@@ -1558,16 +1573,17 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
           children: [
             Text(
               videos.errorTitle,
-              style: const TextStyle(fontSize: 18),
+              style: TextStyle(
+                fontSize: 18,
+                color: uiConfig.value.onWallpaper,
+              ),
               textAlign: TextAlign.center,
             ),
             if (videos.errorMessage.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
                 videos.errorMessage,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+                style: TextStyle(color: uiConfig.value.onWallpaperVariant),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -1595,6 +1611,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
           children: [
             Text(
               widget.emptyText,
+              style: TextStyle(color: uiConfig.value.onWallpaperVariant),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
@@ -1847,7 +1864,10 @@ class _B11OvalCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             item.nameVisible ? item.name : '',
-            style: const TextStyle(fontSize: 14),
+            style: TextStyle(
+              fontSize: 14,
+              color: uiConfig.value.onWallpaper,
+            ),
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

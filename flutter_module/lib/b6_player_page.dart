@@ -187,6 +187,16 @@ class _PlayerSettingsViewState extends State<PlayerSettingsView>
             showChevron: false,
             onTap: () => act(() => api.toggleNextEpisodePreload()),
           ),
+        if (info.preloadDecoderVisible)
+          SettingsRow(
+            icon: Icons.whatshot_outlined,
+            iconBackground: Colors.deepOrange,
+            title: info.preloadDecoderTitle,
+            value: info.preloadDecoderText,
+            switchValue: settingsSwitchValue(info.preloadDecoderText),
+            showChevron: false,
+            onTap: () => act(() => api.togglePreloadDecoder()),
+          ),
         SettingsRow(
           icon: Icons.play_circle_outlined,
           iconBackground: Colors.green,

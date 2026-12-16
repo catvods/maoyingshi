@@ -133,6 +133,10 @@ public class B6HostApiImpl implements B6Messages.B6HostApi {
                         || PlayerSetting.getPlayer() == PlayerSetting.MPV)
                 .setNextEpisodePreloadTitle(activity.getString(R.string.player_next_episode_preload))
                 .setNextEpisodePreloadText(getSwitch(PreloadSetting.isNextEpisodePreload()))
+                .setPreloadDecoderVisible(PlayerSetting.getPlayer() == PlayerSetting.EXO
+                        && PreloadSetting.isNextEpisodePreload())
+                .setPreloadDecoderTitle(activity.getString(R.string.player_preload_decoder))
+                .setPreloadDecoderText(getSwitch(PreloadSetting.isDecoderPrewarmingEnabled()))
                 .setAutoPlayTitle(activity.getString(R.string.player_auto_play))
                 .setAutoPlayText(getSwitch(PlayerSetting.isAutoPlay()))
                 .setAutoChangeTitle(activity.getString(R.string.player_auto_change))
@@ -174,6 +178,11 @@ public class B6HostApiImpl implements B6Messages.B6HostApi {
     @Override
     public void toggleNextEpisodePreload() {
         PreloadSetting.putNextEpisodePreload(!PreloadSetting.isNextEpisodePreload());
+    }
+
+    @Override
+    public void togglePreloadDecoder() {
+        PreloadSetting.putDecoderPrewarmingEnabled(!PreloadSetting.isDecoderPrewarmingEnabled());
     }
 
     @Override

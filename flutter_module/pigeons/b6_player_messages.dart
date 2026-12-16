@@ -32,6 +32,7 @@ abstract class B6HostApi {
   void toggleBlurayMenu();
   void toggleCaption();
   void toggleNextEpisodePreload();
+  void togglePreloadDecoder();
   void toggleAutoPlay();
   void toggleAutoChange();
   void toggleDeferFlagSwitch();
@@ -116,6 +117,9 @@ class B6PlayerSettings {
     required this.nextEpisodePreloadVisible,
     required this.nextEpisodePreloadTitle,
     required this.nextEpisodePreloadText,
+    required this.preloadDecoderVisible,
+    required this.preloadDecoderTitle,
+    required this.preloadDecoderText,
     required this.autoPlayTitle,
     required this.autoPlayText,
     required this.autoChangeTitle,
@@ -196,6 +200,13 @@ class B6PlayerSettings {
   bool nextEpisodePreloadVisible;
   String nextEpisodePreloadTitle;
   String nextEpisodePreloadText;
+
+  /// True only when the current kernel is EXO and next-episode preload
+  /// is on; gates the decoder-prewarming row (same rule as upstream
+  /// SettingPlayerFragment.setNextEpisodePreloadText()).
+  bool preloadDecoderVisible;
+  String preloadDecoderTitle;
+  String preloadDecoderText;
 
   String autoPlayTitle;
   String autoPlayText;

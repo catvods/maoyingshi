@@ -1026,6 +1026,13 @@ class _B11HomePageState extends State<B11HomePage>
   Widget _buildTabBar(B11HomeScreen screen) {
     if (screen.tabs.isEmpty) return const SizedBox.shrink();
     final Color accent = Color(screen.accentColor);
+    // Accent is a foreground colour elsewhere (selected icon/label),
+    // so it is often bright yellow/green/cyan: white text on it was
+    // unreadable. Pair the label/checkmark by luminance, and keep
+    // the selected face solid — a glass-alpha accent over an
+    // unknown wallpaper cannot pair with any fixed text colour.
+    final Color onAccent =
+        accent.computeLuminance() > 0.18 ? Colors.black : Colors.white;
     return SizedBox(
       key: _tabBarKey,
       height: 44,
@@ -1043,7 +1050,7 @@ class _B11HomePageState extends State<B11HomePage>
                 style: const TextStyle(fontSize: 14),
               ),
               selected: selected,
-              selectedColor: glassButtonColor(context, accent),
+              selectedColor: accent,
               // Unselected chips keep their own light surface, so the
               // label must pair with that surface (onSurface), not
               // with the wallpaper behind it — onWallpaper white on
@@ -1052,11 +1059,11 @@ class _B11HomePageState extends State<B11HomePage>
                 context,
                 Theme.of(context).colorScheme.surfaceContainerHighest,
               ),
-              checkmarkColor: Colors.white,
+              checkmarkColor: onAccent,
               side: glassFrameSide(context),
               labelStyle: TextStyle(
                 color: selected
-                    ? Colors.white
+                    ? onAccent
                     : Theme.of(context).colorScheme.onSurface,
               ),
               onSelected: (_) => _switchTab(index),

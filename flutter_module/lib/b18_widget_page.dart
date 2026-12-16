@@ -222,42 +222,46 @@ class _B18BrowsePageState extends State<B18BrowsePage>
       final B18ParamOption? chosen = await showDialog<B18ParamOption>(
         context: context,
         builder: (BuildContext context) {
-          return AlertDialog(
-            backgroundColor: glassButtonColor(
-              context,
-              Theme.of(context).colorScheme.surfaceContainerHigh,
-            ),
-            title: Text(param.title),
-            content: SingleChildScrollView(
-              child: RadioGroup<String>(
-                groupValue: param.value,
-                onChanged: (String? value) {
-                  if (value == null) return;
-                  for (final B18ParamOption option in param.options) {
-                    if (option.value == value) {
-                      Navigator.of(context).pop(option);
-                      return;
+          return glassDialog(
+            context: context,
+            solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+            child: AlertDialog(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+              insetPadding: EdgeInsets.zero,
+              title: Text(param.title),
+              content: SingleChildScrollView(
+                child: RadioGroup<String>(
+                  groupValue: param.value,
+                  onChanged: (String? value) {
+                    if (value == null) return;
+                    for (final B18ParamOption option in param.options) {
+                      if (option.value == value) {
+                        Navigator.of(context).pop(option);
+                        return;
+                      }
                     }
-                  }
-                },
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    for (final B18ParamOption option in param.options)
-                      RadioListTile<String>(
-                        title: Text(option.title),
-                        value: option.value,
-                      ),
-                  ],
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      for (final B18ParamOption option in param.options)
+                        RadioListTile<String>(
+                          title: Text(option.title),
+                          value: option.value,
+                        ),
+                    ],
+                  ),
                 ),
               ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(_shell?.negativeLabel ?? ''),
+                ),
+              ],
             ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(_shell?.negativeLabel ?? ''),
-              ),
-            ],
           );
         },
       );
@@ -269,36 +273,40 @@ class _B18BrowsePageState extends State<B18BrowsePage>
       final String? submitted = await showDialog<String>(
         context: context,
         builder: (BuildContext context) {
-          return AlertDialog(
-            backgroundColor: glassButtonColor(
-              context,
-              Theme.of(context).colorScheme.surfaceContainerHigh,
-            ),
-            title: Text(param.title),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              maxLines: 1,
-              decoration: InputDecoration(hintText: param.hint),
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(_shell?.negativeLabel ?? ''),
+          return glassDialog(
+            context: context,
+            solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+            child: AlertDialog(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+              insetPadding: EdgeInsets.zero,
+              title: Text(param.title),
+              content: TextField(
+                controller: controller,
+                autofocus: true,
+                maxLines: 1,
+                decoration: InputDecoration(hintText: param.hint),
               ),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  side: glassFrameSide(context),
-                  backgroundColor: glassButtonColor(
-                    context,
-                    Theme.of(context).colorScheme.primary,
-                  ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(_shell?.negativeLabel ?? ''),
                 ),
-                onPressed: () =>
-                    Navigator.of(context).pop(controller.text.trim()),
-                child: Text(_shell?.positiveLabel ?? ''),
-              ),
-            ],
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    side: glassFrameSide(context),
+                    backgroundColor: glassButtonColor(
+                      context,
+                      Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  onPressed: () =>
+                      Navigator.of(context).pop(controller.text.trim()),
+                  child: Text(_shell?.positiveLabel ?? ''),
+                ),
+              ],
+            ),
           );
         },
       );

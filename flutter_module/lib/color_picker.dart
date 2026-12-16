@@ -188,7 +188,7 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
             ? Icon(
                 Icons.check,
                 size: 16,
-                color: preset.computeLuminance() > 0.5
+                color: preset.computeLuminance() > 0.18
                     ? Colors.black
                     : Colors.white,
               )
@@ -242,108 +242,112 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
     final Color color = _color;
     final String currentHex = colorPickerHex(color, upperCase: true);
     final Color onColor =
-        color.computeLuminance() > 0.5 ? Colors.black : Colors.white;
-    return AlertDialog(
-      backgroundColor: glassButtonColor(
-        context,
-        scheme.surfaceContainerHigh,
-      ),
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 300,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: <Widget>[
-                  for (final String hex in colorPickerPresets)
-                    _presetSwatch(_parseHex(hex)!, color),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Container(
-                height: 46,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: scheme.outlineVariant),
+        color.computeLuminance() > 0.18 ? Colors.black : Colors.white;
+    return glassDialog(
+      context: context,
+      solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: AlertDialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: EdgeInsets.zero,
+        title: Text(widget.title),
+        content: SizedBox(
+          width: 300,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: <Widget>[
+                    for (final String hex in colorPickerPresets)
+                      _presetSwatch(_parseHex(hex)!, color),
+                  ],
                 ),
-                alignment: Alignment.center,
-                child: Text(
-                  currentHex,
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: onColor,
+                const SizedBox(height: 16),
+                Container(
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    currentHex,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: onColor,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _hexController,
-                onChanged: _onHexChanged,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                decoration: const InputDecoration(
-                  labelText: '十六进制',
-                  hintText: '#RRGGBB',
-                  isDense: true,
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _hexController,
+                  onChanged: _onHexChanged,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                  decoration: const InputDecoration(
+                    labelText: '十六进制',
+                    hintText: '#RRGGBB',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              _sliderRow(
-                label: '色相',
-                readout: '${_h.round()}°',
-                fraction: _h / 360,
-                gradient: <Color>[
-                  for (final double stop in <double>[
-                    0, 60, 120, 180, 240, 300, 360,
-                  ])
-                    _colorOfHsv(stop, 1, 1),
-                ],
-                thumbColor: _colorOfHsv(_h, 1, 1),
-                onChanged: (double f) => _setHsv(f * 360, _s, _v),
-              ),
-              _sliderRow(
-                label: '饱和度',
-                readout: '${(_s * 100).round()}%',
-                fraction: _s,
-                gradient: <Color>[
-                  _colorOfHsv(_h, 0, _v),
-                  _colorOfHsv(_h, 1, _v),
-                ],
-                thumbColor: color,
-                onChanged: (double f) => _setHsv(_h, f, _v),
-              ),
-              _sliderRow(
-                label: '明度',
-                readout: '${(_v * 100).round()}%',
-                fraction: _v,
-                gradient: <Color>[
-                  Colors.black,
-                  _colorOfHsv(_h, _s, 1),
-                ],
-                thumbColor: color,
-                onChanged: (double f) => _setHsv(_h, _s, f),
-              ),
-            ],
+                _sliderRow(
+                  label: '色相',
+                  readout: '${_h.round()}°',
+                  fraction: _h / 360,
+                  gradient: <Color>[
+                    for (final double stop in <double>[
+                      0, 60, 120, 180, 240, 300, 360,
+                    ])
+                      _colorOfHsv(stop, 1, 1),
+                  ],
+                  thumbColor: _colorOfHsv(_h, 1, 1),
+                  onChanged: (double f) => _setHsv(f * 360, _s, _v),
+                ),
+                _sliderRow(
+                  label: '饱和度',
+                  readout: '${(_s * 100).round()}%',
+                  fraction: _s,
+                  gradient: <Color>[
+                    _colorOfHsv(_h, 0, _v),
+                    _colorOfHsv(_h, 1, _v),
+                  ],
+                  thumbColor: color,
+                  onChanged: (double f) => _setHsv(_h, f, _v),
+                ),
+                _sliderRow(
+                  label: '明度',
+                  readout: '${(_v * 100).round()}%',
+                  fraction: _v,
+                  gradient: <Color>[
+                    Colors.black,
+                    _colorOfHsv(_h, _s, 1),
+                  ],
+                  thumbColor: color,
+                  onChanged: (double f) => _setHsv(_h, _s, f),
+                ),
+              ],
+            ),
           ),
         ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(_color),
+            child: const Text('确定'),
+          ),
+        ],
       ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_color),
-          child: const Text('确定'),
-        ),
-      ],
     );
   }
 }

@@ -351,6 +351,49 @@ ThemeData uiStyleTheme(UiStyle style, ColorScheme scheme) {
         ),
       ),
     ),
+    // Popup menus and snack bars join the style too (they were the
+    // two stock overlays left on M3 defaults under every style):
+    // iOS/HarmonyOS rounded menu + pill-ish snack bar, Material
+    // keeps the M3 4dp menu / snack-bar shape. Faces stay scheme
+    // colours, paired with their on-colours.
+    popupMenuTheme: PopupMenuThemeData(
+      color: scheme.surfaceContainer,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(
+          switch (style) {
+            UiStyle.ios => 13,
+            UiStyle.harmony => 16,
+            _ => 4,
+          },
+        ),
+      ),
+      textStyle: TextStyle(
+        color: scheme.onSurface,
+        fontSize: style == UiStyle.ios ? 17 : 14,
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: scheme.inverseSurface,
+      contentTextStyle: TextStyle(
+        color: scheme.onInverseSurface,
+        fontSize: 14,
+      ),
+      // Top corners only: snack bars sit flush with the screen
+      // bottom (fixed behaviour), so a full pill radius would
+      // leave notches at the bottom corners.
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(
+            switch (style) {
+              UiStyle.ios => 12,
+              UiStyle.harmony => 16,
+              _ => 4,
+            },
+          ),
+        ),
+      ),
+    ),
     switchTheme: _switchTheme(style, scheme),
     checkboxTheme: CheckboxThemeData(
       shape: RoundedRectangleBorder(

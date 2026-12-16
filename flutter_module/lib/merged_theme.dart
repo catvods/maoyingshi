@@ -56,7 +56,7 @@ class MergedPalette {
       ];
 
   bool get dark =>
-      (mergedHexColor(background)?.computeLuminance() ?? 0) < 0.35;
+      (mergedHexColor(background)?.computeLuminance() ?? 0) < 0.18;
 }
 
 Color? mergedHexColor(String hex) {

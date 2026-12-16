@@ -734,7 +734,7 @@ HomeThemeEntry _userEntryFromHost(Map<dynamic, dynamic> map) {
     final Color? b = _metaHex(bg.group(2)!);
     if (a != null && b != null) {
       colors = <Color>[a, b];
-      dark = a.computeLuminance() < 0.35;
+      dark = a.computeLuminance() < 0.18;
     }
   }
   final Color? accent = _metaHex(_metaString(meta, 'accent') ?? '');

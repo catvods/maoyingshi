@@ -228,7 +228,7 @@ GlobalThemeEntry _userGlobalEntryFromHost(Map<dynamic, dynamic> map) {
     tag: '我的主题',
     description: '在主题编辑器里自己配的全局配色，点选即应用。',
     colors: <Color>[surface, primary],
-    dark: surface.computeLuminance() < 0.35,
+    dark: surface.computeLuminance() < 0.18,
   );
 }
 

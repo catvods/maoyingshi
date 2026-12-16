@@ -36,7 +36,8 @@ class UiStylePage extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 12, left: 4, right: 4),
                 child: Text(
                   '界面风格只改变组件的样子，不改变主题配色；'
-                  '底栏的七种样式和全局玻璃开关照常有效。',
+                  '底栏的七种样式照常有效，全局玻璃作用于顶栏、弹窗等，'
+                  '设置列表保持各系统实色面。',
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 13,

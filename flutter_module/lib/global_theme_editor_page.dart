@@ -283,7 +283,7 @@ class _GlobalThemeEditorPageState extends State<GlobalThemeEditorPage> {
                 '主色按钮',
                 style: TextStyle(
                   fontSize: 11,
-                  color: primary.computeLuminance() > 0.5
+                  color: primary.computeLuminance() > 0.18
                       ? Colors.black
                       : Colors.white,
                 ),

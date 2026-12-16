@@ -1171,25 +1171,32 @@ Future<void> showProfileTileModeMenu(
   final String? chosen = await showDialog<String>(
     context: context,
     builder: (BuildContext context) {
-      return SimpleDialog(
-        children: <Widget>[
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(context).pop('poster'),
-            child: Text(
-              currentMode == 'poster'
-                  ? '✓ ${stats.tilePosterLabel}'
-                  : stats.tilePosterLabel,
+      return glassDialog(
+        context: context,
+        child: SimpleDialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: EdgeInsets.zero,
+          children: <Widget>[
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop('poster'),
+              child: Text(
+                currentMode == 'poster'
+                    ? '✓ ${stats.tilePosterLabel}'
+                    : stats.tilePosterLabel,
+              ),
             ),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(context).pop('square'),
-            child: Text(
-              currentMode == 'square'
-                  ? '✓ ${stats.tileSquareLabel}'
-                  : stats.tileSquareLabel,
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop('square'),
+              child: Text(
+                currentMode == 'square'
+                    ? '✓ ${stats.tileSquareLabel}'
+                    : stats.tileSquareLabel,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     },
   );
@@ -1243,93 +1250,102 @@ Future<void> showProfileLayoutEditor(
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (BuildContext _) {
-      return StatefulBuilder(
-        builder: (BuildContext context, StateSetter setSheetState) {
-          return Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.paddingOf(context).bottom,
-            ),
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            stats.manageLabel,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: Text(stats.doneLabel),
-                        ),
-                      ],
-                    ),
-                    for (int i = 0; i < order.length; i++)
+    backgroundColor: Colors.transparent,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(uiStyle.value.tokens.sheetRadius),
+      ),
+    ),
+    builder: (BuildContext sheetContext) {
+      return glassSheet(
+        context: sheetContext,
+        child: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom,
+              ),
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
                       Row(
                         children: <Widget>[
                           Expanded(
-                            child: Opacity(
-                              opacity: hidden.contains(order[i]) ? 0.45 : 1,
-                              child: Text(
-                                titleOf(order[i]),
-                                style: const TextStyle(fontSize: 15),
+                            child: Text(
+                              stats.manageLabel,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
-                          UiStyleSwitch(
-                            value: !hidden.contains(order[i]),
-                            onChanged: (bool checked) {
-                              setSheetState(() {
-                                if (checked) {
-                                  hidden.remove(order[i]);
-                                } else {
-                                  hidden.add(order[i]);
-                                }
-                              });
-                            },
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.arrow_upward),
-                            onPressed: i > 0
-                                ? () {
-                                    setSheetState(() {
-                                      final String tmp = order[i - 1];
-                                      order[i - 1] = order[i];
-                                      order[i] = tmp;
-                                    });
-                                  }
-                                : null,
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.arrow_downward),
-                            onPressed: i < order.length - 1
-                                ? () {
-                                    setSheetState(() {
-                                      final String tmp = order[i + 1];
-                                      order[i + 1] = order[i];
-                                      order[i] = tmp;
-                                    });
-                                  }
-                                : null,
+                          TextButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: Text(stats.doneLabel),
                           ),
                         ],
                       ),
-                  ],
+                      for (int i = 0; i < order.length; i++)
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Opacity(
+                                opacity: hidden.contains(order[i]) ? 0.45 : 1,
+                                child: Text(
+                                  titleOf(order[i]),
+                                  style: const TextStyle(fontSize: 15),
+                                ),
+                              ),
+                            ),
+                            UiStyleSwitch(
+                              value: !hidden.contains(order[i]),
+                              onChanged: (bool checked) {
+                                setSheetState(() {
+                                  if (checked) {
+                                    hidden.remove(order[i]);
+                                  } else {
+                                    hidden.add(order[i]);
+                                  }
+                                });
+                              },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.arrow_upward),
+                              onPressed: i > 0
+                                  ? () {
+                                      setSheetState(() {
+                                        final String tmp = order[i - 1];
+                                        order[i - 1] = order[i];
+                                        order[i] = tmp;
+                                      });
+                                    }
+                                  : null,
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.arrow_downward),
+                              onPressed: i < order.length - 1
+                                  ? () {
+                                      setSheetState(() {
+                                        final String tmp = order[i + 1];
+                                        order[i + 1] = order[i];
+                                        order[i] = tmp;
+                                      });
+                                    }
+                                  : null,
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+          ),
       );
     },
   );

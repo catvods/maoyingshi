@@ -193,11 +193,14 @@ class _B17PersonPageState extends State<B17PersonPage>
     return Container(
       width: width,
       height: height,
-      color: Colors.grey.shade300,
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
       alignment: Alignment.center,
       child: Text(
         text,
-        style: const TextStyle(color: Colors.white, fontSize: 32),
+        style: TextStyle(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          fontSize: 32,
+        ),
       ),
     );
   }
@@ -493,7 +496,14 @@ class _B17PersonPageState extends State<B17PersonPage>
                               work.credit,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.green.shade700,
+                                // Shade follows brightness: green
+                                // 700 on a dark surface is mud.
+                                color: Theme.of(context)
+                                            .colorScheme
+                                            .brightness ==
+                                        Brightness.dark
+                                    ? Colors.green.shade300
+                                    : Colors.green.shade700,
                               ),
                             ),
                           ],
@@ -719,17 +729,21 @@ class _PhotoViewerState extends State<_PhotoViewer> {
     final String? chosen = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
-        return SimpleDialog(
-          backgroundColor: glassButtonColor(
-            context,
-            Theme.of(context).colorScheme.surfaceContainerHigh,
+        return glassDialog(
+          context: context,
+          solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: SimpleDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            children: <Widget>[
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(context).pop('save'),
+                child: Text(widget.saveLabel),
+              ),
+            ],
           ),
-          children: <Widget>[
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop('save'),
-              child: Text(widget.saveLabel),
-            ),
-          ],
         );
       },
     );

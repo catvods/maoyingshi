@@ -53,9 +53,10 @@ enum BottomNavStyle {
             pillMode: BottomNavPillMode.sliding,
           ),
         // Same capsule, but the glass render path is forced (see
-        // [BottomNavStyleSpec.forceGlass]): a more transparent tint,
-        // a minimum blur and a stronger lens, with an accent-tinted
-        // pill instead of the silver-gray one.
+        // [BottomNavStyleSpec.forceGlass]): a more transparent tint
+        // and an accent-tinted pill instead of the silver-gray one.
+        // Blur/distortion/translucency still come from the user's
+        // liquid-glass parameters, unclamped.
         BottomNavStyle.liquid => const BottomNavStyleSpec(
             barHeight: 64,
             iconSize: 22,
@@ -63,15 +64,16 @@ enum BottomNavStyle {
             pillMode: BottomNavPillMode.sliding,
             forceGlass: true,
           ),
-        // Edge-to-edge square strip over the gesture inset, solid
-        // surface (no blur), no pill: the selection is the accent
-        // icon/label plus a short accent underline.
+        // Edge-to-edge square strip over the gesture inset, no
+        // pill: the selection is the accent icon/label plus a
+        // short accent underline. The face follows the liquid-
+        // glass switch like every preset (glass on = blurred
+        // tint, off = solid surface).
         BottomNavStyle.simple => const BottomNavStyleSpec(
             barHeight: 64,
             iconSize: 22,
             labelMode: BottomNavLabelMode.all,
             pillMode: BottomNavPillMode.none,
-            forceOpaque: true,
           ),
         // A smaller floating capsule: 52dp tall, 20dp icons, no
         // labels, smaller sliding pill.
@@ -95,13 +97,13 @@ enum BottomNavStyle {
           ),
         // No shared capsule at all: every item is its own circle
         // (selected = accent-tinted, the rest = bar surface),
-        // solid, no drag, no shared pill.
+        // each circle glass or solid with the liquid-glass
+        // switch, no shared pill.
         BottomNavStyle.separate => const BottomNavStyleSpec(
             barHeight: 64,
             iconSize: 22,
             labelMode: BottomNavLabelMode.all,
             pillMode: BottomNavPillMode.none,
-            forceOpaque: true,
             separateButtons: true,
           ),
         // The classic capsule (icons only, sliding pill) plus a
@@ -155,7 +157,6 @@ class BottomNavStyleSpec {
     this.pillHeight = 48,
     this.pillMinWidth = 40,
     this.pillMaxWidth = 60,
-    this.forceOpaque = false,
     this.forceGlass = false,
     this.separateButtons = false,
     this.splitQuickAction = false,
@@ -175,15 +176,11 @@ class BottomNavStyleSpec {
   final double pillMinWidth;
   final double pillMaxWidth;
 
-  /// Render the opaque path even when liquid glass is on
-  /// (简洁通栏 / 分离按钮: a clean solid surface, no blur).
-  final bool forceOpaque;
-
   /// Render the glass path even when liquid glass is off, with a
-  /// more transparent tint, a minimum blur and a stronger lens
-  /// (液态玻璃: the preset itself is the opt-in to glass for the
-  /// bar; the global 液态玻璃 switch still governs the
-  /// classic bar and every other glass surface).
+  /// more transparent tint (液态玻璃: the preset itself is the
+  /// opt-in to glass for the bar; the global 液态玻璃 switch
+  /// still governs the classic bar and every other glass
+  /// surface).
   final bool forceGlass;
 
   /// No shared capsule: each item is its own button.

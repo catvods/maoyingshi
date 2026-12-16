@@ -211,19 +211,23 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     await showDialog<void>(
       context: context,
       builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: glassButtonColor(
-            context,
-            Theme.of(context).colorScheme.surfaceContainerHigh,
+        return glassDialog(
+          context: context,
+          solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: Text(title),
+            content: Text('$summary\n${failures.join('\n')}'),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('知道了'),
+              ),
+            ],
           ),
-          title: Text(title),
-          content: Text('$summary\n${failures.join('\n')}'),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('知道了'),
-            ),
-          ],
         );
       },
     );
@@ -496,30 +500,34 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     final bool? sure = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: glassButtonColor(
-            context,
-            Theme.of(context).colorScheme.surfaceContainerHigh,
-          ),
-          title: Text(title),
-          content: Text(body),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                side: glassFrameSide(context),
-                backgroundColor: glassButtonColor(
-                  context,
-                  Theme.of(context).colorScheme.primary,
-                ),
+        return glassDialog(
+          context: context,
+          solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: Text(title),
+            content: Text(body),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
               ),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('删除'),
-            ),
-          ],
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  side: glassFrameSide(context),
+                  backgroundColor: glassButtonColor(
+                    context,
+                    Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
         );
       },
     );

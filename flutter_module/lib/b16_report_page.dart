@@ -109,51 +109,55 @@ class _B16ReportPageState extends State<B16ReportPage>
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              title: Text(shell.selectRangeTitle),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: RadioGroup<String>(
-                  groupValue: selected,
-                  onChanged: (String? value) {
-                    if (value != null) {
-                      setDialogState(() => selected = value);
-                    }
-                  },
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: shell.ranges.length,
-                    itemBuilder: (BuildContext context, int index) {
-                      final B16RangeItem item = shell.ranges[index];
-                      return RadioListTile<String>(
-                        title: Text(item.displayLabel),
-                        value: item.name,
-                      );
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(shell.selectRangeTitle),
+                content: SizedBox(
+                  width: double.maxFinite,
+                  child: RadioGroup<String>(
+                    groupValue: selected,
+                    onChanged: (String? value) {
+                      if (value != null) {
+                        setDialogState(() => selected = value);
+                      }
                     },
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(shell.cancelLabel),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    side: glassFrameSide(context),
-                    backgroundColor: glassButtonColor(
-                      context,
-                      Theme.of(context).colorScheme.primary,
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: shell.ranges.length,
+                      itemBuilder: (BuildContext context, int index) {
+                        final B16RangeItem item = shell.ranges[index];
+                        return RadioListTile<String>(
+                          title: Text(item.displayLabel),
+                          value: item.name,
+                        );
+                      },
                     ),
                   ),
-                  onPressed: () => Navigator.of(context).pop(selected),
-                  child: Text(shell.generateLabel),
                 ),
-              ],
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(shell.cancelLabel),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(selected),
+                    child: Text(shell.generateLabel),
+                  ),
+                ],
+              ),
             );
           },
         );

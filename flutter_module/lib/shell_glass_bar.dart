@@ -707,9 +707,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       barBody = Container(
         height: barHeight + widget.bottomInset,
         decoration: BoxDecoration(
-          color: widget.opacityOverride == null
-              ? opaqueSurface
-              : opaqueSurface.withValues(alpha: widget.opacityOverride!),
+          // The switch is the master gate: a theme's barOpacity
+          // tints the glass face, it does not keep the bar
+          // translucent (sharp, unblurred) with glass off.
+          color: opaqueSurface,
           borderRadius: capsule,
         ),
         child: Padding(
@@ -959,9 +960,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   width: diameter,
                   height: diameter,
                   decoration: BoxDecoration(
+                    // Selected and unselected circles share one
+                    // face alpha (theme barOpacity, else the
+                    // translucency formula) while glass is on —
+                    // the selected circle used to stay a solid
+                    // block over the blur, ignoring the slider.
+                    // Glass off: both solid, barOpacity included.
                     color: items[i].token == effToken
                         ? Color.lerp(
-                            surface,
+                            glassOn
+                                ? surface.withValues(
+                                    alpha: widget.opacityOverride ??
+                                        sepAlpha)
+                                : surface,
                             accent,
                             switch (uiStyle.value) {
                               UiStyle.ios => 0.16,
@@ -970,12 +981,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               UiStyle.current => 0.20,
                             },
                           )
-                        : (widget.opacityOverride != null
+                        : (glassOn
                             ? surface.withValues(
-                                alpha: widget.opacityOverride!)
-                            : glassOn
-                                ? surface.withValues(alpha: sepAlpha)
-                                : surface),
+                                alpha:
+                                    widget.opacityOverride ?? sepAlpha)
+                            : surface),
                     shape: BoxShape.circle,
                     border: Border.all(
                       color: Colors.white.withAlpha(36),
@@ -1082,11 +1092,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: widget.opacityOverride != null
-              ? surface.withValues(alpha: widget.opacityOverride!)
-              : cfg.glassEnabled
-                  ? surface.withValues(alpha: alpha)
-                  : surface,
+          color: cfg.glassEnabled
+              ? surface.withValues(
+                  alpha: widget.opacityOverride ?? alpha)
+              : surface,
           shape: BoxShape.circle,
           border: Border.all(
             color: Colors.white.withAlpha(36),

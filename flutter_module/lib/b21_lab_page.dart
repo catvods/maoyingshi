@@ -566,84 +566,88 @@ class _B21LabListViewState extends State<_B21LabListView>
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              title: Text(shell.importTitle),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(shell.importHint),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: input,
-                      minLines: 4,
-                      maxLines: 8,
-                      style: const TextStyle(fontFamily: 'monospace'),
-                      decoration: InputDecoration(
-                        hintText: shell.importPlaceholder,
-                        errorText:
-                            dialogError.isEmpty ? null : dialogError,
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(shell.importTitle),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(shell.importHint),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: input,
+                        minLines: 4,
+                        maxLines: 8,
+                        style: const TextStyle(fontFamily: 'monospace'),
+                        decoration: InputDecoration(
+                          hintText: shell.importPlaceholder,
+                          errorText:
+                              dialogError.isEmpty ? null : dialogError,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(context).pop(false);
+                          _startPickPoll();
+                          try {
+                            _api.requestLabImportFile();
+                          } catch (_) {}
+                        },
+                        child: Text(shell.importSelectFileLabel),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(shell.cancelLabel),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: () {
-                        Navigator.of(context).pop(false);
-                        _startPickPoll();
-                        try {
-                          _api.requestLabImportFile();
-                        } catch (_) {}
-                      },
-                      child: Text(shell.importSelectFileLabel),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(shell.cancelLabel),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    side: glassFrameSide(context),
-                    backgroundColor: glassButtonColor(
-                      context,
-                      Theme.of(context).colorScheme.primary,
-                    ),
+                    onPressed: () async {
+                      final B21LabImportDecode decoded =
+                          await _api.decodeLabImport(input.text);
+                      if (!mounted) return;
+                      if (decoded.errorText.isNotEmpty) {
+                        // Native toasts "无效的导入数据" and keeps the
+                        // dialog open; Dart keeps it open with the same
+                        // text inline.
+                        setDialogState(
+                          () => dialogError = decoded.errorText,
+                        );
+                        return;
+                      }
+                      try {
+                        final B21LabList list =
+                            await _api.importLabPackage(decoded.json);
+                        if (!mounted) return;
+                        Navigator.of(context).pop(true);
+                        _applyList(list);
+                      } catch (e) {
+                        if (!mounted) return;
+                        setDialogState(() => dialogError = e.toString());
+                      }
+                    },
+                    child: Text(shell.importButtonLabel),
                   ),
-                  onPressed: () async {
-                    final B21LabImportDecode decoded =
-                        await _api.decodeLabImport(input.text);
-                    if (!mounted) return;
-                    if (decoded.errorText.isNotEmpty) {
-                      // Native toasts "无效的导入数据" and keeps the
-                      // dialog open; Dart keeps it open with the same
-                      // text inline.
-                      setDialogState(
-                        () => dialogError = decoded.errorText,
-                      );
-                      return;
-                    }
-                    try {
-                      final B21LabList list =
-                          await _api.importLabPackage(decoded.json);
-                      if (!mounted) return;
-                      Navigator.of(context).pop(true);
-                      _applyList(list);
-                    } catch (e) {
-                      if (!mounted) return;
-                      setDialogState(() => dialogError = e.toString());
-                    }
-                  },
-                  child: Text(shell.importButtonLabel),
-                ),
-              ],
+                ],
+              ),
             );
           },
         );
@@ -710,154 +714,170 @@ class _B21LabListViewState extends State<_B21LabListView>
               } catch (_) {}
             });
             final bool isUrl = source == 1;
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              title: Text(settings.title),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(settings.sourceHint),
-                    const SizedBox(height: 12),
-                    DropdownButton<int>(
-                      value: source,
-                      isExpanded: true,
-                      hint: Text(settings.sourceDropdownHint),
-                      items: [
-                        DropdownMenuItem<int>(
-                          value: 0,
-                          child: Text(settings.sourceLocalLabel),
-                        ),
-                        DropdownMenuItem<int>(
-                          value: 1,
-                          child: Text(settings.sourceUrlLabel),
-                        ),
-                      ],
-                      onChanged: (int? value) {
-                        if (value == null) return;
-                        setDialogState(() => source = value);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: isUrl
-                                ? urlController
-                                : localPathController,
-                            readOnly: !isUrl,
-                            decoration: InputDecoration(
-                              hintText: isUrl
-                                  ? settings.urlHint
-                                  : settings.localPathHint,
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(settings.title),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(settings.sourceHint),
+                      const SizedBox(height: 12),
+                      DropdownButton<int>(
+                        value: source,
+                        isExpanded: true,
+                        hint: Text(settings.sourceDropdownHint),
+                        items: [
+                          DropdownMenuItem<int>(
+                            value: 0,
+                            child: Text(settings.sourceLocalLabel),
+                          ),
+                          DropdownMenuItem<int>(
+                            value: 1,
+                            child: Text(settings.sourceUrlLabel),
+                          ),
+                        ],
+                        onChanged: (int? value) {
+                          if (value == null) return;
+                          setDialogState(() => source = value);
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: isUrl
+                                  ? urlController
+                                  : localPathController,
+                              readOnly: !isUrl,
+                              decoration: InputDecoration(
+                                hintText: isUrl
+                                    ? settings.urlHint
+                                    : settings.localPathHint,
+                              ),
                             ),
                           ),
-                        ),
-                        if (!isUrl)
-                          IconButton(
-                            icon: const Icon(Icons.folder_open),
-                            onPressed: () {
-                              try {
-                                _api.requestLabLocalConfigFile();
-                              } catch (_) {}
-                            },
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: rootController,
-                      decoration: InputDecoration(
-                        hintText: settings.rootHint,
-                      ),
-                    ),
-                    SwitchListTile(
-                      title: Text(settings.foregroundTitle),
-                      subtitle: Text(settings.foregroundHint),
-                      value: foreground,
-                      onChanged: (bool value) =>
-                          setDialogState(() => foreground = value),
-                    ),
-                    SwitchListTile(
-                      title: Text(settings.batteryTitle),
-                      subtitle: Text(settings.batteryHint),
-                      value: battery,
-                      onChanged: (bool value) =>
-                          setDialogState(() => battery = value),
-                    ),
-                    SwitchListTile(
-                      title: Text(settings.proxyTitle),
-                      subtitle: Text(settings.proxyHint),
-                      value: globalProxy,
-                      onChanged: (bool value) =>
-                          setDialogState(() => globalProxy = value),
-                    ),
-                    if (globalProxy) ...[
-                      TextField(
-                        controller: proxyPortController,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          hintText: settings.proxyPortHint,
-                        ),
+                          if (!isUrl)
+                            IconButton(
+                              icon: const Icon(Icons.folder_open),
+                              onPressed: () {
+                                try {
+                                  _api.requestLabLocalConfigFile();
+                                } catch (_) {}
+                              },
+                            ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       TextField(
-                        controller: proxyNoProxyController,
+                        controller: rootController,
                         decoration: InputDecoration(
-                          hintText: settings.proxyNoProxyHint,
+                          hintText: settings.rootHint,
                         ),
                       ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(settings.cancelLabel),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    side: glassFrameSide(context),
-                    backgroundColor: glassButtonColor(
-                      context,
-                      Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                  onPressed: () async {
-                    final int port = int.tryParse(
-                            proxyPortController.text.trim()) ??
-                        7890;
-                    try {
-                      final B21LabList list = await _api.saveLabSettings(
-                        B21LabSettingsInput(
-                          source: source,
-                          url: urlController.text.trim(),
-                          localPath: localPathController.text,
-                          rootOverride: rootController.text.trim(),
-                          foreground: foreground,
-                          battery: battery,
-                          globalProxy: globalProxy,
-                          proxyPort: port,
-                          proxyNoProxy: proxyNoProxyController.text.trim(),
+                      ListTile(
+                        title: Text(settings.foregroundTitle),
+                        subtitle: Text(settings.foregroundHint),
+                        trailing: UiStyleSwitch(
+                          value: foreground,
+                          onChanged: (bool value) =>
+                              setDialogState(() => foreground = value),
                         ),
-                      );
-                      if (!mounted) return;
-                      Navigator.of(context).pop(true);
-                      _applyList(list);
-                    } catch (e) {
-                      if (!mounted) return;
-                      _showNotice(e.toString());
-                    }
-                  },
-                  child: Text(settings.saveLabel),
+                        onTap: () =>
+                            setDialogState(() => foreground = !foreground),
+                      ),
+                      ListTile(
+                        title: Text(settings.batteryTitle),
+                        subtitle: Text(settings.batteryHint),
+                        trailing: UiStyleSwitch(
+                          value: battery,
+                          onChanged: (bool value) =>
+                              setDialogState(() => battery = value),
+                        ),
+                        onTap: () =>
+                            setDialogState(() => battery = !battery),
+                      ),
+                      ListTile(
+                        title: Text(settings.proxyTitle),
+                        subtitle: Text(settings.proxyHint),
+                        trailing: UiStyleSwitch(
+                          value: globalProxy,
+                          onChanged: (bool value) =>
+                              setDialogState(() => globalProxy = value),
+                        ),
+                        onTap: () =>
+                            setDialogState(() => globalProxy = !globalProxy),
+                      ),
+                      if (globalProxy) ...[
+                        TextField(
+                          controller: proxyPortController,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            hintText: settings.proxyPortHint,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: proxyNoProxyController,
+                          decoration: InputDecoration(
+                            hintText: settings.proxyNoProxyHint,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-              ],
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(settings.cancelLabel),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    onPressed: () async {
+                      final int port = int.tryParse(
+                              proxyPortController.text.trim()) ??
+                          7890;
+                      try {
+                        final B21LabList list = await _api.saveLabSettings(
+                          B21LabSettingsInput(
+                            source: source,
+                            url: urlController.text.trim(),
+                            localPath: localPathController.text,
+                            rootOverride: rootController.text.trim(),
+                            foreground: foreground,
+                            battery: battery,
+                            globalProxy: globalProxy,
+                            proxyPort: port,
+                            proxyNoProxy: proxyNoProxyController.text.trim(),
+                          ),
+                        );
+                        if (!mounted) return;
+                        Navigator.of(context).pop(true);
+                        _applyList(list);
+                      } catch (e) {
+                        if (!mounted) return;
+                        _showNotice(e.toString());
+                      }
+                    },
+                    child: Text(settings.saveLabel),
+                  ),
+                ],
+              ),
             );
           },
         );
@@ -876,25 +896,29 @@ class _B21LabListViewState extends State<_B21LabListView>
     if (_groups.isEmpty) return;
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: glassButtonColor(
-        context,
-        Theme.of(context).colorScheme.surfaceContainerLow,
+      backgroundColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(uiStyle.value.tokens.sheetRadius),
+        ),
       ),
       builder: (BuildContext context) {
-        return ListView(
-          shrinkWrap: true,
-          children: _groups.map((B21LabGroup group) {
-            final bool selected = group.id == _currentGroup;
-            return ListTile(
-              title: Text(group.name),
-              trailing:
-                  selected ? const Icon(Icons.check) : null,
-              onTap: () {
-                setState(() => _currentGroup = group.id);
-                Navigator.of(context).pop();
-              },
-            );
-          }).toList(),
+        return glassSheet(
+          context: context,
+          child: ListView(
+            shrinkWrap: true,
+            children: _groups.map((B21LabGroup group) {
+              final bool selected = group.id == _currentGroup;
+              return ListTile(
+                title: Text(group.name),
+                trailing: selected ? const Icon(Icons.check) : null,
+                onTap: () {
+                  setState(() => _currentGroup = group.id);
+                  Navigator.of(context).pop();
+                },
+              );
+            }).toList(),
+          ),
         );
       },
     );
@@ -1071,10 +1095,14 @@ class _B21LabListViewState extends State<_B21LabListView>
                 );
       body = Column(
         children: <Widget>[
-          SwitchListTile(
+          ListTile(
             title: Text(_localSourceDialogTitle),
-            value: _isLocalSourceDialog,
-            onChanged: _busy ? null : (_) => _toggleLocalSourceDialog(),
+            trailing: UiStyleSwitch(
+              value: _isLocalSourceDialog,
+              onChanged:
+                  _busy ? null : (_) => _toggleLocalSourceDialog(),
+            ),
+            onTap: _busy ? null : _toggleLocalSourceDialog,
           ),
           Expanded(child: sourceBody),
         ],
@@ -1135,10 +1163,12 @@ class _B21LabListViewState extends State<_B21LabListView>
                             const Spacer(),
                             Chip(
                               label: Text(package.statusText),
-                              backgroundColor: glassButtonColor(
-                                context,
-                                _statusColor(package.statusKind),
-                              ),
+                              // Semantic status colour stays solid with
+                              // white text paired, glass or not: a tinted
+                              // alpha face left the default label colour
+                              // unpaired on green/blue/orange.
+                              labelStyle: const TextStyle(color: Colors.white),
+                              backgroundColor: _statusColor(package.statusKind),
                               side: glassFrameSide(context),
                             ),
                             if (package.hasUpdate)
@@ -1545,128 +1575,142 @@ class _B21LabDetailViewState extends State<_B21LabDetailView>
                 }
               } catch (_) {}
             });
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              title: Text(form.title),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: form.rows.map((B21LabSettingRow row) {
-                    if (row.type == 'switch') {
-                      return SwitchListTile(
-                        title: Text(row.name),
-                        subtitle: row.hint.isEmpty
-                            ? null
-                            : Text(row.hint),
-                        value: switches[row.key] ?? false,
-                        onChanged: (bool value) => setDialogState(
-                          () => switches[row.key] = value,
-                        ),
-                      );
-                    }
-                    if (row.type == 'select') {
-                      final String current =
-                          controllers[row.key]?.text ?? row.value;
-                      return DropdownButtonFormField<String>(
-                        initialValue: row.options.any(
-                          (B21LabSettingOption o) => o.value == current,
-                        )
-                            ? current
-                            : null,
-                        decoration: InputDecoration(
-                          labelText: row.name,
-                          hintText: row.hint,
-                        ),
-                        items: row.options
-                            .map(
-                              (B21LabSettingOption option) =>
-                                  DropdownMenuItem<String>(
-                                value: option.value,
-                                child: Text(option.label),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (String? value) {
-                          if (value == null) return;
-                          controllers[row.key]?.text = value;
-                        },
-                      );
-                    }
-                    final bool isDirectory = row.type == 'directory';
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: controllers[row.key],
-                              keyboardType: row.type == 'number'
-                                  ? TextInputType.number
-                                  : TextInputType.text,
-                              maxLines: row.type == 'text_multiline' ? 4 : 1,
-                              decoration: InputDecoration(
-                                labelText: row.name,
-                                hintText: row.hint,
-                              ),
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(form.title),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: form.rows.map((B21LabSettingRow row) {
+                      if (row.type == 'switch') {
+                        // UiStyleSwitch, not SwitchListTile: the
+                        // stock tile's switch keeps M3 geometry
+                        // under iOS/鸿蒙， unlike every settings
+                        // row outside this dialog.
+                        return ListTile(
+                          title: Text(row.name),
+                          subtitle: row.hint.isEmpty
+                              ? null
+                              : Text(row.hint),
+                          trailing: UiStyleSwitch(
+                            value: switches[row.key] ?? false,
+                            onChanged: (bool value) => setDialogState(
+                              () => switches[row.key] = value,
                             ),
                           ),
-                          if (isDirectory)
-                            IconButton(
-                              icon: const Icon(Icons.folder_open),
-                              onPressed: () {
-                                pickingRowKey = row.key;
-                                try {
-                                  _api.requestLabSettingDirectory();
-                                } catch (_) {}
-                              },
+                          onTap: () => setDialogState(
+                            () => switches[row.key] =
+                                !(switches[row.key] ?? false),
+                          ),
+                        );
+                      }
+                      if (row.type == 'select') {
+                        final String current =
+                            controllers[row.key]?.text ?? row.value;
+                        return DropdownButtonFormField<String>(
+                          initialValue: row.options.any(
+                            (B21LabSettingOption o) => o.value == current,
+                          )
+                              ? current
+                              : null,
+                          decoration: InputDecoration(
+                            labelText: row.name,
+                            hintText: row.hint,
+                          ),
+                          items: row.options
+                              .map(
+                                (B21LabSettingOption option) =>
+                                    DropdownMenuItem<String>(
+                                  value: option.value,
+                                  child: Text(option.label),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (String? value) {
+                            if (value == null) return;
+                            controllers[row.key]?.text = value;
+                          },
+                        );
+                      }
+                      final bool isDirectory = row.type == 'directory';
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: controllers[row.key],
+                                keyboardType: row.type == 'number'
+                                    ? TextInputType.number
+                                    : TextInputType.text,
+                                maxLines: row.type == 'text_multiline' ? 4 : 1,
+                                decoration: InputDecoration(
+                                  labelText: row.name,
+                                  hintText: row.hint,
+                                ),
+                              ),
                             ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(form.cancelLabel),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    side: glassFrameSide(context),
-                    backgroundColor: glassButtonColor(
-                      context,
-                      Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                  onPressed: () async {
-                    final List<B21LabSettingValue> values =
-                        form.rows.map((B21LabSettingRow row) {
-                      final String value = row.type == 'switch'
-                          ? (switches[row.key] == true ? 'true' : 'false')
-                          : (controllers[row.key]?.text ?? row.value);
-                      return B21LabSettingValue(
-                        key: row.key,
-                        value: value,
+                            if (isDirectory)
+                              IconButton(
+                                icon: const Icon(Icons.folder_open),
+                                onPressed: () {
+                                  pickingRowKey = row.key;
+                                  try {
+                                    _api.requestLabSettingDirectory();
+                                  } catch (_) {}
+                                },
+                              ),
+                          ],
+                        ),
                       );
-                    }).toList();
-                    try {
-                      final B21LabDetail detail = await _api
-                          .saveLabSettingsForm(widget.name, values);
-                      if (!mounted) return;
-                      Navigator.of(context).pop(true);
-                      _applyDetail(detail);
-                    } catch (e) {
-                      if (!mounted) return;
-                      _showNotice(e.toString());
-                    }
-                  },
-                  child: Text(form.saveLabel),
+                    }).toList(),
+                  ),
                 ),
-              ],
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(form.cancelLabel),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    onPressed: () async {
+                      final List<B21LabSettingValue> values =
+                          form.rows.map((B21LabSettingRow row) {
+                        final String value = row.type == 'switch'
+                            ? (switches[row.key] == true ? 'true' : 'false')
+                            : (controllers[row.key]?.text ?? row.value);
+                        return B21LabSettingValue(
+                          key: row.key,
+                          value: value,
+                        );
+                      }).toList();
+                      try {
+                        final B21LabDetail detail = await _api
+                            .saveLabSettingsForm(widget.name, values);
+                        if (!mounted) return;
+                        Navigator.of(context).pop(true);
+                        _applyDetail(detail);
+                      } catch (e) {
+                        if (!mounted) return;
+                        _showNotice(e.toString());
+                      }
+                    },
+                    child: Text(form.saveLabel),
+                  ),
+                ],
+              ),
             );
           },
         );
@@ -1772,10 +1816,12 @@ class _B21LabDetailViewState extends State<_B21LabDetailView>
                       const SizedBox(height: 8),
                       Chip(
                         label: Text(detail.statusText),
-                        backgroundColor: glassButtonColor(
-                          context,
-                          _statusColor(detail.statusKind),
-                        ),
+                        // Semantic status colour stays solid with
+                        // white text paired, glass or not: a tinted
+                        // alpha face left the default label colour
+                        // unpaired on green/blue/orange.
+                        labelStyle: const TextStyle(color: Colors.white),
+                        backgroundColor: _statusColor(detail.statusKind),
                         side: glassFrameSide(context),
                       ),
                     ],

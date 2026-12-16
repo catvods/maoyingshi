@@ -205,31 +205,35 @@ class _B20HkPageState extends State<B20HkPage> with WidgetsBindingObserver {
     final String? kind = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: glassButtonColor(
-            context,
-            Theme.of(context).colorScheme.surfaceContainerHigh,
-          ),
-          title: Text(shell.pickTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                title: Text(shell.pickFileLabel),
-                onTap: () => Navigator.of(context).pop('file'),
-              ),
-              ListTile(
-                title: Text(shell.pickDirLabel),
-                onTap: () => Navigator.of(context).pop('dir'),
+        return glassDialog(
+          context: context,
+          solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: Text(shell.pickTitle),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  title: Text(shell.pickFileLabel),
+                  onTap: () => Navigator.of(context).pop('file'),
+                ),
+                ListTile(
+                  title: Text(shell.pickDirLabel),
+                  onTap: () => Navigator.of(context).pop('dir'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(null),
+                child: Text(shell.cancelLabel),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(null),
-              child: Text(shell.cancelLabel),
-            ),
-          ],
         );
       },
     );
@@ -294,56 +298,60 @@ class _B20HkPageState extends State<B20HkPage> with WidgetsBindingObserver {
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              title: Text(shell.pasteTitle),
-              content: TextField(
-                controller: input,
-                autofocus: true,
-                minLines: 6,
-                maxLines: 10,
-                style: const TextStyle(fontFamily: 'monospace'),
-                decoration: InputDecoration(
-                  hintText: shell.pasteHint,
-                  errorText: dialogError,
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(shell.cancelLabel),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    side: glassFrameSide(context),
-                    backgroundColor: glassButtonColor(
-                      context,
-                      Theme.of(context).colorScheme.primary,
-                    ),
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(shell.pasteTitle),
+                content: TextField(
+                  controller: input,
+                  autofocus: true,
+                  minLines: 6,
+                  maxLines: 10,
+                  style: const TextStyle(fontFamily: 'monospace'),
+                  decoration: InputDecoration(
+                    hintText: shell.pasteHint,
+                    errorText: dialogError,
                   ),
-                  onPressed: () async {
-                    final B20HkScreen screen = await _api.importPasteJson(
-                      input.text,
-                    );
-                    if (!mounted) return;
-                    if (screen.dialogErrorText.isNotEmpty) {
-                      // Native keeps the dialog open with a toast on a
-                      // blank paste; Dart keeps it open with the same
-                      // text inline (B19 dialogErrorText precedent).
-                      setDialogState(
-                        () => dialogError = screen.dialogErrorText,
-                      );
-                      return;
-                    }
-                    Navigator.of(context).pop(true);
-                    _applyScreen(screen);
-                  },
-                  child: Text(shell.importLabel),
                 ),
-              ],
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(shell.cancelLabel),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    onPressed: () async {
+                      final B20HkScreen screen = await _api.importPasteJson(
+                        input.text,
+                      );
+                      if (!mounted) return;
+                      if (screen.dialogErrorText.isNotEmpty) {
+                        // Native keeps the dialog open with a toast on a
+                        // blank paste; Dart keeps it open with the same
+                        // text inline (B19 dialogErrorText precedent).
+                        setDialogState(
+                          () => dialogError = screen.dialogErrorText,
+                        );
+                        return;
+                      }
+                      Navigator.of(context).pop(true);
+                      _applyScreen(screen);
+                    },
+                    child: Text(shell.importLabel),
+                  ),
+                ],
+              ),
             );
           },
         );
@@ -372,69 +380,73 @@ class _B20HkPageState extends State<B20HkPage> with WidgetsBindingObserver {
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              title: Text(shell.cloudTitle),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(shell.cloudNote),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: input,
-                      autofocus: true,
-                      minLines: 5,
-                      maxLines: 12,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(shell.cloudTitle),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(shell.cloudNote),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: input,
+                        autofocus: true,
+                        minLines: 5,
+                        maxLines: 12,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: shell.cloudHint,
+                          errorText: dialogError,
+                        ),
                       ),
-                      decoration: InputDecoration(
-                        hintText: shell.cloudHint,
-                        errorText: dialogError,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(shell.cancelLabel),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    side: glassFrameSide(context),
-                    backgroundColor: glassButtonColor(
-                      context,
-                      Theme.of(context).colorScheme.primary,
-                    ),
+                    ],
                   ),
-                  onPressed: () async {
-                    final B20HkScreen screen = await _api.importCloudCodes(
-                      input.text,
-                    );
-                    if (!mounted) return;
-                    if (screen.dialogErrorText.isNotEmpty) {
-                      // Native toasts hk_miniapp_cloud_code_none and
-                      // keeps the dialog open when no code is found;
-                      // Dart keeps it open with the same text inline.
-                      setDialogState(
-                        () => dialogError = screen.dialogErrorText,
-                      );
-                      return;
-                    }
-                    Navigator.of(context).pop(true);
-                    _applyScreen(screen);
-                  },
-                  child: Text(shell.importLabel),
                 ),
-              ],
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(shell.cancelLabel),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    onPressed: () async {
+                      final B20HkScreen screen = await _api.importCloudCodes(
+                        input.text,
+                      );
+                      if (!mounted) return;
+                      if (screen.dialogErrorText.isNotEmpty) {
+                        // Native toasts hk_miniapp_cloud_code_none and
+                        // keeps the dialog open when no code is found;
+                        // Dart keeps it open with the same text inline.
+                        setDialogState(
+                          () => dialogError = screen.dialogErrorText,
+                        );
+                        return;
+                      }
+                      Navigator.of(context).pop(true);
+                      _applyScreen(screen);
+                    },
+                    child: Text(shell.importLabel),
+                  ),
+                ],
+              ),
             );
           },
         );

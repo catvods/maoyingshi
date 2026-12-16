@@ -183,24 +183,31 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     _traktIdController.text = '';
     final bool? save = await showDialog<bool>(
       context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text(_screen?.traktClientIdTitle ?? ''),
-        content: TextField(
-          controller: _traktIdController,
-          decoration: InputDecoration(
-            hintText: _screen?.traktClientIdHint ?? '',
+      builder: (BuildContext context) => glassDialog(
+        context: context,
+        child: AlertDialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: EdgeInsets.zero,
+          title: Text(_screen?.traktClientIdTitle ?? ''),
+          content: TextField(
+            controller: _traktIdController,
+            decoration: InputDecoration(
+              hintText: _screen?.traktClientIdHint ?? '',
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(_screen?.cancelLabel ?? ''),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(_screen?.okLabel ?? ''),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(_screen?.cancelLabel ?? ''),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(_screen?.okLabel ?? ''),
-          ),
-        ],
       ),
     );
     if (save != true || !mounted) return;
@@ -271,21 +278,28 @@ class _B14CalendarPageState extends State<B14CalendarPage>
         : screen.detailNoOverviewLabel);
     final bool? go = await showDialog<bool>(
       context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text(entry.title),
-        content: Text(lines.join('\n')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(screen.cancelLabel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(entry.isDiscovery
-                ? screen.detailSearchLabel
-                : screen.detailOpenLabel),
-          ),
-        ],
+      builder: (BuildContext context) => glassDialog(
+        context: context,
+        child: AlertDialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: EdgeInsets.zero,
+          title: Text(entry.title),
+          content: Text(lines.join('\n')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: Text(screen.cancelLabel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(entry.isDiscovery
+                  ? screen.detailSearchLabel
+                  : screen.detailOpenLabel),
+            ),
+          ],
+        ),
       ),
     );
     if (go == true) _openEntry(entry);

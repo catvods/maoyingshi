@@ -117,30 +117,34 @@ class _HomeThemePageState extends State<HomeThemePage> {
     final bool? sure = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: glassButtonColor(
-            context,
-            Theme.of(context).colorScheme.surfaceContainerHigh,
-          ),
-          title: Text('删除「${entry.name}」？'),
-          content: const Text('删除后无法恢复，需要重新导入主题文件。'),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                side: glassFrameSide(context),
-                backgroundColor: glassButtonColor(
-                  context,
-                  Theme.of(context).colorScheme.primary,
-                ),
+        return glassDialog(
+          context: context,
+          solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: Text('删除「${entry.name}」？'),
+            content: const Text('删除后无法恢复，需要重新导入主题文件。'),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
               ),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('删除'),
-            ),
-          ],
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  side: glassFrameSide(context),
+                  backgroundColor: glassButtonColor(
+                    context,
+                    Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
         );
       },
     );

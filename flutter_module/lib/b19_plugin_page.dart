@@ -233,73 +233,77 @@ class _B19PluginPageState extends State<B19PluginPage>
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              title: Text(shell.remoteTitle),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: input,
-                    autofocus: true,
-                    keyboardType: TextInputType.url,
-                    decoration: InputDecoration(
-                      hintText: shell.remoteHint,
-                      helperText: shell.remoteHelper,
-                      errorText: dialogError,
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(shell.remoteTitle),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: input,
+                      autofocus: true,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                        hintText: shell.remoteHint,
+                        helperText: shell.remoteHelper,
+                        errorText: dialogError,
+                      ),
                     ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () async {
+                          final ClipboardData? data =
+                              await Clipboard.getData('text/plain');
+                          final String? text = data?.text;
+                          if (text != null && text.isNotEmpty) {
+                            input.text = text.trim();
+                            input.selection = TextSelection.fromPosition(
+                              TextPosition(offset: input.text.length),
+                            );
+                          }
+                        },
+                        child: Text(shell.remotePasteLabel),
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(shell.cancelLabel),
                   ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: () async {
-                        final ClipboardData? data =
-                            await Clipboard.getData('text/plain');
-                        final String? text = data?.text;
-                        if (text != null && text.isNotEmpty) {
-                          input.text = text.trim();
-                          input.selection = TextSelection.fromPosition(
-                            TextPosition(offset: input.text.length),
-                          );
-                        }
-                      },
-                      child: Text(shell.remotePasteLabel),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
+                      ),
                     ),
+                    onPressed: () async {
+                      final String url = input.text.trim();
+                      final B19RemoteResolve resolved =
+                          await _api.resolveRemoteUrl(url);
+                      if (!mounted) return;
+                      if (!resolved.ok) {
+                        setDialogState(
+                            () => dialogError = resolved.errorText);
+                        return;
+                      }
+                      Navigator.of(context).pop(true);
+                    },
+                    child: Text(shell.remoteStartLabel),
                   ),
                 ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(shell.cancelLabel),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    side: glassFrameSide(context),
-                    backgroundColor: glassButtonColor(
-                      context,
-                      Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                  onPressed: () async {
-                    final String url = input.text.trim();
-                    final B19RemoteResolve resolved =
-                        await _api.resolveRemoteUrl(url);
-                    if (!mounted) return;
-                    if (!resolved.ok) {
-                      setDialogState(
-                          () => dialogError = resolved.errorText);
-                      return;
-                    }
-                    Navigator.of(context).pop(true);
-                  },
-                  child: Text(shell.remoteStartLabel),
-                ),
-              ],
             );
           },
         );
@@ -353,105 +357,109 @@ class _B19PluginPageState extends State<B19PluginPage>
           builder: (BuildContext context, StateSetter setDialogState) {
             final bool allChecked =
                 checked.length == index.candidates.length;
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(index.countText),
-                  Text(index.sourceText),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: () {
-                      setDialogState(() {
-                        if (allChecked) {
-                          checked.clear();
-                        } else {
-                          checked.addAll(
-                            index.candidates.map((c) => c.entryPath),
-                          );
-                        }
-                      });
-                    },
-                    child: Text(
-                      allChecked ? shell.selectNoneLabel : shell.selectAllLabel,
-                    ),
-                  ),
-                  SizedBox(
-                    width: double.maxFinite,
-                    height: 320,
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: index.candidates.length,
-                      itemBuilder: (BuildContext context, int position) {
-                        final B19RemoteCandidate candidate =
-                            index.candidates[position];
-                        final bool isChecked =
-                            checked.contains(candidate.entryPath);
-                        return CheckboxListTile(
-                          value: isChecked,
-                          title: Text(candidate.name),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(candidate.metaText),
-                              Text(
-                                candidate.permissionText,
-                                style: TextStyle(
-                                  color: candidate.permissionLabels.any(
-                                          (p) => p.highRisk)
-                                      ? Theme.of(context).colorScheme.error
-                                      : null,
-                                  fontWeight: candidate.permissionLabels.any(
-                                          (p) => p.highRisk)
-                                      ? FontWeight.bold
-                                      : null,
-                                ),
-                              ),
-                            ],
-                          ),
-                          onChanged: (bool? value) {
-                            setDialogState(() {
-                              if (value == true) {
-                                checked.add(candidate.entryPath);
-                              } else {
-                                checked.remove(candidate.entryPath);
-                              }
-                            });
-                          },
-                        );
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(index.countText),
+                    Text(index.sourceText),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () {
+                        setDialogState(() {
+                          if (allChecked) {
+                            checked.clear();
+                          } else {
+                            checked.addAll(
+                              index.candidates.map((c) => c.entryPath),
+                            );
+                          }
+                        });
                       },
+                      child: Text(
+                        allChecked ? shell.selectNoneLabel : shell.selectAllLabel,
+                      ),
                     ),
+                    SizedBox(
+                      width: double.maxFinite,
+                      height: 320,
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: index.candidates.length,
+                        itemBuilder: (BuildContext context, int position) {
+                          final B19RemoteCandidate candidate =
+                              index.candidates[position];
+                          final bool isChecked =
+                              checked.contains(candidate.entryPath);
+                          return CheckboxListTile(
+                            value: isChecked,
+                            title: Text(candidate.name),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(candidate.metaText),
+                                Text(
+                                  candidate.permissionText,
+                                  style: TextStyle(
+                                    color: candidate.permissionLabels.any(
+                                            (p) => p.highRisk)
+                                        ? Theme.of(context).colorScheme.error
+                                        : null,
+                                    fontWeight: candidate.permissionLabels.any(
+                                            (p) => p.highRisk)
+                                        ? FontWeight.bold
+                                        : null,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            onChanged: (bool? value) {
+                              setDialogState(() {
+                                if (value == true) {
+                                  checked.add(candidate.entryPath);
+                                } else {
+                                  checked.remove(candidate.entryPath);
+                                }
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(null),
+                    child: Text(shell.cancelLabel),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    onPressed: checked.isEmpty
+                        ? null
+                        : () => Navigator.of(context).pop(
+                              index.candidates
+                                  .where((c) => checked.contains(c.entryPath))
+                                  .map((c) => c.entryPath)
+                                  .toList(),
+                            ),
+                    child: Text(shell.doImportLabel),
                   ),
                 ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(null),
-                  child: Text(shell.cancelLabel),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    side: glassFrameSide(context),
-                    backgroundColor: glassButtonColor(
-                      context,
-                      Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
-                  onPressed: checked.isEmpty
-                      ? null
-                      : () => Navigator.of(context).pop(
-                            index.candidates
-                                .where((c) => checked.contains(c.entryPath))
-                                .map((c) => c.entryPath)
-                                .toList(),
-                          ),
-                  child: Text(shell.doImportLabel),
-                ),
-              ],
             );
           },
         );
@@ -467,48 +475,52 @@ class _B19PluginPageState extends State<B19PluginPage>
     final bool? install = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: glassButtonColor(
-            context,
-            Theme.of(context).colorScheme.surfaceContainerHigh,
-          ),
-          title: Text(confirm.title),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(confirm.messageText),
-                if (confirm.riskText.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    confirm.riskText,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                      fontWeight: FontWeight.bold,
+        return glassDialog(
+          context: context,
+          solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: Text(confirm.title),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(confirm.messageText),
+                  if (confirm.riskText.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      confirm.riskText,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(confirm.cancelLabel),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                side: glassFrameSide(context),
-                backgroundColor: glassButtonColor(
-                  context,
-                  Theme.of(context).colorScheme.primary,
-                ),
               ),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(confirm.installLabel),
             ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(confirm.cancelLabel),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  side: glassFrameSide(context),
+                  backgroundColor: glassButtonColor(
+                    context,
+                    Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(confirm.installLabel),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -523,21 +535,25 @@ class _B19PluginPageState extends State<B19PluginPage>
         await showDialog<void>(
           context: context,
           builder: (BuildContext context) {
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              title: Text(screen.remoteResultTitle),
-              content: SingleChildScrollView(
-                child: Text(screen.remoteResultLines.join('\n')),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(_shell?.confirmLabel ?? 'OK'),
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(screen.remoteResultTitle),
+                content: SingleChildScrollView(
+                  child: Text(screen.remoteResultLines.join('\n')),
                 ),
-              ],
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(_shell?.confirmLabel ?? 'OK'),
+                  ),
+                ],
+              ),
             );
           },
         );
@@ -571,55 +587,59 @@ class _B19PluginPageState extends State<B19PluginPage>
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
-            return AlertDialog(
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHigh,
-              ),
-              title: Text(params.title),
-              content: TextField(
-                controller: input,
-                autofocus: true,
-                minLines: 4,
-                maxLines: 8,
-                decoration: InputDecoration(
-                  hintText: params.hint,
-                  errorText: dialogError,
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(params.cancelLabel),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    side: glassFrameSide(context),
-                    backgroundColor: glassButtonColor(
-                      context,
-                      Theme.of(context).colorScheme.primary,
-                    ),
+            return glassDialog(
+              context: context,
+              solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(params.title),
+                content: TextField(
+                  controller: input,
+                  autofocus: true,
+                  minLines: 4,
+                  maxLines: 8,
+                  decoration: InputDecoration(
+                    hintText: params.hint,
+                    errorText: dialogError,
                   ),
-                  onPressed: () async {
-                    final B19PluginScreen screen =
-                        await _api.savePluginParams(
-                            item.pluginId, input.text.trim());
-                    if (!mounted) return;
-                    if (screen.dialogErrorText.isNotEmpty) {
-                      // Native keeps the dialog open with an inline
-                      // error (invalid JSON / too large); the list
-                      // still refreshes underneath via _applyScreen.
-                      setDialogState(
-                          () => dialogError = screen.dialogErrorText);
-                      _applyScreen(screen);
-                      return;
-                    }
-                    Navigator.of(context).pop(true);
-                    _applyScreen(screen);
-                  },
-                  child: Text(params.confirmLabel),
                 ),
-              ],
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(params.cancelLabel),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    onPressed: () async {
+                      final B19PluginScreen screen =
+                          await _api.savePluginParams(
+                              item.pluginId, input.text.trim());
+                      if (!mounted) return;
+                      if (screen.dialogErrorText.isNotEmpty) {
+                        // Native keeps the dialog open with an inline
+                        // error (invalid JSON / too large); the list
+                        // still refreshes underneath via _applyScreen.
+                        setDialogState(
+                            () => dialogError = screen.dialogErrorText);
+                        _applyScreen(screen);
+                        return;
+                      }
+                      Navigator.of(context).pop(true);
+                      _applyScreen(screen);
+                    },
+                    child: Text(params.confirmLabel),
+                  ),
+                ],
+              ),
             );
           },
         );
@@ -642,30 +662,34 @@ class _B19PluginPageState extends State<B19PluginPage>
     final bool? deleted = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: glassButtonColor(
-            context,
-            Theme.of(context).colorScheme.surfaceContainerHigh,
-          ),
-          title: Text(confirm.title),
-          content: Text(confirm.messageText),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(confirm.cancelLabel),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                side: glassFrameSide(context),
-                backgroundColor: glassButtonColor(
-                  context,
-                  Theme.of(context).colorScheme.primary,
-                ),
+        return glassDialog(
+          context: context,
+          solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: Text(confirm.title),
+            content: Text(confirm.messageText),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(confirm.cancelLabel),
               ),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(confirm.deleteLabel),
-            ),
-          ],
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  side: glassFrameSide(context),
+                  backgroundColor: glassButtonColor(
+                    context,
+                    Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(confirm.deleteLabel),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -833,10 +857,9 @@ class _B19PluginPageState extends State<B19PluginPage>
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                item.stateText,
-                style: const TextStyle(fontSize: 12),
-              ),
+              // No 启用/禁用 text beside the switch: the graphic
+              // switch carries the state (and metaText already
+              // repeats it in the subtitle).
               // Platform styles paint their own switch; 当前 keeps
               // the historical glass-tinted stock Switch.
               ValueListenableBuilder<UiStyle>(

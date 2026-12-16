@@ -455,6 +455,13 @@ bool? settingsSwitchValue(String text) {
     case '已開啟':
     case '启用':
     case '啟用':
+    case '已启用':
+    case '已啟用':
+    case '是':
+    case '显示':
+    case '顯示':
+    case '允许':
+    case '允許':
     case 'on':
     case 'enabled':
     case 'true':
@@ -466,6 +473,15 @@ bool? settingsSwitchValue(String text) {
     case '已关闭':
     case '已關閉':
     case '禁用':
+    case '已禁用':
+    case '未启用':
+    case '未啟用':
+    case '未开启':
+    case '未開啟':
+    case '否':
+    case '隐藏':
+    case '隱藏':
+    case '禁止':
     case 'off':
     case 'disabled':
     case 'false':

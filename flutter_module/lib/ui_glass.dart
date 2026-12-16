@@ -118,11 +118,14 @@ class UiConfig {
   double get globalTintAlpha =>
       (0.4 * (2 - 2 * globalTranslucency)).clamp(0.05, 0.8);
 
-  /// True when the all-components glass surfaces should blur: the
-  /// global switch is on and a global blur is configured. The shared
+  /// True when the all-components glass treatment is on: the global
+  /// switch alone decides, exactly like the liquid-glass switch on
+  /// the bar. Blur 0 keeps the tint, rim and translucency (a clear
+  /// glass plate) instead of silently switching the whole treatment
+  /// off and taking the translucency slider with it. The shared
   /// surfaces key off this, never off [glassActive], so the bottom
   /// bar's switch can neither enable nor disable them.
-  bool get globalGlassActive => globalGlassEnabled && globalBlur > 0;
+  bool get globalGlassActive => globalGlassEnabled;
 }
 
 /// The live configuration. Widgets that paint glass surfaces listen to
@@ -417,9 +420,12 @@ class _GlassSurfaceState extends State<GlassSurface> {
       listenable: Listenable.merge(<Listenable>[uiConfig, uiStyle]),
       builder: (BuildContext context, Widget? _) {
         final UiConfig cfg = uiConfig.value;
+        // Frost only while the global switch is off: switch on with
+        // blur 0 is the user's clear-glass choice, not a cue to bring
+        // the fixed frost back.
         final bool iosFrost = uiStyle.value == UiStyle.ios &&
             widget.keepBlurWhileScrolling &&
-            !cfg.globalGlassActive;
+            !cfg.globalGlassEnabled;
         final BorderRadiusGeometry radius =
             widget.borderRadius ?? BorderRadius.zero;
         final Color solid =
@@ -492,11 +498,13 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // surface never starts a second filter. A small tint-only
         // surface installs no scope, so its children still blur
         // if they need to.
-        final bool wouldBlur =
-            !nested && !_belowBlurThreshold && !_inScrollable;
         final double sigma = iosFrost
             ? 18.0
             : cfg.globalBlur.clamp(0.0, _glassBlurMaxSigma);
+        // Blur 0: tint + rim + shadow only, no save-layer filter
+        // pass for a sigma that blurs nothing.
+        final bool wouldBlur =
+            sigma > 0 && !nested && !_belowBlurThreshold && !_inScrollable;
         // No animation, no scroll listener, no mount/unmount
         // transitions: a surface either always filters (fixed
         // chrome, dialogs) or never does (anything in a
@@ -655,22 +663,69 @@ RoundedRectangleBorder? glassFrameShape(
   );
 }
 
-/// Wraps dialog content in a [GlassSurface]-backed transparent
-/// [Dialog], so dialogs join the same glass treatment. The corner
-/// radius follows the interface style unless given (当前 28, the
-/// historical default).
-Widget glassDialog({required Widget child, double? radius}) {
+/// Wraps an [AlertDialog] / [SimpleDialog] so dialogs join the
+/// global glass treatment for real: with the switch on the face is
+/// a [GlassSurface] (backdrop blur + tint + rim, so the global
+/// blur/translucency sliders drive dialogs like every other
+/// surface); with it off the face is the solid dialog colour with
+/// the usual dialog shadow. Callers pass the dialog with a
+/// transparent background, zero elevation and zero inset padding —
+/// this wrapper owns the face, the corner radius (interface style
+/// unless given; 当前 28, the historical default) and the inset.
+/// [solidColor] is the face colour both ways; it defaults to the
+/// dialogTheme face for the style (surfaceContainerHigh under
+/// 当前/Material, surfaceContainerLowest under iOS/鸿蒙）.
+Widget glassDialog({
+  required BuildContext context,
+  required Widget child,
+  double? radius,
+  Color? solidColor,
+}) {
   final double r = radius ?? uiStyle.value.tokens.dialogRadius;
+  final ColorScheme scheme = Theme.of(context).colorScheme;
+  final Color face = solidColor ??
+      switch (uiStyle.value) {
+        UiStyle.ios || UiStyle.harmony => scheme.surfaceContainerLowest,
+        _ => scheme.surfaceContainerHigh,
+      };
+  final bool glass = uiConfig.value.globalGlassActive;
   return Dialog(
-    backgroundColor: Colors.transparent,
-    elevation: 0,
+    backgroundColor: glass ? Colors.transparent : face,
+    // Glass on: GlassSurface casts the shadow. Off: the stock
+    // dialog elevation (dialogTheme, iOS flat) as before.
+    elevation: glass ? 0 : null,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(r),
     ),
     child: GlassSurface(
       borderRadius: BorderRadius.circular(r),
+      solidColor: face,
+      tintColor: face,
       child: child,
     ),
+  );
+}
+
+/// The bottom-sheet twin of [glassDialog]: wraps sheet content in
+/// a [GlassSurface] with the style's top corner radius, so modal
+/// sheets blur/tint with the global glass instead of staying a
+/// solid slab (or a translucent tint with sharp content behind
+/// it). Callers give showModalBottomSheet a transparent
+/// background and the matching top-radius shape. [solidColor]
+/// defaults to the bottomSheetTheme face, surfaceContainerLow.
+Widget glassSheet({
+  required BuildContext context,
+  required Widget child,
+  Color? solidColor,
+}) {
+  final double r = uiStyle.value.tokens.sheetRadius;
+  final Color face =
+      solidColor ?? Theme.of(context).colorScheme.surfaceContainerLow;
+  return GlassSurface(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(r)),
+    solidColor: face,
+    tintColor: face,
+    child: child,
   );
 }
 

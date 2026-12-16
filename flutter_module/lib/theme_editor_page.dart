@@ -245,31 +245,38 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     final String? picked = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
-        return AlertDialog(
-          title: Text(title),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                for (final option in options)
-                  InkWell(
-                    onTap: () => Navigator.of(context).pop(option.$1),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 12),
-                      child: Row(
-                        children: <Widget>[
-                          Expanded(child: Text(option.$2)),
-                          if (option.$1 == current)
-                            Icon(Icons.check,
-                                size: 18,
-                                color:
-                                    Theme.of(context).colorScheme.primary),
-                        ],
+        return glassDialog(
+          context: context,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: Text(title),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  for (final option in options)
+                    InkWell(
+                      onTap: () => Navigator.of(context).pop(option.$1),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 12),
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(child: Text(option.$2)),
+                            if (option.$1 == current)
+                              Icon(Icons.check,
+                                  size: 18,
+                                  color:
+                                      Theme.of(context).colorScheme.primary),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -610,7 +617,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     final Color grad = mergedHexColor(palette.gradient) ?? Colors.black;
     final Color panel = mergedHexColor(palette.surface) ?? Colors.grey;
     final Color accent = mergedHexColor(palette.accent) ?? Colors.white;
-    final bool dark = bg.computeLuminance() < 0.35;
+    final bool dark = bg.computeLuminance() < 0.18;
     final Color onBg = dark ? Colors.white : const Color(0xFF1B1B1F);
     final String? fontFamily = switch (_titleFont) {
       'serif' => 'NotoSerifSC',
@@ -627,6 +634,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           colors: <Color>[bg, grad],
         ),
         borderRadius: BorderRadius.circular(_cardRadius.clamp(4, 30)),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outlineVariant,
+        ),
       ),
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -663,7 +673,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                   Text(
                     '面板 · 主色预览',
                     style: TextStyle(
-                      color: panel.computeLuminance() < 0.35
+                      color: panel.computeLuminance() < 0.18
                           ? Colors.white
                           : const Color(0xFF1B1B1F),
                       fontSize: 13,

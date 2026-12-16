@@ -576,50 +576,54 @@ class _B14FollowingPageState extends State<B14FollowingPage>
     final TextEditingController tokenController = TextEditingController();
     final String? choice = await showDialog<String>(
       context: context,
-      builder: (BuildContext context) => AlertDialog(
-        backgroundColor: glassButtonColor(
-          context,
-          Theme.of(context).colorScheme.surfaceContainerHigh,
-        ),
-        title: Text(screen.importTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: urlController,
-              decoration: InputDecoration(hintText: screen.importUrlHint),
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.next,
+      builder: (BuildContext context) => glassDialog(
+        context: context,
+        solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+        child: AlertDialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: EdgeInsets.zero,
+          title: Text(screen.importTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: urlController,
+                decoration: InputDecoration(hintText: screen.importUrlHint),
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.next,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: tokenController,
+                decoration: InputDecoration(hintText: screen.importTokenHint),
+                obscureText: true,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop('cancel'),
+              child: Text(screen.cancelLabel),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: tokenController,
-              decoration: InputDecoration(hintText: screen.importTokenHint),
-              obscureText: true,
+            TextButton(
+              onPressed: () => Navigator.of(context).pop('preview'),
+              child: Text(screen.importPreviewLabel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop('import'),
+              style: FilledButton.styleFrom(
+                side: glassFrameSide(context),
+                backgroundColor: glassButtonColor(
+                  context,
+                  Theme.of(context).colorScheme.primary,
+                ),
+              ),
+              child: Text(screen.importActionLabel),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop('cancel'),
-            child: Text(screen.cancelLabel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop('preview'),
-            child: Text(screen.importPreviewLabel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop('import'),
-            style: FilledButton.styleFrom(
-              side: glassFrameSide(context),
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            child: Text(screen.importActionLabel),
-          ),
-        ],
       ),
     );
     final String url = urlController.text;
@@ -646,40 +650,44 @@ class _B14FollowingPageState extends State<B14FollowingPage>
       }
       final bool? importIt = await showDialog<bool>(
         context: context,
-        builder: (BuildContext context) => AlertDialog(
-          backgroundColor: glassButtonColor(
-            context,
-            Theme.of(context).colorScheme.surfaceContainerHigh,
-          ),
-          title: Text(preview.title),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final String line in preview.lines) Text(line),
-                if (preview.moreCount > 0)
-                  Text('… +${preview.moreCount}'),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(_screen?.cancelLabel ?? ''),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: FilledButton.styleFrom(
-                side: glassFrameSide(context),
-                backgroundColor: glassButtonColor(
-                  context,
-                  Theme.of(context).colorScheme.primary,
-                ),
+        builder: (BuildContext context) => glassDialog(
+          context: context,
+          solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: Text(preview.title),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final String line in preview.lines) Text(line),
+                  if (preview.moreCount > 0)
+                    Text('… +${preview.moreCount}'),
+                ],
               ),
-              child: Text(preview.importLabel),
             ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(_screen?.cancelLabel ?? ''),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                style: FilledButton.styleFrom(
+                  side: glassFrameSide(context),
+                  backgroundColor: glassButtonColor(
+                    context,
+                    Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                child: Text(preview.importLabel),
+              ),
+            ],
+          ),
         ),
       );
       if (importIt == true) await _doImport();

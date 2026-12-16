@@ -336,8 +336,12 @@ class _B23ProfilePageState extends State<B23ProfilePage>
   /// recover the full cards without leaving.
   List<Widget> _standaloneSections() {
     final List<Widget> out = <Widget>[];
-    final Widget? aiReport = _aiReportButton();
-    if (aiReport != null) out.add(aiReport);
+    // AI 报告按钮在今天统计卡内（_buildTodayPage 底部）；今天卡
+    // 缺席时才退回顶部整行，入口不丢。
+    if (_historyStats == null) {
+      final Widget? aiReport = _aiReportButton();
+      if (aiReport != null) out.add(aiReport);
+    }
     if (_tracking != null) out.add(_buildTrackingSection(_tracking!));
     if (_historyStats != null) {
       out.add(_buildHistorySection(_historyStats!));
@@ -387,8 +391,12 @@ class _B23ProfilePageState extends State<B23ProfilePage>
         .where((String key) => !layout.hidden.contains(key))
         .toList();
     final List<Widget> out = <Widget>[_profileHeaderRow(stats)];
-    final Widget? aiReport = _aiReportButton();
-    if (aiReport != null) out.add(aiReport);
+    // AI 报告按钮在今天统计卡内（_buildTodayPage 底部）；概览卡
+    // 被隐藏或今天快照缺席时才退回页眉下整行，入口不丢。
+    if (!visible.contains('overview') || _historyStats == null) {
+      final Widget? aiReport = _aiReportButton();
+      if (aiReport != null) out.add(aiReport);
+    }
     if (visible.isEmpty) {
       out.add(
         Padding(
@@ -464,6 +472,7 @@ class _B23ProfilePageState extends State<B23ProfilePage>
               todayPage: _historyStats == null
                   ? null
                   : _buildTodayPage(_historyStats!),
+              pagerHeight: _aiReportVisible ? 256 : 200,
               onOpenHistory: () =>
                   Navigator.of(context).pushNamed('/history'),
             ),
@@ -492,13 +501,18 @@ class _B23ProfilePageState extends State<B23ProfilePage>
     return out;
   }
 
-  /// AI 观影报告入口（整行描边按钮，与卡片同宽同边距；开关关
-  /// 或状态未到时缺席）。
-  Widget? _aiReportButton() {
+  bool get _aiReportVisible =>
+      _aiReport != null && _aiReport!.visible;
+
+  /// AI 观影报告入口（整行描边按钮；常态在今天统计卡内底部，
+  /// [inCard] 时贴卡内边距；开关关或状态未到时缺席）。
+  Widget? _aiReportButton({bool inCard = false}) {
     final B5AiReportState? report = _aiReport;
     if (report == null || !report.visible) return null;
     return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 14),
+      padding: inCard
+          ? const EdgeInsets.only(top: 14)
+          : const EdgeInsets.only(top: 8, bottom: 14),
       child: SizedBox(
         width: double.infinity,
         child: OutlinedButton.icon(
@@ -1177,6 +1191,10 @@ class _B23ProfilePageState extends State<B23ProfilePage>
               ),
             ],
           ),
+          // AI 观影报告：今天统计卡内底部整行（用户 2026-12-16 定）；
+          // 开关关时缺席，卡片照常。按钮自带点击，不触发整卡
+          // GestureDetector 的历史页跳转。
+          if (_aiReportVisible) _aiReportButton(inCard: true)!,
         ],
       ),
     );

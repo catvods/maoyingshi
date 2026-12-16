@@ -345,11 +345,16 @@ class ProfileOverviewCard extends StatefulWidget {
     required this.stats,
     required this.todayPage,
     required this.onOpenHistory,
+    this.pagerHeight = 200,
   });
 
   final B5ProfileStats stats;
   final Widget? todayPage;
   final VoidCallback onOpenHistory;
+
+  /// Pager height; grows when the today page carries the AI 报告
+  /// button at its bottom so the page never overflows.
+  final double pagerHeight;
 
   @override
   State<ProfileOverviewCard> createState() => _ProfileOverviewCardState();
@@ -487,7 +492,7 @@ class _ProfileOverviewCardState extends State<ProfileOverviewCard> {
               ),
               const SizedBox(height: 4),
               SizedBox(
-                height: 200,
+                height: widget.pagerHeight,
                 child: PageView(
                   onPageChanged: (int i) => setState(() => _page = i),
                   children: pages,

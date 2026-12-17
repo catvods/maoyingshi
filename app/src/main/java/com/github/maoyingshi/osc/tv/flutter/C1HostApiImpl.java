@@ -8,10 +8,12 @@ import com.github.maoyingshi.osc.tv.BuildConfig;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.setting.SubtitleServiceSetting;
+import com.github.maoyingshi.osc.tv.setting.SubtitleTranslationSetting;
 import com.github.maoyingshi.osc.tv.subtitle.provider.SubtitleProviderRegistry;
 import com.github.maoyingshi.osc.tv.ui.dialog.AboutDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SubtitleServicesDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SubtitleSettingsDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.TranslationServicesDialog;
 import com.github.maoyingshi.osc.tv.utils.AppVersion;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
@@ -124,6 +126,9 @@ public class C1HostApiImpl implements C1Messages.C1HostApi {
                 .setServicesTitle(activity.getString(R.string.subtitle_service_title))
                 .setServicesText(activity.getString(R.string.subtitle_service_summary,
                         SubtitleServiceSetting.getReadyOptions().size()))
+                .setTranslationServicesTitle(activity.getString(R.string.translation_services_title))
+                .setTranslationServicesText(activity.getString(R.string.translation_services_summary,
+                        SubtitleTranslationSetting.getReadyConfigs().size()))
                 .build();
     }
 
@@ -169,6 +174,13 @@ public class C1HostApiImpl implements C1Messages.C1HostApi {
     @Override
     public void openSubtitleServices() {
         SubtitleServicesDialog.show(activity.getSupportFragmentManager());
+    }
+
+    @Override
+    public void openTranslationServices() {
+        // Upstream 5be767a25b: mobile player-settings translation-services
+        // row; fork hosts it beside subtitle services on this page.
+        TranslationServicesDialog.show(activity.getSupportFragmentManager());
     }
 
     @Override

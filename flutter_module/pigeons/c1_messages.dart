@@ -69,6 +69,12 @@ abstract class C1HostApi {
   /// getSubtitleInfo() on resume.
   void openSubtitleServices();
 
+  /// Opens the native subtitle-translation-services dialog (upstream
+  /// 5be767a25b PR #666/#667/#669; the mobile player-settings row lives
+  /// here beside subtitle services, as on 2026-12-15). Dart re-fetches
+  /// getSubtitleInfo() on resume.
+  void openTranslationServices();
+
   /// Finishes the host Activity (the "I understand" button).
   void closeScreen();
 }
@@ -117,6 +123,8 @@ class C1SubtitleInfo {
     required this.aiTargetLanguageText,
     required this.servicesTitle,
     required this.servicesText,
+    required this.translationServicesTitle,
+    required this.translationServicesText,
   });
 
   String screenTitle;
@@ -137,4 +145,6 @@ class C1SubtitleInfo {
   String aiTargetLanguageText;
   String servicesTitle;
   String servicesText;
+  String translationServicesTitle;
+  String translationServicesText;
 }

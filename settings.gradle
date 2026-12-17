@@ -1,5 +1,6 @@
 pluginManagement {
     repositories {
+        maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
         gradlePluginPortal()
         mavenCentral()
         google {
@@ -37,6 +38,7 @@ dependencyResolutionManagement {
     String flutterStorageUrl = System.getenv('FLUTTER_STORAGE_BASE_URL') ?: 'https://storage.googleapis.com'
     repositories {
         maven { url = uri("$rootDir/third_party/maven") }
+        maven { url = "https://maven-central.storage-download.googleapis.com/maven2/" }
         mavenCentral()
         google()
         maven { url = "https://maven.aliyun.com/repository/public" }

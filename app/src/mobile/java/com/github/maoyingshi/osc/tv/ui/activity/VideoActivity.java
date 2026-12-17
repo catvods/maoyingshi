@@ -3296,9 +3296,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (!nativeHeader && available && mMetadataContentHeader == null) {
             ViewGroup flow = (ViewGroup) mBinding.scroll.getChildAt(0);
             mMetadataContentHeader = new com.github.maoyingshi.osc.tv.ui.custom.TmdbHeaderView(this, flow);
-            mMetadataContentHeader.inflateContentOnly(mBinding.contentLayout);
+            // Upstream native-metadata placement: anchored below the episode
+            // section. bindMetadataComments() has no fork counterpart; the
+            // comments action is bound via setMetadataCommentsAction below.
+            mMetadataContentHeader.inflateContentOnly(mBinding.episode);
         }
         if (mMetadataContentHeader != null) {
+            if (!nativeHeader && available) mMetadataContentHeader.anchorAfter(mBinding.episode);
             mMetadataContentHeader.setMetadataPersonRouter(person -> mMetadataSession != null && mMetadataSession.showPerson(person));
             mMetadataContentHeader.setMetadataCommentsAction(() -> { if (mMetadataSession != null) mMetadataSession.showCommentsDialog(); });
             mMetadataContentHeader.refreshTheme();
@@ -10764,6 +10768,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             item.parent.addView(item.view, Math.min(item.index, item.parent.getChildCount()), item.layoutParams);
         }
         mTmdbControlsMoved = false;
+        if (mMetadataContentHeader != null) mMetadataContentHeader.anchorAfter(mBinding.episode);
         updateTmdbPlaybackScrollContentHeight();
         mBinding.episode.post(this::updateEpisodeViewportHeight);
         updateEpisodeGroupVisibility();

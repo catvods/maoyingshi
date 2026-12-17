@@ -66,6 +66,7 @@ import com.github.maoyingshi.osc.tv.ui.dialog.DiscMenuDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.VideoAspectModeDialog;
 import com.github.maoyingshi.osc.tv.ui.novel.NovelRouter;
 import com.github.maoyingshi.osc.tv.ui.custom.CustomSeekView;
+import com.github.maoyingshi.osc.tv.ui.custom.LiveSubtitleOverlay;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.catvod.crawler.SpiderDebug;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -103,6 +104,7 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
     private ExoOutputModeManager exoOutputModeManager;
     private ExoAssSession attachedAssSession;
     private ExoSubtitleSession attachedSubtitleSession;
+    private LiveSubtitleOverlay attachedLiveSubtitleOverlay;
     private final com.github.maoyingshi.osc.tv.player.SurfaceDiagnosticCollector surfaceDiagnostics =
             new com.github.maoyingshi.osc.tv.player.SurfaceDiagnosticCollector();
 
@@ -953,6 +955,11 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
             attachedSubtitleSession = subtitleSession;
         }
         if (attachedSubtitleSession != null) attachedSubtitleSession.attach(getExoView());
+        if (attachedLiveSubtitleOverlay != null && attachedLiveSubtitleOverlay != player().getLiveSubtitleOverlay()) {
+            attachedLiveSubtitleOverlay.unbind(getExoView());
+        }
+        attachedLiveSubtitleOverlay = player().getLiveSubtitleOverlay();
+        attachedLiveSubtitleOverlay.bind(getExoView());
         onSurfaceAttached();
         logSurfaceState("attach done");
     }
@@ -1089,6 +1096,8 @@ public abstract class PlaybackActivity extends BaseActivity implements MediaCont
         attachedAssSession = null;
         if (attachedSubtitleSession != null) attachedSubtitleSession.detach();
         attachedSubtitleSession = null;
+        if (attachedLiveSubtitleOverlay != null) attachedLiveSubtitleOverlay.unbind(getExoView());
+        attachedLiveSubtitleOverlay = null;
     }
 
     private void resetVideoSurfaceForDecoderSwitch() {

@@ -201,6 +201,7 @@ public class TmdbHeaderView {
 
     public boolean isCurrentDetailLightTheme() {
         if (backdropSurfaceMode) return false;
+        if (contentOnly) return false;
         return isLightDetailChrome();
     }
 
@@ -245,6 +246,7 @@ public class TmdbHeaderView {
 
     public int getFusionSectionTitleColor() {
         if (backdropSurfaceMode) return COLOR_FUSION_BACKDROP_TEXT;
+        if (contentOnly) return COLOR_FUSION_BACKDROP_TEXT;
         boolean light = Setting.isFusionDetailPage() ? resolveLightTheme() : isCurrentDetailLightTheme();
         return headerColorsFor(light).primary();
     }
@@ -299,11 +301,17 @@ public class TmdbHeaderView {
     public void inflateContentOnly(View after) {
         contentOnly = true;
         inflate();
-        // Reuse only the original content blocks, after the existing detail description.
-        scrollContainer.removeView(headerRoot);
+        // Reuse only the original content blocks, anchored below the episode section.
+        anchorAfter(after);
+        applyTheme();
+        renderMetadataContent();
+    }
+
+    public void anchorAfter(View after) {
+        if (headerRoot == null) return;
+        if (headerRoot.getParent() == scrollContainer) scrollContainer.removeView(headerRoot);
         int index = scrollContainer.indexOfChild(after);
         scrollContainer.addView(headerRoot, index < 0 ? scrollContainer.getChildCount() : index + 1);
-        renderMetadataContent();
     }
 
     private void renderMetadataContent() {
@@ -1723,6 +1731,15 @@ public class TmdbHeaderView {
 
     private void applyTheme() {
         if (headerRoot == null) return;
+        if (contentOnly) {
+            setCinemaRows(false, false, false);
+            headerRoot.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            setTextColor(R.id.tmdbCastLabel, COLOR_FUSION_BACKDROP_TEXT);
+            setTextColor(R.id.tmdbCrewLabel, COLOR_FUSION_BACKDROP_TEXT);
+            setTextColor(R.id.tmdbPhotosLabel, COLOR_FUSION_BACKDROP_TEXT);
+            clearBackdropTextShadows();
+            return;
+        }
         int style = Setting.getTmdbDetailStyle();
         if (Setting.isFusionDetailPage()) {
             applyFusionTheme(style);

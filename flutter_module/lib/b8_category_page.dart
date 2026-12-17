@@ -574,12 +574,12 @@ class _FilterSection extends StatelessWidget {
                       runSpacing: 8,
                       children: [
                         for (final B8FilterValue value in group.values)
-                          ChoiceChip(
-                            label: Text(value.label),
+                          CategoryPillChip(
+                            label: value.label,
                             selected: value.selected,
-                            onSelected: busy
+                            onTap: busy
                                 ? null
-                                : (_) => onTap(group, value),
+                                : () => onTap(group, value),
                           ),
                       ],
                     ),

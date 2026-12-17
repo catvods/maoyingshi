@@ -1226,3 +1226,211 @@ class StyleBackTopPill extends StatelessWidget {
     );
   }
 }
+
+/// Category / filter pill (home tab bar, category filter rows).
+///
+/// Replaces the stock ChoiceChip, whose boxy light fill + checkmark
+/// read as a form control pasted over the wallpaper. The pill is
+/// slim (34dp), fully rounded except under Material (M3 filter-chip
+/// 9dp + check), and each interface style gets its own face:
+/// - 原生: frosted wallpaper-tinted pill, solid accent when picked;
+/// - iOS: grey pill, inverted black/white when picked (App Store);
+/// - 鸿蒙: soft white card with shadow, accent gradient when picked;
+/// - Material: outlined chip, secondaryContainer when picked.
+/// Foreground always pairs with the pill's own fill: unselected
+/// over-wallpaper pills derive fill, rim and label from the
+/// luminance-adaptive onWallpaper colour, so light and dark walls
+/// both read; the selected accent face pairs by luminance because
+/// theme accents are often bright. Global glass swaps the
+/// unselected face for the glass tint + rim.
+class CategoryPillChip extends StatelessWidget {
+  const CategoryPillChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.accent,
+    this.onWallpaper = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  /// Selected-face colour; defaults to the scheme primary. The home
+  /// tab bar passes the host accent so selection matches the bar.
+  final Color? accent;
+
+  /// True when the pill floats over the home wallpaper rather than
+  /// a scheme surface (unselected face derives from onWallpaper).
+  final bool onWallpaper;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[uiConfig, uiStyle]),
+      builder: (BuildContext context, Widget? child) {
+        final UiConfig cfg = uiConfig.value;
+        final UiStyle style = uiStyle.value;
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        final Color accentColor = accent ?? scheme.primary;
+        final Color onAccent = accentColor.computeLuminance() > 0.18
+            ? Colors.black
+            : Colors.white;
+        final double radius = style == UiStyle.material ? 9 : 17;
+        final BorderRadius borderRadius = BorderRadius.circular(radius);
+
+        Color fill;
+        Color foreground;
+        Border? border;
+        Gradient? gradient;
+        List<BoxShadow> shadows = const <BoxShadow>[];
+        if (selected) {
+          switch (style) {
+            case UiStyle.ios:
+              fill = scheme.onSurface;
+              foreground = scheme.surface;
+            case UiStyle.material:
+              fill = scheme.secondaryContainer;
+              foreground = scheme.onSecondaryContainer;
+            case UiStyle.harmony:
+              fill = accentColor;
+              foreground = onAccent;
+              gradient = LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  Color.lerp(accentColor, Colors.white, 0.14)!,
+                  Color.lerp(accentColor, Colors.black, 0.16)!,
+                ],
+              );
+              shadows = <BoxShadow>[
+                BoxShadow(
+                  color: accentColor.withAlpha(90),
+                  offset: const Offset(0, 4),
+                  blurRadius: 12,
+                ),
+              ];
+            case UiStyle.current:
+              fill = accentColor;
+              foreground = onAccent;
+              shadows = <BoxShadow>[
+                BoxShadow(
+                  color: accentColor.withAlpha(70),
+                  offset: const Offset(0, 3),
+                  blurRadius: 10,
+                ),
+              ];
+          }
+        } else if (cfg.globalGlassActive) {
+          fill = glassButtonColor(context, scheme.surfaceContainerHighest);
+          foreground = scheme.onSurface.withAlpha(217);
+          final BorderSide? side = glassFrameSide(context);
+          border = side == null ? null : Border.all(color: side.color);
+        } else if (onWallpaper) {
+          final Color wall = cfg.onWallpaper;
+          switch (style) {
+            case UiStyle.harmony:
+              fill = scheme.surfaceContainerLowest.withAlpha(242);
+              foreground = scheme.onSurface.withAlpha(230);
+              shadows = <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withAlpha(28),
+                  offset: const Offset(0, 2),
+                  blurRadius: 8,
+                ),
+              ];
+            case UiStyle.material:
+              fill = Colors.transparent;
+              foreground = wall.withAlpha(235);
+              border = Border.all(color: wall.withAlpha(90));
+            case UiStyle.ios:
+              fill = wall.withAlpha(34);
+              foreground = wall.withAlpha(235);
+              border = Border.all(color: wall.withAlpha(28));
+            case UiStyle.current:
+              fill = wall.withAlpha(26);
+              foreground = wall.withAlpha(230);
+              border = Border.all(color: wall.withAlpha(36));
+          }
+        } else {
+          switch (style) {
+            case UiStyle.harmony:
+              fill = scheme.surfaceContainerLowest;
+              foreground = scheme.onSurface.withAlpha(230);
+              shadows = <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withAlpha(20),
+                  offset: const Offset(0, 2),
+                  blurRadius: 8,
+                ),
+              ];
+            case UiStyle.material:
+              fill = Colors.transparent;
+              foreground = scheme.onSurfaceVariant;
+              border = Border.all(color: scheme.outlineVariant);
+            case UiStyle.ios:
+              fill = scheme.surfaceContainerHighest;
+              foreground = scheme.onSurface.withAlpha(230);
+            case UiStyle.current:
+              fill = scheme.surfaceContainerHighest.withAlpha(160);
+              foreground = scheme.onSurface.withAlpha(217);
+              border =
+                  Border.all(color: scheme.outlineVariant.withAlpha(120));
+          }
+        }
+
+        final Widget pill = AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          height: 34,
+          padding: EdgeInsets.symmetric(
+            horizontal: style == UiStyle.harmony ? 18 : 16,
+          ),
+          decoration: BoxDecoration(
+            color: gradient == null ? fill : null,
+            gradient: gradient,
+            borderRadius: borderRadius,
+            border: border,
+            boxShadow: shadows,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (selected && style == UiStyle.material) ...<Widget>[
+                Icon(Icons.check, size: 15, color: foreground),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.1,
+                  letterSpacing: 0.2,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: foreground,
+                ),
+              ),
+            ],
+          ),
+        );
+        return Semantics(
+          button: true,
+          selected: selected,
+          label: label,
+          child: Opacity(
+            opacity: onTap == null ? 0.45 : 1,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: borderRadius,
+                onTap: onTap,
+                child: pill,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

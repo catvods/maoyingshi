@@ -923,12 +923,14 @@ class _B11HomePageState extends State<B11HomePage>
       height: 56,
       child: Row(
         children: [
-          IconButton(
-            icon: Icon(
-              Icons.local_movies_outlined,
-              color: uiConfig.value.onWallpaper,
-            ),
-            onPressed: () async {
+          const SizedBox(width: 12),
+          // Site badge: a small accent play tile instead of the bare
+          // film-strip glyph, which read as a stray toolbar icon
+          // next to the site name. Shape follows the interface
+          // style (iOS squircle / 鸿蒙 soft tile / Material circle);
+          // the glyph pairs with the accent by luminance.
+          GestureDetector(
+            onTap: () async {
               try {
                 await _b11Api.openLogoDialog();
               } catch (_) {
@@ -936,7 +938,50 @@ class _B11HomePageState extends State<B11HomePage>
               }
             },
             onLongPress: _reloadConfig,
+            child: Builder(
+              builder: (BuildContext context) {
+                final Color accent = Color(screen.accentColor);
+                final Color onAccent =
+                    accent.computeLuminance() > 0.18
+                        ? Colors.black
+                        : Colors.white;
+                final double radius = switch (uiStyle.value) {
+                  UiStyle.ios => 8,
+                  UiStyle.harmony => 10,
+                  UiStyle.material => 16,
+                  UiStyle.current => 10,
+                };
+                return Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: <Color>[
+                        Color.lerp(accent, Colors.white, 0.16)!,
+                        Color.lerp(accent, Colors.black, 0.14)!,
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(radius),
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: accent.withAlpha(80),
+                        offset: const Offset(0, 3),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    size: 19,
+                    color: onAccent,
+                  ),
+                );
+              },
+            ),
           ),
+          const SizedBox(width: 10),
           Expanded(
             child: GestureDetector(
               onTap: _openSiteDialog,
@@ -945,6 +990,8 @@ class _B11HomePageState extends State<B11HomePage>
                 screen.title,
                 style: TextStyle(
                   fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.2,
                   color: uiConfig.value.onWallpaper,
                 ),
                 maxLines: 1,
@@ -1022,51 +1069,32 @@ class _B11HomePageState extends State<B11HomePage>
     );
   }
 
-  /// Category tabs (TypeAdapter chips, native: 14sp text).
+  /// Category tabs: slim pills (CategoryPillChip) floating over
+  /// the wallpaper — frosted unselected, accent selected, shape
+  /// per interface style. The stock ChoiceChip this replaces was
+  /// a boxy light block with a checkmark, hard against the wall.
   Widget _buildTabBar(B11HomeScreen screen) {
     if (screen.tabs.isEmpty) return const SizedBox.shrink();
-    final Color accent = Color(screen.accentColor);
-    // Accent is a foreground colour elsewhere (selected icon/label),
-    // so it is often bright yellow/green/cyan: white text on it was
-    // unreadable. Pair the label/checkmark by luminance, and keep
-    // the selected face solid — a glass-alpha accent over an
-    // unknown wallpaper cannot pair with any fixed text colour.
-    final Color onAccent =
-        accent.computeLuminance() > 0.18 ? Colors.black : Colors.white;
     return SizedBox(
       key: _tabBarKey,
-      height: 44,
+      height: 48,
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         itemCount: screen.tabs.length,
         itemBuilder: (BuildContext context, int index) {
-          final bool selected = index == _selectedTab;
           return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            child: ChoiceChip(
-              label: Text(
-                screen.tabs[index].typeName,
-                style: const TextStyle(fontSize: 14),
-              ),
-              selected: selected,
-              selectedColor: accent,
-              // Unselected chips keep their own light surface, so the
-              // label must pair with that surface (onSurface), not
-              // with the wallpaper behind it — onWallpaper white on
-              // the default light chip fill was invisible.
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.surfaceContainerHighest,
-              ),
-              checkmarkColor: onAccent,
-              side: glassFrameSide(context),
-              labelStyle: TextStyle(
-                color: selected
-                    ? onAccent
-                    : Theme.of(context).colorScheme.onSurface,
-              ),
-              onSelected: (_) => _switchTab(index),
+            padding: EdgeInsets.only(
+              right: index == screen.tabs.length - 1 ? 0 : 8,
+              top: 7,
+              bottom: 7,
+            ),
+            child: CategoryPillChip(
+              label: screen.tabs[index].typeName,
+              selected: index == _selectedTab,
+              accent: Color(screen.accentColor),
+              onWallpaper: true,
+              onTap: () => _switchTab(index),
             ),
           );
         },
@@ -1192,7 +1220,7 @@ class _SwipeTranslate extends StatelessWidget {
 
 /// Pinned category tab bar (b8-home-sticky-tabs): the Flutter
 /// equivalent of the native typeBar, the AppBarLayout's last child
-/// with no scroll flags (fragment_vod.xml). Fixed 44dp tall. When
+/// with no scroll flags (fragment_vod.xml). Fixed 48dp tall. When
 /// content has scrolled underneath (overlapsContent) the bar paints
 /// the host wallpaper color opaque: unlike native — where the
 /// scrolling view is offset below the AppBar and never paints under
@@ -1217,10 +1245,10 @@ class _StickyTabBarDelegate extends SliverPersistentHeaderDelegate {
   final Color pinnedBackground;
 
   @override
-  double get minExtent => 44;
+  double get minExtent => 48;
 
   @override
-  double get maxExtent => 44;
+  double get maxExtent => 48;
 
   @override
   Widget build(

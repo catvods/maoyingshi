@@ -14,6 +14,8 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.DialogSubtitleSourcesBinding;
 import com.github.maoyingshi.osc.tv.databinding.ItemSubtitleServiceBinding;
 import com.github.maoyingshi.osc.tv.setting.SubtitleServiceSetting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.setting.SubtitleServiceSetting.Option;
 import com.github.maoyingshi.osc.tv.setting.SubtitleServiceSetting.Service;
 import com.github.maoyingshi.osc.tv.utils.Util;
@@ -52,7 +54,12 @@ public final class SubtitleSourcesDialog extends BaseBottomSheetDialog {
     @Override
     protected ViewBinding getBinding(@NonNull LayoutInflater inflater, @Nullable ViewGroup container) {
         binding = DialogSubtitleSourcesBinding.inflate(inflater, container, false);
-        binding.getRoot().setBackgroundColor(0xEE181A1F);
+        // 面板跟随主题（此前写死深色底 + 白字，与字幕服务列表同族）。
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyTitle(binding.title, tokens);
+        PlaybackPanelTheme.applyMuted(binding.manage, tokens);
+        PlaybackPanelTheme.applyMuted(binding.empty, tokens);
         return binding;
     }
 
@@ -82,6 +89,13 @@ public final class SubtitleSourcesDialog extends BaseBottomSheetDialog {
     private void addSource(@Nullable Service service, @Nullable Service selected) {
         int label = service == null ? R.string.subtitle_source_all : service.label;
         ItemSubtitleServiceBinding row = ItemSubtitleServiceBinding.inflate(getLayoutInflater(), binding.services, false);
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        PlaybackPanelTheme.applyRow(row.getRoot(), tokens);
+        row.getRoot().setSelected(service == selected);
+        row.serviceName.setDuplicateParentStateEnabled(true);
+        row.serviceStatus.setDuplicateParentStateEnabled(true);
+        PlaybackPanelTheme.applyRowText(row.serviceName, tokens, false);
+        PlaybackPanelTheme.applyRowText(row.serviceStatus, tokens, true);
         row.serviceName.setText(label);
         row.serviceStatus.setText(service == selected ? "✓" : "");
         row.getRoot().setOnClickListener(view -> selectSource(service));

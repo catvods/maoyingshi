@@ -194,6 +194,8 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
         }
         PlaybackPanelTheme.applyMuted(binding.realtimeLanguageText, tokens);
         PlaybackPanelTheme.applyMuted(binding.aiStatus, tokens);
+        PlaybackPanelTheme.applyIcon(binding.content, tokens);
+        PlaybackPanelTheme.applyIcon(binding.translate, tokens);
         PlaybackPanelTheme.applyIcon(binding.choose, tokens);
         PlaybackPanelTheme.applyIcon(binding.search, tokens);
         PlaybackPanelTheme.applyIcon(binding.ai, tokens);

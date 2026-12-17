@@ -5,8 +5,6 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -36,6 +34,8 @@ import com.github.maoyingshi.osc.tv.player.subtitle.SubtitleSelection;
 import com.github.maoyingshi.osc.tv.player.subtitle.SubtitleSource;
 import com.github.maoyingshi.osc.tv.player.subtitle.SubtitleTranslation;
 import com.github.maoyingshi.osc.tv.setting.SubtitleTranslationSetting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.SubtitleArchive;
@@ -52,12 +52,6 @@ import java.util.concurrent.Executors;
 
 public final class TrackTranslationDialog {
 
-    private static final int SURFACE_PANEL = 0xFF171A20;
-    private static final int SURFACE_ROW = 0xFF222831;
-    private static final int SURFACE_SELECTED = 0xFF26538F;
-    private static final int TEXT_PRIMARY = 0xFFF4F6FA;
-    private static final int TEXT_SECONDARY = 0xFFB4BEC9;
-    private static final int FOCUS_STROKE = 0xFF4C8DFF;
     private static final ExecutorService EXPORT_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "subtitle-export");
         thread.setDaemon(true);
@@ -144,11 +138,20 @@ public final class TrackTranslationDialog {
         }
 
         void bind() {
-            binding.panelRoot.setBackgroundColor(SURFACE_PANEL);
-            binding.statusBanner.setBackground(createBox(SURFACE_ROW, false));
-            binding.exportButton.setBackground(createFocusableBox(SURFACE_ROW));
-            binding.stopButton.setBackground(createFocusableBox(0xFF3A2328));
-            binding.settingsButton.setBackground(createFocusableBox(SURFACE_ROW));
+            // 面板跟随主题（此前整面写死深色 #171A20 系）：背景走
+            // PlaybackPanelTheme 半透明渐变，弹窗模糊不被不透明底盖住；
+            // chip/行/按钮走 applyChip 状态色，选中 primaryContainer。
+            ThemeTokens tokens = PlaybackPanelTheme.tokens(fragment.requireContext());
+            binding.panelRoot.setBackground(PlaybackPanelTheme.sheetBackground(fragment.requireContext(), tokens));
+            PlaybackPanelTheme.applyTitle(binding.title, tokens);
+            PlaybackPanelTheme.applyMuted(binding.targetLanguageLabel, tokens);
+            PlaybackPanelTheme.applyMuted(binding.wholeSectionLabel, tokens);
+            PlaybackPanelTheme.applyMuted(binding.liveSectionLabel, tokens);
+            PlaybackPanelTheme.applyChip(binding.statusBanner, tokens);
+            PlaybackPanelTheme.applyChip(binding.exportButton, tokens);
+            PlaybackPanelTheme.applyChip(binding.stopButton, tokens);
+            binding.stopButton.setTextColor(tokens.colorError());
+            PlaybackPanelTheme.applyChip(binding.settingsButton, tokens);
             binding.exportButton.setOnClickListener(view -> onExport());
             binding.stopButton.setOnClickListener(view -> onStop());
             binding.settingsButton.setOnClickListener(view -> TranslationServicesDialog.show(fragment.getChildFragmentManager()));
@@ -235,9 +238,8 @@ public final class TrackTranslationDialog {
                 String code = SubtitleTranslationSetting.TARGET_LANGUAGES.get(i);
                 boolean isSelected = code.equals(selected);
                 MaterialTextView chip = (MaterialTextView) binding.languages.getChildAt(i);
-                chip.setTextColor(isSelected ? TEXT_PRIMARY : TEXT_SECONDARY);
                 chip.setSelected(isSelected);
-                chip.setBackground(createFocusableBox(isSelected ? SURFACE_SELECTED : SURFACE_ROW));
+                PlaybackPanelTheme.applyChip(chip, PlaybackPanelTheme.tokens(context));
             }
         }
 
@@ -288,13 +290,12 @@ public final class TrackTranslationDialog {
             MaterialTextView row = new MaterialTextView(context);
             row.setText(label);
             row.setTextSize(14f);
-            row.setTextColor(TEXT_PRIMARY);
             row.setMinHeight(ResUtil.dp2px(44));
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(ResUtil.dp2px(14), ResUtil.dp2px(10), ResUtil.dp2px(14), ResUtil.dp2px(10));
             row.setClickable(true);
             row.setFocusable(true);
-            row.setBackground(createFocusableBox(SURFACE_ROW));
+            PlaybackPanelTheme.applyChip(row, PlaybackPanelTheme.tokens(context));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             params.bottomMargin = ResUtil.dp2px(8);
             row.setLayoutParams(params);
@@ -306,7 +307,7 @@ public final class TrackTranslationDialog {
             MaterialTextView row = new MaterialTextView(context);
             row.setText(text);
             row.setTextSize(13f);
-            row.setTextColor(TEXT_SECONDARY);
+            PlaybackPanelTheme.applyMuted(row, PlaybackPanelTheme.tokens(context));
             row.setPadding(ResUtil.dp2px(4), ResUtil.dp2px(4), ResUtil.dp2px(4), ResUtil.dp2px(4));
             parent.addView(row);
         }
@@ -373,22 +374,6 @@ public final class TrackTranslationDialog {
                 SubtitleArchive.release(source);
                 App.post(() -> Notify.show(R.string.translation_player_export_failed));
             }
-        }
-
-        private static GradientDrawable createBox(int fill, boolean focused) {
-            GradientDrawable d = new GradientDrawable();
-            d.setColor(fill);
-            d.setCornerRadius(ResUtil.dp2px(8));
-            if (focused) d.setStroke(ResUtil.dp2px(2), FOCUS_STROKE);
-            return d;
-        }
-
-        private static StateListDrawable createFocusableBox(int fill) {
-            StateListDrawable states = new StateListDrawable();
-            states.addState(new int[]{android.R.attr.state_focused}, createBox(fill, true));
-            states.addState(new int[]{android.R.attr.state_pressed}, createBox(0xFF2F3848, true));
-            states.addState(new int[]{}, createBox(fill, false));
-            return states;
         }
 
     }

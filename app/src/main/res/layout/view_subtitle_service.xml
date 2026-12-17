@@ -27,7 +27,7 @@
                 android:text="@string/subtitle_service_enable"
                 android:textSize="16sp" />
 
-            <com.google.android.material.materialswitch.MaterialSwitch
+            <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
                 android:id="@+id/serviceEnabled"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

@@ -1,8 +1,6 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.content.DialogInterface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -17,9 +15,10 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.DialogTranslationServicesBinding;
 import com.github.maoyingshi.osc.tv.databinding.ItemTranslationServiceBinding;
 import com.github.maoyingshi.osc.tv.setting.SubtitleTranslationSetting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.setting.SubtitleTranslationSetting.Option;
 import com.github.maoyingshi.osc.tv.setting.SubtitleTranslationSetting.Service;
-import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
 
 import java.util.List;
@@ -28,9 +27,6 @@ public final class TranslationServicesDialog extends BaseBottomSheetDialog {
 
     public static final String RESULT = "translation_services_changed";
     private static final String TAG = "translation_services";
-    private static final int SURFACE_PANEL = 0xFF171A20;
-    private static final int SURFACE_ROW = 0xFF222831;
-    private static final int SURFACE_FOCUS = 0xFF4C8DFF;
 
     private DialogTranslationServicesBinding binding;
     private boolean changed;
@@ -54,7 +50,11 @@ public final class TranslationServicesDialog extends BaseBottomSheetDialog {
     @Override
     protected ViewBinding getBinding(@NonNull LayoutInflater inflater, @Nullable ViewGroup container) {
         binding = DialogTranslationServicesBinding.inflate(inflater, container, false);
-        binding.getRoot().setBackgroundColor(SURFACE_PANEL);
+        // 面板跟随主题（此前整面写死深色 #171A20 系）。
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyTitle(binding.title, tokens);
+        PlaybackPanelTheme.applyMuted(binding.hint, tokens);
         return binding;
     }
 
@@ -88,10 +88,13 @@ public final class TranslationServicesDialog extends BaseBottomSheetDialog {
 
     private void addService(Option option, int index, int count, @Nullable Service focus) {
         ItemTranslationServiceBinding row = ItemTranslationServiceBinding.inflate(getLayoutInflater(), binding.services, false);
-        row.serviceRow.setBackground(createSurfaceBackground(SURFACE_ROW, false));
-        row.serviceItem.setBackground(createFocusableBackground(SURFACE_ROW));
-        row.moveUp.setBackground(createFocusableBackground(0xFF2B3240));
-        row.moveDown.setBackground(createFocusableBackground(0xFF2B3240));
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        PlaybackPanelTheme.applyRow(row.serviceRow, tokens);
+        PlaybackPanelTheme.applyRow(row.serviceItem, tokens);
+        PlaybackPanelTheme.applyTitle(row.serviceName, tokens);
+        PlaybackPanelTheme.applyMuted(row.serviceStatus, tokens);
+        PlaybackPanelTheme.applyIconButton(row.moveUp, tokens);
+        PlaybackPanelTheme.applyIconButton(row.moveDown, tokens);
         row.serviceName.setText(option.service().label);
         row.serviceStatus.setText(getStatus(option));
         row.serviceItem.setOnClickListener(view -> TranslationServiceDialog.show(getChildFragmentManager(), option.service()));
@@ -118,22 +121,6 @@ public final class TranslationServicesDialog extends BaseBottomSheetDialog {
     public static int getStatus(Option option) {
         if (!option.enabled()) return R.string.translation_service_status_disabled;
         return option.isReady() ? R.string.translation_service_status_ready : R.string.translation_service_status_needs_setup;
-    }
-
-    private static GradientDrawable createSurfaceBackground(int fillColor, boolean focused) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(fillColor);
-        drawable.setCornerRadius(ResUtil.dp2px(8));
-        if (focused) drawable.setStroke(ResUtil.dp2px(2), SURFACE_FOCUS);
-        return drawable;
-    }
-
-    private static StateListDrawable createFocusableBackground(int fillColor) {
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused}, createSurfaceBackground(fillColor, true));
-        states.addState(new int[]{android.R.attr.state_pressed}, createSurfaceBackground(0xFF2F3848, true));
-        states.addState(new int[]{}, createSurfaceBackground(fillColor, false));
-        return states;
     }
 
     @Override

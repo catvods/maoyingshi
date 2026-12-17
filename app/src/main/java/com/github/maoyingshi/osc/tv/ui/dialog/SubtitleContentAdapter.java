@@ -13,6 +13,8 @@ import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.databinding.AdapterSubtitleContentBinding;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.player.subtitle.SubtitleTimeline;
 
 import java.util.Collections;
@@ -21,13 +23,13 @@ import java.util.Locale;
 
 final class SubtitleContentAdapter extends RecyclerView.Adapter<SubtitleContentAdapter.ViewHolder> {
 
-    private static final int HIGHLIGHT_COLOR = 0xFF8BE9FD;
 
     interface OnItemClickListener {
         void onItemClick(@NonNull SubtitleTimeline.Row row);
     }
 
     private final OnItemClickListener listener;
+    @Nullable private ThemeTokens panelTokens;
     private List<SubtitleTimeline.Row> items = Collections.emptyList();
     private String keyword = "";
     private long timeOffsetMs;
@@ -35,6 +37,11 @@ final class SubtitleContentAdapter extends RecyclerView.Adapter<SubtitleContentA
 
     SubtitleContentAdapter(@NonNull OnItemClickListener listener) {
         this.listener = listener;
+    }
+
+    /** 面板主题 token（ContentPanelTheme 下发）；null 时保持布局原色。 */
+    void setPanelTokens(@Nullable ThemeTokens tokens) {
+        panelTokens = tokens;
     }
 
     void setItems(@NonNull List<SubtitleTimeline.Row> items, @Nullable String keyword, long timeOffsetMs) {
@@ -126,6 +133,12 @@ final class SubtitleContentAdapter extends RecyclerView.Adapter<SubtitleContentA
             holder.binding.secondary.setText("");
         }
         boolean active = position == activeIndex;
+        if (panelTokens != null) {
+            PlaybackPanelTheme.applyRow(holder.binding.row, panelTokens);
+            holder.binding.time.setTextColor(active ? panelTokens.colorOnPrimaryContainer() : panelTokens.colorOnSurfaceVariant());
+            holder.binding.primary.setTextColor(active ? panelTokens.colorOnPrimaryContainer() : panelTokens.colorOnSurface());
+            holder.binding.secondary.setTextColor(active ? panelTokens.colorOnPrimaryContainer() : panelTokens.colorOnSurfaceVariant());
+        }
         holder.binding.row.setSelected(active);
         holder.binding.row.setActivated(active);
         holder.binding.row.setOnClickListener(view -> listener.onItemClick(row));
@@ -141,7 +154,7 @@ final class SubtitleContentAdapter extends RecyclerView.Adapter<SubtitleContentA
         return String.format(Locale.ROOT, "%02d:%02d", minutes, seconds);
     }
 
-    private static CharSequence highlight(@Nullable String text, String query) {
+    private CharSequence highlight(@Nullable String text, String query) {
         if (TextUtils.isEmpty(text)) return "";
         if (TextUtils.isEmpty(query)) return text;
         int start = indexOfIgnoreCase(text, query, 0);
@@ -149,7 +162,7 @@ final class SubtitleContentAdapter extends RecyclerView.Adapter<SubtitleContentA
         SpannableStringBuilder builder = new SpannableStringBuilder(text);
         while (start >= 0) {
             int end = start + query.length();
-            builder.setSpan(new ForegroundColorSpan(HIGHLIGHT_COLOR), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            builder.setSpan(new ForegroundColorSpan(panelTokens != null ? panelTokens.colorPrimary() : 0xFF8BE9FD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             start = indexOfIgnoreCase(text, query, end);
         }
         return builder;

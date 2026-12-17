@@ -138,6 +138,7 @@ final class SubtitleContentPanel implements SubtitleContentAdapter.OnItemClickLi
 
     void bind() {
         released = false;
+        adapter.setPanelTokens(ContentPanelTheme.apply(binding));
         Context context = binding.getRoot().getContext();
         binding.title.setText(R.string.subtitle_content_title);
         binding.keyword.setHint(R.string.subtitle_content_search_hint);

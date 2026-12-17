@@ -79,6 +79,7 @@ public final class SubtitleServiceDialog extends BaseAlertDialog {
     protected void initView() {
         Service service = getService();
         var option = SubtitleServiceSetting.getOption(service);
+        binding.serviceEnabled.refreshStyle();
         binding.serviceEnabled.setChecked(option.enabled());
         binding.serviceKeyInput.setVisibility(service.needsToken ? View.VISIBLE : View.GONE);
         if (service == Service.ASSRT) binding.serviceKeyInput.setHint(R.string.subtitle_service_token_hint);

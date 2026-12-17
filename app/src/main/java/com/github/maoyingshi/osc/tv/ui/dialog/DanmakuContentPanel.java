@@ -95,6 +95,7 @@ final class DanmakuContentPanel implements DanmakuContentAdapter.OnItemClickList
 
     void bind() {
         released = false;
+        adapter.setPanelTokens(ContentPanelTheme.apply(binding));
         binding.recycler.setItemAnimator(null);
         binding.recycler.setHasFixedSize(true);
         binding.recycler.setAdapter(adapter);

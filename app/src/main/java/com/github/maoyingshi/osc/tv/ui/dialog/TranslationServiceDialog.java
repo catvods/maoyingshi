@@ -1,7 +1,5 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -25,6 +23,7 @@ import com.github.maoyingshi.osc.tv.setting.SubtitleTranslationSetting.Config;
 import com.github.maoyingshi.osc.tv.setting.SubtitleTranslationSetting.Option;
 import com.github.maoyingshi.osc.tv.setting.SubtitleTranslationSetting.Service;
 import com.github.maoyingshi.osc.tv.setting.TranslationModelCatalog;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -85,6 +84,7 @@ public final class TranslationServiceDialog extends BaseAlertDialog {
         Service service = getService();
         Option option = SubtitleTranslationSetting.getOption(service);
         Config local = SubtitleTranslationSetting.getLocalConfig(service);
+        binding.serviceEnabled.refreshStyle();
         binding.serviceEnabled.setChecked(option.enabled());
 
         binding.serviceEndpointInput.setVisibility(service.hasEndpoint() ? View.VISIBLE : View.GONE);
@@ -163,11 +163,11 @@ public final class TranslationServiceDialog extends BaseAlertDialog {
             MaterialTextView item = new MaterialTextView(requireContext());
             item.setText(model);
             item.setTextSize(14f);
-            item.setTextColor(model.equals(current) ? 0xFF4C8DFF : 0xFFF4F6FA);
+            item.setSelected(model.equals(current));
             item.setPadding(ResUtil.dp2px(12), ResUtil.dp2px(8), ResUtil.dp2px(12), ResUtil.dp2px(8));
             item.setClickable(true);
             item.setFocusable(true);
-            item.setBackground(createModelBackground(model.equals(current)));
+            PlaybackPanelTheme.applyChip(item, PlaybackPanelTheme.tokens(requireContext()));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             params.bottomMargin = ResUtil.dp2px(6);
             item.setLayoutParams(params);
@@ -178,22 +178,6 @@ public final class TranslationServiceDialog extends BaseAlertDialog {
             });
             binding.modelsList.addView(item);
         }
-    }
-
-    private static StateListDrawable createModelBackground(boolean selected) {
-        int base = selected ? 0xFF283447 : 0xFF222831;
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused}, createBox(base, true));
-        states.addState(new int[]{}, createBox(base, selected));
-        return states;
-    }
-
-    private static GradientDrawable createBox(int fill, boolean stroke) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setCornerRadius(ResUtil.dp2px(6));
-        if (stroke) d.setStroke(ResUtil.dp2px(2), 0xFF4C8DFF);
-        return d;
     }
 
     @Override

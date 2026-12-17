@@ -13,19 +13,21 @@ import androidx.media3.ui.danmaku.Danmaku;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.databinding.AdapterDanmakuContentBinding;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 
 import java.util.Collections;
 import java.util.List;
 
 final class DanmakuContentAdapter extends RecyclerView.Adapter<DanmakuContentAdapter.ViewHolder> {
 
-    private static final int HIGHLIGHT_COLOR = 0xFF8BE9FD;
 
     interface OnItemClickListener {
         void onItemClick(@NonNull Danmaku item);
     }
 
     private final OnItemClickListener listener;
+    @Nullable private ThemeTokens panelTokens;
     private List<Danmaku> items = Collections.emptyList();
     private String keyword = "";
     private long timeOffsetMs;
@@ -33,6 +35,11 @@ final class DanmakuContentAdapter extends RecyclerView.Adapter<DanmakuContentAda
 
     DanmakuContentAdapter(@NonNull OnItemClickListener listener) {
         this.listener = listener;
+    }
+
+    /** 面板主题 token（ContentPanelTheme 下发）；null 时保持布局原色。 */
+    void setPanelTokens(@Nullable ThemeTokens tokens) {
+        panelTokens = tokens;
     }
 
     void setItems(@NonNull List<Danmaku> items, @Nullable String keyword, long timeOffsetMs) {
@@ -81,6 +88,11 @@ final class DanmakuContentAdapter extends RecyclerView.Adapter<DanmakuContentAda
         holder.binding.time.setText(DanmakuContent.formatTime(displayTimeMs));
         holder.binding.text.setText(highlight(item.text, keyword));
         boolean active = position == activeIndex;
+        if (panelTokens != null) {
+            PlaybackPanelTheme.applyRow(holder.binding.row, panelTokens);
+            holder.binding.time.setTextColor(active ? panelTokens.colorOnPrimaryContainer() : panelTokens.colorOnSurfaceVariant());
+            holder.binding.text.setTextColor(active ? panelTokens.colorOnPrimaryContainer() : panelTokens.colorOnSurface());
+        }
         holder.binding.row.setSelected(active);
         holder.binding.row.setActivated(active);
         holder.binding.row.setOnClickListener(view -> listener.onItemClick(item));
@@ -94,7 +106,7 @@ final class DanmakuContentAdapter extends RecyclerView.Adapter<DanmakuContentAda
         SpannableStringBuilder builder = new SpannableStringBuilder(text);
         while (start >= 0) {
             int end = start + query.length();
-            builder.setSpan(new ForegroundColorSpan(HIGHLIGHT_COLOR), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            builder.setSpan(new ForegroundColorSpan(panelTokens != null ? panelTokens.colorPrimary() : 0xFF8BE9FD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             start = DanmakuContent.indexOfIgnoreCase(text, query, end);
         }
         return builder;

@@ -14,6 +14,8 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.DialogSubtitleServicesBinding;
 import com.github.maoyingshi.osc.tv.databinding.ItemSubtitleServiceBinding;
 import com.github.maoyingshi.osc.tv.setting.SubtitleServiceSetting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.setting.SubtitleServiceSetting.Option;
 import com.github.maoyingshi.osc.tv.setting.SubtitleServiceSetting.Service;
 import com.github.maoyingshi.osc.tv.utils.Util;
@@ -45,7 +47,10 @@ public final class SubtitleServicesDialog extends BaseBottomSheetDialog {
     @Override
     protected ViewBinding getBinding(@NonNull LayoutInflater inflater, @Nullable ViewGroup container) {
         binding = DialogSubtitleServicesBinding.inflate(inflater, container, false);
-        binding.getRoot().setBackgroundColor(0xEE181A1F);
+        // 面板跟随主题（此前写死深色底 + 白字，与翻译服务列表同族）。
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        PlaybackPanelTheme.applyTitle(binding.title, tokens);
         return binding;
     }
 
@@ -76,6 +81,10 @@ public final class SubtitleServicesDialog extends BaseBottomSheetDialog {
 
     private void addService(Option option, @Nullable Service focus) {
         ItemSubtitleServiceBinding row = ItemSubtitleServiceBinding.inflate(getLayoutInflater(), binding.services, false);
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        PlaybackPanelTheme.applyRow(row.getRoot(), tokens);
+        PlaybackPanelTheme.applyTitle(row.serviceName, tokens);
+        PlaybackPanelTheme.applyMuted(row.serviceStatus, tokens);
         row.serviceName.setText(option.service().label);
         row.serviceStatus.setText(getStatus(option));
         row.getRoot().setOnClickListener(view -> SubtitleServiceDialog.show(getChildFragmentManager(), option.service()));

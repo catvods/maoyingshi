@@ -81,6 +81,8 @@ class _EnhanceSettingsViewState extends State<EnhanceSettingsView>
         api.openOneKeySync();
       case 'webdavSync':
         api.openWebDavSync();
+      case 'lanMesh':
+        afterDialog(api.openLanMesh());
       case 'loginState':
         afterDialog(api.openLoginState());
       case 'shellProxy':
@@ -213,6 +215,8 @@ IconData _iconFor(String key) {
     case 'oneKeySync':
     case 'webdavSync':
       return Icons.sync_outlined;
+    case 'lanMesh':
+      return Icons.lan_outlined;
     case 'loginState':
       return Icons.account_circle_outlined;
     case 'shellProxy':
@@ -285,6 +289,7 @@ Color _colorFor(String key) {
     case 'gitCloud':
     case 'oneKeySync':
     case 'webdavSync':
+    case 'lanMesh':
     case 'loginState':
     case 'siteName':
     case 'localSourceDialog':

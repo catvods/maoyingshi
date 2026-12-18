@@ -28,6 +28,7 @@ import com.github.maoyingshi.osc.tv.ui.dialog.CspWarmupDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.CustomCspDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.DebugLogDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.GitCloudDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.LanMeshDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.LoginStateLearnDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.ManagePageDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.NovelSourceDialog;
@@ -117,6 +118,7 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
         rows.add(safeRow("remoteTrust", R.string.setting_remote_trust, () -> RemoteStore.summary(activity)));
         rows.add(row("oneKeySync", R.string.setting_one_key_sync, activity.getString(R.string.device_select), false));
         rows.add(row("webdavSync", R.string.webdav_title, activity.getString(R.string.webdav_summary), false));
+        rows.add(safeRow("lanMesh", R.string.lan_mesh_title, () -> LanMeshDialog.summary(activity)));
         rows.add(safeRow("loginState", R.string.setting_login_state, () -> {
             int learned = LoginStateSync.learnedCount();
             int pending = LoginStateSync.pendingPaths().size();
@@ -596,6 +598,20 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
     @Override
     public void openWebDavSync() {
         WebDavSyncDialog.create().show(activity);
+    }
+
+    @Override
+    public void openLanMesh(B4Messages.VoidResult result) {
+        boolean[] completed = new boolean[1];
+        try {
+            LanMeshDialog.show(activity, () -> completeOnce(result, completed));
+        } catch (Throwable e) {
+            e.printStackTrace();
+            if (!completed[0]) {
+                completed[0] = true;
+                result.error(e);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ long-press

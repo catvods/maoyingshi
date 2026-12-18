@@ -164,6 +164,12 @@ abstract class B4HostApi {
   /// no setting on this page and reports nothing back.
   void openWebDavSync();
 
+  /// Opens the native LAN mesh sync dialog (LanMeshDialog, same entry
+  /// as the TV enhance page, below WebDAV sync). Async: completes when
+  /// the dialog dismisses so Dart refetches the summary row.
+  @async
+  void openLanMesh();
+
   /// Long-press actions (native onLongClickListener): clear the stored
   /// site-health samples / WebHome extensions and show a toast.
   /// Dart re-fetches afterwards.

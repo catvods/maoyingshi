@@ -1239,11 +1239,12 @@ class _B21LabListViewState extends State<_B21LabListView>
                   final B21LabGroup group = _groups[index];
                   final bool selected = group.id == _currentGroup;
                   return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ChoiceChip(
-                      label: Text(group.name),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 4, vertical: 7),
+                    child: CategoryPillChip(
+                      label: group.name,
                       selected: selected,
-                      onSelected: (_) {
+                      onTap: () {
                         setState(() => _currentGroup = group.id);
                       },
                     ),

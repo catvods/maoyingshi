@@ -422,10 +422,10 @@ class _B17PersonPageState extends State<B17PersonPage>
               final bool selected = _filter == f.key;
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(f.label),
+                child: CategoryPillChip(
+                  label: f.label,
                   selected: selected,
-                  onSelected: (_) => _setFilter(f.key),
+                  onTap: () => _setFilter(f.key),
                 ),
               );
             }).toList(),

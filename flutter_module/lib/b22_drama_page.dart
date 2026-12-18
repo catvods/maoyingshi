@@ -29,12 +29,10 @@ import 'widgets/pic_image.dart';
 // (#1A1A1A, item_drama_grid.xml / item_drama_history.xml).
 const Color _dramaRefreshBackground = Color(0xFF1A1A1A);
 
-// Theater channel chips (native TypeAdapter: the selected pill is the
-// app primary color with white 14sp text, the unselected pill is the
-// semi-transparent black pill; the drama tabs in ShortDramaActivity
-// use COLOR_ACCENT 0xFFFF7A29 for the selected state).
-const Color _dramaChannelSelected = Color(0xFFFF7A29);
-const Color _dramaChannelUnselected = Color(0xFF1A1A1A);
+// Theater channel chips use the shared CategoryPillChip on its dark
+// immersive face; the selected pill follows the theme accent (the
+// native ShortDramaActivity tabs hardcode COLOR_ACCENT 0xFFFF7A29,
+// which the fork deliberately does not copy).
 
 /// Theater grid card geometry (native item_drama_grid.xml): 6dp card
 /// padding, 160dp poster, 13sp name, 11sp remarks. The fixed row
@@ -109,9 +107,9 @@ class _B22TheaterPageState extends State<B22TheaterPage>
   double _lastGridOffset = 0;
   final ValueNotifier<bool> _showBackTop = ValueNotifier<bool>(false);
 
-  /// Channel-bar height by construction (_channelBar: 8 top + 32 bar
+  /// Channel-bar height by construction (_channelBar: 8 top + 34 bar
   /// + 4 bottom padding); the fold translates by exactly this.
-  static const double _channelBarHeight = 44;
+  static const double _channelBarHeight = 46;
 
   @override
   void initState() {
@@ -601,45 +599,27 @@ class _B22TheaterPageState extends State<B22TheaterPage>
     );
   }
 
-  /// Horizontal channel list above the grid (native channelBar with
-  /// TypeAdapter chips: selected pill in the app primary color, white
-  /// 14sp text; unselected pill dark). Hidden when the site has no
-  /// types, exactly like native refreshChannels.
+  /// Horizontal channel list above the grid (native channelBar).
+  /// Shared CategoryPillChip on its dark face, selected in the theme
+  /// accent. Hidden when the site has no types, exactly like native
+  /// refreshChannels.
   Widget _channelBar(B22DramaTheaterScreen screen) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
       child: SizedBox(
-        height: 32,
+        height: 34,
         child: ListView.builder(
           scrollDirection: Axis.horizontal,
           itemCount: screen.channels.length,
           itemBuilder: (context, index) {
             final B22DramaChannel channel = screen.channels[index];
-            final bool selected = index == _selectedChannelIndex;
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: GestureDetector(
+              child: CategoryPillChip(
+                label: channel.name,
+                selected: index == _selectedChannelIndex,
+                onDark: true,
                 onTap: () => _onChannelTap(index),
-                behavior: HitTestBehavior.opaque,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? _dramaChannelSelected
-                        : _dramaChannelUnselected,
-                    borderRadius: BorderRadius.circular(28),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 6),
-                    child: Center(
-                      child: Text(
-                        channel.name,
-                        style: const TextStyle(
-                            color: Colors.white, fontSize: 14),
-                      ),
-                    ),
-                  ),
-                ),
               ),
             );
           },

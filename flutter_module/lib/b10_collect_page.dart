@@ -445,6 +445,7 @@ class _B10CollectPageState extends State<B10CollectPage>
             final B10SourceItem source = screen.sources[index];
             return _SourceRow(
               source: source,
+              horizontal: true,
               onTap: () => _onSourceTap(source),
             );
           },
@@ -569,47 +570,37 @@ class _B10CollectPageState extends State<B10CollectPage>
   }
 }
 
-/// One source row, mirroring adapter_collect.xml: 14sp text, 8dp
-/// margin + padding, rounded background; the selected row takes the
-/// primary color (native uses the selector_text state list). The "all"
-/// row appends the "current/total" progress while the search runs.
+/// One source entry as the shared CategoryPillChip (the square
+/// adapter_collect.xml tile this replaces read as a form block next
+/// to the home/category pills). The "all" entry appends the
+/// "current/total" progress while the search runs. In the left
+/// column the pill stretches to the column width; in the top row it
+/// shrink-wraps, centred in the 56dp row.
 class _SourceRow extends StatelessWidget {
   const _SourceRow({
     required this.source,
     required this.onTap,
+    this.horizontal = false,
   });
 
   final B10SourceItem source;
   final VoidCallback onTap;
+  final bool horizontal;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
     final String text = source.progressText.isEmpty
         ? source.displayName
         : '${source.displayName} ${source.progressText}';
-    final Widget label = Text(
-      text,
-      style: TextStyle(
-        color:
-            source.selected ? scheme.primary : scheme.onSurface,
-        fontSize: 14,
-      ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      textAlign: TextAlign.center,
-    );
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        margin: const EdgeInsets.all(8),
-        child: GlassSurface(
-          solidColor: scheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(8),
-          padding: const EdgeInsets.all(8),
-          child: Center(child: label),
-        ),
+    return Padding(
+      padding: horizontal
+          ? const EdgeInsets.fromLTRB(0, 11, 8, 11)
+          : const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      child: CategoryPillChip(
+        label: text,
+        selected: source.selected,
+        expand: !horizontal,
+        onTap: onTap,
       ),
     );
   }

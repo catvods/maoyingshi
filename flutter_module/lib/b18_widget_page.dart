@@ -428,11 +428,11 @@ class _B18BrowsePageState extends State<B18BrowsePage>
             children: <Widget>[
               for (final B18ModuleItem module in screen.modules)
                 Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(module.title),
+                  padding: const EdgeInsets.only(right: 8, top: 7, bottom: 7),
+                  child: CategoryPillChip(
+                    label: module.title,
                     selected: module.selected,
-                    onSelected: (_) {
+                    onTap: () {
                       if (!module.selected) _selectModule(module.functionName);
                     },
                   ),
@@ -444,11 +444,11 @@ class _B18BrowsePageState extends State<B18BrowsePage>
             children: <Widget>[
               for (final B18ParamItem param in screen.params)
                 Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text('${param.title}：${param.displayValue}'),
+                  padding: const EdgeInsets.only(right: 8, top: 7, bottom: 7),
+                  child: CategoryPillChip(
+                    label: '${param.title}：${param.displayValue}',
                     selected: false,
-                    onSelected: (_) => _onParamTap(param),
+                    onTap: () => _onParamTap(param),
                   ),
                 ),
             ],

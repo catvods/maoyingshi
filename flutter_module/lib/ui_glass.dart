@@ -1251,6 +1251,8 @@ class CategoryPillChip extends StatelessWidget {
     required this.onTap,
     this.accent,
     this.onWallpaper = false,
+    this.onDark = false,
+    this.expand = false,
   });
 
   final String label;
@@ -1264,6 +1266,16 @@ class CategoryPillChip extends StatelessWidget {
   /// True when the pill floats over the home wallpaper rather than
   /// a scheme surface (unselected face derives from onWallpaper).
   final bool onWallpaper;
+
+  /// True on a fixed dark immersive surface (short-drama theater):
+  /// the unselected face derives from white like the wallpaper
+  /// variant, whatever the wallpaper/theme lightness is.
+  final bool onDark;
+
+  /// Stretch to the parent width with a centred, ellipsised label
+  /// (collect-page source column). Default shrink-wraps, which the
+  /// horizontal chip rows rely on (unbounded width, no flex).
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
@@ -1327,12 +1339,16 @@ class CategoryPillChip extends StatelessWidget {
           foreground = scheme.onSurface.withAlpha(217);
           final BorderSide? side = glassFrameSide(context);
           border = side == null ? null : Border.all(color: side.color);
-        } else if (onWallpaper) {
-          final Color wall = cfg.onWallpaper;
+        } else if (onWallpaper || onDark) {
+          final Color wall = onDark ? Colors.white : cfg.onWallpaper;
           switch (style) {
             case UiStyle.harmony:
-              fill = scheme.surfaceContainerLowest.withAlpha(242);
-              foreground = scheme.onSurface.withAlpha(230);
+              fill = onDark
+                  ? Colors.white.withAlpha(242)
+                  : scheme.surfaceContainerLowest.withAlpha(242);
+              foreground = onDark
+                  ? Colors.black.withAlpha(230)
+                  : scheme.onSurface.withAlpha(230);
               shadows = <BoxShadow>[
                 BoxShadow(
                   color: Colors.black.withAlpha(28),
@@ -1380,6 +1396,18 @@ class CategoryPillChip extends StatelessWidget {
           }
         }
 
+        final Widget labelText = Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 14,
+            height: 1.1,
+            letterSpacing: 0.2,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: foreground,
+          ),
+        );
         final Widget pill = AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
@@ -1395,22 +1423,18 @@ class CategoryPillChip extends StatelessWidget {
             boxShadow: shadows,
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment:
+                expand ? MainAxisAlignment.center : MainAxisAlignment.start,
             children: <Widget>[
               if (selected && style == UiStyle.material) ...<Widget>[
                 Icon(Icons.check, size: 15, color: foreground),
                 const SizedBox(width: 4),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.1,
-                  letterSpacing: 0.2,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: foreground,
-                ),
-              ),
+              if (expand)
+                Flexible(child: labelText)
+              else
+                labelText,
             ],
           ),
         );

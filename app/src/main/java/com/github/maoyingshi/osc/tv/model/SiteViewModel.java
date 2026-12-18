@@ -274,6 +274,13 @@ public class SiteViewModel extends ViewModel {
         player.setValue(result);
     }
 
+    public void adoptOffsetPreloadResult(Result result) {
+        if (result == null) return;
+        playback.invalidate();
+        cancelPlayerFuture();
+        player.setValue(result);
+    }
+
     /**
      * 换条目时使旧取流请求失效；LiveData 消费方只接受下一次请求或空值。
      */
@@ -283,6 +290,11 @@ public class SiteViewModel extends ViewModel {
         if (future != null) future.cancel(true);
         player.setValue(null);
         futures.remove(TaskType.PLAYER);
+    }
+
+    private void cancelPlayerFuture() {
+        ListenableFuture<?> future = futures.remove(TaskType.PLAYER);
+        if (future != null) future.cancel(true);
     }
 
     /**

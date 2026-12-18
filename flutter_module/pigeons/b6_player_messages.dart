@@ -32,6 +32,7 @@ abstract class B6HostApi {
   void toggleBlurayMenu();
   void toggleCaption();
   void toggleNextEpisodePreload();
+  void toggleNextEpisodePreloadMode();
   void togglePreloadDecoder();
   void toggleAutoPlay();
   void toggleAutoChange();
@@ -117,6 +118,9 @@ class B6PlayerSettings {
     required this.nextEpisodePreloadVisible,
     required this.nextEpisodePreloadTitle,
     required this.nextEpisodePreloadText,
+    required this.nextEpisodePreloadModeVisible,
+    required this.nextEpisodePreloadModeTitle,
+    required this.nextEpisodePreloadModeText,
     required this.preloadDecoderVisible,
     required this.preloadDecoderTitle,
     required this.preloadDecoderText,
@@ -200,6 +204,13 @@ class B6PlayerSettings {
   bool nextEpisodePreloadVisible;
   String nextEpisodePreloadTitle;
   String nextEpisodePreloadText;
+
+  /// True when the kernel is EXO or MPV and next-episode preload is on;
+  /// gates the preload-timing row (same rule as upstream
+  /// SettingPlayerFragment.setNextEpisodePreloadText()).
+  bool nextEpisodePreloadModeVisible;
+  String nextEpisodePreloadModeTitle;
+  String nextEpisodePreloadModeText;
 
   /// True only when the current kernel is EXO and next-episode preload
   /// is on; gates the decoder-prewarming row (same rule as upstream

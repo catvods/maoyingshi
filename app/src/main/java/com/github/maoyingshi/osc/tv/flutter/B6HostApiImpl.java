@@ -133,6 +133,14 @@ public class B6HostApiImpl implements B6Messages.B6HostApi {
                         || PlayerSetting.getPlayer() == PlayerSetting.MPV)
                 .setNextEpisodePreloadTitle(activity.getString(R.string.player_next_episode_preload))
                 .setNextEpisodePreloadText(getSwitch(PreloadSetting.isNextEpisodePreload()))
+                .setNextEpisodePreloadModeVisible((PlayerSetting.getPlayer() == PlayerSetting.EXO
+                        || PlayerSetting.getPlayer() == PlayerSetting.MPV)
+                        && PreloadSetting.isNextEpisodePreload())
+                .setNextEpisodePreloadModeTitle(activity.getString(R.string.player_next_episode_preload_mode))
+                .setNextEpisodePreloadModeText(activity.getString(
+                        PreloadSetting.getNextEpisodePreloadMode() == PreloadSetting.NEXT_EPISODE_MODE_ALWAYS
+                                ? R.string.player_next_episode_preload_mode_always
+                                : R.string.player_next_episode_preload_mode_standard))
                 .setPreloadDecoderVisible(PlayerSetting.getPlayer() == PlayerSetting.EXO
                         && PreloadSetting.isNextEpisodePreload())
                 .setPreloadDecoderTitle(activity.getString(R.string.player_preload_decoder))
@@ -178,6 +186,11 @@ public class B6HostApiImpl implements B6Messages.B6HostApi {
     @Override
     public void toggleNextEpisodePreload() {
         PreloadSetting.putNextEpisodePreload(!PreloadSetting.isNextEpisodePreload());
+    }
+
+    @Override
+    public void toggleNextEpisodePreloadMode() {
+        PreloadSetting.putNextEpisodePreloadMode(PreloadSetting.getNextEpisodePreloadModeNext());
     }
 
     @Override

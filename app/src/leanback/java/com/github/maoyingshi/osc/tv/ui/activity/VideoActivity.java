@@ -3181,6 +3181,7 @@ private boolean runtimeHasSourceBundle;
     }
 
     private final NextEpisodePreload mNextEpisodePreload = new NextEpisodePreload();
+    private Result mApplyingOffsetPreloadResult;
     private final com.github.maoyingshi.osc.tv.playback.vod.VodEpisodeQueue mVodEpisodeQueue =
             new com.github.maoyingshi.osc.tv.playback.vod.VodEpisodeQueue(this::canCommitVodEpisodeQueue,
                     this::saveVodQueuePredecessor, this::applyVodEpisodeQueue, this::fallbackVodEpisodeQueue);
@@ -3227,14 +3228,87 @@ private boolean runtimeHasSourceBundle;
         var draft = canCommitVodEpisodeQueue(target) ? mNextEpisodePreload.peekPlaylistResult(nativePlayer, target, now) : null;
         mVodEpisodeQueue.offer(owner, canCommitVodEpisodeQueue(target) ? target : null, draft,
                 draft == null ? null : buildMetadata().buildUpon().setSubtitle(getAdjacentEpisode(true).getName()).build());
+        syncNextEpisodeOffsetPreload(owner, target, nativePlayer, now);
     }
 
     private boolean canCommitVodEpisodeQueue(NextEpisodePreload.Target target) {
         return target.equals(nextEpisodePreloadTarget()) && mHistory.getOpening() <= 0 && mHistory.getEnding() <= 0;
     }
 
+    private long nativePlayerDuration(com.github.maoyingshi.osc.tv.player.PlayerManager owner) {
+        return owner == null || owner.getPlayer() == null ? 0L : owner.getPlayer().getDuration();
+    }
+
+    private void syncNextEpisodeOffsetPreload(com.github.maoyingshi.osc.tv.player.PlayerManager owner,
+            NextEpisodePreload.Target target, androidx.media3.common.Player nativePlayer, long now) {
+        if (owner == null || nativePlayer == null || mHistory == null || target == null
+                || !com.github.maoyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()
+                || player() == null || !player().isExo() || player().isRepeatOne() || isAudioOnly() || isMusicLike()) {
+            if (owner != null) owner.cancelOffsetPreloadVod();
+            mNextEpisodePreload.clearOffsetCandidate();
+            return;
+        }
+        boolean nativeProjection = !com.github.maoyingshi.osc.tv.api.SiteApi.supportsJarPreload(target.site())
+                && (com.github.maoyingshi.osc.tv.api.SiteApi.supportsPythonPreload(target.site())
+                || com.github.maoyingshi.osc.tv.api.SiteApi.supportsTypeFourPreload(target.site()));
+        boolean nativeHandles = nativeProjection && mHistory.getOpening() <= 0 && mHistory.getEnding() <= 0
+                && com.github.maoyingshi.osc.tv.setting.PlayerSetting.isAutoPlay() && canCommitVodEpisodeQueue(target);
+        if (nativeHandles) {
+            owner.cancelOffsetPreloadVod();
+            mNextEpisodePreload.clearOffsetCandidate();
+            return;
+        }
+        owner.setOffsetPreloadLoadingAllowed(mNextEpisodePreload.isForegroundAdmitted());
+        var candidate = mNextEpisodePreload.peekOffsetCandidate(nativePlayer, target, now);
+        if (candidate == null) return;
+        if (com.github.maoyingshi.osc.tv.api.SiteApi.isLocalProxyPreparedResult(candidate.prepared())) return;
+        var result = com.github.maoyingshi.osc.tv.api.SiteApi.prepareOffsetPreloadResult(candidate.prepared());
+        if (result == null) return;
+        var metadata = buildMetadata().buildUpon().setSubtitle(getAdjacentEpisode(true).getName()).build();
+        long startMs = Math.max(0L, mHistory.getOpening());
+        long targetMs = com.github.maoyingshi.osc.tv.setting.PreloadSetting.NEXT_EPISODE_OFFSET_PRELOAD_MS;
+        String targetKey = offsetPreloadKey(target, startMs);
+        owner.preloadOffsetVod(targetKey, target.next(), result, candidate.prepared(), metadata,
+                startMs, targetMs, candidate.createdAtMs(), candidate.loopback());
+    }
+    private static String offsetPreloadKey(NextEpisodePreload.Target target, long startMs) {
+        return target.content() + "|" + target.site() + "|" + target.line() + "|" + target.flag()
+                + "|" + target.next() + "|" + startMs;
+    }
+
+    private boolean advanceOffsetPreloadedNext(NextEpisodePreload.Target target,
+            com.github.maoyingshi.osc.tv.player.PlayerManager owner, Episode next, long startMs) {
+        if (target == null || owner == null || next == null) return false;
+        var metadata = buildMetadata().buildUpon().setSubtitle(next.getName()).build();
+        String key = offsetPreloadKey(target, startMs);
+        if (mHistory == null || mFlagAdapter == null || mViewModel == null) return false;
+        Flag flag = getFlag();
+        if (flag == null) return false;
+        long position = owner.getPosition();
+        if (position > 0) mHistory.setPosition(position);
+        long duration = nativePlayerDuration(owner);
+        if (duration > 0) mHistory.setDuration(duration);
+        var slot = owner.activateOffsetPreloadedVod(key, startMs, metadata);
+        if (slot == null) return false;
+        mFlagAdapter.toggle(next);
+        setEpisodeAdapter(flag.getEpisodes());
+        prepareVodEpisodeUi(flag, next);
+        mBinding.widget.title.setSelected(true);
+        updateHistory(next, false);
+        resetNextEpisodePreload();
+        mApplyingOffsetPreloadResult = slot.result();
+        try {
+            mViewModel.adoptOffsetPreloadResult(slot.result());
+        } finally {
+            mApplyingOffsetPreloadResult = null;
+        }
+        onTracksChanged();
+        return true;
+    }
+
     private void resetNextEpisodePreload() {
         mVodEpisodeQueue.cancel();
+        if (player() != null) player().cancelOffsetPreloadVod();
         mNextEpisodePreload.reset();
     }
 
@@ -4147,7 +4221,7 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void setPlayer(Result result) {
-        boolean prepared = mVodEpisodeQueue.isApplying(result);
+        boolean prepared = result != null && (mVodEpisodeQueue.isApplying(result) || result == mApplyingOffsetPreloadResult);
         if (prepared && (service() == null || !player().isCurrentVodResult(result))) return;
         invalidateAutoDanmaku();
         cancelKeySeek();
@@ -4855,7 +4929,7 @@ private boolean runtimeHasSourceBundle;
             mManualPlaybackStarted = true;
             updateVideoCover();
         }
-        selectEpisode(item, true);
+        selectEpisode(item, true, true);
         if (isManualPlaybackMode() && !isFullscreen()) enterFullscreen();
     }
 
@@ -4889,6 +4963,10 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void selectEpisode(Episode item, boolean scrollToEpisode) {
+        selectEpisode(item, scrollToEpisode, false);
+    }
+
+    private void selectEpisode(Episode item, boolean scrollToEpisode, boolean manualStart) {
         if (!getPlayId().isEmpty()) {
             mPendingExplicitEpisodeHistoryMatch = true;
             clearPlayId();
@@ -4904,6 +4982,7 @@ private boolean runtimeHasSourceBundle;
         if (scrollToEpisode && !episodeFocused) scrollToEpisode(newPosition);
         if (isFullscreen()) Notify.show(getString(R.string.play_ready, item.getName()));
         loadTmdbRelatedVideosForCurrentEpisode();
+        if (manualStart && player() != null) player().requestManualEpisodeStart();
         onRefresh();
     }
 
@@ -4981,26 +5060,6 @@ private boolean runtimeHasSourceBundle;
         setEpisodeAdapter(getFlag().getEpisodes(), scroll, false);
         if (scroll) scrollToCurrentEpisode();
         else scrollToFirstEpisode();
-    }
-
-    private boolean advancePreparedNext() {
-        if (mVodEpisodeQueue.hasExplicitRequest()) return true;
-        var target = nextEpisodePreloadTarget();
-        if (target == null || !canCommitVodEpisodeQueue(target)) return false;
-        var owner = player();
-        Episode next = getAdjacentEpisode(true);
-        if (next == null) return false;
-        var metadata = buildMetadata().buildUpon().setSubtitle(next.getName()).build();
-        if (mVodEpisodeQueue.advanceExplicit(owner, target, null, metadata)) return true;
-        long now = android.os.SystemClock.elapsedRealtime();
-        var draft = mNextEpisodePreload.takePlaylistResult(owner.getPlayer(), target, now);
-        if (draft != null) {
-            try { return mVodEpisodeQueue.advanceExplicit(owner, target, draft, metadata); }
-            finally { draft.closeUnused(); }
-        }
-        if (!owner.isMpv()) return false;
-        var raw = mNextEpisodePreload.takeRawPrepared(owner.getPlayer(), target, now);
-        return mVodEpisodeQueue.projectExplicitMpv(owner, target, raw, metadata, () -> checkNext(true));
     }
 
     private void toggleEpisodeViewMode() {
@@ -6005,31 +6064,78 @@ private boolean runtimeHasSourceBundle;
     }
 
     private void checkNext() {
-        if (!advancePreparedNext()) checkNext(true);
+        if (!advancePreparedNext(false)) moveEpisode(true, true, true);
+    }
+
+    private boolean advancePreparedNext(boolean autoTriggered) {
+        if (mVodEpisodeQueue.hasExplicitRequest()) return true;
+        var target = nextEpisodePreloadTarget();
+        if (target == null) return false;
+        var owner = player();
+        if (owner == null) return false;
+        if (owner.isExo() && mHistory != null && com.github.maoyingshi.osc.tv.setting.PreloadSetting.isNextEpisodePreload()) {
+            if (autoTriggered && !com.github.maoyingshi.osc.tv.setting.PlayerSetting.isAutoPlay()) return false;
+            Episode offsetNext = getAdjacentEpisode(true);
+            if (offsetNext != null) {
+                long offsetStart = Math.max(0L, mHistory.getOpening());
+                if (advanceOffsetPreloadedNext(target, owner, offsetNext, offsetStart)) return true;
+            }
+        }
+        if (!canCommitVodEpisodeQueue(target)) return false;
+        Episode next = getAdjacentEpisode(true);
+        if (next == null) return false;
+        var metadata = buildMetadata().buildUpon().setSubtitle(next.getName()).build();
+        if (owner.isExo() && mHistory != null) {
+            long startMs = NextEpisodePreload.offsetStartMs(mHistory.getOpening(), nativePlayerDuration(owner));
+            if (advanceOffsetPreloadedNext(target, owner, next, startMs)) return true;
+        }
+        if (mVodEpisodeQueue.advanceExplicit(owner, target, null, metadata)) return true;
+        long now = android.os.SystemClock.elapsedRealtime();
+        var draft = mNextEpisodePreload.takePlaylistResult(owner.getPlayer(), target, now);
+        if (draft != null) {
+            try { return mVodEpisodeQueue.advanceExplicit(owner, target, draft, metadata); }
+            finally { draft.closeUnused(); }
+        }
+        if (!owner.isMpv()) return false;
+        var raw = mNextEpisodePreload.takeRawPrepared(owner.getPlayer(), target, now);
+        return mVodEpisodeQueue.projectExplicitMpv(owner, target, raw, metadata, () -> checkNext(true));
     }
 
     private void checkNext(boolean notify) {
-        if (mHistory.isRevPlay()) onPrev(notify);
-        else onNext(notify);
+        moveEpisode(true, notify, false);
     }
 
     /** @return 是否真的切走了。末集/倒序首集切不动，调用方据此决定要不要提示「进入下一集」。 */
     private boolean advanceEpisode(boolean notify) {
+        if (advancePreparedNext(true)) return true;
         return mHistory.isRevPlay() ? onPrev(notify) : onNext(notify);
     }
 
     private void checkPrev() {
-        if (mHistory.isRevPlay()) onNext(true);
-        else onPrev(true);
+        moveEpisode(false, true, true);
+    }
+
+    private void moveEpisode(boolean next, boolean notify, boolean manualStart) {
+        cancelKeySeek();
+        Episode item = getAdjacentEpisode(next);
+        if (item == null) return;
+        if (!item.isSelected()) {
+            if (manualStart) onItemClick(item);
+            else selectEpisode(item, true, false);
+        } else if (notify) {
+            int offset = VodPlaybackController.episodeOffset(next, mHistory != null && mHistory.isRevPlay());
+            Notify.show(offset > 0 ? R.string.error_play_next : R.string.error_play_prev);
+        }
+    }
+
+    private Episode getAdjacentEpisode(boolean next) {
+        return getAdjacentEpisode(VodPlaybackController.episodeOffset(next, mHistory != null && mHistory.isRevPlay()));
     }
 
     private boolean onNext(boolean notify) {
         cancelKeySeek();
         Episode item = getAdjacentEpisode(1);
-        if (!item.isSelected()) {
-            onItemClick(item);
-            return true;
-        }
+        if (item != null && !item.isSelected()) { selectEpisode(item, true, false); return true; }
         if (notify) Notify.show(mHistory.isRevPlay() ? R.string.error_play_prev : R.string.error_play_next);
         return false;
     }
@@ -6037,10 +6143,7 @@ private boolean runtimeHasSourceBundle;
     private boolean onPrev(boolean notify) {
         cancelKeySeek();
         Episode item = getAdjacentEpisode(-1);
-        if (!item.isSelected()) {
-            onItemClick(item);
-            return true;
-        }
+        if (item != null && !item.isSelected()) { selectEpisode(item, true, false); return true; }
         if (notify) Notify.show(mHistory.isRevPlay() ? R.string.error_play_next : R.string.error_play_prev);
         return false;
     }
@@ -6053,12 +6156,6 @@ private boolean runtimeHasSourceBundle;
         // 在非混合列表上退化为与原来完全相同的下标夹取；轨道到头返回当前集。
         Episode episode = EpisodeNavigator.relative(episodes, getSelectedEpisodePosition(episodes), offset);
         return episode == null ? new Episode() : episode;
-    }
-
-    private Episode getAdjacentEpisode(boolean next) {
-        // 上游同款调 VodPlaybackController.episodeOffset(next, isRevPlay())，fork 无该控制器，
-        // 其语义为 next != reversePlayback ? 1 : -1，在此内联。
-        return getAdjacentEpisode(next != (mHistory != null && mHistory.isRevPlay()) ? 1 : -1);
     }
 
     private void onScale() {
@@ -6846,7 +6943,7 @@ private boolean runtimeHasSourceBundle;
             if (match != null) {
                 mPendingExplicitEpisodeHistoryMatch = true;
                 clearPlayId();
-                selectEpisode(match.episode(), true);
+                selectEpisode(match.episode(), true, false);
             }
             if (mHistory.isRevSort()) reverseEpisode(true);
             if (match == null) showMissingEpisodeError(R.string.error_episode_not_found);
@@ -7762,6 +7859,10 @@ private boolean runtimeHasSourceBundle;
         if (PlayerManager.RELOAD_PREPARED_REFUSED.equals(msg)) {
             if (player() != null && mViewModel != null && isOwner()
                     && player().isCurrentVodResult(mViewModel.getPlayer().getValue())) {
+                if (mHistory != null && player().getPlayer() != null) {
+                    long pos = player().getPosition();
+                    if (pos > 0) mHistory.setPosition(pos);
+                }
                 resetNextEpisodePreload();
                 onRefresh();
             }
@@ -9528,6 +9629,14 @@ private boolean runtimeHasSourceBundle;
     private float getPlaybackSpeed() {
         return mHistory == null ? PlayerSetting.getDefaultSpeed() : mHistory.getPlaybackSpeed(PlayerSetting.getDefaultSpeed());
     }
+
+    private void checkEnded(boolean notify) {
+        if (mVodEpisodeQueue.hasExplicitRequest()) return;
+        if (advancePreparedNext(true)) return;
+        if (showKaraokeResultIfNeeded(() -> checkNext(notify))) return;
+        checkNext(notify);
+    }
+
 
     private void setTrackVisible() {
         PlayerButtonSetting.apply(mBinding.control.action.text, PlayerButtonSetting.TEXT, player().haveTrack(C.TRACK_TYPE_TEXT) || player().isVod());
@@ -13025,12 +13134,6 @@ private String formatLyricsOffset(long valueMs) {
         if (valueMs == 0) return "0s";
         return String.format(Locale.getDefault(), "%+.1fs", valueMs / 1000f);
 }
-
-    private void checkEnded(boolean notify) {
-        if (mVodEpisodeQueue.hasExplicitRequest()) return;
-        if (showKaraokeResultIfNeeded(() -> checkNext(notify))) return;
-        checkNext(notify);
-    }
 
 private LinearLayout createKaraokeActionGrid(BottomSheetDialog dialog, boolean compact, String[] labels, Runnable[] actions, int columns) {
         return createKaraokeActionGrid(dialog, compact, labels, actions, columns, true);

@@ -160,6 +160,18 @@ public final class LanMeshDialog extends BaseBottomSheetDialog {
         modules.put(WebDavModule.MPV_CONFIG, binding.mpvConfig);
         modules.put(WebDavModule.WALLPAPER, binding.wallpaper);
 
+        // 勾选框/输入框/网页设置区按当前主题成对取色（静态 selector 不跟自定义主题）；
+        // 启用/常驻是图形开关，形态跟界面风格。
+        DialogControlTheme.applyToTree(binding.getRoot(), true);
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        DialogControlTheme.applySection(binding.webSetupSection, tokens);
+        DialogControlTheme.applyText(binding.webSetupTitle, tokens, false, false);
+        DialogControlTheme.applyText(binding.webSetupHint, tokens, true, false);
+        DialogControlTheme.applyText(binding.webSetupUrl, tokens, false, true);
+        DialogControlTheme.applyText(binding.enabledLabel, tokens, false, false);
+        DialogControlTheme.applyText(binding.persistentLabel, tokens, false, false);
+        binding.enabled.refreshStyle();
+        binding.persistent.refreshStyle();
         binding.scrollView.setFocusable(false);
         binding.scrollView.setFocusableInTouchMode(false);
         applyOptions(safeOptions());
@@ -173,6 +185,8 @@ public final class LanMeshDialog extends BaseBottomSheetDialog {
 
     @Override
     protected void initEvent() {
+        binding.enabledRow.setOnClickListener(v -> binding.enabled.performClick());
+        binding.persistentRow.setOnClickListener(v -> binding.persistent.performClick());
         binding.selectAll.setOnCheckedChangeListener((button, checked) -> {
             if (selecting) return;
             selecting = true;

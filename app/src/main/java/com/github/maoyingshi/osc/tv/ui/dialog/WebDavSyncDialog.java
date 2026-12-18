@@ -93,6 +93,8 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
         return binding = DialogWebdavSyncBinding.inflate(inflater, container, false);
     }
     @Override protected void initView() {
+        // 勾选框勾选色/焦点底/字色按当前主题成对取色（静态 selector 不跟自定义主题）。
+        DialogControlTheme.applyToTree(binding.getRoot(), false);
         viewGeneration++;
         if (com.github.maoyingshi.osc.tv.utils.Util.isLeanback()) configureTvFields(binding);
         binding.title.setTextSize(20);
@@ -701,14 +703,13 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
     private RadioButton choice(int label) {
         RadioButton button = new RadioButton(binding.getRoot().getContext());
         button.setId(View.generateViewId()); button.setText(label);
-        button.setTextColor(com.google.android.material.color.MaterialColors.getColor(button, com.google.android.material.R.attr.colorOnSurface));
         button.setMinHeight((int)(48 * button.getResources().getDisplayMetrics().density)); button.setSaveEnabled(false);
-        button.setButtonTintList(androidx.core.content.ContextCompat.getColorStateList(button.getContext(), R.color.dialog_checkbox_tint));
+        DialogControlTheme.applyCheckBox(button, DialogControlTheme.tokens());
         return button;
     }
     private void addLabel(String text) {
         TextView label = new TextView(binding.getRoot().getContext()); label.setText(text);
-        label.setTextColor(com.google.android.material.color.MaterialColors.getColor(label, com.google.android.material.R.attr.colorOnSurface));
+        DialogControlTheme.applyText(label, DialogControlTheme.tokens(), false, false);
         label.setTextSize(16); label.setPadding(0,16,0,8); binding.conflicts.addView(label);
     }
     @Override public void onSaveInstanceState(@NonNull Bundle state) {

@@ -11,6 +11,8 @@ import android.widget.TextView;
 import androidx.fragment.app.FragmentActivity;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.ui.dialog.LanMeshDialog;
 import com.github.maoyingshi.osc.tv.webdav.WebDavModule;
 import com.github.catvod.Init;
@@ -72,8 +74,8 @@ public class LanMeshDialogTest {
 
         View root = dialog.requireView();
         EditText groupName = root.findViewById(R.id.groupName);
-        CheckBox enabled = root.findViewById(R.id.enabled);
-        CheckBox persistent = root.findViewById(R.id.persistent);
+        UiStyleSwitchView enabled = root.findViewById(R.id.enabled);
+        UiStyleSwitchView persistent = root.findViewById(R.id.persistent);
         CheckBox selectAll = root.findViewById(R.id.selectAll);
         Button createBtn = root.findViewById(R.id.createGroup);
         Button copyBtn = root.findViewById(R.id.copyInvite);
@@ -131,9 +133,9 @@ public class LanMeshDialogTest {
         var dialog = LanMeshDialog.create();
         dialog.show(activity);
         ShadowLooper.shadowMainLooper().idle();
-        CheckBox enabled = dialog.requireView().findViewById(R.id.enabled);
+        CheckBox enabled = dialog.requireView().findViewById(R.id.selectAll);
         assertTrue(enabled.requestFocus());
-        int expected = androidx.core.content.ContextCompat.getColor(activity, R.color.webhtv_color_on_primary_container);
+        int expected = ThemeController.current().colorOnPrimaryContainer();
         int actual = enabled.getTextColors().getColorForState(new int[]{android.R.attr.state_focused}, enabled.getTextColors().getDefaultColor());
         assertEquals(expected, actual);
         dialog.dismiss();
@@ -317,8 +319,8 @@ public class LanMeshDialogTest {
         ShadowLooper.shadowMainLooper().idle();
 
         View root = dialog.requireView();
-        CheckBox enabled = root.findViewById(R.id.enabled);
-        CheckBox persistent = root.findViewById(R.id.persistent);
+        UiStyleSwitchView enabled = root.findViewById(R.id.enabled);
+        UiStyleSwitchView persistent = root.findViewById(R.id.persistent);
         EditText groupName = root.findViewById(R.id.groupName);
         CheckBox selectAll = root.findViewById(R.id.selectAll);
         CheckBox config = root.findViewById(R.id.config);

@@ -57,30 +57,59 @@
             android:textSize="14sp"
             android:visibility="gone" />
 
-        <com.google.android.material.checkbox.MaterialCheckBox
-            android:id="@+id/enabled"
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/enabledRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:background="@drawable/selector_lan_mesh_checkbox_focus"
-            android:focusable="true"
+            android:gravity="center_vertical"
             android:minHeight="48dp"
-            android:saveEnabled="false"
-            android:text="@string/lan_mesh_enabled"
-            android:textColor="@color/selector_lan_mesh_checkbox_text"
-            app:buttonTint="@color/dialog_checkbox_tint" />
+            android:orientation="horizontal">
 
-        <com.google.android.material.checkbox.MaterialCheckBox
-            android:id="@+id/persistent"
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/enabledLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/lan_mesh_enabled"
+                android:textColor="@color/webhtv_color_on_surface"
+                android:textSize="16sp" />
+
+            <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                android:id="@+id/enabled"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/lan_mesh_enabled"
+                android:focusable="true"
+                android:saveEnabled="false" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/persistentRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/selector_lan_mesh_checkbox_focus"
-            android:focusable="true"
+            
+            android:gravity="center_vertical"
             android:minHeight="48dp"
-            android:saveEnabled="false"
-            android:text="@string/lan_mesh_persistent"
-            android:textColor="@color/selector_lan_mesh_checkbox_text"
-            app:buttonTint="@color/dialog_checkbox_tint" />
+            android:orientation="horizontal">
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/persistentLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/lan_mesh_persistent"
+                android:textColor="@color/webhtv_color_on_surface"
+                android:textSize="16sp" />
+
+            <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                android:id="@+id/persistent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/lan_mesh_persistent"
+                android:focusable="true"
+                android:saveEnabled="false" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/groupInfo"
@@ -122,6 +151,7 @@
             android:visibility="gone">
 
             <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/webSetupTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/lan_mesh_web_setup_title"
@@ -130,6 +160,7 @@
                 android:textStyle="bold" />
 
             <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/webSetupHint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"

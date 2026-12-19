@@ -122,6 +122,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="6dp"
                                 android:gravity="center"
+                                android:id="@+id/localLabel"
                                 android:text="@string/sync_local_device"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="12sp" />
@@ -212,6 +213,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="6dp"
                                 android:gravity="center"
+                                android:id="@+id/remoteLabel"
                                 android:text="@string/sync_remote_device"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="12sp" />
@@ -378,6 +380,7 @@
                             <com.google.android.material.textview.MaterialTextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
+                                android:id="@+id/syncPathsTitle"
                                 android:text="@string/sync_paths_title"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textSize="14sp" />
@@ -400,6 +403,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="12dp"
                             android:duplicateParentState="true"
+                            android:id="@+id/syncPathsAction"
                             android:text="@string/sync_paths_edit"
                             android:textColor="@color/dialog_card_action_text"
                             android:textSize="13sp" />

@@ -98,6 +98,16 @@ public class ConfigDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        // 输入盒底/描边/字/提示成对走主题 token（布局盒底已换角色阶
+        // surfaceContainerHigh 作兜底）；图标 tint 同步，避免静态 selector
+        // 在自定义主题与系统明暗相反时压在盒底上看不见。
+        DialogControlTheme.applyInputOutlined(binding.name, DialogControlTheme.tokens());
+        DialogControlTheme.applyInputOutlined(binding.url, DialogControlTheme.tokens());
+        DialogControlTheme.applyInputOutlined(binding.addresses, DialogControlTheme.tokens());
+        android.content.res.ColorStateList iconTint = android.content.res.ColorStateList.valueOf(
+                DialogControlTheme.tokens().colorOnSurfaceVariant());
+        binding.choose.setEndIconTintList(iconTint);
+        binding.choose.setStartIconTintList(iconTint);
         if (config == null) config = edit ? getConfig() : Config.create(type);
         binding.title.setText(getDialogTitle());
         binding.positive.setText(edit ? R.string.dialog_edit : R.string.dialog_positive);

@@ -1,6 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Activity;
+import android.graphics.drawable.GradientDrawable;
 import android.app.Dialog;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -21,7 +22,9 @@ import com.github.maoyingshi.osc.tv.utils.ImgUtil;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.TmdbImageSelector;
 import com.github.maoyingshi.osc.tv.utils.Util;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -68,6 +71,7 @@ public class AiRecommendationInfoDialog {
         TextView reason = view.findViewById(R.id.reason);
         MaterialButton notInterested = view.findViewById(R.id.notInterested);
         MaterialButton confirm = view.findViewById(R.id.confirm);
+        applyTheme(view, sourceLabel, tmdbRating, doubanRating, notInterested, confirm);
 
         dialogTitle.setText(R.string.ai_recommendation_info_title);
         sourceLabel.setText(sourceLabel(activity, source));
@@ -123,6 +127,43 @@ public class AiRecommendationInfoDialog {
             installDetailScrollKeys(activity, detailScroll, notInterested);
             confirm.post(confirm::requestFocus);
         }
+    }
+
+    /**
+     * chip / 理由卡 / 按钮的底字成对走主题 token：布局里是固定浅色板
+     * （来源 chip #E8F0FE + #0B57D0、豆瓣 chip #EAF6EE + 固定绿、理由卡与
+     * TMDB chip 的基线 warning 色、确认按钮 dialog_primary 静态 selector），
+     * ThemeBinder 改不了，自定义主题与系统明暗相反时与跟主题的正文不成对。
+     * 几何（圆角/描边宽）与原 drawable 一致，默认主题外观不变。
+     */
+    private static void applyTheme(View view, TextView sourceLabel, TextView tmdbRating,
+            TextView doubanRating, MaterialButton notInterested, MaterialButton confirm) {
+        ThemeTokens tokens = DialogControlTheme.tokens();
+        sourceLabel.setBackground(chip(tokens.colorPrimaryContainer(), tokens.colorOutlineVariant(), 999));
+        sourceLabel.setTextColor(tokens.colorOnPrimaryContainer());
+        tmdbRating.setBackground(chip(tokens.colorWarningContainer(), tokens.colorWarning(), 14));
+        tmdbRating.setTextColor(tokens.colorWarning());
+        doubanRating.setBackground(chip(tokens.colorSuccessContainer(), tokens.colorSuccess(), 14));
+        doubanRating.setTextColor(tokens.colorSuccess());
+        MaterialCardView reasonCard = view.findViewById(R.id.reasonCard);
+        if (reasonCard != null) {
+            reasonCard.setCardBackgroundColor(tokens.colorWarningContainer());
+            reasonCard.setStrokeColor(tokens.colorWarning());
+        }
+        TextView reasonLabel = view.findViewById(R.id.reasonLabel);
+        if (reasonLabel != null) reasonLabel.setTextColor(tokens.colorWarning());
+        TextView reason = view.findViewById(R.id.reason);
+        if (reason != null) reason.setTextColor(tokens.colorOnWarningContainer());
+        DialogControlTheme.applyOutlinedButton(notInterested, tokens);
+        DialogControlTheme.applyPrimaryButton(confirm, tokens);
+    }
+
+    private static GradientDrawable chip(int fill, int stroke, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fill);
+        drawable.setCornerRadius(ResUtil.dp2px(radiusDp));
+        drawable.setStroke(ResUtil.dp2px(1), stroke);
+        return drawable;
     }
 
     private static void bindRatings(View group, TextView tmdbView, TextView doubanView, TmdbItem item, double loadedDoubanRating) {

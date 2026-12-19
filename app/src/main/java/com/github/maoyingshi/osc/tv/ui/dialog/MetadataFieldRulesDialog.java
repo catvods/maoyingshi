@@ -71,6 +71,8 @@ public final class MetadataFieldRulesDialog {
             binding.fieldSections.addView(section.views.getRoot());
         }
         binding.offlineHint.setVisibility(MetadataPreferences.isEnabled() ? View.GONE : View.VISIBLE);
+        DialogControlTheme.applyOutlinedButton(binding.reset, DialogControlTheme.tokens());
+        DialogControlTheme.applyOutlinedButton(binding.cancel, DialogControlTheme.tokens());
         binding.reset.setOnClickListener(v -> {
             MetadataPreferences.resetFieldRules();
             for (Section section : sections.values()) section.refresh();
@@ -129,6 +131,17 @@ public final class MetadataFieldRulesDialog {
         return MetadataFieldRules.supportsAggregate(field) ? new Rule(mode, rule.order()) : rule;
     }
 
+
+    /** 行底聚焦/选中翻 primaryContainer 时，行字同步翻 onPrimaryContainer 成对。 */
+    private static android.content.res.ColorStateList rowTextColor(
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens, int normal) {
+        return new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_selected}, {android.R.attr.state_focused},
+                        {android.R.attr.state_pressed}, {}},
+                new int[]{tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                        tokens.colorOnPrimaryContainer(), normal});
+    }
+
     private final class Section {
         final Field field;
         final ItemMetadataFieldSectionBinding views;
@@ -147,6 +160,14 @@ public final class MetadataFieldRulesDialog {
                     activity.getString(fieldLabel(field)), activity.getString(R.string.metadata_fields_aggregate)));
             views.modeControls.setVisibility(MetadataFieldRules.supportsAggregate(field) ? View.VISIBLE : View.GONE);
             views.modeLabel.setVisibility(MetadataFieldRules.supportsAggregate(field) ? View.VISIBLE : View.GONE);
+            // selector_dialog_surface_row 静态填充 binder 改不了：单选行底/字按 token 成对。
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+            for (com.google.android.material.radiobutton.MaterialRadioButton radio
+                    : new com.google.android.material.radiobutton.MaterialRadioButton[]{views.priority, views.aggregate}) {
+                DialogControlTheme.applyCheckBoxTint(radio, tokens);
+                DialogControlTheme.applyCard(radio, tokens, true);
+                radio.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+            }
             views.priority.setOnClickListener(v -> save(changeMode(field, rule(), Mode.PRIORITY)));
             views.aggregate.setOnClickListener(v -> save(changeMode(field, rule(), Mode.AGGREGATE)));
             views.sources.setLayoutManager(new LinearLayoutManager(activity));
@@ -281,7 +302,12 @@ public final class MetadataFieldRulesDialog {
             if (origin == Origin.TMDB && !Setting.isTmdbReady()) label = activity.getString(R.string.metadata_fields_unconfigured, label);
             var row = holder.views;
             row.sourceEnabled.setOnCheckedChangeListener(null);
-            DialogControlTheme.applyCheckBoxTint(row.sourceEnabled, DialogControlTheme.tokens());
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+            DialogControlTheme.applyCheckBoxTint(row.sourceEnabled, tokens);
+            DialogControlTheme.applyCard(row.sourceEnabled, tokens, true);
+            row.sourceEnabled.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+            DialogControlTheme.applyOutlinedButton(row.moveUp, tokens);
+            DialogControlTheme.applyOutlinedButton(row.moveDown, tokens);
             row.sourceEnabled.setChecked(enabled);
             row.sourceEnabled.setText(label);
             row.sourceEnabled.setContentDescription(activity.getString(R.string.metadata_fields_source_label, activity.getString(fieldLabel(section.field)), label));

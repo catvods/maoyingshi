@@ -138,6 +138,17 @@ public final class MetadataPeopleDialog implements DefaultLifecycleObserver {
         });
         binding.peopleList.setLayoutManager(new LinearLayoutManager(activity));
         binding.peopleList.setAdapter(rows);
+        // 页签/页脚/出处行底是 selector_tmdb_search_item 静态 selector，binder
+        // 改不了填充；代码按 token 覆盖（常态 surfaceContainer、选中/聚焦
+        // primaryContainer），字色状态成对。
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        for (TextView tab : new TextView[]{binding.peopleSourceTmdb, binding.peopleSourceDouban,
+                binding.peopleSourceBangumi, binding.peopleBiography, binding.peoplePhotos,
+                binding.peopleWorks, binding.peopleBiographyArticle, binding.peopleBiographyLicense,
+                binding.peopleRetry, binding.peopleBack, binding.peopleClose}) {
+            DialogControlTheme.applyCard(tab, tokens, true);
+            tab.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+        }
         binding.peopleBiography.setOnClickListener(view -> section("biography"));
         binding.peopleBiographyArticle.setOnClickListener(view -> openAttributionUrl(true));
         binding.peopleBiographyLicense.setOnClickListener(view -> openAttributionUrl(false));
@@ -491,6 +502,17 @@ public final class MetadataPeopleDialog implements DefaultLifecycleObserver {
     }
     private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
 
+
+    /** 行底聚焦/选中翻 primaryContainer 时，行字同步翻 onPrimaryContainer 成对。 */
+    private static android.content.res.ColorStateList rowTextColor(
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens, int normal) {
+        return new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_selected}, {android.R.attr.state_focused},
+                        {android.R.attr.state_pressed}, {}},
+                new int[]{tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                        tokens.colorOnPrimaryContainer(), normal});
+    }
+
     private final class Rows extends RecyclerView.Adapter<Rows.Holder> {
         final List<Object> items = new ArrayList<>();
         @Override public int getItemViewType(int position) { return items.get(position) instanceof Work ? 1 : 0; }
@@ -533,6 +555,12 @@ public final class MetadataPeopleDialog implements DefaultLifecycleObserver {
                 title = view.findViewById(type == 1 ? R.id.peopleWorkTitle : R.id.peopleName);
                 role = view.findViewById(type == 1 ? R.id.peopleWorkRole : R.id.peopleRole);
                 image = view.findViewById(type == 1 ? R.id.peopleWorkPoster : R.id.peoplePortrait);
+                com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+                DialogControlTheme.applyCard(view, tokens, true);
+                title.setDuplicateParentStateEnabled(true);
+                role.setDuplicateParentStateEnabled(true);
+                title.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+                role.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
             }
         }
     }

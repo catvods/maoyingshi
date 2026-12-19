@@ -595,7 +595,7 @@ public final class DebugLogDialog extends BaseAlertDialog {
             binding.recordingBadge.setText(R.string.debug_log_state_recording);
             binding.recordingBadge.setTextColor(tokens.colorOnSuccessContainer());
         } else {
-            badgeBg.setColor(tokens.colorSurfaceContainerHighest());
+            badgeBg.setColor(tokens.colorSurfaceContainerHigh());
             binding.recordingBadge.setText(R.string.debug_log_state_off);
             binding.recordingBadge.setTextColor(tokens.colorOnSurfaceVariant());
         }

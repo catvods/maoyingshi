@@ -42,12 +42,11 @@
             android:layout_width="44dp"
             android:layout_height="40dp"
             android:layout_marginStart="4dp"
-            android:background="@drawable/selector_mpv_icon_button"
             android:contentDescription="@string/mpv_config_close"
             android:focusable="true"
             android:padding="10dp"
             android:src="@drawable/ic_dialog_close"
-            android:tint="@color/fixed_light_focus_icon" />
+            android:tint="?attr/colorOnSurfaceVariant" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 

@@ -93,6 +93,8 @@ public final class GroupRuleDialog {
 
         View title = LayoutInflater.from(builder().getContext()).inflate(R.layout.dialog_group_rule_title, null);
         MaterialButton aiAction = title.findViewById(R.id.aiAction);
+        // 文字按钮聚焦底/字成对走主题（原样式只有 primary 字，TV 聚焦无底色区分）。
+        DialogControlTheme.applyLinkButton(aiAction, DialogControlTheme.tokens());
         AiConfig aiConfig = AiConfig.objectFrom(Setting.getAiConfig());
         aiAction.setVisibility(aiConfig.isEnabled() ? View.VISIBLE : View.GONE);
         aiAction.setText(AiGroupRuleStore.has(configKey) ? R.string.group_rule_ai_reidentify : R.string.group_rule_ai_identify);

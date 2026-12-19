@@ -139,7 +139,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:visibility="gone"
-            app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+            app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
             app:boxStrokeColor="?attr/colorOutline"
             app:hintEnabled="false">
 
@@ -162,7 +162,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:visibility="gone"
-            app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+            app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
             app:boxStrokeColor="?attr/colorOutline"
             app:hintEnabled="false">
 
@@ -260,7 +260,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:hint="@string/web_home_extension_network_filter"
-                app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+                app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
                 app:boxStrokeColor="?attr/colorOutline"
                 app:hintTextColor="?attr/colorOnSurfaceVariant">
 
@@ -283,7 +283,7 @@
                 android:layout_height="0dp"
                 android:layout_marginTop="8dp"
                 android:layout_weight="1"
-                android:background="?attr/colorSurfaceContainerLow">
+                android:background="?attr/colorSurfaceContainer">
 
                 <com.github.maoyingshi.osc.tv.ui.custom.CustomNestedScrollView
                     android:id="@+id/networkRowsVertical"
@@ -371,7 +371,7 @@
                 android:id="@+id/networkDetailFrame"
                 android:layout_width="match_parent"
                 android:layout_height="128dp"
-                android:background="?attr/colorSurfaceContainerLow">
+                android:background="?attr/colorSurfaceContainer">
 
                 <com.github.maoyingshi.osc.tv.ui.custom.SafeScrollEditText
                     android:id="@+id/networkDetail"
@@ -398,7 +398,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:visibility="gone"
-            app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+            app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
             app:boxStrokeColor="?attr/colorOutline"
             app:hintEnabled="false">
 

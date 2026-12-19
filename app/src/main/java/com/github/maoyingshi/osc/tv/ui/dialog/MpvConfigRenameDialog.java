@@ -46,6 +46,8 @@ public class MpvConfigRenameDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        // 关闭图标改主题 tint 成对，常态 onSurfaceVariant 不再近黑压深底。
+        DialogControlTheme.applyIconButton(binding.close, DialogControlTheme.tokens());
         binding.name.setText(name);
         binding.name.setSelection(binding.name.length());
         setupTvFocus();

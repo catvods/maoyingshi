@@ -281,7 +281,8 @@ public class MpvCustomButtonDialog extends DialogFragment {
         view.setContentDescription(getString(description));
         view.setPadding(ResUtil.dp2px(10), ResUtil.dp2px(10), ResUtil.dp2px(10), ResUtil.dp2px(10));
         view.setImageResource(icon);
-        view.setColorFilter(DialogControlTheme.tokens().colorOnSurfaceVariant());
+        // 不再 setColorFilter 覆盖 applyIconButton 的状态 tint：常态
+        // onSurfaceVariant、聚焦 onPrimaryContainer，底字成对。
         return view;
     }
 

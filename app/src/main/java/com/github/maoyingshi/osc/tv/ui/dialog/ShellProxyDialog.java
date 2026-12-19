@@ -913,8 +913,35 @@ public class ShellProxyDialog extends BaseAlertDialog {
             ViewHolder(@NonNull AdapterShellProxyRuleBinding binding) {
                 super(binding.getRoot());
                 this.binding = binding;
+                // selector_dialog_surface_row 是静态 selector，binder 改不了填充：
+                // 自定义主题与系统明暗相反时行底停在基线、行字跟主题走，不成对。
+                // 代码按 token 覆盖行底（常态 surfaceContainer、聚焦 primaryContainer），
+                // 行字/图标用状态色成对翻 onPrimaryContainer。
+                com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+                DialogControlTheme.applyCard(binding.getRoot(), tokens, true);
+                binding.number.setDuplicateParentStateEnabled(true);
+                binding.hosts.setDuplicateParentStateEnabled(true);
+                binding.url.setDuplicateParentStateEnabled(true);
+                binding.number.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
+                binding.hosts.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+                binding.url.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
+                DialogControlTheme.applyCard(binding.delete, tokens, true);
+                binding.delete.setImageTintList(rowTextColor(tokens, tokens.colorError()));
+                DialogControlTheme.applyCard(binding.drag, tokens, true);
+                binding.drag.setImageTintList(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
             }
         }
+    }
+
+
+    /** 行底聚焦/选中翻 primaryContainer 时，行字同步翻 onPrimaryContainer 成对。 */
+    private static android.content.res.ColorStateList rowTextColor(
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens, int normal) {
+        return new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_selected}, {android.R.attr.state_focused},
+                        {android.R.attr.state_pressed}, {}},
+                new int[]{tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                        tokens.colorOnPrimaryContainer(), normal});
     }
 
     private interface DragListener {

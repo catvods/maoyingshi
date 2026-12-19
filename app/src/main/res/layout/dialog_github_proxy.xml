@@ -97,7 +97,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:hint="@string/setting_github_proxy_hint"
-            app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+            app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
             app:boxStrokeColor="?attr/colorOutline"
             app:hintTextColor="?attr/colorOnSurfaceVariant">
 

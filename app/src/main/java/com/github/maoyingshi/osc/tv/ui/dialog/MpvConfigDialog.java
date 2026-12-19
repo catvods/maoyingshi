@@ -70,6 +70,9 @@ public class MpvConfigDialog extends BaseAlertDialog implements MpvConfigProfile
 
     @Override
     protected void initView() {
+        // 关闭图标：原固定近黑 tint 压深色面板常态几乎看不见、聚焦才显形；
+        // 改主题 tint 成对（常态 onSurfaceVariant、聚焦 onPrimaryContainer）。
+        DialogControlTheme.applyIconButton(binding.close, DialogControlTheme.tokens());
         adapter = new MpvConfigProfileAdapter(this);
         binding.recycler.setItemAnimator(null);
         binding.recycler.setAdapter(adapter);

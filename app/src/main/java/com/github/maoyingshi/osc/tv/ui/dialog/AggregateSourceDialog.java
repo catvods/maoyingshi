@@ -125,6 +125,7 @@ public class AggregateSourceDialog extends BaseAlertDialog {
 
     @Override
     protected void initEvent() {
+        DialogControlTheme.applyOutlinedButton(binding.close, DialogControlTheme.tokens());
         binding.close.setOnClickListener(v -> dismiss());
     }
 
@@ -132,6 +133,17 @@ public class AggregateSourceDialog extends BaseAlertDialog {
     public void onDismiss(@NonNull DialogInterface dialog) {
         super.onDismiss(dialog);
         if (dismissCallback != null) dismissCallback.run();
+    }
+
+
+    /** 行底聚焦/选中翻 primaryContainer 时，行字同步翻 onPrimaryContainer 成对。 */
+    private static android.content.res.ColorStateList rowTextColor(
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens, int normal) {
+        return new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_selected}, {android.R.attr.state_focused},
+                        {android.R.attr.state_pressed}, {}},
+                new int[]{tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                        tokens.colorOnPrimaryContainer(), normal});
     }
 
     private static final class SourceAdapter extends RecyclerView.Adapter<SourceAdapter.Holder> {
@@ -194,6 +206,17 @@ public class AggregateSourceDialog extends BaseAlertDialog {
             Holder(@NonNull AdapterAggregateSourceBinding binding) {
                 super(binding.getRoot());
                 this.binding = binding;
+                // selector_aggregate_source_item 虽是角色阶，但状态 selector 的填充
+                // binder 改不了，仍是系统基线色；代码按 token 覆盖行底与行字成对。
+                com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+                DialogControlTheme.applyCard(binding.getRoot(), tokens, true);
+                binding.image.setBackgroundColor(tokens.colorSurfaceContainerHigh());
+                binding.site.setDuplicateParentStateEnabled(true);
+                binding.name.setDuplicateParentStateEnabled(true);
+                binding.remark.setDuplicateParentStateEnabled(true);
+                binding.site.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+                binding.name.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
+                binding.remark.setTextColor(rowTextColor(tokens, tokens.colorPrimary()));
                 binding.getRoot().setFocusableInTouchMode(!Util.isMobile());
                 binding.site.setMarqueeRepeatLimit(-1);
                 binding.getRoot().setOnFocusChangeListener((v, hasFocus) -> {

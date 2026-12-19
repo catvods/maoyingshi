@@ -42,7 +42,7 @@
                         android:id="@+id/still"
                         android:layout_width="match_parent"
                         android:layout_height="280dp"
-                        android:background="?attr/colorSurfaceContainerLowest"
+                        android:background="?attr/colorSurface"
                         android:scaleType="centerCrop"
                         android:visibility="gone" />
 

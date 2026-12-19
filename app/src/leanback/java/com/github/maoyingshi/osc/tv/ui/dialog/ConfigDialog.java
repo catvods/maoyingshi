@@ -118,6 +118,11 @@ public class ConfigDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        // 输入框底材原走 selector_dialog_input（Highest 非角色阶，binder 改不了），
+        // 字色却跟主题；改代码成对写入底/描边/字/提示，几何与原 selector 一致。
+        DialogControlTheme.applyInputOutlined(binding.name, DialogControlTheme.tokens());
+        DialogControlTheme.applyInputOutlined(binding.text, DialogControlTheme.tokens());
+        DialogControlTheme.applyInputOutlined(binding.addresses, DialogControlTheme.tokens());
         if (config == null) config = edit ? getConfig() : Config.create(type);
         binding.name.setText(config.getName());
         binding.text.setText(url = config.getUrl());

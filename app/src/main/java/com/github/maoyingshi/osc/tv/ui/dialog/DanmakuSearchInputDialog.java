@@ -174,7 +174,7 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         episodeView.setId(View.generateViewId());
         episodeView.setHint(R.string.play_episodes);
         episodeView.setContentDescription(getString(R.string.play_episodes));
-        episodeView.setBackground(round(Color.parseColor("#F8FAFD"), 12, Color.parseColor("#DADCE0")));
+        episodeView.setBackground(round(DialogControlTheme.tokens().colorSurfaceContainer(), 12, DialogControlTheme.tokens().colorOutlineVariant()));
         episodeView.setPadding(dp(14), 0, dp(14), 0);
         episodeView.setText(savedEpisode == null ? metadataEpisode() : savedEpisode);
         Dialog dialog = new Dialog(requireContext());
@@ -286,8 +286,8 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         edit.setBackground(null);
         edit.setPadding(0, 0, 0, 0);
         edit.setGravity(Gravity.CENTER_VERTICAL);
-        edit.setTextColor(Color.parseColor("#202124"));
-        edit.setHintTextColor(Color.parseColor("#5F6B7B"));
+        edit.setTextColor(DialogControlTheme.tokens().colorOnSurface());
+        edit.setHintTextColor(DialogControlTheme.tokens().colorOnSurfaceVariant());
         edit.setTextSize(16);
         edit.setHint(R.string.search_keyword);
         edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT | InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE);
@@ -302,7 +302,8 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         LinearLayout root = new LinearLayout(requireContext());
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(12), dp(20), dp(16));
-        root.setBackground(round(Color.WHITE, 24, Color.TRANSPARENT));
+        // 原固定白根 + 固定深字板成对可读，自定义深色主题下是白岛；全套接 token。
+        root.setBackground(round(DialogControlTheme.tokens().colorSurface(), 24, Color.TRANSPARENT));
         root.addView(createHeader(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rowParams.topMargin = dp(8);
@@ -335,7 +336,7 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
     private LinearLayout createHeader() {
         MaterialTextView title = new MaterialTextView(requireContext());
         title.setText(R.string.danmaku_search_title);
-        title.setTextColor(Color.parseColor("#182230"));
+        title.setTextColor(DialogControlTheme.tokens().colorOnSurface());
         title.setTextSize(22);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setGravity(Gravity.CENTER_VERTICAL);
@@ -345,13 +346,13 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
 
         ImageButton close = new ImageButton(requireContext());
         close.setImageResource(R.drawable.ic_dialog_close);
-        close.setImageTintList(ColorStateList.valueOf(Color.parseColor("#475569")));
+        close.setImageTintList(ColorStateList.valueOf(DialogControlTheme.tokens().colorOnSurfaceVariant()));
         close.setContentDescription(getString(R.string.dialog_close));
         close.setPadding(0, 0, 0, 0);
         StateListDrawable closeBackground = new StateListDrawable();
-        closeBackground.addState(new int[]{android.R.attr.state_focused}, round(0xFFDCEAFF, 24, 0xFF0B57D0));
-        closeBackground.addState(new int[]{}, round(0xFFF1F5F9, 24, Color.TRANSPARENT));
-        close.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1F174EA6), closeBackground, null));
+        closeBackground.addState(new int[]{android.R.attr.state_focused}, round(DialogControlTheme.tokens().colorPrimaryContainer(), 24, DialogControlTheme.tokens().colorPrimary()));
+        closeBackground.addState(new int[]{}, round(DialogControlTheme.tokens().colorSurfaceContainer(), 24, Color.TRANSPARENT));
+        close.setBackground(new RippleDrawable(ColorStateList.valueOf((DialogControlTheme.tokens().colorPrimary() & 0x00FFFFFF) | 0x1F000000), closeBackground, null));
         close.setFocusable(true);
         close.setOnClickListener(v -> dismiss());
 
@@ -370,8 +371,8 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         inputBox.setGravity(Gravity.CENTER_VERTICAL);
         inputBox.setPadding(dp(14), 0, dp(14), 0);
         StateListDrawable inputBackground = new StateListDrawable();
-        inputBackground.addState(new int[]{android.R.attr.state_focused}, round(0xFFF5F8FF, 12, 0xFF0B57D0));
-        inputBackground.addState(new int[]{}, round(0xFFF5F7FA, 12, 0xFFD5DEE9));
+        inputBackground.addState(new int[]{android.R.attr.state_focused}, round(DialogControlTheme.tokens().colorSurfaceContainer(), 12, DialogControlTheme.tokens().colorPrimary()));
+        inputBackground.addState(new int[]{}, round(DialogControlTheme.tokens().colorSurfaceContainer(), 12, DialogControlTheme.tokens().colorOutlineVariant()));
         inputBox.setBackground(inputBackground);
         inputBox.setAddStatesFromChildren(true);
         inputBox.addView(input, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
@@ -383,14 +384,13 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         search.setIconResource(R.drawable.ic_action_search);
         search.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         search.setIconPadding(dp(6));
-        search.setIconTint(ColorStateList.valueOf(Color.WHITE));
-        search.setSingleLine(true);
+                search.setSingleLine(true);
         search.setEllipsize(TextUtils.TruncateAt.END);
         search.setMinWidth(dp(96));
         search.setMinHeight(dp(56));
         search.setMinimumHeight(dp(56));
         search.setCornerRadius(dp(12));
-        styleSearchButton(search);
+        DialogControlTheme.applyPrimaryButton(search, DialogControlTheme.tokens());
 
         LinearLayout row = new LinearLayout(requireContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -434,12 +434,12 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
         statusRow.setPadding(dp(14), dp(10), dp(14), dp(10));
         statusRow.setMinimumHeight(dp(52));
-        statusRow.setBackground(round(0xFFF1F5FB, 12, Color.TRANSPARENT));
+        statusRow.setBackground(round(DialogControlTheme.tokens().colorSurfaceContainer(), 12, Color.TRANSPARENT));
         statusRow.setVisibility(GONE);
 
         progress = new CircularProgressIndicator(requireContext());
         progress.setIndeterminate(true);
-        progress.setIndicatorColor(0xFF0B57D0);
+        progress.setIndicatorColor(DialogControlTheme.tokens().colorPrimary());
         progress.setIndicatorSize(dp(20));
         progress.setIndicatorInset(0);
         progress.setTrackThickness(dp(2));
@@ -449,7 +449,7 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         statusRow.addView(progress, indicatorParams);
 
         statusText = new MaterialTextView(requireContext());
-        statusText.setTextColor(0xFF354258);
+        statusText.setTextColor(DialogControlTheme.tokens().colorOnSurfaceVariant());
         statusText.setTextSize(14);
         statusText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         statusRow.addView(statusText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -663,43 +663,41 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         button.setCornerRadius(dp(8));
         button.setFocusable(true);
         button.setFocusableInTouchMode(!Util.isMobile());
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
         if (primary) {
-            button.setBackgroundTintList(buttonBackground("#C7DBFF", "#DCEAFF", "#EDF4FF", "#F3F6FA"));
-            button.setTextColor(buttonText("#0B57D0", "#174EA6", "#8AA8D8"));
-            button.setStrokeColor(buttonStroke("#0B57D0", "#AECBFA", "#E8EAED"));
+            button.setBackgroundTintList(buttonBackground(tokens.colorPrimaryContainer(),
+                    tokens.colorPrimaryContainer(), tokens.colorPrimaryContainer(), tokens.colorSurfaceContainer()));
+            button.setTextColor(buttonText(tokens.colorOnPrimaryContainer(),
+                    tokens.colorOnPrimaryContainer(), tokens.colorOnSurfaceVariant()));
+            button.setStrokeColor(buttonStroke(tokens.colorPrimary(), tokens.colorPrimary(), tokens.colorOutlineVariant()));
             button.setStrokeWidth(dp(2));
         } else {
-            button.setBackgroundTintList(buttonBackground("#E4EEFF", "#F1F4F8", "#FFFFFF", "#F3F6FA"));
-            button.setTextColor(buttonText("#174EA6", "#202124", "#9AA0A6"));
-            button.setStrokeColor(buttonStroke("#0B57D0", "#DADCE0", "#E8EAED"));
+            button.setBackgroundTintList(buttonBackground(tokens.colorPrimaryContainer(),
+                    tokens.colorSurfaceContainer(), tokens.colorSurface(), tokens.colorSurfaceContainer()));
+            button.setTextColor(buttonText(tokens.colorOnPrimaryContainer(),
+                    tokens.colorOnSurface(), tokens.colorOnSurfaceVariant()));
+            button.setStrokeColor(buttonStroke(tokens.colorPrimary(), tokens.colorOutlineVariant(), tokens.colorOutlineVariant()));
             button.setStrokeWidth(dp(1));
         }
         return button;
     }
 
-    private void styleSearchButton(MaterialButton button) {
-        button.setBackgroundTintList(buttonBackground("#174EA6", "#0B57D0", "#0B57D0", "#E8EFF9"));
-        button.setTextColor(buttonText("#FFFFFF", "#FFFFFF", "#4B5870"));
-        button.setStrokeColor(buttonStroke("#FFFFFF", "#0B57D0", "#E8EFF9"));
-        button.setStrokeWidth(dp(2));
-    }
-
-    private ColorStateList buttonBackground(String focused, String selected, String normal, String disabled) {
+    private ColorStateList buttonBackground(int focused, int selected, int normal, int disabled) {
         return new ColorStateList(
                 new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{android.R.attr.state_pressed}, new int[]{android.R.attr.state_focused}, new int[]{android.R.attr.state_selected}, new int[]{}},
-                new int[]{Color.parseColor(disabled), Color.parseColor(focused), Color.parseColor(focused), Color.parseColor(selected), Color.parseColor(normal)});
+                new int[]{disabled, focused, focused, selected, normal});
     }
 
-    private ColorStateList buttonText(String focused, String normal, String disabled) {
+    private ColorStateList buttonText(int focused, int normal, int disabled) {
         return new ColorStateList(
                 new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{android.R.attr.state_focused}, new int[]{android.R.attr.state_selected}, new int[]{}},
-                new int[]{Color.parseColor(disabled), Color.parseColor(focused), Color.parseColor(focused), Color.parseColor(normal)});
+                new int[]{disabled, focused, focused, normal});
     }
 
-    private ColorStateList buttonStroke(String focused, String normal, String disabled) {
+    private ColorStateList buttonStroke(int focused, int normal, int disabled) {
         return new ColorStateList(
                 new int[][]{new int[]{-android.R.attr.state_enabled}, new int[]{android.R.attr.state_focused}, new int[]{}},
-                new int[]{Color.parseColor(disabled), Color.parseColor(focused), Color.parseColor(normal)});
+                new int[]{disabled, focused, normal});
     }
 
     private GradientDrawable round(int color, int radius, int stroke) {
@@ -884,7 +882,7 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
 
             private void bind(Header header) {
                 button.setText(DanmakuTitle.headerTitle(header.title, header.items.size(), header.expanded));
-                button.setTextColor(Color.parseColor("#174EA6"));
+                button.setTextColor(DialogControlTheme.tokens().colorOnPrimaryContainer());
                 button.setBackground(headerBackground(button.getContext()));
             }
 
@@ -947,17 +945,24 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         }
 
         private static Drawable rowBackground(Context context, boolean selected) {
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
             StateListDrawable drawable = new StateListDrawable();
-            drawable.addState(new int[]{android.R.attr.state_focused}, round(context, Color.parseColor("#DCEAFF"), Color.parseColor("#0B57D0"), 2));
-            if (selected) drawable.addState(new int[]{android.R.attr.state_selected}, round(context, Color.parseColor("#EAF2FF"), Color.parseColor("#0B57D0"), 2));
-            drawable.addState(new int[]{}, round(context, selected ? Color.parseColor("#EAF2FF") : Color.parseColor("#F8FAFD"), selected ? Color.parseColor("#AECBFA") : Color.parseColor("#E3E7EE"), 1));
+            drawable.addState(new int[]{android.R.attr.state_focused},
+                    round(context, tokens.colorPrimaryContainer(), tokens.colorPrimary(), 2));
+            if (selected) drawable.addState(new int[]{android.R.attr.state_selected},
+                    round(context, tokens.colorPrimaryContainer(), tokens.colorPrimary(), 2));
+            drawable.addState(new int[]{}, round(context,
+                    selected ? tokens.colorPrimaryContainer() : tokens.colorSurfaceContainer(),
+                    selected ? tokens.colorPrimary() : tokens.colorOutlineVariant(), 1));
             return drawable;
         }
 
         private static ColorStateList rowTextColor(boolean selected) {
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
             return new ColorStateList(
                     new int[][]{new int[]{android.R.attr.state_focused}, new int[]{android.R.attr.state_selected}, new int[]{}},
-                    new int[]{Color.parseColor("#0B57D0"), Color.parseColor("#174EA6"), selected ? Color.parseColor("#174EA6") : Color.parseColor("#202124")});
+                    new int[]{tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                            selected ? tokens.colorOnPrimaryContainer() : tokens.colorOnSurface()});
         }
 
         private static GradientDrawable round(Context context, int color, int stroke, int strokeWidth) {
@@ -969,11 +974,13 @@ public final class DanmakuSearchInputDialog extends DialogFragment implements Ca
         }
 
         private static Drawable headerBackground(Context context) {
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
             GradientDrawable content = new GradientDrawable();
-            content.setColor(Color.parseColor("#EAF2FF"));
+            content.setColor(tokens.colorPrimaryContainer());
             content.setCornerRadius(dp(context, 8));
-            content.setStroke(dp(context, 1), Color.parseColor("#AECBFA"));
-            return new RippleDrawable(ColorStateList.valueOf(Color.parseColor("#1A0B57D0")), content, null);
+            content.setStroke(dp(context, 1), tokens.colorPrimary());
+            return new RippleDrawable(ColorStateList.valueOf(
+                    (tokens.colorPrimary() & 0x00FFFFFF) | 0x1A000000), content, null);
         }
 
         private static int dp(Context context, int value) {

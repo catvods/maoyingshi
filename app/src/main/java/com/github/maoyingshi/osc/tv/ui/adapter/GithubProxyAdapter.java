@@ -1,5 +1,6 @@
 package com.github.maoyingshi.osc.tv.ui.adapter;
 
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.widget.TextView;
 import android.view.ViewGroup;
@@ -9,6 +10,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.AdapterGithubProxyBinding;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -92,7 +95,25 @@ public class GithubProxyAdapter extends RecyclerView.Adapter<GithubProxyAdapter.
         latency.setText(mProbing.contains(item)
                 ? holder.itemView.getContext().getString(R.string.setting_github_proxy_latency_testing)
                 : mLatency.getOrDefault(item, ""));
-        holder.binding.text.setActivated(position == mSelected);
+        // 行底/字/删除图标成对走主题：main 布局是静态 selector（surfaceContainerHigh 底），
+        // mobile 布局原是固定白/浅灰底 + 固定深字，深色/自定义主题下与跟主题的延迟字不成对。
+        // 选中（当前代理）与聚焦 primaryContainer 底配 onPrimaryContainer 字，常态 surface 底配 onSurface。
+        ThemeTokens tokens = DialogControlTheme.tokens();
+        boolean selected = position == mSelected;
+        holder.binding.text.setActivated(selected);
+        holder.binding.text.setSelected(selected);
+        DialogControlTheme.applyCard(holder.binding.text, tokens, false);
+        holder.binding.text.setTextColor(new ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_selected},
+                        new int[]{android.R.attr.state_focused},
+                        new int[]{android.R.attr.state_pressed},
+                        new int[]{}},
+                new int[]{tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                        tokens.colorOnPrimaryContainer(), tokens.colorOnSurface()}));
+        latency.setTextColor(tokens.colorOnSurfaceVariant());
+        DialogControlTheme.applyCard(holder.binding.remove, tokens, false);
+        holder.binding.remove.setImageTintList(ColorStateList.valueOf(tokens.colorError()));
         holder.binding.text.setOnClickListener(v -> listener.onActive(item));
         holder.binding.remove.setOnClickListener(v -> listener.onRemove(item));
     }

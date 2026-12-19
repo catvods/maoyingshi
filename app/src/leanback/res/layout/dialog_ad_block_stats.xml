@@ -631,7 +631,6 @@
                     android:id="@+id/blockedAtFilter"
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
-                    android:background="@drawable/selector_dialog_input"
                     android:hint="@string/ad_log_filter_hint"
                     android:imeOptions="actionNext"
                     android:inputType="text"
@@ -639,8 +638,8 @@
                     android:paddingStart="6dp"
                     android:paddingEnd="6dp"
                     android:singleLine="true"
-                    android:textColor="@color/dialog_outlined_button_text"
-                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:textColor="@color/fixed_light_focus_text"
+                    android:textColorHint="@color/fixed_light_text_muted"
                     android:textSize="12sp" />
             </androidx.appcompat.widget.LinearLayoutCompat>
             <androidx.appcompat.widget.LinearLayoutCompat
@@ -663,7 +662,6 @@
                     android:id="@+id/segmentStartFilter"
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
-                    android:background="@drawable/selector_dialog_input"
                     android:hint="@string/ad_log_filter_hint"
                     android:imeOptions="actionNext"
                     android:inputType="text"
@@ -671,8 +669,8 @@
                     android:paddingStart="6dp"
                     android:paddingEnd="6dp"
                     android:singleLine="true"
-                    android:textColor="@color/dialog_outlined_button_text"
-                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:textColor="@color/fixed_light_focus_text"
+                    android:textColorHint="@color/fixed_light_text_muted"
                     android:textSize="12sp" />
             </androidx.appcompat.widget.LinearLayoutCompat>
             <androidx.appcompat.widget.LinearLayoutCompat
@@ -695,7 +693,6 @@
                     android:id="@+id/segmentEndFilter"
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
-                    android:background="@drawable/selector_dialog_input"
                     android:hint="@string/ad_log_filter_hint"
                     android:imeOptions="actionNext"
                     android:inputType="text"
@@ -703,8 +700,8 @@
                     android:paddingStart="6dp"
                     android:paddingEnd="6dp"
                     android:singleLine="true"
-                    android:textColor="@color/dialog_outlined_button_text"
-                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:textColor="@color/fixed_light_focus_text"
+                    android:textColorHint="@color/fixed_light_text_muted"
                     android:textSize="12sp" />
             </androidx.appcompat.widget.LinearLayoutCompat>
             <androidx.appcompat.widget.LinearLayoutCompat
@@ -727,7 +724,6 @@
                     android:id="@+id/segmentDurationFilter"
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
-                    android:background="@drawable/selector_dialog_input"
                     android:hint="@string/ad_log_filter_hint"
                     android:imeOptions="actionNext"
                     android:inputType="text"
@@ -735,8 +731,8 @@
                     android:paddingStart="6dp"
                     android:paddingEnd="6dp"
                     android:singleLine="true"
-                    android:textColor="@color/dialog_outlined_button_text"
-                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                    android:textColor="@color/fixed_light_focus_text"
+                    android:textColorHint="@color/fixed_light_text_muted"
                     android:textSize="12sp" />
             </androidx.appcompat.widget.LinearLayoutCompat>
             <androidx.appcompat.widget.LinearLayoutCompat

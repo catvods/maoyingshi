@@ -360,6 +360,9 @@ public final class PluginPanelDialog extends BaseSideSheetDialog {
         }
         if (binding == null) return;
         binding.pluginPanelTitle.setText(title == null || title.isEmpty() ? getString(R.string.plugin_panel_title) : title);
+        // 关闭图标：原固定浅色 selector + 近黑 tint，深色主题下压深底看不见；
+        // 改聚焦 primaryContainer 底配 onPrimaryContainer 图标、常态 onSurfaceVariant，成对走主题。
+        DialogControlTheme.applyIconButton(binding.pluginPanelClose, DialogControlTheme.tokens());
         binding.pluginPanelClose.setOnClickListener(view -> dismiss());
         WebView view = binding.pluginPanelWeb;
         webView = view;

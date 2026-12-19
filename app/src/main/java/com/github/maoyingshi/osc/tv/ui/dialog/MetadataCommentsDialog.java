@@ -113,6 +113,14 @@ public final class MetadataCommentsDialog {
         listLayout = new LinearLayoutManager(context);
         binding.commentsList.setLayoutManager(listLayout);
         binding.commentsList.setAdapter(tabs.get(kind).adapter);
+        // 页签/页脚行底是 selector_tmdb_search_item 静态 selector，binder 改不了
+        // 填充；代码按 token 覆盖行底与字色成对。
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        for (android.widget.TextView tab : new android.widget.TextView[]{binding.commentsShort,
+                binding.commentsReview, binding.commentsPage, binding.commentsClose}) {
+            DialogControlTheme.applyCard(tab, tokens, true);
+            tab.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+        }
         binding.commentsShort.setOnClickListener(view -> select(Kind.SHORT));
         binding.commentsReview.setOnClickListener(view -> select(Kind.REVIEW));
         binding.commentsPage.setOnClickListener(view -> request());
@@ -347,6 +355,17 @@ public final class MetadataCommentsDialog {
         }
     }
 
+
+    /** 行底聚焦/选中翻 primaryContainer 时，行字同步翻 onPrimaryContainer 成对。 */
+    private static android.content.res.ColorStateList rowTextColor(
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens, int normal) {
+        return new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_selected}, {android.R.attr.state_focused},
+                        {android.R.attr.state_pressed}, {}},
+                new int[]{tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                        tokens.colorOnPrimaryContainer(), normal});
+    }
+
     private final class Tab {
         final CommentAdapter adapter = new CommentAdapter();
         Parcelable scroll;
@@ -402,6 +421,18 @@ public final class MetadataCommentsDialog {
         CommentHolder(AdapterMetadataCommentBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+            DialogControlTheme.applyCard(binding.getRoot(), tokens, true);
+            binding.commentKind.setDuplicateParentStateEnabled(true);
+            binding.commentTitle.setDuplicateParentStateEnabled(true);
+            binding.commentFacts.setDuplicateParentStateEnabled(true);
+            binding.commentText.setDuplicateParentStateEnabled(true);
+            binding.commentKind.setTextColor(rowTextColor(tokens, tokens.colorPrimary()));
+            binding.commentTitle.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+            binding.commentFacts.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
+            binding.commentText.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+            DialogControlTheme.applyCard(binding.commentOpen, tokens, false);
+            binding.commentOpen.setTextColor(rowTextColor(tokens, tokens.colorPrimary()));
         }
     }
 }

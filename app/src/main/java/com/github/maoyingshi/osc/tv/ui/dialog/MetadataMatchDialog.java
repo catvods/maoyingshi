@@ -88,6 +88,15 @@ public final class MetadataMatchDialog {
             if (dialog.getWindow() != null) dialog.getWindow().getDecorView().getViewTreeObserver().removeOnGlobalLayoutListener(resizeListener);
         });
         dialog.show(); LightDialog.apply(dialog); configureWindow();
+        // 输入框盒/来源页签/动作按钮的静态 selector 填充 binder 改不了，按 token 成对覆盖。
+        DialogControlTheme.applyOutlinedTree(binding.getRoot());
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        DialogControlTheme.applyOutlinedButton(binding.sourceTmdb, tokens);
+        DialogControlTheme.applyOutlinedButton(binding.sourceDouban, tokens);
+        DialogControlTheme.applyOutlinedButton(binding.sourceBangumi, tokens);
+        DialogControlTheme.applyPrimaryButton(binding.querySearch, tokens);
+        DialogControlTheme.applyLinkButton(binding.reset, tokens);
+        DialogControlTheme.applyListButton(binding.cancel, tokens);
         activity.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(resizeListener);
         if (dialog.getWindow() != null) dialog.getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(resizeListener);
         binding.recycler.setLayoutManager(new LinearLayoutManager(activity));
@@ -296,6 +305,17 @@ public final class MetadataMatchDialog {
             (event.getKeyCode() == KeyEvent.KEYCODE_ENTER || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER); }
     private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
 
+
+    /** 行底聚焦/选中翻 primaryContainer 时，行字同步翻 onPrimaryContainer 成对。 */
+    private static android.content.res.ColorStateList rowTextColor(
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens, int normal) {
+        return new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_selected}, {android.R.attr.state_focused},
+                        {android.R.attr.state_pressed}, {}},
+                new int[]{tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                        tokens.colorOnPrimaryContainer(), normal});
+    }
+
     private final class Rows extends RecyclerView.Adapter<Row> {
         private final List<Candidate> items = new ArrayList<>();
         void setItems(List<Candidate> values) { items.clear(); items.addAll(values); notifyDataSetChanged(); }
@@ -312,6 +332,21 @@ public final class MetadataMatchDialog {
             super(item.getRoot());
             this.item = item;
             itemView.setFocusableInTouchMode(false);
+            // selector_tmdb_search_item 是静态 selector（选中/聚焦 primaryContainer
+            // 基线色），binder 改不了填充；代码按 token 覆盖行底与行字成对。
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+            DialogControlTheme.applyCard(item.getRoot(), tokens, true);
+            item.title.setDuplicateParentStateEnabled(true);
+            item.subtitle.setDuplicateParentStateEnabled(true);
+            item.overview.setDuplicateParentStateEnabled(true);
+            item.title.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+            item.subtitle.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
+            item.overview.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
+            android.graphics.drawable.GradientDrawable badge = new android.graphics.drawable.GradientDrawable();
+            badge.setColor(tokens.colorPrimaryContainer());
+            badge.setCornerRadius(com.github.maoyingshi.osc.tv.utils.ResUtil.dp2px(999));
+            item.current.setBackground(badge);
+            item.current.setTextColor(tokens.colorOnPrimaryContainer());
         }
         void bind(Candidate candidate) {
             item.title.setText(candidate.title());

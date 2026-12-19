@@ -23,7 +23,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
 import androidx.annotation.NonNull;
-import androidx.core.content.ContextCompat;
 import androidx.fragment.app.FragmentActivity;
 
 import com.github.maoyingshi.osc.tv.R;
@@ -319,9 +318,15 @@ public final class CodecCapabilityDialog {
     }
 
     private void styleItem(MaterialButton item, boolean selected, boolean related, boolean risk, boolean focused) {
-        int textColor = risk ? Color.parseColor("#A50E0E") : selected ? Color.parseColor("#174EA6") : related ? Color.parseColor("#137333") : Color.parseColor("#202124");
-        int bgColor = risk ? Color.parseColor("#FCE8E6") : selected ? Color.parseColor("#D2E3FC") : related ? Color.parseColor("#E6F4EA") : focused ? Color.parseColor("#F8F9FA") : Color.WHITE;
-        int strokeColor = focused ? Color.parseColor("#202124") : risk ? Color.parseColor("#D93025") : selected ? Color.parseColor("#1A73E8") : related ? Color.parseColor("#34A853") : Color.parseColor("#DADCE0");
+        // 原固定浅色板（白底 + 深字成对）在自定义深色主题下是白岛行；
+        // 换语义 container token，底/字/描边成对，默认浅色外观接近原样。
+        int textColor = risk ? tokens.colorOnErrorContainer() : selected ? tokens.colorOnPrimaryContainer()
+                : related ? tokens.colorOnSuccessContainer() : tokens.colorOnSurface();
+        int bgColor = risk ? tokens.colorErrorContainer() : selected ? tokens.colorPrimaryContainer()
+                : related ? tokens.colorSuccessContainer()
+                : focused ? tokens.colorSurfaceContainerHigh() : tokens.colorSurface();
+        int strokeColor = focused ? tokens.colorFocus() : risk ? tokens.colorError()
+                : selected ? tokens.colorPrimary() : related ? tokens.colorSuccess() : tokens.colorOutlineVariant();
         item.setTextColor(ColorStateList.valueOf(textColor));
         item.setBackgroundTintList(ColorStateList.valueOf(bgColor));
         item.setStrokeColor(ColorStateList.valueOf(strokeColor));
@@ -353,9 +358,8 @@ public final class CodecCapabilityDialog {
 
     private void styleTab(@NonNull MaterialButton button, boolean selected) {
         boolean focused = button.isFocused();
-        button.setTextColor(ContextCompat.getColorStateList(activity, selected || focused ? R.color.dialog_primary_button_text : R.color.dialog_outlined_button_text));
-        button.setBackgroundTintList(ContextCompat.getColorStateList(activity, selected || focused ? R.color.dialog_primary_button_bg : R.color.dialog_outlined_button_bg));
-        button.setStrokeColor(ContextCompat.getColorStateList(activity, R.color.dialog_outlined_button_stroke));
+        if (selected || focused) DialogControlTheme.applyPrimaryButton(button, tokens);
+        else DialogControlTheme.applyOutlinedButton(button, tokens);
         button.setStrokeWidth(selected || focused ? 0 : ResUtil.dp2px(1));
     }
 

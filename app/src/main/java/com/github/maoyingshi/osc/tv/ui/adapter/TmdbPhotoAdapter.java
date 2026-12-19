@@ -9,6 +9,8 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.utils.ImgUtil;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
@@ -133,7 +135,13 @@ public class TmdbPhotoAdapter extends RecyclerView.Adapter<TmdbPhotoAdapter.View
         }
 
         void bind(String url, int position, OnItemClickListener listener, boolean light, boolean poster) {
-            TmdbCardFocusHelper.bind(card, light ? 0xEEFFFFFF : 0xCC16202A, light ? 0x33647480 : 0x33FFFFFF);
+            // 非 light 模式卡底原是固定深色，自定义浅色主题下照片未加载时是
+            // 一块深岛；换 surfaceContainerHigh/outlineVariant token，light
+            // 模式（浅色详情面上的刻意浅卡）保持原样。
+            ThemeTokens tokens = ThemeController.current();
+            TmdbCardFocusHelper.bind(card, light ? 0xEEFFFFFF : tokens.colorSurfaceContainerHigh(),
+                    light ? 0x33647480 : tokens.colorOutlineVariant());
+            if (!light) photo.setBackgroundColor(tokens.colorSurfaceContainerHigh());
             int label = poster ? R.string.tmdb_posters_label : R.string.tmdb_photos_label;
             ImgUtil.load(photo.getContext().getString(label), url, photo);
 

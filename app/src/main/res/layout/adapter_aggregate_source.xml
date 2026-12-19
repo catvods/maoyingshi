@@ -20,7 +20,7 @@
         android:id="@+id/image"
         android:layout_width="44dp"
         android:layout_height="58dp"
-        android:background="?attr/colorSurfaceContainerHighest"
+        android:background="?attr/colorSurfaceContainerHigh"
         android:scaleType="centerCrop"
         app:shapeAppearanceOverlay="@style/Vod.Grid" />
 

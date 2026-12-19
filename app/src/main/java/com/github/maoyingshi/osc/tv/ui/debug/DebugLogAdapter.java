@@ -73,6 +73,21 @@ public final class DebugLogAdapter extends RecyclerView.Adapter<DebugLogAdapter.
         Holder(ItemDebugLogEntryBinding binding) {
             super(binding.getRoot());
             this.binding = binding;
+            // selector_debug_log_item 常态是非角色阶静态填充，
+            // binder 改不了；代码按 token 覆盖行底（常态 surfaceContainer、
+            // 聚焦 primaryContainer），行字状态色成对，rawLine 底同步换角色阶。
+            ThemeTokens tokens = ThemeController.current();
+            com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.applyCard(
+                    binding.getRoot(), tokens, true);
+            binding.title.setDuplicateParentStateEnabled(true);
+            binding.time.setDuplicateParentStateEnabled(true);
+            binding.detail.setDuplicateParentStateEnabled(true);
+            binding.rawLine.setDuplicateParentStateEnabled(true);
+            binding.title.setTextColor(rowTextColor(tokens, tokens.colorOnSurface()));
+            binding.time.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
+            binding.detail.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
+            binding.rawLine.setTextColor(rowTextColor(tokens, tokens.colorOnSurfaceVariant()));
+            binding.rawLine.setBackgroundColor(tokens.colorSurfaceContainerHigh());
         }
 
         void bind(DebugLogEntry entry, boolean showRaw, OnEntryClickListener listener) {
@@ -94,6 +109,17 @@ public final class DebugLogAdapter extends RecyclerView.Adapter<DebugLogAdapter.
             });
         }
 
+
+        /** 行底聚焦/选中翻 primaryContainer 时，行字同步翻 onPrimaryContainer 成对。 */
+        private static android.content.res.ColorStateList rowTextColor(
+            com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens, int normal) {
+        return new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_selected}, {android.R.attr.state_focused},
+                        {android.R.attr.state_pressed}, {}},
+                new int[]{tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                        tokens.colorOnPrimaryContainer(), normal});
+    }
+
         private void applyBadgeStyle(DebugLogEntry.Severity severity) {
             ThemeTokens tokens = ThemeController.current();
             int bg;
@@ -112,7 +138,7 @@ public final class DebugLogAdapter extends RecyclerView.Adapter<DebugLogAdapter.
                     fg = tokens.colorOnSuccessContainer();
                 }
                 default -> {
-                    bg = tokens.colorSurfaceContainerHighest();
+                    bg = tokens.colorSurfaceContainerHigh();
                     fg = tokens.colorOnSurfaceVariant();
                 }
             }

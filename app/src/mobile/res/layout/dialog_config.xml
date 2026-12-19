@@ -28,7 +28,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
         android:hint="@string/remote_trust_config_name"
-        app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+        app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
         app:boxStrokeColor="?attr/colorOutline"
         app:hintTextColor="?attr/colorOnSurfaceVariant">
 
@@ -52,7 +52,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:hint="@string/dialog_config_hint"
-        app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+        app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
         app:boxStrokeColor="?attr/colorOutline"
         app:endIconDrawable="@drawable/ic_action_choose"
         app:endIconMode="custom"
@@ -80,7 +80,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:hint="@string/dialog_config_addresses"
-        app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+        app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
         app:boxStrokeColor="@color/dialog_outlined_button_stroke"
         app:hintTextColor="?attr/colorOnSurfaceVariant">
 

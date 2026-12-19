@@ -52,6 +52,11 @@ public class MpvConfigEditorDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        // 编辑区底原 shape_mpv_editor（Highest 非角色阶）配跟主题字色不成对，
+        // 改代码成对写入；返回图标同理走主题 tint（常态 onSurfaceVariant、
+        // 聚焦 primaryContainer 底配 onPrimaryContainer），不再是固定灰压深底。
+        DialogControlTheme.applyInputOutlined(binding.editor, DialogControlTheme.tokens());
+        DialogControlTheme.applyIconButton(binding.back, DialogControlTheme.tokens());
         binding.title.setText(creating ? R.string.mpv_config_editor_new : R.string.mpv_config_editor_edit);
         binding.name.setText(configName);
         binding.editor.setText(content == null ? "" : content);

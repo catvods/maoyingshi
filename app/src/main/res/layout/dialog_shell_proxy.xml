@@ -73,7 +73,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="@string/setting_proxy_default_url"
-                app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+                app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
                 app:boxStrokeColor="?attr/colorOutline"
                 app:hintTextColor="?attr/colorOnSurfaceVariant">
 
@@ -190,7 +190,7 @@
                     android:id="@+id/rulesLayout"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+                    app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
                     app:boxCollapsedPaddingTop="0dp"
                     app:boxStrokeColor="?attr/colorOutline"
                     app:hintEnabled="false"
@@ -236,7 +236,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:visibility="gone"
-                    app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+                    app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
                     app:boxCollapsedPaddingTop="0dp"
                     app:boxStrokeColor="?attr/colorOutline"
                     app:hintEnabled="true"

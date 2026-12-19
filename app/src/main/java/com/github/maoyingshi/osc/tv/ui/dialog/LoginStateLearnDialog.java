@@ -147,9 +147,15 @@ public final class LoginStateLearnDialog extends BaseAlertDialog {
         LinearLayoutCompat container = new LinearLayoutCompat(activity);
         container.setOrientation(LinearLayoutCompat.VERTICAL);
         container.setPadding(0, 0, 0, ResUtil.dp2px(2));
-        addSection(activity, container, R.string.login_state_learned_title, state.learned(), state.learnedCount(), 0xFFEAF3FF, 0xFF174EA6);
-        addSection(activity, container, R.string.login_state_pending_title, state.pending(), state.pendingCount(), 0xFFFFF4E5, 0xFF9A5B00);
-        addSection(activity, container, R.string.login_state_findings_title, state.findings(), state.findingsCount(), 0xFFEAF7EE, 0xFF137333);
+        // 原固定浅色卡 + 固定深字成对可读，自定义深色主题下是白岛；
+        // 换语义 container token（底/标题/行字成对）。
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        addSection(activity, container, R.string.login_state_learned_title, state.learned(), state.learnedCount(),
+                tokens.colorPrimaryContainer(), tokens.colorOnPrimaryContainer());
+        addSection(activity, container, R.string.login_state_pending_title, state.pending(), state.pendingCount(),
+                tokens.colorWarningContainer(), tokens.colorOnWarningContainer());
+        addSection(activity, container, R.string.login_state_findings_title, state.findings(), state.findingsCount(),
+                tokens.colorSuccessContainer(), tokens.colorOnSuccessContainer());
         if (container.getChildCount() == 0) addEmpty(activity, container);
         return container;
     }
@@ -194,9 +200,9 @@ public final class LoginStateLearnDialog extends BaseAlertDialog {
         int count = 0;
         for (QuickItem item : items) {
             if (count++ >= MAX_SECTION_ROWS) break;
-            addRow(activity, card, item.path, item.reason, item.displayPath);
+            addRow(activity, card, item.path, item.reason, item.displayPath, accentColor);
         }
-        if (totalCount > MAX_SECTION_ROWS) addMore(activity, card, totalCount - MAX_SECTION_ROWS);
+        if (totalCount > MAX_SECTION_ROWS) addMore(activity, card, totalCount - MAX_SECTION_ROWS, accentColor);
         parent.addView(card, sectionParams(parent));
     }
 
@@ -224,11 +230,11 @@ public final class LoginStateLearnDialog extends BaseAlertDialog {
         return params;
     }
 
-    private static void addRow(FragmentActivity activity, LinearLayoutCompat parent, String path, String reason, String displayPath) {
+    private static void addRow(FragmentActivity activity, LinearLayoutCompat parent, String path, String reason, String displayPath, int textColor) {
         TextView row = new TextView(activity);
         String meta = TextUtils.isEmpty(reason) ? "" : reason + "\n";
         row.setText(meta + (TextUtils.isEmpty(displayPath) ? LoginStateSync.displayPath(path) : displayPath));
-        row.setTextColor(0xCC000000);
+        row.setTextColor((textColor & 0x00FFFFFF) | 0xCC000000);
         row.setTextSize(12);
         row.setLineSpacing(0, 1.12f);
         row.setTextIsSelectable(true);
@@ -236,10 +242,10 @@ public final class LoginStateLearnDialog extends BaseAlertDialog {
         parent.addView(row, new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
-    private static void addMore(FragmentActivity activity, LinearLayoutCompat parent, int count) {
+    private static void addMore(FragmentActivity activity, LinearLayoutCompat parent, int count, int textColor) {
         TextView more = new TextView(activity);
         more.setText(activity.getString(R.string.login_state_more_count, count));
-        more.setTextColor(0x99000000);
+        more.setTextColor((textColor & 0x00FFFFFF) | 0x99000000);
         more.setTextSize(12);
         more.setPadding(0, ResUtil.dp2px(7), 0, 0);
         parent.addView(more, new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -248,7 +254,7 @@ public final class LoginStateLearnDialog extends BaseAlertDialog {
     private static void addEmpty(FragmentActivity activity, LinearLayoutCompat parent) {
         TextView empty = new TextView(activity);
         empty.setText(R.string.login_state_empty);
-        empty.setTextColor(0x99000000);
+        empty.setTextColor(DialogControlTheme.tokens().colorOnSurfaceVariant());
         empty.setTextSize(13);
         empty.setGravity(android.view.Gravity.CENTER);
         empty.setPadding(0, ResUtil.dp2px(28), 0, ResUtil.dp2px(28));

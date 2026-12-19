@@ -1,6 +1,8 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -117,6 +119,16 @@ public class OneKeySyncDialog extends BaseBottomSheetDialog implements SyncDevic
     protected void initView() {
         // 勾选框勾选色/焦点底/字色按当前主题成对取色（静态 selector 不跟自定义主题）。
         DialogControlTheme.applyToTree(binding.getRoot(), false);
+        // 方向切换/开始/全选/换设备原是 dialog_* 静态 selector，binder 跳过状态色，
+        // 自定义主题与系统明暗相反时底字不成对；按 helper 成对写入（默认外观不变）。
+        ThemeTokens tokens = DialogControlTheme.tokens();
+        DialogControlTheme.applySegmentButton(binding.directionPush, tokens);
+        DialogControlTheme.applySegmentButton(binding.directionPull, tokens);
+        DialogControlTheme.applyPrimaryButton(binding.start, tokens);
+        DialogControlTheme.applyTonalButton(binding.selectAll, tokens);
+        DialogControlTheme.applyTonalButton(binding.changeDevice, tokens);
+        DialogControlTheme.applyIconButton(binding.refresh, tokens);
+        applySyncPathsTheme(tokens);
         Server.get().start();
         binding.recycler.setHasFixedSize(false);
         binding.recycler.addItemDecoration(new SpaceItemDecoration(1, 8));
@@ -284,9 +296,12 @@ public class OneKeySyncDialog extends BaseBottomSheetDialog implements SyncDevic
         binding.selected.setText(toRemote ? R.string.sync_mode_to_remote : R.string.sync_mode_from_remote);
         binding.mode.setText(toRemote ? R.string.sync_push : R.string.sync_pull);
         binding.mode.setCompoundDrawablesWithIntrinsicBounds(0, toRemote ? R.drawable.ic_sync_arrow_right_blue : R.drawable.ic_sync_arrow_left_blue, 0, 0);
+        // 箭头原写死 #174EA6，压在跟主题的 surfaceContainer 上深色主题下发暗；tint 走 primary 与 mode 字同色。
+        Drawable arrow = binding.mode.getCompoundDrawables()[1];
+        if (arrow != null) arrow.mutate().setTint(ThemeController.current().colorPrimary());
         updateDirectionGroup();
-        updateDirectionCard(binding.localCard, binding.localRole, toRemote);
-        updateDirectionCard(binding.remoteCard, binding.remoteRole, !toRemote);
+        updateDirectionCard(binding.localCard, binding.localRole, binding.localLabel, binding.localName, binding.localHost, binding.localIcon, toRemote);
+        updateDirectionCard(binding.remoteCard, binding.remoteRole, binding.remoteLabel, binding.remoteName, binding.remoteHost, binding.remoteIcon, !toRemote);
         binding.localRole.setText(toRemote ? R.string.sync_sender : R.string.sync_receiver);
         binding.remoteRole.setText(toRemote ? R.string.sync_receiver : R.string.sync_sender);
     }
@@ -299,16 +314,50 @@ public class OneKeySyncDialog extends BaseBottomSheetDialog implements SyncDevic
      * 高亮"发送方"卡片，另一张退回布局的静态样式。
      *
      * <p>颜色必须走主题 token，不能用裸 hex：布局里两张卡片本来就是
-     * {@code ?attr/colorSurfaceContainerLow} + {@code ?attr/colorOutlineVariant}，
+     * {@code ?attr/colorSurfaceContainer} + {@code ?attr/colorOutlineVariant}，
      * 用固定浅色 hex 覆盖会让深色/自定义主题下的方向卡仍是浅底深字。
-     * 这里用 M3 的成对语义色（容器色 + 其 on 色），对比度由主题契约保证。
+     * 这里用 M3 的成对语义色（容器色 + 其 on 色），对比度由主题契约保证；
+     * 卡内全部文字与图标随卡底一起换 on 色，不能只换 role 一行。
      */
-    private void updateDirectionCard(MaterialCardView card, TextView role, boolean sender) {
+    private void updateDirectionCard(MaterialCardView card, TextView role, TextView label,
+            TextView name, TextView host, ImageView icon, boolean sender) {
         ThemeTokens tokens = ThemeController.current();
-        card.setCardBackgroundColor(sender ? tokens.colorPrimaryContainer() : tokens.colorSurfaceContainerLow());
+        card.setCardBackgroundColor(sender ? tokens.colorPrimaryContainer() : tokens.colorSurfaceContainer());
         card.setStrokeColor(sender ? Color.TRANSPARENT : tokens.colorOutlineVariant());
         card.setStrokeWidth(sender ? 0 : ResUtil.dp2px(1));
         role.setTextColor(sender ? tokens.colorOnPrimaryContainer() : tokens.colorOnSurfaceVariant());
+        label.setTextColor(sender ? tokens.colorOnPrimaryContainer() : tokens.colorOnSurfaceVariant());
+        name.setTextColor(sender ? tokens.colorOnPrimaryContainer() : tokens.colorOnSurface());
+        host.setTextColor(sender ? tokens.colorOnPrimaryContainer() : tokens.colorOnSurfaceVariant());
+        icon.setImageTintList(ColorStateList.valueOf(
+                sender ? tokens.colorOnPrimaryContainer() : tokens.colorPrimary()));
+    }
+
+    /**
+     * 同步路径卡：原 dialog_card_bg / dialog_card_action_text 静态 selector
+     * （聚焦 primaryContainer 底、常态 surfaceContainer 底），标题/摘要却是
+     * 跟主题的 onSurface/onSurfaceVariant，聚焦时底字不成对。卡底、描边与
+     * 三行字按同一状态分支成对写入 token。
+     */
+    private void applySyncPathsTheme(ThemeTokens tokens) {
+        int[][] states = new int[][]{
+                new int[]{android.R.attr.state_focused},
+                new int[]{android.R.attr.state_pressed},
+                new int[]{}};
+        binding.syncPaths.setCardBackgroundColor(new ColorStateList(states, new int[]{
+                tokens.colorPrimaryContainer(), tokens.colorPrimaryContainer(),
+                tokens.colorSurfaceContainer()}));
+        binding.syncPaths.setStrokeColor(new ColorStateList(states, new int[]{
+                tokens.colorFocus(), tokens.colorFocus(), tokens.colorOutline()}));
+        binding.syncPathsTitle.setTextColor(new ColorStateList(states, new int[]{
+                tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                tokens.colorOnSurface()}));
+        binding.syncPathsSummary.setTextColor(new ColorStateList(states, new int[]{
+                tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                tokens.colorOnSurfaceVariant()}));
+        binding.syncPathsAction.setTextColor(new ColorStateList(states, new int[]{
+                tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                tokens.colorOnSurfaceVariant()}));
     }
 
     @Override

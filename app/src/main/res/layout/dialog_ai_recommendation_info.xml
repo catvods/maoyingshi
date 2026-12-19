@@ -50,7 +50,7 @@
         android:id="@+id/summaryCard"
         android:layout_height="100dp"
         android:layout_marginTop="6dp"
-        app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+        app:cardBackgroundColor="?attr/colorSurfaceContainer"
         app:cardCornerRadius="13dp"
         app:cardElevation="0dp"
         app:strokeColor="?attr/colorOutlineVariant"
@@ -79,7 +79,7 @@
                     android:background="?attr/colorSurfaceContainerHigh"
                     android:contentDescription="@null"
                     android:scaleType="centerCrop"
-                    tools:src="?attr/colorSurfaceContainerLow" />
+                    tools:src="?attr/colorSurfaceContainer" />
 
             </com.google.android.material.card.MaterialCardView>
 

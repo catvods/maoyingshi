@@ -1,6 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.content.Context;
+import android.view.ViewGroup;
 import android.text.Layout;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -109,6 +110,9 @@ public class AiConfigDialog {
         resetIdentity = view.findViewById(R.id.resetIdentity);
         MaterialButton prompt = view.findViewById(R.id.prompt);
         MaterialButton test = view.findViewById(R.id.test);
+        // outlined 按钮聚焦 primaryContainer 底配 primary 字（常态与原样式一致：透明底/primary 字/outline 描边）。
+        DialogControlTheme.applyOutlinedButton(prompt, DialogControlTheme.tokens());
+        DialogControlTheme.applyOutlinedButton(resetIdentity, DialogControlTheme.tokens());
         promptButton = prompt;
         testButton = test;
 
@@ -618,6 +622,22 @@ public class AiConfigDialog {
         public NoFilterAdapter(Context context, List<String> items) {
             super(context, android.R.layout.simple_dropdown_item_1line, items);
             this.items = new ArrayList<>(items);
+        }
+
+        // 下拉项字色走主题 onSurface，与 popupBackground 的 surfaceContainerHigh 成对
+        // （simple_dropdown_item_1line 默认字色不跟自定义主题）。
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View view = super.getView(position, convertView, parent);
+            if (view instanceof TextView text) text.setTextColor(DialogControlTheme.tokens().colorOnSurface());
+            return view;
+        }
+
+        @Override
+        public View getDropDownView(int position, View convertView, ViewGroup parent) {
+            View view = super.getDropDownView(position, convertView, parent);
+            if (view instanceof TextView text) text.setTextColor(DialogControlTheme.tokens().colorOnSurface());
+            return view;
         }
 
         @Override

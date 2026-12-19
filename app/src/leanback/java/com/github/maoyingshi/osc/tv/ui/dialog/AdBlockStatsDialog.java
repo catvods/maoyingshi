@@ -98,14 +98,15 @@ public class AdBlockStatsDialog {
     }
 
     private void initView() {
-        // 电视版内容区是刻意固定浅底、底字成对，不套主题；只把筛选输入框的
-        // 提示色钉回固定浅底配对色（?attr 提示会被 ThemeBinder 改成自定义
-        // 主题色，压在固定浅色输入底上会看不见）。
-        int hint = androidx.core.content.ContextCompat.getColor(activity, R.color.fixed_light_text_muted);
-        binding.blockedAtFilter.setHintTextColor(hint);
-        binding.segmentStartFilter.setHintTextColor(hint);
-        binding.segmentEndFilter.setHintTextColor(hint);
-        binding.segmentDurationFilter.setHintTextColor(hint);
+        // 电视版内容区是刻意固定浅底、底字成对，不套主题。筛选输入框原底材
+        // selector_dialog_input 是 Highest 非角色阶（随系统明暗变、binder 改不了），
+        // 字色又是静态 selector、提示色被钉成固定深灰，三者不成对：系统深色时
+        // 深盒压固定浅面板、深灰提示压深盒都看不见。改与内容区同族的固定浅配对
+        // （白底/焦点浅蓝底 + fixed_light 字/提示/描边），几何与原 selector 一致。
+        applyFixedLightInput(binding.blockedAtFilter);
+        applyFixedLightInput(binding.segmentStartFilter);
+        applyFixedLightInput(binding.segmentEndFilter);
+        applyFixedLightInput(binding.segmentDurationFilter);
         binding.reset.setOnClickListener(v -> onReset());
         binding.close.setOnClickListener(v -> dialog.dismiss());
         if (binding.statsTabs.getTabCount() == 0) {
@@ -126,6 +127,27 @@ public class AdBlockStatsDialog {
             logFiltersBound = true;
         }
         showPage(binding.statsTabs.getSelectedTabPosition());
+    }
+
+    /** 固定浅底筛选输入框：底/描边/字/提示成对，取值与 fixed_light_* 同源。 */
+    private void applyFixedLightInput(EditText input) {
+        float radius = ResUtil.dp2px(8);
+        android.graphics.drawable.GradientDrawable focused = new android.graphics.drawable.GradientDrawable();
+        focused.setColor(0xFFE8F0FE);
+        focused.setCornerRadius(radius);
+        focused.setStroke(Math.max(1, Math.round(ResUtil.dp2px(1) * 1.5f)), 0xFF0B57D0);
+        android.graphics.drawable.GradientDrawable normal = new android.graphics.drawable.GradientDrawable();
+        normal.setColor(0xFFFFFFFF);
+        normal.setCornerRadius(radius);
+        normal.setStroke(ResUtil.dp2px(1), 0xFF44474F);
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{}, normal);
+        input.setBackground(states);
+        input.setTextColor(androidx.core.content.ContextCompat.getColorStateList(
+                activity, R.color.fixed_light_focus_text));
+        input.setHintTextColor(androidx.core.content.ContextCompat.getColor(
+                activity, R.color.fixed_light_text_muted));
     }
 
     private void configureTabFocus() {

@@ -70,7 +70,7 @@
                             android:background="?attr/colorSurfaceContainerHigh"
                             android:contentDescription="@null"
                             android:scaleType="centerCrop"
-                            tools:src="?attr/colorSurfaceContainerLow" />
+                            tools:src="?attr/colorSurfaceContainer" />
 
                     </com.google.android.material.card.MaterialCardView>
 

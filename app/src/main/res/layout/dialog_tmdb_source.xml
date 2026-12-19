@@ -4,7 +4,7 @@
     android:id="@+id/contentScroll"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/colorSurfaceContainerLow"
+    android:background="@drawable/shape_shell_proxy_dialog"
     android:fillViewport="true">
 
     <androidx.appcompat.widget.LinearLayoutCompat

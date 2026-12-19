@@ -28,12 +28,11 @@
             android:id="@+id/close"
             android:layout_width="44dp"
             android:layout_height="40dp"
-            android:background="@drawable/selector_mpv_icon_button"
             android:contentDescription="@string/mpv_config_close"
             android:focusable="true"
             android:padding="10dp"
             android:src="@drawable/ic_dialog_close"
-            android:tint="@color/fixed_light_focus_icon" />
+            android:tint="?attr/colorOnSurfaceVariant" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 
@@ -202,7 +201,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:background="@drawable/shape_mpv_editor"
             android:gravity="top|start"
             android:hint="@string/mpv_config_custom_button_code_hint"
             android:inputType="textMultiLine|textNoSuggestions"

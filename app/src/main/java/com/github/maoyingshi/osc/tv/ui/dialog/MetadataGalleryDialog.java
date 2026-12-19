@@ -57,6 +57,7 @@ public final class MetadataGalleryDialog {
                     || !TmdbImageSelector.photoTier(snapshot.get(position)).equals(url)) return;
             PhotoViewerDialog.show(activity, snapshot, position, null);
         });
+        DialogControlTheme.applyLinkButton(binding.close, DialogControlTheme.tokens());
         binding.close.setOnClickListener(view -> dismiss());
     }
 

@@ -920,7 +920,7 @@
                             android:id="@+id/lanQrImage"
                             android:layout_width="116dp"
                             android:layout_height="116dp"
-                            android:background="@color/webhtv_color_surface_container_lowest"
+                            android:background="@color/webhtv_color_surface_container"
                             android:contentDescription="@string/debug_log_qr_desc"
                             android:padding="6dp"
                             android:scaleType="fitCenter" />

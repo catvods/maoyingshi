@@ -95,6 +95,8 @@ public class MpvConfigCreateDialog extends BaseAlertDialog {
     @Override
     protected void initView() {
         DialogControlTheme.applyOutlinedTree(binding.getRoot());
+        // 关闭图标不在描边树覆盖内：单独套主题 tint，常态也要看得见。
+        DialogControlTheme.applyIconButton(binding.close, DialogControlTheme.tokens());
         if (scriptSettingsMode) setupScriptSettings();
         else if (scriptButtonMode) setupScriptButton();
         else if (MpvConfigStore.TARGET_SCRIPTS.equals(target)) setupScriptCreation();

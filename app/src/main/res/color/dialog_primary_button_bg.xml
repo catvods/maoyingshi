@@ -15,7 +15,7 @@
     dialog_outlined_button_bg 与 dialog_toggle_button_bg 的 focused 分支同值。
 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:color="@color/webhtv_color_surface_container_highest" android:state_enabled="false" />
+    <item android:color="@color/webhtv_color_surface_container_high" android:state_enabled="false" />
     <item android:color="@color/webhtv_color_primary_container" android:state_focused="true" />
     <item android:color="@color/webhtv_color_primary_container" android:state_pressed="true" />
     <item android:color="@color/webhtv_color_primary" />

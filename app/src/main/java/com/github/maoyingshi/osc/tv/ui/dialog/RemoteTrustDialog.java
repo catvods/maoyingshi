@@ -25,7 +25,6 @@ import android.view.inputmethod.InputMethodManager;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.LinearLayoutCompat;
-import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.widget.NestedScrollView;
 import androidx.fragment.app.Fragment;
@@ -264,6 +263,7 @@ public final class RemoteTrustDialog {
         binding.serverLayout = (TextInputLayout) LayoutInflater.from(context).inflate(R.layout.view_remote_trust_server_input, binding.content, false);
         binding.server = binding.serverLayout.findViewById(R.id.server);
         setupEditableText(binding.server, false);
+        DialogControlTheme.applyInputOutlined(binding.server, DialogControlTheme.tokens());
         binding.enabled = check(context, R.string.remote_trust_enable);
         binding.enabled.setChecked(true);
         binding.keepOnline = check(context, R.string.remote_trust_keep_online);
@@ -3068,9 +3068,26 @@ public final class RemoteTrustDialog {
         MaterialTextView view = new MaterialTextView(context);
         view.setText(value);
         view.setTextSize(sp);
-        view.setTextColor(Color.parseColor(color));
+        view.setTextColor(themedTextColor(color));
         if (bold) view.setTypeface(view.getTypeface(), Typeface.BOLD);
         return view;
+    }
+
+    /**
+     * 固定浅色板字色（#202124 一族）按角色映射到当前主题 token：弹窗根底与
+     * 卡片已改走主题表面，字色必须成对跟随，自定义深色主题配系统浅色
+     * （及反过来）才不会浅字压浅底 / 深字压深底。
+     */
+    private static int themedTextColor(String color) {
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        return switch (color == null ? "" : color) {
+            case "#202124" -> tokens.colorOnSurface();
+            case "#3C4043", "#5F6368", "#666666" -> tokens.colorOnSurfaceVariant();
+            case "#137333" -> tokens.colorSuccess();
+            case "#B3261E" -> tokens.colorError();
+            case "#174EA6" -> tokens.colorPrimary();
+            default -> Color.parseColor(color);
+        };
     }
 
     private static TextInputEditText input(Context context, int inputType, boolean singleLine) {
@@ -3081,8 +3098,8 @@ public final class RemoteTrustDialog {
         input.setMinHeight(dp(context, 46));
         ViewCompat.setImportantForAutofill(input, View.IMPORTANT_FOR_AUTOFILL_NO);
         input.setSelectAllOnFocus(false);
-        input.setTextColor(Color.BLACK);
-        input.setHintTextColor(Color.parseColor("#666666"));
+        input.setTextColor(DialogControlTheme.tokens().colorOnSurface());
+        input.setHintTextColor(DialogControlTheme.tokens().colorOnSurfaceVariant());
         return input;
     }
 
@@ -3090,9 +3107,13 @@ public final class RemoteTrustDialog {
         TextInputLayout layout = new TextInputLayout(context);
         layout.setHint(context.getString(hint));
         layout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        layout.setBoxBackgroundColor(Color.WHITE);
-        layout.setBoxStrokeColor(ContextCompat.getColor(context, R.color.dialog_outlined_button_stroke));
-        layout.setHintTextColor(ColorStateList.valueOf(Color.parseColor("#5F6368")));
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        layout.setBoxBackgroundColor(tokens.colorSurfaceContainerHighest());
+        layout.setBoxStrokeColorStateList(new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
+                new int[]{tokens.colorPrimary(), tokens.colorOutline()}));
+        layout.setHintTextColor(ColorStateList.valueOf(tokens.colorOnSurfaceVariant()));
+        layout.setDefaultHintTextColor(ColorStateList.valueOf(tokens.colorOnSurfaceVariant()));
         layout.setBoxCornerRadii(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8));
         layout.addView(input, matchWrap());
         return layout;
@@ -3102,7 +3123,7 @@ public final class RemoteTrustDialog {
         com.google.android.material.checkbox.MaterialCheckBox box = new com.google.android.material.checkbox.MaterialCheckBox(context);
         box.setText(resId);
         box.setTextSize(14);
-        box.setButtonTintList(ContextCompat.getColorStateList(context, R.color.dialog_checkbox_tint));
+        DialogControlTheme.applyCheckBoxTint(box, DialogControlTheme.tokens());
         box.setPadding(0, 0, 0, 0);
         return box;
     }
@@ -3250,16 +3271,30 @@ public final class RemoteTrustDialog {
 
     private static View divider(Context context) {
         View view = new View(context);
-        view.setBackgroundColor(Color.parseColor("#E8EAED"));
+        view.setBackgroundColor(DialogControlTheme.tokens().colorOutlineVariant());
         view.setMinimumHeight(dp(context, 1));
         return view;
     }
 
     private static GradientDrawable background(Context context, String color, int stroke, int radius) {
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
         GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(Color.parseColor(color));
+        drawable.setColor(switch (color == null ? "" : color) {
+            case "#FFFFFF" -> tokens.colorSurface();
+            case "#F8F9FA" -> tokens.colorSurfaceContainer();
+            case "#E6F4EA" -> tokens.colorSuccessContainer();
+            case "#E8F0FE" -> tokens.colorPrimaryContainer();
+            default -> Color.parseColor(color);
+        });
         drawable.setCornerRadius(dp(context, radius));
-        if (stroke != Color.TRANSPARENT) drawable.setStroke(dp(context, 1), stroke);
+        if (stroke != Color.TRANSPARENT) {
+            int themedStroke = switch (stroke) {
+                case 0xFFDADCE0, 0xFFCEEAD6 -> tokens.colorOutlineVariant();
+                case 0xFFD2E3FC -> tokens.colorPrimary();
+                default -> stroke;
+            };
+            drawable.setStroke(dp(context, 1), themedStroke);
+        }
         return drawable;
     }
 

@@ -27,7 +27,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
-        app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+        app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
         app:boxStrokeColor="?attr/colorOutline"
         app:hintTextColor="?attr/colorOnSurfaceVariant"
         tools:hint="搜索关键词">

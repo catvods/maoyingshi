@@ -35,7 +35,6 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.widget.LinearLayoutCompat;
-import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.widget.NestedScrollView;
 import androidx.fragment.app.Fragment;
@@ -264,7 +263,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         LinearLayoutCompat root = new LinearLayoutCompat(requireContext());
         root.setOrientation(LinearLayoutCompat.VERTICAL);
         root.setPadding(dp(16), dp(14), dp(16), dp(14));
-        root.setBackground(round(Color.WHITE, 12, Color.TRANSPARENT));
+        root.setBackground(round(DialogControlTheme.tokens().colorSurface(), 12, Color.TRANSPARENT));
 
         LinearLayoutCompat header = row();
         MaterialTextView title = text("Git 云盘", 20, Color.BLACK, true);
@@ -645,7 +644,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         root.setFocusable(false);
         root.setFocusableInTouchMode(false);
         root.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        root.setBackground(ContextCompat.getDrawable(requireContext(), R.drawable.selector_git_cloud_card));
+        DialogControlTheme.applyCard(root, DialogControlTheme.tokens(), true);
         LinearLayoutCompat top = row();
         top.addView(repoTitle(item), new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (GitRepoStore.contains(item)) top.addView(pill("已收藏"));
@@ -952,7 +951,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         name.setPadding(dp(8), 0, 0, 0);
         makeFocusable(name);
         name.setTag(treeFocusTag(FOCUS_TREE_INFO, ""));
-        name.setBackground(ContextCompat.getDrawable(requireContext(), R.drawable.selector_git_cloud_inline_focus));
+        DialogControlTheme.applyInlineFocus(name, DialogControlTheme.tokens());
         name.setOnClickListener(view -> toggleTree("", treeFocusTag(FOCUS_TREE_INFO, "")));
         line.addView(name, new LinearLayoutCompat.LayoutParams(0, dp(32), 1));
         line.setOnClickListener(view -> toggleTree("", treeFocusTag(FOCUS_TREE_INFO, "")));
@@ -985,7 +984,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         MaterialCheckBox check = checkbox(file);
         check.setTag(treeFocusTag(FOCUS_TREE_CHECK, file.path));
         line.addView(check, new LinearLayoutCompat.LayoutParams(dp(30), dp(30)));
-        ImageView icon = treeIcon(file.directory ? R.drawable.ic_folder : R.drawable.ic_file, file.directory ? Color.parseColor("#F9AB00") : Color.parseColor("#5F6368"));
+        ImageView icon = treeIcon(file.directory ? R.drawable.ic_folder : R.drawable.ic_file, file.directory ? Color.parseColor("#F9AB00") : DialogControlTheme.tokens().colorOnSurfaceVariant());
         line.addView(icon, new LinearLayoutCompat.LayoutParams(dp(22), dp(22)));
         LinearLayoutCompat info = new LinearLayoutCompat(requireContext());
         info.setOrientation(LinearLayoutCompat.VERTICAL);
@@ -994,7 +993,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         info.addView(name);
         info.addView(meta);
         info.setPadding(dp(8), 0, 0, 0);
-        info.setBackground(ContextCompat.getDrawable(requireContext(), R.drawable.selector_git_cloud_inline_focus));
+        DialogControlTheme.applyInlineFocus(info, DialogControlTheme.tokens());
         info.setTag(treeFocusTag(FOCUS_TREE_INFO, file.path));
         makeFocusable(info);
         info.setOnClickListener(view -> {
@@ -1087,7 +1086,7 @@ public class GitCloudDialog extends BaseAlertDialog {
     private void showCreateRepoDialog() {
         LinearLayoutCompat root = list();
         root.setPadding(dp(18), dp(16), dp(18), dp(14));
-        root.setBackground(round(Color.WHITE, 14, Color.TRANSPARENT));
+        root.setBackground(round(DialogControlTheme.tokens().colorSurface(), 14, Color.TRANSPARENT));
 
         MaterialTextView title = text("创建仓库", 20, Color.BLACK, true);
         root.addView(title);
@@ -1335,6 +1334,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         TextInputEditText input = new TextInputEditText(requireContext());
         input.setSingleLine(true);
         input.setText("新建文件夹");
+        DialogControlTheme.applyInputOutlined(input, DialogControlTheme.tokens());
         final android.app.Dialog[] holder = new android.app.Dialog[1];
         holder[0] = LightDialog.create(requireContext(), "新建文件夹", input, getString(R.string.dialog_positive), view -> {
             String name = cleanDownloadName(value(input));
@@ -2142,13 +2142,16 @@ public class GitCloudDialog extends BaseAlertDialog {
         TextInputLayout layout = new TextInputLayout(requireContext());
         layout.setHint(hint);
         layout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
-        layout.setBoxBackgroundColor(Color.WHITE);
-        layout.setBoxStrokeColorStateList(ContextCompat.getColorStateList(requireContext(), R.color.dialog_outlined_button_stroke));
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        layout.setBoxBackgroundColor(tokens.colorSurfaceContainerHighest());
+        layout.setBoxStrokeColorStateList(new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
+                new int[]{tokens.colorPrimary(), tokens.colorOutline()}));
         layout.setBoxStrokeWidth(dp(1));
         layout.setBoxStrokeWidthFocused(dp(2));
         layout.setHintTextColor(new ColorStateList(
                 new int[][]{new int[]{android.R.attr.state_focused}, new int[]{}},
-                new int[]{Color.parseColor("#0B57D0"), Color.parseColor("#5F6368")}
+                new int[]{tokens.colorPrimary(), tokens.colorOnSurfaceVariant()}
         ));
         layout.setBoxCornerRadii(dp(8), dp(8), dp(8), dp(8));
         LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2157,8 +2160,8 @@ public class GitCloudDialog extends BaseAlertDialog {
         TextInputEditText edit = "内容".contentEquals(hint) ? new SafeScrollEditText(layout.getContext()) : new TextInputEditText(layout.getContext());
         edit.setSingleLine(!"内容".contentEquals(hint));
         edit.setTextSize(14);
-        edit.setTextColor(Color.parseColor("#202124"));
-        edit.setHintTextColor(Color.parseColor("#5F6368"));
+        edit.setTextColor(tokens.colorOnSurface());
+        edit.setHintTextColor(tokens.colorOnSurfaceVariant());
         edit.setSelectAllOnFocus(false);
         ViewCompat.setImportantForAutofill(edit, View.IMPORTANT_FOR_AUTOFILL_NO);
         if (password) edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -2207,7 +2210,8 @@ public class GitCloudDialog extends BaseAlertDialog {
         LinearLayoutCompat view = new LinearLayoutCompat(requireContext());
         view.setOrientation(LinearLayoutCompat.VERTICAL);
         view.setPadding(dp(10), dp(9), dp(10), dp(9));
-        view.setBackground(round(Color.parseColor("#F8F9FA"), 8, Color.parseColor("#DADCE0")));
+        view.setBackground(round(DialogControlTheme.tokens().colorSurfaceContainer(), 8,
+                DialogControlTheme.tokens().colorOutlineVariant()));
         LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.topMargin = dp(8);
         view.setLayoutParams(params);
@@ -2218,10 +2222,26 @@ public class GitCloudDialog extends BaseAlertDialog {
         MaterialTextView view = new MaterialTextView(requireContext());
         view.setText(value);
         view.setTextSize(sp);
-        view.setTextColor(color);
+        view.setTextColor(themedTextColor(color));
         view.setSingleLine(false);
         if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return view;
+    }
+
+    /**
+     * 固定浅色板字色（黑 / #202124 / #5F6368 一族）按角色映射到当前主题
+     * token：弹窗根底与卡片已改走主题表面，字色必须成对跟随，自定义
+     * 深色主题配系统浅色（及反过来）才不会浅字压浅底 / 深字压深底。
+     * 文件夹品牌色 #F9AB00 不经此路（图标色，刻意保留）。
+     */
+    private int themedTextColor(int color) {
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        return switch (color) {
+            case Color.BLACK, 0xFF202124 -> tokens.colorOnSurface();
+            case 0xFF5F6368 -> tokens.colorOnSurfaceVariant();
+            case 0xFF1967D2 -> tokens.colorOnPrimaryContainer();
+            default -> color;
+        };
     }
 
     private MaterialTextView detail(String value) {
@@ -2241,7 +2261,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         MaterialTextView view = text(value, 11, Color.parseColor("#1967D2"), true);
         view.setGravity(Gravity.CENTER);
         view.setPadding(dp(8), dp(3), dp(8), dp(3));
-        view.setBackground(round(Color.parseColor("#E8F0FE"), 16, Color.TRANSPARENT));
+        view.setBackground(round(DialogControlTheme.tokens().colorPrimaryContainer(), 16, Color.TRANSPARENT));
         return view;
     }
 
@@ -2335,7 +2355,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         view.setMinimumHeight(dp(42));
         view.setPadding(dp(4 + depth * 18), dp(5), dp(6), dp(5));
         view.setSelected(selected);
-        view.setBackground(ContextCompat.getDrawable(requireContext(), R.drawable.selector_git_cloud_tree_item));
+        DialogControlTheme.applyCard(view, DialogControlTheme.tokens(), true);
         view.setFocusable(false);
         view.setFocusableInTouchMode(false);
         view.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
@@ -2347,10 +2367,10 @@ public class GitCloudDialog extends BaseAlertDialog {
 
     private MaterialCheckBox checkbox(GitFile file) {
         MaterialCheckBox check = new MaterialCheckBox(requireContext());
-        check.setButtonTintList(ContextCompat.getColorStateList(requireContext(), R.color.dialog_checkbox_tint));
+        DialogControlTheme.applyCheckBoxTint(check, DialogControlTheme.tokens());
         check.setChecked(selectedFiles.containsKey(file.path));
         check.setPadding(0, 0, 0, 0);
-        check.setBackground(ContextCompat.getDrawable(requireContext(), R.drawable.selector_git_cloud_inline_focus));
+        DialogControlTheme.applyInlineFocus(check, DialogControlTheme.tokens());
         makeFocusable(check);
         check.setOnClickListener(view -> {
             pendingTreeFocusTag = treeFocusTag(FOCUS_TREE_CHECK, file.path);

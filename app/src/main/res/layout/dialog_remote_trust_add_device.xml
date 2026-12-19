@@ -28,7 +28,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
         android:hint="@string/remote_trust_bind_code"
-        app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+        app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
         app:boxStrokeColor="?attr/colorOutline"
         app:hintTextColor="?attr/colorOnSurfaceVariant">
 
@@ -51,7 +51,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:hint="@string/remote_trust_device_alias"
-        app:boxBackgroundColor="?attr/colorSurfaceContainerHighest"
+        app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
         app:boxStrokeColor="?attr/colorOutline"
         app:hintTextColor="?attr/colorOnSurfaceVariant">
 

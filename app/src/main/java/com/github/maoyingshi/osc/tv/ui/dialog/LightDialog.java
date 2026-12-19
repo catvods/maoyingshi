@@ -17,10 +17,8 @@ import android.widget.ListAdapter;
 import android.widget.ListView;
 
 import androidx.appcompat.app.AlertDialog;
-import androidx.core.content.ContextCompat;
 import androidx.core.widget.TextViewCompat;
 
-import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeEditorUi;
 import com.github.maoyingshi.osc.tv.ui.helper.TouchOptimizationHelper;
@@ -231,9 +229,10 @@ public final class LightDialog {
         button.setCornerRadius(ResUtil.dp2px(6));
         button.setFocusable(true);
         button.setFocusableInTouchMode(Util.isLeanback());
-        button.setTextColor(ContextCompat.getColorStateList(context, primary ? R.color.dialog_primary_button_text : R.color.dialog_outlined_button_text));
-        button.setBackgroundTintList(ContextCompat.getColorStateList(context, primary ? R.color.dialog_primary_button_bg : R.color.dialog_outlined_button_bg));
-        button.setStrokeColor(ContextCompat.getColorStateList(context, R.color.dialog_outlined_button_stroke));
+        // 底/字/描边走主题 token 成对生成，不再用静态 selector：自定义主题与
+        // 系统明暗相反时 selector 的非角色底色改写不了，会与改写过的字色撞色。
+        if (primary) DialogControlTheme.applyPrimaryButton(button, DialogControlTheme.tokens());
+        else DialogControlTheme.applyOutlinedButton(button, DialogControlTheme.tokens());
         button.setStrokeWidth(primary ? 0 : ResUtil.dp2px(1));
         button.setOnClickListener(listener);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ResUtil.dp2px(compact ? 36 : 40));

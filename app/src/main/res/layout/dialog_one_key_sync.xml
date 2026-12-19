@@ -381,12 +381,14 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:id="@+id/syncPathsTitle"
+                                android:duplicateParentState="true"
                                 android:text="@string/sync_paths_title"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textSize="14sp" />
 
                             <com.google.android.material.textview.MaterialTextView
                                 android:id="@+id/syncPathsSummary"
+                                android:duplicateParentState="true"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"

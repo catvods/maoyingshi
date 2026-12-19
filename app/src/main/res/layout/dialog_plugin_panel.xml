@@ -30,12 +30,12 @@
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:layout_marginStart="8dp"
-            android:background="@drawable/selector_dialog_switch"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/dialog_close"
             android:focusable="true"
             android:padding="8dp"
             android:src="@drawable/ic_dialog_close"
-            app:tint="@color/fixed_light_focus_icon" />
+            app:tint="?attr/colorOnSurfaceVariant" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 
     <FrameLayout

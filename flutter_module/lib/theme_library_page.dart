@@ -1,7 +1,8 @@
 import 'dart:async' show unawaited;
 import 'dart:convert' show jsonDecode, jsonEncode;
 
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart'
+    show MethodChannel, PlatformException;
 import 'package:material_ui/material_ui.dart';
 
 import 'bottom_nav_style.dart';
@@ -53,6 +54,8 @@ class ThemeLibraryPage extends StatefulWidget {
 }
 
 class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
+  static const MethodChannel _channel =
+      MethodChannel('com.github.maoyingshi.osc.tv/ui_config');
   late int _filter;
 
   @override
@@ -109,6 +112,27 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     if (saved != null) {
       setState(() => _filter = 2);
       _toast('已保存，点选即可应用');
+    }
+  }
+
+  /// 复制一份改： any card (built-in, palette, own record) opens
+  /// in the editor as a fresh theme — saving creates a new record
+  /// and never touches the original.
+  Future<void> _copyTheme(MergedThemeEntry entry) async {
+    final MergedThemeParams params = paramsFromMergedEntry(entry);
+    params.name = '${params.name} 副本';
+    if (params.name.length > 30) {
+      params.name = params.name.substring(0, 30);
+    }
+    final String? saved = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (BuildContext context) =>
+            ThemeEditorPage(initial: params),
+      ),
+    );
+    if (saved != null) {
+      setState(() => _filter = 2);
+      _toast('已保存副本，点选即可应用');
     }
   }
 
@@ -280,7 +304,8 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
                 (MergedThemeRecord r) =>
                     r.params.structureId == params.structureId &&
                     r.params.customJson == params.customJson &&
-                    r.structureSourceId.isEmpty &&
+                    r.params.dualJson == params.dualJson &&
+                    r.params.fineJson == params.fineJson &&
                     r.params.name == params.name &&
                     r.params.palette.accent == params.palette.accent &&
                     r.params.palette.background ==
@@ -290,8 +315,33 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
             if (duplicate) {
               existed.add(params.name);
             } else {
+              // Recreate the imported font first (content-addressed
+              // family, so it lands on the same id), then the
+              // materialized source for template structures.
+              if (parsed.fontData != null) {
+                final Map<dynamic, dynamic>? stored =
+                    await _channel.invokeMethod<Map<dynamic, dynamic>>(
+                  'importThemeFontData',
+                  <String, Object?>{
+                    'data': parsed.fontData,
+                    'name': params.fontName,
+                  },
+                );
+                final String family = '${stored?['family'] ?? ''}';
+                if (family.isNotEmpty) params.titleFont = family;
+              }
+              String sourceId = '';
+              if (parsed.sourceText != null &&
+                  parsed.sourceText!.isNotEmpty) {
+                final HomeThemeEntry? source =
+                    await importUserThemeText(parsed.sourceText!);
+                if (source == null) {
+                  throw const FormatException('bad theme source');
+                }
+                sourceId = source.id;
+              }
               await saveMergedTheme(
-                  id: null, params: params, structureSourceId: '');
+                  id: null, params: params, structureSourceId: sourceId);
               imported.add(params.name);
             }
             continue;
@@ -413,6 +463,12 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       gradient: v1['gradient'],
       surface: v1['surface'],
       mergedParams: _mergedParamsFromJson(decoded, v1),
+      sourceText: decoded['sourceText'] is String
+          ? decoded['sourceText'] as String
+          : null,
+      fontData: decoded['fontData'] is String
+          ? decoded['fontData'] as String
+          : null,
     );
   }
 
@@ -426,7 +482,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       Map<String, dynamic> decoded, Map<String, String> v1) {
     if (!decoded.containsKey('structure')) return null;
     final Object? structure = decoded['structure'];
-    if (structure != '' && structure != 'custom') {
+    if (structure is! String) {
       throw const FormatException('unsupported structure in json theme');
     }
     String text(String key, String fallback) {
@@ -455,7 +511,8 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
         surface: v1['surface']!,
       ),
       titleFont: const <String>['sans', 'serif', 'wenkai', 'mono']
-              .contains(titleFont)
+                  .contains(titleFont) ||
+              titleFont.startsWith('userfont-')
           ? titleFont
           : 'sans',
       layout: const <String>['posters', 'landscape', 'compact']
@@ -474,6 +531,11 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       customJson: decoded['custom'] is Map
           ? jsonEncode(decoded['custom'])
           : '',
+      dualJson:
+          decoded['dual'] is Map ? jsonEncode(decoded['dual']) : '',
+      fineJson:
+          decoded['fine'] is Map ? jsonEncode(decoded['fine']) : '',
+      fontName: text('fontName', ''),
     );
   }
 
@@ -551,18 +613,24 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     for (final MergedThemeEntry entry in mine) {
       final MergedThemeRecord? record = entry.record;
       final HomeThemeEntry? homeEntry = entry.homeEntry;
-      final String sourceId =
-          record != null ? record.structureSourceId : (homeEntry?.id ?? '');
-      if (sourceId.isEmpty) {
-        // A default-structure record has no RFW source: it exports
-        // as a global-theme JSON carrying the four colours, the
-        // component parameters and "structure": "" — importing it
-        // recreates the same default-structure record (see
-        // _importBatch), so the round trip keeps the theme whole.
-        if (record != null &&
-            (record.params.structureId.isEmpty ||
-                record.params.structureId == 'custom')) {
-          final MergedThemeParams p = record.params;
+      if (record != null) {
+        // Every editor record exports as one JSON carrying the
+        // whole theme: structure ('' default / 'custom' / template
+        // id), four colours, dual palettes, component + fine-tune
+        // parameters, the custom definition, the materialized
+        // source text for template structures and the imported
+        // font's bytes — importing recreates the same record.
+        final MergedThemeParams p = record.params;
+        try {
+          String? sourceText;
+          if (record.structureSourceId.isNotEmpty) {
+            sourceText = await loadThemeText(record.structureSourceId);
+          }
+          String? fontData;
+          if (p.titleFont.startsWith('userfont-')) {
+            fontData = await _channel.invokeMethod<String>(
+                'getThemeFontData', p.titleFont);
+          }
           files.add(<String, String>{
             'name': _zipEntryName(entry.name, usedNames, '.json'),
             'text': jsonEncode(<String, Object?>{
@@ -575,8 +643,13 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
               'gradient': p.palette.gradient,
               'surface': p.palette.surface,
               'structure': p.structureId,
+              if (sourceText != null) 'sourceText': sourceText,
               if (p.customJson.isNotEmpty)
                 'custom': _decodeCustomJson(p.customJson),
+              if (p.dualJson.isNotEmpty)
+                'dual': _decodeCustomJson(p.dualJson),
+              if (p.fineJson.isNotEmpty)
+                'fine': _decodeCustomJson(p.fineJson),
               'layout': p.layout,
               'hero': p.hero,
               'heroHeight': p.heroHeight,
@@ -588,18 +661,22 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
               if (p.navigationStyle != null)
                 'navigationStyle': p.navigationStyle,
               'titleFont': p.titleFont,
+              if (p.fontName.isNotEmpty) 'fontName': p.fontName,
+              if (fontData != null) 'fontData': fontData,
             }),
           });
-        } else {
-          failures.add('${entry.name}：没有可导出的源码');
+        } catch (_) {
+          failures.add('${entry.name}：导出失败');
         }
         continue;
       }
+      final String sourceId = homeEntry?.id ?? '';
+      if (sourceId.isEmpty) {
+        failures.add('${entry.name}：没有可导出的源码');
+        continue;
+      }
       try {
-        String text = await loadThemeText(sourceId);
-        if (record != null) {
-          text = rewriteThemeDisplayName(text, record.params.name);
-        }
+        final String text = await loadThemeText(sourceId);
         files.add(<String, String>{
           'name': _zipEntryName(entry.name, usedNames),
           'text': text,
@@ -703,6 +780,8 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     switch (action) {
       case 'parametric':
         unawaited(_editParametric(entry));
+      case 'copy':
+        unawaited(_copyTheme(entry));
       case 'source':
         if (entry.homeEntry != null) unawaited(_editSource(entry.homeEntry!));
       case 'globalEdit':
@@ -722,6 +801,8 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       items.add(const PopupMenuItem<String>(
           value: 'parametric', child: Text('编辑')));
       items.add(const PopupMenuItem<String>(
+          value: 'copy', child: Text('复制一份改')));
+      items.add(const PopupMenuItem<String>(
           value: 'delete', child: Text('删除')));
       return items;
     }
@@ -732,10 +813,14 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
         items.add(const PopupMenuItem<String>(
             value: 'parametric', child: Text('以此新建主题')));
         items.add(const PopupMenuItem<String>(
+            value: 'copy', child: Text('复制一份改')));
+        items.add(const PopupMenuItem<String>(
             value: 'delete', child: Text('删除')));
       } else {
         items.add(const PopupMenuItem<String>(
             value: 'parametric', child: Text('以此新建主题')));
+        items.add(const PopupMenuItem<String>(
+            value: 'copy', child: Text('复制一份改')));
         items.add(const PopupMenuItem<String>(
             value: 'globalEdit', child: Text('以此为模板新建（配色）')));
       }
@@ -746,6 +831,8 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       value: 'parametric',
       child: Text(entry.isUser ? '编辑' : '编辑副本'),
     ));
+    items.add(const PopupMenuItem<String>(
+        value: 'copy', child: Text('复制一份改')));
     if (entry.homeEntry != null && entry.homeEntry!.id.isNotEmpty) {
       items.add(PopupMenuItem<String>(
         value: 'source',
@@ -1058,6 +1145,8 @@ class _ParsedGlobalTheme {
     this.light,
     this.dark,
     this.mergedParams,
+    this.sourceText,
+    this.fontData,
   });
 
   final int version;
@@ -1073,6 +1162,12 @@ class _ParsedGlobalTheme {
   /// Set when a v1 file carries "structure": "" — a
   /// default-structure theme to recreate as a merged record.
   final MergedThemeParams? mergedParams;
+
+  /// Materialized RFW source for a template-structure record.
+  final String? sourceText;
+
+  /// Imported title font bytes, base64.
+  final String? fontData;
 }
 
 /// The 16 colour slots of one v2 mode; every one is required.

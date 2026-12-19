@@ -133,6 +133,50 @@ class UiConfig {
 final ValueNotifier<UiConfig> uiConfig =
     ValueNotifier<UiConfig>(UiConfig.fallback());
 
+/// Component fine-tuning declared by the live merged theme
+/// (editor 组件细调）: card shadow depth, home font scale, home
+/// spacing scale and category-chip shape. Defaults are the stock
+/// look; merged_theme.dart republishes this whenever the applied
+/// record changes, so every consumer repaints live.
+class ThemeFineTune {
+  const ThemeFineTune({
+    this.cardShadow = 0,
+    this.fontScale = 1.0,
+    this.spacingScale = 1.0,
+    this.chipShape = 'auto',
+  });
+
+  /// Poster-card shadow blur/offset scale; 0 = stock (no added
+  /// shadow), up to 24.
+  final double cardShadow;
+
+  /// Home text scale multiplier, 0.85–1.3.
+  final double fontScale;
+
+  /// Home grid spacing multiplier, 0.6–1.8.
+  final double spacingScale;
+
+  /// auto (interface-style radius) / pill / rounded / square.
+  final String chipShape;
+
+  static const ThemeFineTune stock = ThemeFineTune();
+
+  @override
+  bool operator ==(Object other) =>
+      other is ThemeFineTune &&
+      other.cardShadow == cardShadow &&
+      other.fontScale == fontScale &&
+      other.spacingScale == spacingScale &&
+      other.chipShape == chipShape;
+
+  @override
+  int get hashCode =>
+      Object.hash(cardShadow, fontScale, spacingScale, chipShape);
+}
+
+final ValueNotifier<ThemeFineTune> themeFineTune =
+    ValueNotifier<ThemeFineTune>(ThemeFineTune.stock);
+
 const MethodChannel _uiConfigChannel =
     MethodChannel('com.github.maoyingshi.osc.tv/ui_config');
 
@@ -417,7 +461,8 @@ class _GlassSurfaceState extends State<GlassSurface> {
     // (grouped rows are opaque on iOS too), so no per-row blur
     // cost appears.
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[uiConfig, uiStyle]),
+      listenable: Listenable.merge(
+          <Listenable>[uiConfig, uiStyle, themeFineTune]),
       builder: (BuildContext context, Widget? _) {
         final UiConfig cfg = uiConfig.value;
         // Frost only while the global switch is off: switch on with
@@ -1280,7 +1325,8 @@ class CategoryPillChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[uiConfig, uiStyle]),
+      listenable: Listenable.merge(
+          <Listenable>[uiConfig, uiStyle, themeFineTune]),
       builder: (BuildContext context, Widget? child) {
         final UiConfig cfg = uiConfig.value;
         final UiStyle style = uiStyle.value;
@@ -1289,7 +1335,14 @@ class CategoryPillChip extends StatelessWidget {
         final Color onAccent = accentColor.computeLuminance() > 0.18
             ? Colors.black
             : Colors.white;
-        final double radius = style == UiStyle.material ? 9 : 17;
+        // A theme-declared chip shape wins over the interface
+        // style's radius; 'auto' keeps the style's own.
+        final double radius = switch (themeFineTune.value.chipShape) {
+          'pill' => 17.0,
+          'rounded' => 10.0,
+          'square' => 4.0,
+          _ => style == UiStyle.material ? 9.0 : 17.0,
+        };
         final BorderRadius borderRadius = BorderRadius.circular(radius);
 
         Color fill;

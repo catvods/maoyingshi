@@ -215,6 +215,47 @@ public final class GlobalThemes {
         return profile;
     }
 
+    private static void overrideSlots(ThemeProfile.SlotSet slots, boolean dark,
+                                      String accent, String background,
+                                      String gradient, String surface) {
+        int seed = parseColor(accent, 0xFF0B57D0);
+        slots.primary = formatColor(seed);
+        slots.focus = slots.primary;
+        slots.surface = formatColor(parseColor(background, dark ? 0xFF101418 : 0xFFF7F7F7));
+        slots.primaryContainer = formatColor(parseColor(gradient, seed));
+        int surfaceColor = parseColor(surface, parseColor(background, 0xFF20242A));
+        slots.surfaceContainer = formatColor(surfaceColor);
+        slots.surfaceContainerHigh = formatColor(toneShift(surfaceColor, dark ? 6 : -6));
+    }
+
+    /**
+     * Builds the profile for a 浅深双套 theme: each mode's slot set
+     * overridden by its own four colours, the rest seed-generated
+     * from the light accent. The saved mode stays whatever it was,
+     * so the system light/dark appearance picks the set — the same
+     * mechanism v2 global themes use. Null when either set is
+     * missing a colour.
+     */
+    public static ThemeProfile buildDualPaletteProfile(
+            String profileId, String name,
+            String lightAccent, String lightBackground,
+            String lightGradient, String lightSurface,
+            String darkAccent, String darkBackground,
+            String darkGradient, String darkSurface) {
+        if (lightAccent == null || lightBackground == null
+                || darkAccent == null || darkBackground == null) return null;
+        int seed = parseColor(lightAccent, 0xFF0B57D0);
+        ThemeProfile profile = ThemePresets.completeProfile(
+                profileId, name, seed, ThemePaletteStyle.TONAL_SPOT);
+        overrideSlots(profile.slots(false), false,
+                lightAccent, lightBackground, lightGradient, lightSurface);
+        overrideSlots(profile.slots(true), true,
+                darkAccent, darkBackground, darkGradient, darkSurface);
+        profile.seedSource = ThemeProfile.SEED_CUSTOM;
+        profile.seedColor = formatColor(seed);
+        return profile;
+    }
+
     /**
      * Applies a four-colour palette as the saved profile, keeping the
      * current light/dark mode. Returns false when the store rejects

@@ -228,7 +228,11 @@ class ThemeDesignParams {
         'serif' => 'NotoSerifSC',
         'wenkai' => 'LXGWWenKaiLite',
         'mono' => 'monospace',
-        _ => null,
+        // 用户导入字体： the family itself (userfont-<hash>),
+        // registered from files/theme_fonts at load.
+        _ => (titleFont?.startsWith('userfont-') ?? false)
+            ? titleFont
+            : null,
       };
 
   /// The full-page background the design layer paints behind the

@@ -5,6 +5,9 @@ import android.app.SearchManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -45,6 +48,7 @@ import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.theme.UserGlobalThemes;
 import com.github.maoyingshi.osc.tv.utils.CrashRestartMode;
 import com.github.maoyingshi.osc.tv.utils.FileChooser;
+import com.github.maoyingshi.osc.tv.utils.FileUtil;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.PermissionUtil;
 import com.github.maoyingshi.osc.tv.utils.PreviousProcessCrashRecovery;
@@ -803,6 +807,111 @@ public class C1ScreenActivity extends AppCompatActivity {
         return dir;
     }
 
+    private File themeFontDir() {
+        File dir = new File(getFilesDir(), "theme_fonts");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    /**
+     * Dominant colours of an image file for the editor's吸色： the
+     * bitmap is downsampled, sampled on a grid, quantized to
+     * 4-bit-per-channel buckets and returned as up to 8 hex colours
+     * ordered by coverage. Empty when the file is not an image.
+     */
+    private List<String> imageDominantColors(File file) {
+        List<String> out = new ArrayList<>();
+        Bitmap bitmap = null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return out;
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            int sample = 1;
+            while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) sample *= 2;
+            options.inSampleSize = sample;
+            bitmap = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+            if (bitmap == null) return out;
+            java.util.Map<Integer, long[]> buckets = new HashMap<>();
+            int stepX = Math.max(1, bitmap.getWidth() / 64);
+            int stepY = Math.max(1, bitmap.getHeight() / 64);
+            for (int y = 0; y < bitmap.getHeight(); y += stepY) {
+                for (int x = 0; x < bitmap.getWidth(); x += stepX) {
+                    int pixel = bitmap.getPixel(x, y);
+                    if (android.graphics.Color.alpha(pixel) < 128) continue;
+                    int r = android.graphics.Color.red(pixel);
+                    int g = android.graphics.Color.green(pixel);
+                    int b = android.graphics.Color.blue(pixel);
+                    int key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+                    long[] bucket = buckets.get(key);
+                    if (bucket == null) {
+                        bucket = new long[4];
+                        buckets.put(key, bucket);
+                    }
+                    bucket[0]++;
+                    bucket[1] += r;
+                    bucket[2] += g;
+                    bucket[3] += b;
+                }
+            }
+            List<long[]> sorted = new ArrayList<>(buckets.values());
+            Collections.sort(sorted, (a, b) -> Long.compare(b[0], a[0]));
+            for (long[] bucket : sorted) {
+                if (out.size() >= 8) break;
+                long count = Math.max(1, bucket[0]);
+                out.add(String.format(Locale.US, "#%02x%02x%02x",
+                        (int) (bucket[1] / count), (int) (bucket[2] / count),
+                        (int) (bucket[3] / count)));
+            }
+        } catch (Throwable ignored) {
+            // Not an image / unreadable: the editor toasts.
+        } finally {
+            if (bitmap != null) bitmap.recycle();
+        }
+        return out;
+    }
+
+    /**
+     * Stores picked font bytes under theme_fonts/userfont-<md5>.ttf
+     * and returns {family, name}; the family is content-addressed,
+     * so re-importing the same font (or importing an exported
+     * theme carrying it) lands on the same file. Null when the
+     * bytes are not a TTF/OTF/TTC font.
+     */
+    private Map<String, Object> storeThemeFont(byte[] bytes, String displayName) throws Exception {
+        if (bytes == null || bytes.length < 4 || bytes.length > 32 * 1024 * 1024) return null;
+        String magic = new String(bytes, 0, 4, StandardCharsets.ISO_8859_1);
+        boolean known = magic.equals("\u0000\u0001\u0000\u0000") || magic.equals("OTTO")
+                || magic.equals("ttcf") || magic.equals("true") || magic.equals("typ1");
+        if (!known) return null;
+        MessageDigest digest = MessageDigest.getInstance("MD5");
+        byte[] hash = digest.digest(bytes);
+        StringBuilder hex = new StringBuilder();
+        for (byte value : hash) hex.append(String.format(Locale.US, "%02x", value));
+        String family = "userfont-" + hex.substring(0, 12);
+        File target = new File(themeFontDir(), family + ".ttf");
+        if (!target.exists()) {
+            try (OutputStream out = new FileOutputStream(target)) {
+                out.write(bytes);
+            }
+        }
+        Map<String, Object> map = new HashMap<>();
+        map.put("family", family);
+        map.put("name", displayName == null || displayName.isEmpty() ? family : displayName);
+        return map;
+    }
+
+    private byte[] readAllBytes(File file) throws Exception {
+        try (InputStream in = new FileInputStream(file);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int len;
+            while ((len = in.read(buf)) != -1) out.write(buf, 0, len);
+            return out.toByteArray();
+        }
+    }
+
     private static String readThemeFile(File file) {
         try (InputStream in = new FileInputStream(file)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -1390,10 +1499,33 @@ public class C1ScreenActivity extends AppCompatActivity {
             throw new IllegalArgumentException("描述太长（最多 100 字）");
         }
         String userId = UserGlobalThemes.isUserId(editId) ? editId : UserGlobalThemes.newId(name);
-        ThemeProfile profile = GlobalThemes.buildPaletteProfile(
-                UserGlobalThemes.mergedProfileIdFor(userId), name,
-                mergedArg(args, "accent"), mergedArg(args, "background"),
-                mergedArg(args, "gradient"), mergedArg(args, "surface"));
+        ThemeProfile profile = null;
+        String dual = mergedArg(args, "dual");
+        if (dual != null && !dual.isEmpty()) {
+            // 浅深双套: {light:{accent,background,gradient,surface},
+            // dark:{...}} — each set lands in its mode's slots.
+            try {
+                JSONObject dualJson = new JSONObject(dual);
+                JSONObject light = dualJson.optJSONObject("light");
+                JSONObject dark = dualJson.optJSONObject("dark");
+                if (light != null && dark != null) {
+                    profile = GlobalThemes.buildDualPaletteProfile(
+                            UserGlobalThemes.mergedProfileIdFor(userId), name,
+                            light.optString("accent", null), light.optString("background", null),
+                            light.optString("gradient", null), light.optString("surface", null),
+                            dark.optString("accent", null), dark.optString("background", null),
+                            dark.optString("gradient", null), dark.optString("surface", null));
+                }
+            } catch (Exception ignored) {
+                profile = null;
+            }
+            if (profile == null) throw new IllegalArgumentException("浅深双套配色不合法");
+        } else {
+            profile = GlobalThemes.buildPaletteProfile(
+                    UserGlobalThemes.mergedProfileIdFor(userId), name,
+                    mergedArg(args, "accent"), mergedArg(args, "background"),
+                    mergedArg(args, "gradient"), mergedArg(args, "surface"));
+        }
         ThemeProfileValidator.Result validated = ThemeProfileValidator.validate(profile);
         if (!validated.valid()) throw new IllegalArgumentException("配色不合法：" + validated.message());
         org.json.JSONObject params = new org.json.JSONObject();
@@ -1422,6 +1554,9 @@ public class C1ScreenActivity extends AppCompatActivity {
         // 自定义结构 definition JSON (null removes the key, like
         // navigationStyle above).
         params.put("custom", mergedArg(args, "custom"));
+        params.put("dual", mergedArg(args, "dual"));
+        params.put("fine", mergedArg(args, "fine"));
+        params.put("fontName", mergedArg(args, "fontName"));
         UserGlobalThemes.MergedEntry saved = UserGlobalThemes.saveMerged(userId, params, validated.profile());
         // An edit to the live merged theme re-applies at once.
         SharedPreferences prefs = getPreferences(MODE_PRIVATE);
@@ -1674,11 +1809,98 @@ public class C1ScreenActivity extends AppCompatActivity {
                     result.error("bad_args", "导出参数不正确", null);
                 }
             }
+            else if ("pickImageColors".equals(call.method)) {
+                // 编辑器吸色： pick an image (poster/wallpaper photo),
+                // answer its dominant colours; null = cancelled.
+                LabFilePicker.pickSystem(this, "image/*", path -> {
+                    if (path == null || path.isEmpty()) {
+                        result.success(null);
+                        return;
+                    }
+                    result.success(imageDominantColors(new File(path)));
+                });
+            }
+            else if ("getWallpaperColors".equals(call.method)) {
+                // 从当前壁纸吸色： the custom-wall cache snapshot.
+                File cache = FileUtil.getWallCache();
+                result.success(cache != null && cache.exists()
+                        ? imageDominantColors(cache)
+                        : new ArrayList<>());
+            }
+            else if ("importThemeFont".equals(call.method)) {
+                LabFilePicker.pickSystem(this, "*/*", path -> {
+                    if (path == null || path.isEmpty()) {
+                        result.success(null);
+                        return;
+                    }
+                    try {
+                        File picked = new File(path);
+                        Map<String, Object> stored =
+                                storeThemeFont(readAllBytes(picked), picked.getName());
+                        if (stored == null) {
+                            result.error("invalid_font", "不是有效的字体文件（ttf/otf）", null);
+                        } else {
+                            result.success(stored);
+                        }
+                    } catch (Exception e) {
+                        result.error("invalid_font", "字体导入失败", null);
+                    }
+                });
+            }
+            else if ("getThemeFontData".equals(call.method)) {
+                // Export: the imported font's bytes as base64, so a
+                // theme zip can carry its font with it.
+                String family = call.arguments == null ? ""
+                        : String.valueOf(call.arguments).replaceAll("[^a-zA-Z0-9-]", "");
+                File file = new File(themeFontDir(), family + ".ttf");
+                try {
+                    result.success(file.exists()
+                            ? Base64.encodeToString(readAllBytes(file), Base64.NO_WRAP)
+                            : null);
+                } catch (Exception e) {
+                    result.success(null);
+                }
+            }
+            else if ("importThemeFontData".equals(call.method)) {
+                try {
+                    Map<?, ?> args = call.arguments instanceof Map
+                            ? (Map<?, ?>) call.arguments : null;
+                    String data = args == null ? null : mergedArg(args, "data");
+                    String name = args == null ? null : mergedArg(args, "name");
+                    Map<String, Object> stored = data == null ? null
+                            : storeThemeFont(Base64.decode(data, Base64.DEFAULT), name);
+                    if (stored == null) {
+                        result.error("invalid_font", "主题里的字体数据不合法", null);
+                    } else {
+                        result.success(stored);
+                    }
+                } catch (Exception e) {
+                    result.error("invalid_font", "字体导入失败", null);
+                }
+            }
+            else if ("getColorHistory".equals(call.method)) {
+                result.success(getPreferences(MODE_PRIVATE)
+                        .getString("theme_color_history", ""));
+            }
+            else if ("setColorHistory".equals(call.method)) {
+                getPreferences(MODE_PRIVATE).edit()
+                        .putString("theme_color_history",
+                                call.arguments == null ? "" : String.valueOf(call.arguments))
+                        .apply();
+                result.success(null);
+            }
             else if ("getFontFilePath".equals(call.method)) {
                 // 标题字体模块：返回模块目录内字体文件的绝对路径，供 Dart 经 FontLoader
                 // 运行时注册；未安装、开关关掉或名字未知返回 null，Dart 侧回落系统字体。
                 // 只在主题切换/编辑器预览时按需取路径，不做启动时加载。
                 String family = call.arguments == null ? "" : String.valueOf(call.arguments);
+                if (family.startsWith("userfont-")) {
+                    // 用户导入的标题字体： files/theme_fonts/<family>.ttf.
+                    File file = new File(themeFontDir(),
+                            family.replaceAll("[^a-zA-Z0-9-]", "") + ".ttf");
+                    result.success(file.exists() ? file.getAbsolutePath() : null);
+                    return;
+                }
                 String fileName = "NotoSerifSC".equals(family) ? "NotoSerifSC.ttf"
                         : "LXGWWenKaiLite".equals(family) ? "LXGWWenKaiLite-Regular.ttf" : null;
                 if (fileName == null) {

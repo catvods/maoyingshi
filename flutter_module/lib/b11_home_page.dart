@@ -722,8 +722,23 @@ class _B11HomePageState extends State<B11HomePage>
         backgroundColor: screen == null ? null : Colors.transparent,
         body: screen == null
             ? SafeArea(child: _buildLoadingOrError())
-            : _buildHomeStack(screen),
+            : _fineScaled(context, _buildHomeStack(screen)),
       ),
+    );
+  }
+
+  /// Applies the live theme's 首页字号 fine-tune as a text scaler
+  /// multiplier over the system one (stock 1.0 = untouched).
+  Widget _fineScaled(BuildContext context, Widget child) {
+    final double scale = themeFineTune.value.fontScale;
+    if (scale == 1.0) return child;
+    final MediaQueryData mq = MediaQuery.of(context);
+    return MediaQuery(
+      data: mq.copyWith(
+        textScaler: TextScaler.linear(
+            mq.textScaler.scale(1.0) * scale),
+      ),
+      child: child,
     );
   }
 
@@ -1239,7 +1254,7 @@ class _B11HomePageState extends State<B11HomePage>
       controller: _scrollController,
       swipeOffset: _swipeOffset,
       custom: custom,
-      cardRadius: activeCustomHomeParams()?.cardRadius ?? 8,
+      cardRadius: activeHomeRecordParams()?.cardRadius ?? 8,
     );
   }
 }
@@ -1825,6 +1840,8 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
                     playbackText: null,
                     progress: null,
                     deleteMode: false,
+                    cornerRadius: widget.cardRadius,
+                    shadowDepth: themeFineTune.value.cardShadow,
                     onTap: () => _onItemTap(item),
                     onLongPress: () => _onItemLongPress(item),
                   ),
@@ -1834,8 +1851,8 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
             ),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: _columnCount,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
+              crossAxisSpacing: 16 * themeFineTune.value.spacingScale,
+              mainAxisSpacing: 16 * themeFineTune.value.spacingScale,
               // The info area is always two lines (see VodCard): the
               // remarks line is transparent when the item hides it.
               mainAxisExtent: VodCard.totalHeight(
@@ -1930,6 +1947,7 @@ extension _CustomGrid on _TabVideoGridState {
                       progress: null,
                       deleteMode: false,
                       cornerRadius: widget.cardRadius,
+                      shadowDepth: themeFineTune.value.cardShadow,
                       onTap: () => _onItemTap(item),
                       onLongPress: () => _onItemLongPress(item),
                     )
@@ -1947,8 +1965,8 @@ extension _CustomGrid on _TabVideoGridState {
         ),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
+          crossAxisSpacing: 16 * themeFineTune.value.spacingScale,
+          mainAxisSpacing: 16 * themeFineTune.value.spacingScale,
           mainAxisExtent: rounded
               ? VodCard.totalHeight(
                   imageHeight: imageHeight,
@@ -2005,12 +2023,30 @@ class _CustomShapeCard extends StatelessWidget {
           child: image,
         ),
     };
+    final double shadow = themeFineTune.value.cardShadow;
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
       child: Column(
         children: [
-          SizedBox(height: imageHeight, width: double.infinity, child: clipped),
+          SizedBox(
+            height: imageHeight,
+            width: double.infinity,
+            child: shadow <= 0
+                ? clipped
+                : DecoratedBox(
+                    decoration: BoxDecoration(
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: Colors.black.withAlpha(90),
+                          offset: Offset(0, shadow / 3),
+                          blurRadius: shadow,
+                        ),
+                      ],
+                    ),
+                    child: clipped,
+                  ),
+          ),
           const SizedBox(height: 4),
           Text(
             item.nameVisible ? item.name : '',

@@ -1,7 +1,9 @@
 import 'dart:async' show unawaited;
-import 'dart:convert' show jsonEncode;
+import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:math' as math;
 
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart'
+    show MethodChannel, PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:rfw/formats.dart' show parseLibraryFile;
 
@@ -66,6 +68,9 @@ MergedThemeParams paramsFromMergedEntry(MergedThemeEntry entry) {
       navigationOpacity: p.navigationOpacity,
       navigationStyle: p.navigationStyle,
       customJson: p.customJson,
+      dualJson: p.dualJson,
+      fineJson: p.fineJson,
+      fontName: p.fontName,
     );
   }
   // A null structureId is a palette-only card (structure untouched
@@ -120,7 +125,32 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   /// record whatever structure it currently uses and always saved
   /// back, so switching structure away and back keeps the拼版.
   late final CustomHomeDefinition _custom;
+
+  /// 浅深双套： the four controllers edit one set at a time
+  /// ([_editDark] picks which); the other set waits in
+  /// [_otherPalette]. Single-set themes keep [_dual] false and
+  /// save exactly as before.
+  bool _dual = false;
+  bool _editDark = false;
+  MergedPalette? _otherPalette;
+
+  /// 组件细调 being edited (see ThemeFineTune).
+  late double _cardShadow;
+  late double _fontScale;
+  late double _spacingScale;
+  late String _chipShape;
+
+  /// Imported title font display name ('' = built-in font).
+  late String _fontName;
+
+  /// Colour history (host-persisted) + the field swatches apply to.
+  List<String> _colorHistory = <String>[];
+  late TextEditingController _activeColor;
+  String _activeColorLabel = '主色';
   bool _saving = false;
+
+  static const MethodChannel _channel =
+      MethodChannel('com.github.maoyingshi.osc.tv/ui_config');
 
   /// The materialized source the record being edited owns, so a
   /// re-save can retire it once the record points at the new one.
@@ -153,6 +183,25 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     _navigationOpacity = initial.navigationOpacity;
     _navigationStyle = initial.navigationStyle;
     _custom = CustomHomeDefinition.parse(initial.customJson);
+    final ({MergedPalette light, MergedPalette dark})? dual =
+        dualPalettesOf(initial);
+    if (dual != null) {
+      _dual = true;
+      _editDark = false;
+      _otherPalette = dual.dark;
+      _accent.text = dual.light.accent;
+      _background.text = dual.light.background;
+      _gradient.text = dual.light.gradient;
+      _surface.text = dual.light.surface;
+    }
+    final ThemeFineTune fine = fineTuneFromJson(initial.fineJson);
+    _cardShadow = fine.cardShadow;
+    _fontScale = fine.fontScale;
+    _spacingScale = fine.spacingScale;
+    _chipShape = fine.chipShape;
+    _fontName = initial.fontName;
+    _activeColor = _accent;
+    unawaited(_loadColorHistory());
     if (widget.editingId != null) {
       for (final MergedThemeRecord record in mergedUserThemes.value) {
         if (record.id == widget.editingId) {
@@ -190,7 +239,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     final String? family = switch (_titleFont) {
       'serif' => 'NotoSerifSC',
       'wenkai' => 'LXGWWenKaiLite',
-      _ => null,
+      _ => _titleFont.startsWith('userfont-') ? _titleFont : null,
     };
     if (family == null) return;
     unawaited(ensureTitleFontLoaded(family).then((_) {
@@ -301,6 +350,236 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     if (picked != null) onPick(picked);
   }
 
+  MergedPalette _paletteFromFields() => MergedPalette(
+        accent: _hex(_accent) ?? '#000000',
+        background: _hex(_background) ?? '#000000',
+        gradient: _hex(_gradient) ?? '#000000',
+        surface: _hex(_surface) ?? '#000000',
+      );
+
+  void _loadPaletteIntoFields(MergedPalette palette) {
+    _accent.text = palette.accent;
+    _background.text = palette.background;
+    _gradient.text = palette.gradient;
+    _surface.text = palette.surface;
+  }
+
+  /// Derives the opposite-mode set from [palette] by flipping
+  /// lightness per colour (hue/saturation kept), the starting
+  /// point when dual is first switched on.
+  MergedPalette _flipPalette(MergedPalette palette, bool toDark) {
+    String flip(String hex, double lightness) {
+      final Color? color = mergedHexColor(hex);
+      if (color == null) return hex;
+      final HSLColor hsl = HSLColor.fromColor(color);
+      return mergedColorHex(
+          hsl.withLightness(lightness.clamp(0.0, 1.0)).toColor());
+    }
+
+    return MergedPalette(
+      accent: flip(palette.accent, toDark ? 0.72 : 0.42),
+      background: flip(palette.background, toDark ? 0.09 : 0.95),
+      gradient: flip(palette.gradient, toDark ? 0.16 : 0.86),
+      surface: flip(palette.surface, toDark ? 0.14 : 0.98),
+    );
+  }
+
+  void _setDual(bool on) {
+    setState(() {
+      if (on && !_dual) {
+        final MergedPalette current = _paletteFromFields();
+        final bool currentDark =
+            (mergedHexColor(current.background)?.computeLuminance() ?? 0) <
+                0.18;
+        _dual = true;
+        _editDark = currentDark;
+        _otherPalette = _flipPalette(current, !currentDark);
+      } else if (!on && _dual) {
+        // Keep the set being edited as the single palette.
+        _dual = false;
+        _otherPalette = null;
+        _editDark = false;
+      }
+    });
+  }
+
+  void _switchEditMode(bool dark) {
+    if (!_dual || dark == _editDark) return;
+    setState(() {
+      final MergedPalette current = _paletteFromFields();
+      final MergedPalette other = _otherPalette ?? current;
+      _otherPalette = current;
+      _editDark = dark;
+      _loadPaletteIntoFields(other);
+    });
+  }
+
+  /// The light/dark pair as currently edited, or null single.
+  ({MergedPalette light, MergedPalette dark})? _dualPair() {
+    if (!_dual) return null;
+    final MergedPalette current = _paletteFromFields();
+    final MergedPalette other = _otherPalette ?? current;
+    return _editDark
+        ? (light: other, dark: current)
+        : (light: current, dark: other);
+  }
+
+  void _pushColorHistory(Iterable<String> hexes) {
+    final List<String> next = <String>[..._colorHistory];
+    for (final String hex in hexes) {
+      final String normalized = hex.toLowerCase();
+      if (!RegExp(r'^#[0-9a-f]{6}$').hasMatch(normalized)) continue;
+      next.remove(normalized);
+      next.insert(0, normalized);
+    }
+    _colorHistory = next.take(24).toList();
+    unawaited(_channel.invokeMethod<void>(
+        'setColorHistory', jsonEncode(_colorHistory)));
+  }
+
+  Future<void> _loadColorHistory() async {
+    try {
+      final String? raw =
+          await _channel.invokeMethod<String>('getColorHistory');
+      if (raw == null || raw.isEmpty) return;
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is List && mounted) {
+        setState(() => _colorHistory = <String>[
+              for (final Object? item in decoded)
+                if (item is String) item,
+            ]);
+      }
+    } catch (_) {
+      // History is a convenience; absence is fine.
+    }
+  }
+
+  /// 一键随机： a harmonious set from one random hue. Dual themes
+  /// get a matched light+dark pair from the same hue.
+  void _randomPalette() {
+    final math.Random random = math.Random();
+    final double hue = random.nextDouble() * 360;
+    final double saturation = 0.45 + random.nextDouble() * 0.4;
+    String hsl(double h, double s, double l) => mergedColorHex(
+        HSLColor.fromAHSL(1, h % 360, s.clamp(0.0, 1.0), l).toColor());
+    MergedPalette make(bool dark) => MergedPalette(
+          accent: hsl(hue, saturation, dark ? 0.72 : 0.42),
+          background: hsl(hue, saturation * 0.35, dark ? 0.09 : 0.95),
+          gradient:
+              hsl(hue + 28, saturation * 0.45, dark ? 0.17 : 0.85),
+          surface: hsl(hue, saturation * 0.25, dark ? 0.15 : 0.99),
+        );
+    setState(() {
+      if (_dual) {
+        final MergedPalette light = make(false);
+        final MergedPalette dark = make(true);
+        _loadPaletteIntoFields(_editDark ? dark : light);
+        _otherPalette = _editDark ? light : dark;
+      } else {
+        _loadPaletteIntoFields(make(random.nextBool()));
+      }
+    });
+    final MergedPalette applied = _paletteFromFields();
+    _pushColorHistory(<String>[
+      applied.accent,
+      applied.background,
+      applied.gradient,
+      applied.surface,
+    ]);
+    if (mounted) setState(() {});
+  }
+
+  /// 吸色： dominant colours from the host (picked image or the
+  /// current wallpaper) become the four fields — most saturated
+  /// frequent colour as accent, extremes as background/surface.
+  Future<void> _absorbColors(String method) async {
+    List<dynamic>? raw;
+    try {
+      raw = await _channel.invokeMethod<List<dynamic>>(method);
+    } on PlatformException catch (e) {
+      _toast(e.message ?? '吸色失败');
+      return;
+    } catch (_) {
+      _toast('吸色失败');
+      return;
+    }
+    if (raw == null) return; // picker cancelled
+    final List<Color> colors = <Color>[
+      for (final dynamic item in raw)
+        if (item is String && mergedHexColor(item) != null)
+          mergedHexColor(item)!,
+    ];
+    if (colors.isEmpty) {
+      _toast(method == 'getWallpaperColors'
+          ? '当前壁纸没有可吸的图片（自定义壁纸才有）'
+          : '这张图片读不出颜色');
+      return;
+    }
+    Color byLuminance(bool darkest) {
+      Color best = colors.first;
+      for (final Color c in colors) {
+        if (darkest
+            ? c.computeLuminance() < best.computeLuminance()
+            : c.computeLuminance() > best.computeLuminance()) {
+          best = c;
+        }
+      }
+      return best;
+    }
+
+    Color accent = colors.first;
+    double bestScore = -1;
+    for (int i = 0; i < colors.length; i++) {
+      final HSLColor hsl = HSLColor.fromColor(colors[i]);
+      // Coverage order is the list order; saturation decides.
+      final double score = hsl.saturation - i * 0.04;
+      if (score > bestScore) {
+        bestScore = score;
+        accent = colors[i];
+      }
+    }
+    final bool darkSet = _dual
+        ? _editDark
+        : byLuminance(true).computeLuminance() < 0.18;
+    final Color background = darkSet ? byLuminance(true) : byLuminance(false);
+    Color gradient = colors.length > 1 ? colors[1] : accent;
+    if (gradient == background && colors.length > 2) gradient = colors[2];
+    final Color surface = Color.lerp(background, gradient, 0.35)!;
+    setState(() {
+      _loadPaletteIntoFields(MergedPalette(
+        accent: mergedColorHex(accent),
+        background: mergedColorHex(background),
+        gradient: mergedColorHex(gradient),
+        surface: mergedColorHex(surface),
+      ));
+    });
+    _pushColorHistory(<String>[
+      for (final Color c in colors) mergedColorHex(c),
+    ]);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _importFont() async {
+    try {
+      final Map<dynamic, dynamic>? result =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>(
+              'importThemeFont');
+      if (result == null) return; // cancelled
+      final String family = '${result['family'] ?? ''}';
+      if (family.isEmpty) return;
+      setState(() {
+        _titleFont = family;
+        _fontName = '${result['name'] ?? family}';
+      });
+      _ensurePreviewFont();
+      _toast('已导入字体「$_fontName」');
+    } on PlatformException catch (e) {
+      _toast(e.message ?? '字体导入失败');
+    } catch (_) {
+      _toast('字体导入失败');
+    }
+  }
+
   MergedThemeParams? _collect() {
     final String name = _name.text.trim();
     if (name.isEmpty) {
@@ -315,16 +594,20 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       _toast('颜色要用 6 位十六进制，如 #c3d7b5');
       return null;
     }
+    final ({MergedPalette light, MergedPalette dark})? dual = _dualPair();
     return MergedThemeParams(
       name: name,
       description: _description.text.trim(),
       structureId: _structureId,
-      palette: MergedPalette(
-        accent: accent,
-        background: background,
-        gradient: gradient,
-        surface: surface,
-      ),
+      // The record's headline palette is the light set when dual
+      // (cards/previews read it); the profile carries both.
+      palette: dual?.light ??
+          MergedPalette(
+            accent: accent,
+            background: background,
+            gradient: gradient,
+            surface: surface,
+          ),
       titleFont: _titleFont,
       layout: _layout,
       hero: _hero,
@@ -336,6 +619,15 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       navigationOpacity: _navigationOpacity,
       navigationStyle: _navigationStyle,
       customJson: _custom.encode(),
+      dualJson:
+          dual == null ? '' : dualPalettesToJson(dual.light, dual.dark),
+      fineJson: fineTuneToJson(ThemeFineTune(
+        cardShadow: _cardShadow,
+        fontScale: _fontScale,
+        spacingScale: _spacingScale,
+        chipShape: _chipShape,
+      )),
+      fontName: _titleFont.startsWith('userfont-') ? _fontName : '',
     );
   }
 
@@ -370,6 +662,15 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     // keeps previously saved headers byte-identical.
     if (params.navigationStyle != null) {
       meta['navigationStyle'] = params.navigationStyle;
+    }
+    if (params.dualJson.isNotEmpty) {
+      meta['dual'] = jsonDecode(params.dualJson);
+    }
+    if (params.fineJson.isNotEmpty) {
+      meta['fine'] = jsonDecode(params.fineJson);
+    }
+    if (params.fontName.isNotEmpty) {
+      meta['fontName'] = params.fontName;
     }
     return jsonEncode(meta);
   }
@@ -510,6 +811,8 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     String label,
     TextEditingController controller,
   ) async {
+    _activeColor = controller;
+    _activeColorLabel = label;
     final Color initial =
         mergedHexColor(controller.text) ?? const Color(0xFF808080);
     final Color? picked = await showColorPickerDialog(
@@ -517,7 +820,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       title: label,
       initialColor: initial,
     );
-    if (picked != null) controller.text = mergedColorHex(picked);
+    if (picked != null) {
+      controller.text = mergedColorHex(picked);
+      _pushColorHistory(<String>[mergedColorHex(picked)]);
+      if (mounted) setState(() {});
+    }
   }
 
   /// A palette field: swatch + hex readout, not a keyboard field.
@@ -631,6 +938,102 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             UiStyleSwitch(value: value, onChanged: onChanged),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _modeButton(String label, bool selected, VoidCallback onTap) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? scheme.primaryContainer
+              : scheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? scheme.primary : scheme.outlineVariant,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+            color: selected
+                ? scheme.onPrimaryContainer
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 常用色板 + 颜色历史： tapping a swatch fills the last-touched
+  /// colour field ([_activeColorLabel]).
+  Widget _swatchRow() {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    const List<String> common = <String>[
+      '#0b57d0', '#6750a4', '#b3261e', '#e65100', '#f9a825',
+      '#2e7d32', '#00838f', '#1565c0', '#6a1b9a', '#ad1457',
+      '#4e342e', '#37474f', '#ffffff', '#f5f0e8', '#20242a',
+      '#000000',
+    ];
+    Widget swatch(String hex) {
+      final Color? color = mergedHexColor(hex);
+      if (color == null) return const SizedBox.shrink();
+      return InkWell(
+        onTap: () => setState(() => _activeColor.text = hex),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            '常用色板 · 点按填入$_activeColorLabel',
+            style:
+                TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[for (final String hex in common) swatch(hex)],
+          ),
+          if (_colorHistory.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 10),
+            Text(
+              '颜色历史',
+              style:
+                  TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final String hex in _colorHistory) swatch(hex),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -771,81 +1174,256 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     );
   }
 
+  /// 实时预览： a miniature home at the top of the form, repainted
+  /// on every field change (the colour controllers already
+  /// setState on edit; every other control does too). It mirrors
+  /// what applying will do: the editing palette set (light/dark
+  /// when dual), structure （默认/自定义 sections in order/模板 name),
+  /// poster shape, card radius/shadow, chip shape, font scale,
+  /// spacing and the bottom-bar declaration.
   Widget _preview() {
-    final MergedPalette palette = MergedPalette(
-      accent: _hex(_accent) ?? '#000000',
-      background: _hex(_background) ?? '#000000',
-      gradient: _hex(_gradient) ?? '#000000',
-      surface: _hex(_surface) ?? '#000000',
-    );
+    final MergedPalette palette = _paletteFromFields();
     final Color bg = mergedHexColor(palette.background) ?? Colors.black;
     final Color grad = mergedHexColor(palette.gradient) ?? Colors.black;
     final Color panel = mergedHexColor(palette.surface) ?? Colors.grey;
     final Color accent = mergedHexColor(palette.accent) ?? Colors.white;
     final bool dark = bg.computeLuminance() < 0.18;
     final Color onBg = dark ? Colors.white : const Color(0xFF1B1B1F);
+    final Color onAccent =
+        accent.computeLuminance() > 0.18 ? Colors.black : Colors.white;
     final String? fontFamily = switch (_titleFont) {
       'serif' => 'NotoSerifSC',
       'wenkai' => 'LXGWWenKaiLite',
       'mono' => 'monospace',
-      _ => null,
+      _ => _titleFont.startsWith('userfont-') ? _titleFont : null,
     };
+    final double gap = 8 * _spacingScale;
+    final double chipRadius = switch (_chipShape) {
+      'rounded' => 10.0,
+      'square' => 4.0,
+      _ => 17.0,
+    };
+    final String structureLabel = _structureId.isEmpty
+        ? '默认结构'
+        : _structureId == 'custom'
+            ? '自定义结构'
+            : _labelFor(_structureOptions, _structureId);
+    bool sectionOn(String id) =>
+        _structureId != 'custom' || _custom.sectionOn(id);
+    final String shape =
+        _structureId == 'custom' ? _custom.posterShape : 'rounded';
+
+    Widget poster() {
+      final Widget face = Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[panel, grad],
+          ),
+        ),
+        child: Icon(Icons.play_arrow_rounded, color: accent, size: 18),
+      );
+      final Widget clipped = switch (shape) {
+        'circle' || 'ellipse' => ClipOval(child: face),
+        'star' || 'heart' => ClipPath(
+            clipper: _PreviewShapeClipper(shape),
+            child: face,
+          ),
+        _ => ClipRRect(
+            borderRadius:
+                BorderRadius.circular(_cardRadius.clamp(0.0, 30.0).toDouble()),
+            child: face,
+          ),
+      };
+      return Expanded(
+        child: Container(
+          height: shape == 'list' ? 30 : 64,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(
+                shape == 'rounded' ? _cardRadius.clamp(0.0, 30.0).toDouble() : 30),
+            boxShadow: _cardShadow <= 0
+                ? const <BoxShadow>[]
+                : <BoxShadow>[
+                    BoxShadow(
+                      color: Colors.black.withAlpha(90),
+                      offset: Offset(0, _cardShadow / 3),
+                      blurRadius: _cardShadow,
+                    ),
+                  ],
+          ),
+          child: clipped,
+        ),
+      );
+    }
+
+    Widget chip(String label, bool selected) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected ? accent : panel,
+          borderRadius: BorderRadius.circular(chipRadius),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11 * _fontScale,
+            color: selected ? onAccent : onBg,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+          ),
+        ),
+      );
+    }
+
     return Container(
-      height: 120,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: <Color>[bg, grad],
         ),
-        borderRadius: BorderRadius.circular(_cardRadius.clamp(4, 30)),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: Theme.of(context).colorScheme.outlineVariant,
         ),
       ),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            _name.text.trim().isEmpty ? '我的主题' : _name.text.trim(),
-            style: TextStyle(
-              color: onBg,
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              fontFamily: fontFamily,
-            ),
+          Row(
+            children: <Widget>[
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Icon(Icons.play_arrow_rounded,
+                    size: 14, color: onAccent),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _name.text.trim().isEmpty ? '我的主题' : _name.text.trim(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: onBg,
+                    fontSize: 15 * _fontScale,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: fontFamily,
+                  ),
+                ),
+              ),
+              Text(
+                _dual ? (_editDark ? '深色套' : '浅色套') : structureLabel,
+                style: TextStyle(
+                  color: onBg.withAlpha(170),
+                  fontSize: 11 * _fontScale,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: Container(
+          if (sectionOn('search')) ...<Widget>[
+            SizedBox(height: gap),
+            Container(
+              height: 28,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
                 color: panel,
-                borderRadius: BorderRadius.circular(_cardRadius.clamp(4, 30)),
+                borderRadius: BorderRadius.circular(14),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: <Widget>[
-                  Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: accent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
+                  Icon(Icons.search, size: 14, color: onBg.withAlpha(170)),
+                  const SizedBox(width: 6),
                   Text(
-                    '面板 · 主色预览',
+                    '搜索影片',
                     style: TextStyle(
-                      color: panel.computeLuminance() < 0.18
-                          ? Colors.white
-                          : const Color(0xFF1B1B1F),
-                      fontSize: 13,
+                      color: onBg.withAlpha(170),
+                      fontSize: 12 * _fontScale,
                     ),
                   ),
                 ],
               ),
+            ),
+          ],
+          if (sectionOn('tabs')) ...<Widget>[
+            SizedBox(height: gap),
+            Row(
+              children: <Widget>[
+                chip('推荐', true),
+                SizedBox(width: gap),
+                chip('电影', false),
+                SizedBox(width: gap),
+                chip('剧集', false),
+              ],
+            ),
+          ],
+          if (sectionOn('banner') && (_structureId == 'custom' || _hero)) ...<Widget>[
+            SizedBox(height: gap),
+            Container(
+              height: 54,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: <Color>[accent, grad],
+                ),
+                borderRadius:
+                    BorderRadius.circular(_cardRadius.clamp(0.0, 30.0).toDouble()),
+              ),
+              alignment: Alignment.bottomLeft,
+              padding: const EdgeInsets.all(10),
+              child: Text(
+                '轮播主视觉',
+                style: TextStyle(
+                  color: onAccent,
+                  fontSize: 13 * _fontScale,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: fontFamily,
+                ),
+              ),
+            ),
+          ],
+          if (sectionOn('grid')) ...<Widget>[
+            SizedBox(height: gap),
+            Row(
+              children: <Widget>[
+                poster(),
+                SizedBox(width: gap),
+                poster(),
+                SizedBox(width: gap),
+                poster(),
+              ],
+            ),
+          ],
+          SizedBox(height: gap),
+          // Bottom-bar mock: floating capsule vs edge-to-edge,
+          // glass translucency from the declaration.
+          Container(
+            height: 34,
+            margin: EdgeInsets.symmetric(
+                horizontal: _floatingNavigation ? 36 : 0),
+            decoration: BoxDecoration(
+              color: panel.withAlpha(
+                  _glassNavigation
+                      ? (_navigationOpacity * 255).round().clamp(40, 255)
+                      : 255),
+              borderRadius: BorderRadius.circular(
+                  _floatingNavigation ? 17 : 6),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: <Widget>[
+                Icon(Icons.home, size: 16, color: accent),
+                Icon(Icons.live_tv, size: 16, color: onBg.withAlpha(170)),
+                Icon(Icons.folder_outlined,
+                    size: 16, color: onBg.withAlpha(170)),
+                Icon(Icons.settings_outlined,
+                    size: 16, color: onBg.withAlpha(170)),
+              ],
             ),
           ),
         ],
@@ -875,6 +1453,8 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
         children: <Widget>[
+          _preview(),
+          const SizedBox(height: 16),
           TextField(
             controller: _name,
             maxLength: 30,
@@ -899,6 +1479,55 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             ),
           ),
           const SizedBox(height: 2),
+          _toggleRow(
+            label: '浅深双套',
+            subtitle: '浅色深色各一套四色，跟系统明暗自动切',
+            value: _dual,
+            onChanged: _setDual,
+          ),
+          if (_dual)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: _modeButton('浅色套', !_editDark,
+                        () => _switchEditMode(false)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _modeButton(
+                        '深色套', _editDark, () => _switchEditMode(true)),
+                  ),
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                OutlinedButton.icon(
+                  onPressed: _randomPalette,
+                  icon: const Icon(Icons.casino_outlined, size: 18),
+                  label: const Text('随机配色'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => unawaited(_absorbColors('pickImageColors')),
+                  icon: const Icon(Icons.image_outlined, size: 18),
+                  label: const Text('图片吸色'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      unawaited(_absorbColors('getWallpaperColors')),
+                  icon: const Icon(Icons.wallpaper_outlined, size: 18),
+                  label: const Text('壁纸吸色'),
+                ),
+              ],
+            ),
+          ),
+          _swatchRow(),
           _dropdownField(
             label: '配色',
             value: '选择后填入下面四色',
@@ -938,15 +1567,17 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           if (_structureId == 'custom') _customBuilder(),
           _dropdownField(
             label: '标题字体',
-            value: _labelFor(
-              const <(String, String)>[
-                ('sans', '默认'),
-                ('serif', '衬线'),
-                ('wenkai', '文楷'),
-                ('mono', '等宽'),
-              ],
-              _titleFont,
-            ),
+            value: _titleFont.startsWith('userfont-')
+                ? '自定义字体${_fontName.isEmpty ? '' : ' · $_fontName'}'
+                : _labelFor(
+                    const <(String, String)>[
+                      ('sans', '默认'),
+                      ('serif', '衬线'),
+                      ('wenkai', '文楷'),
+                      ('mono', '等宽'),
+                    ],
+                    _titleFont,
+                  ),
             onTap: () => unawaited(_pick(
               '标题字体',
               const <(String, String)>[
@@ -957,10 +1588,34 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
               ],
               _titleFont,
               (String value) {
-                setState(() => _titleFont = value);
+                setState(() {
+                  _titleFont = value;
+                  if (!value.startsWith('userfont-')) _fontName = '';
+                });
                 _ensurePreviewFont();
               },
             )),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Wrap(
+              spacing: 8,
+              children: <Widget>[
+                OutlinedButton.icon(
+                  onPressed: () => unawaited(_importFont()),
+                  icon: const Icon(Icons.font_download_outlined, size: 18),
+                  label: const Text('导入字体文件'),
+                ),
+                if (_titleFont.startsWith('userfont-'))
+                  OutlinedButton(
+                    onPressed: () => setState(() {
+                      _titleFont = 'sans';
+                      _fontName = '';
+                    }),
+                    child: const Text('不用自定义字体'),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -1087,8 +1742,73 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                   () => _navigationStyle = value.isEmpty ? null : value),
             )),
           ),
-          const SizedBox(height: 10),
-          _preview(),
+          _valueRow(
+            label: '卡片阴影',
+            valueLabel: _cardShadow == 0 ? '无' : '${_cardShadow.round()}',
+            options: const <(String, String)>[
+              ('0', '无'),
+              ('6', '轻'),
+              ('12', '中'),
+              ('18', '重'),
+              ('24', '最重'),
+            ],
+            current: '${_cardShadow.round()}',
+            onPick: (String value) =>
+                setState(() => _cardShadow = double.parse(value)),
+          ),
+          _valueRow(
+            label: '首页字号',
+            valueLabel: '${(_fontScale * 100).round()}%',
+            options: const <(String, String)>[
+              ('0.85', '85%'),
+              ('0.92', '92%'),
+              ('1.0', '100%'),
+              ('1.08', '108%'),
+              ('1.15', '115%'),
+              ('1.3', '130%'),
+            ],
+            current: '$_fontScale',
+            onPick: (String value) =>
+                setState(() => _fontScale = double.parse(value)),
+          ),
+          _valueRow(
+            label: '首页间距',
+            valueLabel: '${(_spacingScale * 100).round()}%',
+            options: const <(String, String)>[
+              ('0.6', '紧凑 60%'),
+              ('0.8', '80%'),
+              ('1.0', '100%'),
+              ('1.25', '125%'),
+              ('1.5', '150%'),
+              ('1.8', '宽松 180%'),
+            ],
+            current: '$_spacingScale',
+            onPick: (String value) =>
+                setState(() => _spacingScale = double.parse(value)),
+          ),
+          _dropdownField(
+            label: '分类 chip 形状',
+            value: _labelFor(
+              const <(String, String)>[
+                ('auto', '跟随界面风格'),
+                ('pill', '胶囊'),
+                ('rounded', '圆角'),
+                ('square', '方角'),
+              ],
+              _chipShape,
+            ),
+            onTap: () => unawaited(_pick(
+              '分类 chip 形状',
+              const <(String, String)>[
+                ('auto', '跟随界面风格'),
+                ('pill', '胶囊'),
+                ('rounded', '圆角'),
+                ('square', '方角'),
+              ],
+              _chipShape,
+              (String value) => setState(() => _chipShape = value),
+            )),
+          ),
           const SizedBox(height: 20),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -1109,4 +1829,48 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       ),
     );
   }
+}
+
+/// Star / heart clip for the editor preview's poster mock (the
+/// home page has its own copy for real cards).
+class _PreviewShapeClipper extends CustomClipper<Path> {
+  const _PreviewShapeClipper(this.shape);
+
+  final String shape;
+
+  @override
+  Path getClip(Size size) {
+    final double w = size.width;
+    final double h = size.height;
+    if (shape == 'heart') {
+      return Path()
+        ..moveTo(w * 0.5, h * 0.32)
+        ..cubicTo(w * 0.5, h * 0.18, w * 0.36, h * 0.04, w * 0.22, h * 0.04)
+        ..cubicTo(w * 0.06, h * 0.04, 0, h * 0.18, 0, h * 0.34)
+        ..cubicTo(0, h * 0.58, w * 0.24, h * 0.78, w * 0.5, h * 0.98)
+        ..cubicTo(w * 0.76, h * 0.78, w, h * 0.58, w, h * 0.34)
+        ..cubicTo(w, h * 0.18, w * 0.94, h * 0.04, w * 0.78, h * 0.04)
+        ..cubicTo(w * 0.64, h * 0.04, w * 0.5, h * 0.18, w * 0.5, h * 0.32)
+        ..close();
+    }
+    final Path path = Path();
+    final double outer = math.min(w, h) / 2;
+    final double inner = outer * 0.45;
+    for (int i = 0; i < 10; i++) {
+      final double radius = i.isEven ? outer : inner;
+      final double angle = -math.pi / 2 + i * math.pi / 5;
+      final double x = w / 2 + radius * math.cos(angle);
+      final double y = h / 2 + radius * math.sin(angle);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    return path..close();
+  }
+
+  @override
+  bool shouldReclip(_PreviewShapeClipper oldClipper) =>
+      oldClipper.shape != shape;
 }

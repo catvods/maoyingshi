@@ -43,6 +43,7 @@ class VodCard extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     this.cornerRadius = 8,
+    this.shadowDepth = 0,
   });
 
   /// Fixed info-area height: two single lines (14sp name + 2dp gap + 12sp
@@ -87,11 +88,14 @@ class VodCard extends StatelessWidget {
   /// may declare its own.
   final double cornerRadius;
 
+  /// Added card shadow depth （组件细调）; 0 = stock flat card.
+  final double shadowDepth;
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool twoLines = remarks != null;
-    return ClipRRect(
+    final Widget card = ClipRRect(
       borderRadius: BorderRadius.circular(cornerRadius),
       child: InkWell(
         onTap: onTap,
@@ -234,6 +238,20 @@ class VodCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (shadowDepth <= 0) return card;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(cornerRadius),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withAlpha(90),
+            offset: Offset(0, shadowDepth / 3),
+            blurRadius: shadowDepth,
+          ),
+        ],
+      ),
+      child: card,
     );
   }
 }

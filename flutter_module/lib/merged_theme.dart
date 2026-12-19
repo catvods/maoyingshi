@@ -352,6 +352,9 @@ class MergedThemeParams {
     this.navigationOpacity = 0.28,
     this.navigationStyle,
     this.customJson = '',
+    this.dualJson = '',
+    this.fineJson = '',
+    this.fontName = '',
   });
 
   String name;
@@ -381,7 +384,94 @@ class MergedThemeParams {
   /// switching between 默认 / 自定义 / a template structure never
   /// loses the拼版. '' = never defined (defaults apply).
   String customJson;
+
+  /// 浅深双套 palettes as JSON ({light:{accent,background,
+  /// gradient,surface}, dark:{...}}); '' = single palette (the
+  /// legacy shape, palette above applies to both modes). When set,
+  /// the host builds the profile with each set in its mode's slots
+  /// and the system light/dark mode picks, like v2 global themes.
+  String dualJson;
+
+  /// 组件细调 as JSON ({cardShadow,fontScale,spacingScale,
+  /// chipShape}); '' = stock. See ThemeFineTune in ui_glass.dart.
+  String fineJson;
+
+  /// Display name of an imported title font (titleFont carries
+  /// the userfont-<hash> family); '' for built-in fonts.
+  String fontName;
 }
+
+/// Parses a fine-tune JSON string; malformed pieces fall back to
+/// stock values.
+ThemeFineTune fineTuneFromJson(String json) {
+  if (json.trim().isEmpty) return ThemeFineTune.stock;
+  Object? decoded;
+  try {
+    decoded = jsonDecode(json);
+  } catch (_) {
+    return ThemeFineTune.stock;
+  }
+  if (decoded is! Map) return ThemeFineTune.stock;
+  double number(String key, double fallback, double min, double max) {
+    final Object? value = (decoded as Map)[key];
+    return value is num
+        ? value.toDouble().clamp(min, max).toDouble()
+        : fallback;
+  }
+
+  final String chip = '${decoded['chipShape'] ?? 'auto'}';
+  return ThemeFineTune(
+    cardShadow: number('cardShadow', 0, 0, 24),
+    fontScale: number('fontScale', 1.0, 0.85, 1.3),
+    spacingScale: number('spacingScale', 1.0, 0.6, 1.8),
+    chipShape: const <String>['auto', 'pill', 'rounded', 'square']
+            .contains(chip)
+        ? chip
+        : 'auto',
+  );
+}
+
+String fineTuneToJson(ThemeFineTune fine) => jsonEncode(<String, Object?>{
+      'cardShadow': fine.cardShadow,
+      'fontScale': fine.fontScale,
+      'spacingScale': fine.spacingScale,
+      'chipShape': fine.chipShape,
+    });
+
+/// The dual palettes a params set carries, or null for single.
+({MergedPalette light, MergedPalette dark})? dualPalettesOf(
+    MergedThemeParams params) {
+  if (params.dualJson.trim().isEmpty) return null;
+  Object? decoded;
+  try {
+    decoded = jsonDecode(params.dualJson);
+  } catch (_) {
+    return null;
+  }
+  if (decoded is! Map) return null;
+  MergedPalette? palette(Object? raw) {
+    if (raw is! Map) return null;
+    String hex(String key) => '${raw[key] ?? ''}';
+    final MergedPalette p = MergedPalette(
+      accent: hex('accent'),
+      background: hex('background'),
+      gradient: hex('gradient'),
+      surface: hex('surface'),
+    );
+    return p.accent.isEmpty || p.background.isEmpty ? null : p;
+  }
+
+  final MergedPalette? light = palette(decoded['light']);
+  final MergedPalette? dark = palette(decoded['dark']);
+  if (light == null || dark == null) return null;
+  return (light: light, dark: dark);
+}
+
+String dualPalettesToJson(MergedPalette light, MergedPalette dark) =>
+    jsonEncode(<String, Object?>{
+      'light': light.toMap(),
+      'dark': dark.toMap(),
+    });
 
 /// One home section in a 自定义结构 definition: a real block of
 /// the built-in home (see b11_home_page.dart), switchable and
@@ -721,6 +811,20 @@ final ValueNotifier<List<MergedThemeRecord>> mergedUserThemes =
 const MethodChannel _mergedChannel =
     MethodChannel('com.github.maoyingshi.osc.tv/ui_config');
 
+/// Republishes the live record's 组件细调 (stock when the applied
+/// theme is not a user record). Called after every load/apply/
+/// save/delete that can move the live selection.
+void refreshThemeFineTune() {
+  ThemeFineTune next = ThemeFineTune.stock;
+  for (final MergedThemeRecord record in mergedUserThemes.value) {
+    if (record.id == mergedThemeId.value) {
+      next = fineTuneFromJson(record.params.fineJson);
+      break;
+    }
+  }
+  if (themeFineTune.value != next) themeFineTune.value = next;
+}
+
 Future<void> loadMergedThemeId() async {
   try {
     final String? id =
@@ -729,6 +833,7 @@ Future<void> loadMergedThemeId() async {
   } catch (_) {
     // Keep the current value when the host cannot answer.
   }
+  refreshThemeFineTune();
 }
 
 MergedThemeRecord _recordFromHost(Map<dynamic, dynamic> map) {
@@ -765,6 +870,9 @@ MergedThemeRecord _recordFromHost(Map<dynamic, dynamic> map) {
       navigationStyle:
           text('navigationStyle').isEmpty ? null : text('navigationStyle'),
       customJson: text('custom'),
+      dualJson: text('dual'),
+      fineJson: text('fine'),
+      fontName: text('fontName'),
     ),
   );
 }
@@ -778,6 +886,7 @@ Future<void> loadMergedUserThemes() async {
       if (item is Map<dynamic, dynamic>) records.add(_recordFromHost(item));
     }
     mergedUserThemes.value = records;
+    refreshThemeFineTune();
   } catch (_) {
     // Keep the current list when the host cannot answer.
   }
@@ -807,6 +916,7 @@ Future<bool> applyMergedTheme(MergedThemeEntry entry) async {
     final Map<dynamic, dynamic>? result = await _mergedChannel
         .invokeMethod<Map<dynamic, dynamic>>('applyMergedTheme', args);
     mergedThemeId.value = entry.id;
+    refreshThemeFineTune();
     final String? structureId = result?['structureId'] as String?;
     if (structureId != null && structureId != homeThemeId.value) {
       homeThemeId.value = structureId;
@@ -853,6 +963,9 @@ Future<String> saveMergedTheme({
       'navigationStyle': params.navigationStyle,
       'titleFont': params.titleFont,
       'custom': params.customJson.isEmpty ? null : params.customJson,
+      'dual': params.dualJson.isEmpty ? null : params.dualJson,
+      'fine': params.fineJson.isEmpty ? null : params.fineJson,
+      'fontName': params.fontName.isEmpty ? null : params.fontName,
     },
   );
   await loadMergedUserThemes();
@@ -889,6 +1002,20 @@ CustomHomeDefinition? activeCustomHomeDefinition() {
 /// The live custom-structure record's params (card radius, title
 /// font), for the home page's poster wall; null when no custom
 /// structure is applied.
+/// The live record's params when it renders on the built-in home
+/// (default or custom structure); null otherwise.
+MergedThemeParams? activeHomeRecordParams() {
+  for (final MergedThemeRecord record in mergedUserThemes.value) {
+    if (record.id == mergedThemeId.value &&
+        (record.params.structureId.isEmpty ||
+            record.params.structureId == 'custom') &&
+        record.structureSourceId.isEmpty) {
+      return record.params;
+    }
+  }
+  return null;
+}
+
 MergedThemeParams? activeCustomHomeParams() {
   for (final MergedThemeRecord record in mergedUserThemes.value) {
     if (record.id == mergedThemeId.value &&

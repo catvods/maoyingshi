@@ -198,7 +198,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       // 标题字体是模块资产：主题要衬线/文楷时先注册再首绘，
       // 未安装模块时直接回落系统字体（ensureTitleFontLoaded 返回 false）。
       final String? family = _designParams?.titleFontFamily;
-      if (family != null && isModuleTitleFontFamily(family)) {
+      if (family != null &&
+          (isModuleTitleFontFamily(family) ||
+              family.startsWith('userfont-'))) {
         await ensureTitleFontLoaded(family);
       }
       _runtime.update(_themeName, parseLibraryFile(text));

@@ -503,7 +503,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     return MergedThemeParams(
       name: v1['name']!,
       description: text('description', ''),
-      structureId: structure as String,
+      structureId: structure,
       palette: MergedPalette(
         accent: v1['accent']!,
         background: v1['background']!,

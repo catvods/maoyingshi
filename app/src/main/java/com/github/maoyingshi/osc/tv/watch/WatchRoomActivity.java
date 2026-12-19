@@ -4,7 +4,11 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,7 +16,6 @@ import android.text.TextUtils;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -40,8 +43,8 @@ import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
-import com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme;
 import com.github.maoyingshi.osc.tv.utils.Notify;
+import com.github.maoyingshi.osc.tv.utils.Util;
 import com.github.maoyingshi.osc.tv.utils.Task;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -111,15 +114,24 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
     private ExoPlayer player;
     private DefaultHttpDataSource.Factory httpFactory;
 
+    private View topBar;
     private TextView titleView;
+    private TextView subTitleView;
     private TextView membersCountView;
     private TextView statusView;
+    private View playerFrame;
+    private View episodesScroll;
+    private View membersScroll;
+    private View inputRow;
+    private TextView fullscreenButton;
+    private boolean fullscreen;
+    private boolean statusWanted;
     private PlayerView playerView;
     private DanmakuOverlayView danmakuView;
     private ProgressBar loadingView;
     private View errorView;
     private TextView errorText;
-    private Button playPauseButton;
+    private TextView playPauseButton;
     private TextView positionView;
     private TextView durationView;
     private SeekBar seekBar;
@@ -166,8 +178,8 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_watch_room);
-        // 布局用基线 token 色（夜间即上游原色），bindTheme 改写到当前自定义主题；
-        // 本页不走 BaseActivity，须自己 bind。视频面（黑底/错误白字/弹幕）不跟主题。
+        // 布局用基线 token 色，bindTheme 改写到当前自定义主题；本页不走
+        // BaseActivity，须自己 bind。视频面（黑底/弹幕）不跟主题。
         ThemeController.bindTheme(findViewById(R.id.watchRoot));
         host = getIntent().getBooleanExtra(EXTRA_HOST, false);
         roomCode = getIntent().getStringExtra(EXTRA_CODE);
@@ -179,6 +191,8 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         if (paramsJson != null) params = paramsFromJson(paramsJson);
 
         bindViews();
+        applyLayout();
+        appendChat("", getString(R.string.watch_chat_empty_hint), true);
         buildPlayer();
         session = new WatchSession(this, host, roomCode, nickname, password);
         if (host) {
@@ -200,13 +214,21 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                confirmExit();
+                if (fullscreen) toggleFullscreen();
+                else confirmExit();
             }
         });
     }
 
     private void bindViews() {
+        topBar = findViewById(R.id.watchTopBar);
         titleView = findViewById(R.id.watchTitle);
+        subTitleView = findViewById(R.id.watchSubTitle);
+        playerFrame = findViewById(R.id.watchPlayerFrame);
+        episodesScroll = findViewById(R.id.watchEpisodesScroll);
+        membersScroll = findViewById(R.id.watchMembersScroll);
+        inputRow = findViewById(R.id.watchInputRow);
+        fullscreenButton = findViewById(R.id.watchFullscreen);
         membersCountView = findViewById(R.id.watchMembersCount);
         statusView = findViewById(R.id.watchStatus);
         playerView = findViewById(R.id.watchPlayerView);
@@ -254,13 +276,10 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
                 if (host) session.broadcastSeek(target);
             }
         });
+        applyThemedSurfaces();
+        fullscreenButton.setOnClickListener(v -> toggleFullscreen());
+        if (Util.isLeanback()) fullscreenButton.setVisibility(View.GONE);
         findViewById(R.id.watchSend).setOnClickListener(v -> sendChat());
-        DialogControlTheme.applyInput(chatInput, DialogControlTheme.tokens());
-        int primary = ThemeController.current().colorPrimary();
-        seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(primary));
-        seekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(primary));
-        loadingView.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(primary));
-        errorText.setTextColor(Color.WHITE); // 叠在视频黑面上，不跟主题
         chatInput.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) {
                 sendChat();
@@ -370,12 +389,118 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
 
     // ---- UI 渲染 ----
 
+
+    /**
+     * 胶囊底（上游 shape_watch_* 几何）：常态 fill，聚焦/按下加 2dp 描边。
+     * 颜色走主题 token 且与字色成对，selector drawable 静态色不跟自定义
+     * 主题（ThemeBinder 跳过状态 selector），故这里代码生成。
+     */
+    private StateListDrawable pillBackground(int fill, int focusStroke, int radiusDp) {
+        float density = getResources().getDisplayMetrics().density;
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(fill);
+        focused.setCornerRadius(radiusDp * density);
+        focused.setStroke(Math.max(1, Math.round(2 * density)), focusStroke);
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(fill);
+        normal.setCornerRadius(radiusDp * density);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{android.R.attr.state_pressed}, focused);
+        states.addState(new int[]{}, normal);
+        return states;
+    }
+
+    /** 房间页按钮/卡片/输入框底字成对走主题 token（几何照上游胶囊）。 */
+    private void applyThemedSurfaces() {
+        ThemeTokens tokens = ThemeController.current();
+        int tonalFill = tokens.colorSurfaceContainerHigh();
+        for (int id : new int[]{R.id.watchCopy, R.id.watchShare, R.id.watchFullscreen}) {
+            TextView button = findViewById(id);
+            button.setBackground(pillBackground(tonalFill, tokens.colorFocus(), 20));
+            button.setTextColor(tokens.colorOnSurface());
+        }
+        TextView exit = findViewById(R.id.watchExit);
+        exit.setBackground(pillBackground(tokens.colorErrorContainer(), tokens.colorError(), 20));
+        exit.setTextColor(tokens.colorOnErrorContainer());
+        for (int id : new int[]{R.id.watchRetry, R.id.watchSend, R.id.watchPlayPause}) {
+            TextView button = findViewById(id);
+            button.setBackground(pillBackground(tokens.colorPrimary(), tokens.colorOnPrimary(), 22));
+            button.setTextColor(tokens.colorOnPrimary());
+        }
+        GradientDrawable card = new GradientDrawable();
+        card.setColor(tokens.colorSurfaceContainer());
+        card.setCornerRadius(16 * getResources().getDisplayMetrics().density);
+        chatScroll.setBackground(card);
+        chatInput.setBackground(pillBackground(
+                tokens.colorSurfaceContainerHighest(), tokens.colorPrimary(), 20));
+        chatInput.setTextColor(tokens.colorOnSurface());
+        chatInput.setHintTextColor(tokens.colorOnSurfaceVariant());
+        seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(tokens.colorPrimary()));
+        seekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(tokens.colorPrimary()));
+        loadingView.setIndeterminateTintList(
+                android.content.res.ColorStateList.valueOf(tokens.colorPrimary()));
+        errorText.setTextColor(Color.WHITE); // 叠在视频黑面上，不跟主题
+    }
+
     private void renderTitle() {
+        titleView.setText(getString(R.string.watch_room, roomCode));
         StringBuilder builder = new StringBuilder();
-        builder.append(getString(R.string.watch_room, roomCode));
-        if (!TextUtils.isEmpty(currentTitle)) builder.append(" · ").append(currentTitle);
-        if (!TextUtils.isEmpty(currentEpName)) builder.append(" ").append(currentEpName);
-        titleView.setText(builder.toString());
+        if (!TextUtils.isEmpty(currentTitle)) builder.append(currentTitle);
+        if (!TextUtils.isEmpty(currentEpName)) {
+            if (builder.length() > 0) builder.append(" · ");
+            builder.append(currentEpName);
+        }
+        subTitleView.setText(builder.toString());
+        subTitleView.setVisibility(!fullscreen && builder.length() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    /** 竖屏播放区固定 16:9 不留大黑边；横屏/全屏占满剩余高度，全屏隐藏房间其它区。 */
+    private void applyLayout() {
+        boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        int chrome = fullscreen ? View.GONE : View.VISIBLE;
+        topBar.setVisibility(chrome);
+        episodesScroll.setVisibility(chrome);
+        membersScroll.setVisibility(chrome);
+        chatScroll.setVisibility(chrome);
+        inputRow.setVisibility(chrome);
+        statusView.setVisibility(!fullscreen && statusWanted ? View.VISIBLE : View.GONE);
+        if (fullscreen) subTitleView.setVisibility(View.GONE);
+        else renderTitleVisibilityOnly();
+        LinearLayout.LayoutParams playerParams = (LinearLayout.LayoutParams) playerFrame.getLayoutParams();
+        if (fullscreen || landscape) {
+            playerParams.height = 0;
+            playerParams.weight = landscape && !fullscreen ? 2 : 1;
+        } else {
+            playerParams.height = getResources().getDisplayMetrics().widthPixels * 9 / 16;
+            playerParams.weight = 0;
+        }
+        playerFrame.setLayoutParams(playerParams);
+    }
+
+    private void renderTitleVisibilityOnly() {
+        subTitleView.setVisibility(subTitleView.getText().length() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void toggleFullscreen() {
+        if (Util.isLeanback()) return;
+        fullscreen = !fullscreen;
+        if (fullscreen) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            Util.hideSystemUI(this);
+            fullscreenButton.setText(R.string.watch_exit_fullscreen);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            Util.showSystemUI(this);
+            fullscreenButton.setText(R.string.watch_fullscreen);
+        }
+        applyLayout();
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyLayout();
     }
 
     private void renderEpisodes() {
@@ -383,13 +508,25 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         int limit = Math.min(episodeNames.size(), 500);
         for (int i = 0; i < limit; i++) {
             final int index = i;
-            Button chip = new Button(this);
+            TextView chip = new TextView(this);
             chip.setText(episodeNames.get(i));
-            chip.setTextSize(12);
-            chip.setMinWidth(0);
-            chip.setMinimumWidth(0);
+            chip.setTextSize(13);
+            chip.setGravity(android.view.Gravity.CENTER);
+            chip.setFocusable(true);
+            chip.setClickable(true);
             ThemeTokens tokens = ThemeController.current();
-            chip.setTextColor(index == currentEpIndex ? tokens.colorPrimary() : tokens.colorOnSurfaceVariant());
+            boolean selected = index == currentEpIndex;
+            chip.setBackground(pillBackground(
+                    selected ? tokens.colorPrimary() : tokens.colorSurfaceContainerHigh(),
+                    selected ? tokens.colorOnPrimary() : tokens.colorFocus(), 12));
+            chip.setTextColor(selected ? tokens.colorOnPrimary() : tokens.colorOnSurface());
+            int padH = (int) (14 * getResources().getDisplayMetrics().density);
+            int padV = (int) (9 * getResources().getDisplayMetrics().density);
+            chip.setPadding(padH, padV, padH, padV);
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            chipParams.setMarginEnd((int) (8 * getResources().getDisplayMetrics().density));
+            chip.setLayoutParams(chipParams);
             chip.setOnClickListener(v -> onEpisodeClick(index));
             episodesView.addView(chip);
         }
@@ -449,9 +586,17 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
                     + (member.host ? "（" + getString(R.string.watch_host) + "）" : "");
             chip.setText(label);
             ThemeTokens tokens = ThemeController.current();
-            chip.setTextColor(member.host ? tokens.colorPrimary() : tokens.colorOnSurfaceVariant());
+            chip.setTextColor(member.host ? tokens.colorOnPrimaryContainer() : tokens.colorOnSurfaceVariant());
             chip.setTextSize(12);
-            chip.setPadding(0, 0, 24, 0);
+            chip.setBackground(pillBackground(
+                    member.host ? tokens.colorPrimaryContainer() : tokens.colorSurfaceContainerHigh(),
+                    tokens.colorOutlineVariant(), 20));
+            float density = getResources().getDisplayMetrics().density;
+            chip.setPadding((int) (12 * density), (int) (6 * density), (int) (12 * density), (int) (6 * density));
+            LinearLayout.LayoutParams memberParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            memberParams.setMarginEnd((int) (8 * density));
+            chip.setLayoutParams(memberParams);
             membersView.addView(chip);
         }
     }
@@ -479,11 +624,13 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
 
     private void showStatus(String text, boolean sticky) {
         statusView.setText(text);
-        statusView.setVisibility(View.VISIBLE);
+        statusWanted = true;
+        statusView.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
         if (!sticky) handler.postDelayed(this::hideStatus, 3_000);
     }
 
     private void hideStatus() {
+        statusWanted = false;
         statusView.setVisibility(View.GONE);
     }
 

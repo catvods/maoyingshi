@@ -9,14 +9,17 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -114,6 +117,8 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
     private ExoPlayer player;
     private DefaultHttpDataSource.Factory httpFactory;
 
+    private LinearLayout rootView;
+    private View controlsView;
     private View topBar;
     private TextView titleView;
     private TextView subTitleView;
@@ -169,6 +174,11 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         }
     };
 
+    /** 全屏控制浮层自动隐藏；点按画面重新唤出。 */
+    private final Runnable hideControls = () -> {
+        if (fullscreen) controlsView.setVisibility(View.GONE);
+    };
+
     private final Runnable waitingTimeout = () -> {
         if (!host && !gotState) showStatus(getString(R.string.watch_room_maybe_empty), true);
     };
@@ -221,6 +231,8 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
     }
 
     private void bindViews() {
+        rootView = findViewById(R.id.watchRoot);
+        controlsView = findViewById(R.id.watchControls);
         topBar = findViewById(R.id.watchTopBar);
         titleView = findViewById(R.id.watchTitle);
         subTitleView = findViewById(R.id.watchSubTitle);
@@ -253,7 +265,14 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
             errorView.setVisibility(View.GONE);
             if (!TextUtils.isEmpty(currentUrl)) loadStream(currentUrl, currentHeaders, player == null ? 0 : player.getCurrentPosition(), true);
         });
-        playPauseButton.setOnClickListener(v -> togglePlayPause());
+        playPauseButton.setOnClickListener(v -> {
+            togglePlayPause();
+            scheduleControlsHide();
+        });
+        // 全屏时点按画面显隐控制浮层；非全屏点按无动作（原行为不变）。
+        View.OnClickListener playerTap = v -> toggleControlsOverlay();
+        playerFrame.setOnClickListener(playerTap);
+        playerView.setOnClickListener(playerTap);
         seekBar.setMax(1000);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -263,6 +282,7 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
             @Override
             public void onStartTrackingTouch(SeekBar bar) {
                 seeking = true;
+                handler.removeCallbacks(hideControls);
             }
 
             @Override
@@ -274,6 +294,7 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
                 long target = duration * bar.getProgress() / 1000;
                 player.seekTo(target);
                 if (host) session.broadcastSeek(target);
+                scheduleControlsHide();
             }
         });
         applyThemedSurfaces();
@@ -467,6 +488,9 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         statusView.setVisibility(!fullscreen && statusWanted ? View.VISIBLE : View.GONE);
         if (fullscreen) subTitleView.setVisibility(View.GONE);
         else renderTitleVisibilityOnly();
+        // 全屏根底纯黑（视频 fit 的黑边与画面一体），退出恢复主题 surface。
+        rootView.setBackgroundColor(fullscreen ? Color.BLACK : ThemeController.current().colorSurface());
+        applyControlsPlacement();
         LinearLayout.LayoutParams playerParams = (LinearLayout.LayoutParams) playerFrame.getLayoutParams();
         if (fullscreen || landscape) {
             playerParams.height = 0;
@@ -482,16 +506,100 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         subTitleView.setVisibility(subTitleView.getText().length() > 0 ? View.VISIBLE : View.GONE);
     }
 
+    /**
+     * 控制行归属：非全屏是根布局里播放框下方的普通行（原样）；全屏移进
+     * 播放框做底部半透明浮层，播放框才占满整屏——此前控制行留在根布局
+     * 占高、底下垫 surface 白底，画面被压在上方不算真全屏。
+     * 只在父容器变化时改样式/显隐，横屏翻转的 onConfigurationChanged
+     * 重跑 applyLayout 不会把已自动隐藏的浮层顶回来。
+     */
+    private void applyControlsPlacement() {
+        if (fullscreen) {
+            if (controlsView.getParent() == playerFrame) return;
+            rootView.removeView(controlsView);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM);
+            ((FrameLayout) playerFrame).addView(controlsView, params);
+            styleControlsOverlay(true);
+            controlsView.setVisibility(View.VISIBLE);
+            scheduleControlsHide();
+        } else {
+            handler.removeCallbacks(hideControls);
+            if (controlsView.getParent() == rootView) return;
+            ((FrameLayout) playerFrame).removeView(controlsView);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rootView.addView(controlsView, rootView.indexOfChild(playerFrame) + 1, params);
+            styleControlsOverlay(false);
+            controlsView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** 浮层态：黑渐变 scrim + 白字（叠视频面）；普通态恢复主题 token 底字成对。 */
+    private void styleControlsOverlay(boolean overlay) {
+        float density = getResources().getDisplayMetrics().density;
+        if (overlay) {
+            controlsView.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.TRANSPARENT, Color.argb(166, 0, 0, 0)}));
+            controlsView.setPadding(Math.round(12 * density), Math.round(24 * density),
+                    Math.round(12 * density), Math.round(16 * density));
+            positionView.setTextColor(Color.WHITE);
+            durationView.setTextColor(Color.WHITE);
+            seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+            seekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+            fullscreenButton.setBackground(pillBackground(Color.argb(89, 0, 0, 0), Color.WHITE, 20));
+            fullscreenButton.setTextColor(Color.WHITE);
+        } else {
+            controlsView.setBackground(null);
+            controlsView.setPadding(Math.round(12 * density), Math.round(8 * density),
+                    Math.round(12 * density), Math.round(4 * density));
+            ThemeTokens tokens = ThemeController.current();
+            positionView.setTextColor(tokens.colorOnSurfaceVariant());
+            durationView.setTextColor(tokens.colorOnSurfaceVariant());
+            applyThemedSurfaces();
+        }
+    }
+
+    private void scheduleControlsHide() {
+        handler.removeCallbacks(hideControls);
+        if (fullscreen) handler.postDelayed(hideControls, 3_000);
+    }
+
+    private void toggleControlsOverlay() {
+        if (!fullscreen) return;
+        if (controlsView.getVisibility() == View.VISIBLE) {
+            handler.removeCallbacks(hideControls);
+            controlsView.setVisibility(View.GONE);
+        } else {
+            controlsView.setVisibility(View.VISIBLE);
+            scheduleControlsHide();
+        }
+    }
+
     private void toggleFullscreen() {
         if (Util.isLeanback()) return;
         fullscreen = !fullscreen;
         if (fullscreen) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             Util.hideSystemUI(this);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams attrs = getWindow().getAttributes();
+                attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                getWindow().setAttributes(attrs);
+            }
             fullscreenButton.setText(R.string.watch_exit_fullscreen);
         } else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             Util.showSystemUI(this);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams attrs = getWindow().getAttributes();
+                attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                getWindow().setAttributes(attrs);
+            }
             fullscreenButton.setText(R.string.watch_fullscreen);
         }
         applyLayout();
@@ -793,6 +901,7 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         handler.removeCallbacks(ticker);
         handler.removeCallbacks(syncLoop);
         handler.removeCallbacks(waitingTimeout);
+        handler.removeCallbacks(hideControls);
         if (session != null) session.leave();
         if (player != null) {
             playerView.setPlayer(null);

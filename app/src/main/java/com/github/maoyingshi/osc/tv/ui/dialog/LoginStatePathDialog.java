@@ -647,6 +647,7 @@ public class LoginStatePathDialog extends BaseAlertDialog {
                 binding.name.setTextColor(nameColor(row));
                 binding.path.setText(detail(row));
                 binding.icon.setImageResource(iconFor(item));
+                DialogControlTheme.applyCheckBoxTint(binding.check, DialogControlTheme.tokens());
                 binding.check.setCheckedState(stateOf(item.getPath()));
                 binding.check.setVisibility(item.isSelectable() ? View.VISIBLE : View.INVISIBLE);
                 binding.state.setVisibility(TextUtils.isEmpty(state) ? View.GONE : View.VISIBLE);

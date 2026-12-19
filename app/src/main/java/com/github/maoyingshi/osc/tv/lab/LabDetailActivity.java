@@ -21,7 +21,7 @@ import com.github.maoyingshi.osc.tv.databinding.ActivityLabDetailBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.utils.Notify;
-import com.google.android.material.materialswitch.MaterialSwitch;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputLayout;
 
@@ -360,7 +360,7 @@ public class LabDetailActivity extends AppCompatActivity implements LabCommandAd
         if ("switch".equals(type)) {
             TextView name = row.findViewById(R.id.name);
             TextView hint = row.findViewById(R.id.hint);
-            MaterialSwitch sw = row.findViewById(R.id.switchView);
+            UiStyleSwitchView sw = row.findViewById(R.id.switchView);
             name.setText(setting.name);
             if (setting.hint != null) {
                 hint.setText(setting.hint);

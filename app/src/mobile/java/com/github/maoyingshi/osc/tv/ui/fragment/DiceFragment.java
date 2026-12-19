@@ -180,6 +180,9 @@ public class DiceFragment extends BaseFragment implements DiceHistoryAdapter.OnH
         rebuildPresets();
         refreshHistory();
         loadSiteTypes();
+        mBinding.switchNoRepeatRow.setOnClickListener(v -> mBinding.switchNoRepeat.performClick());
+        mBinding.switchBlockGenreRow.setOnClickListener(v -> mBinding.switchBlockGenre.performClick());
+        mBinding.switchBlockFilmRow.setOnClickListener(v -> mBinding.switchBlockFilm.performClick());
         mBinding.switchNoRepeat.setChecked(DiceSetting.isNoRepeat());
         mBinding.switchBlockFilm.setChecked(DiceSetting.isBlockFilm());
         mBinding.switchBlockGenre.setChecked(DiceSetting.isBlockGenre());

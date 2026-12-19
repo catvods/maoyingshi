@@ -231,6 +231,7 @@ public class SyncPathDialog extends BaseAlertDialog {
                 binding.icon.setLayoutParams(iconParams);
                 binding.name.setText(item.name);
                 binding.path.setText(item.path);
+                DialogControlTheme.applyCheckBoxTint(binding.check, DialogControlTheme.tokens());
                 binding.check.setChecked(selected.contains(item.path));
                 binding.getRoot().setOnClickListener(v -> toggle(item.path));
                 binding.getRoot().setOnKeyListener((v, keyCode, event) -> {

@@ -334,6 +334,7 @@
                     android:orientation="vertical">
 
         <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/logFilterBand"
             android:layout_width="wrap_content"
             android:layout_height="88dp"
             android:background="@color/fixed_light_band"

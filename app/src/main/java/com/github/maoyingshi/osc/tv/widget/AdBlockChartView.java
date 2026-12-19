@@ -2,7 +2,6 @@ package com.github.maoyingshi.osc.tv.widget;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.util.AttributeSet;
 import android.view.View;
@@ -14,9 +13,6 @@ import java.util.List;
 /** Lightweight horizontal bar chart used by the ad-block statistics dialog. */
 public class AdBlockChartView extends View {
 
-    private static final int BAR_COLOR = Color.rgb(33, 150, 243);
-    private static final int TRACK_COLOR = Color.argb(28, 0, 0, 0);
-    private static final int TEXT_COLOR = Color.rgb(60, 64, 67);
 
     private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -33,9 +29,6 @@ public class AdBlockChartView extends View {
 
     public AdBlockChartView(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        barPaint.setColor(BAR_COLOR);
-        trackPaint.setColor(TRACK_COLOR);
-        textPaint.setColor(TEXT_COLOR);
         textPaint.setTextSize(dp(13));
     }
 
@@ -55,6 +48,12 @@ public class AdBlockChartView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        // 宿主弹窗底跟主题走，柱/轨/字成对取 token（原写死深灰字）。
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens =
+                com.github.maoyingshi.osc.tv.theme.ThemeController.current();
+        barPaint.setColor(tokens.colorPrimary());
+        trackPaint.setColor(tokens.colorSurfaceContainerHighest());
+        textPaint.setColor(tokens.colorOnSurfaceVariant());
         if (entries.isEmpty()) return;
         long maximum = 1;
         for (Entry entry : entries) maximum = Math.max(maximum, entry.value);

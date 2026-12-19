@@ -64,7 +64,7 @@
                 宿主的 background 收不到 state_focused，焦点环永远不会出现（真机复核过）。
                 点击/遥控确定由 loadHost 转发到 setChecked，见 DanmakuDialog。
             -->
-            <com.google.android.material.materialswitch.MaterialSwitch
+            <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
                 android:id="@+id/load"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

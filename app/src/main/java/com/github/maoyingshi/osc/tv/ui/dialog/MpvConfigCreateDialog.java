@@ -30,7 +30,6 @@ import com.github.maoyingshi.osc.tv.utils.Util;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.switchmaterial.SwitchMaterial;
 
 public class MpvConfigCreateDialog extends BaseAlertDialog {
 
@@ -95,6 +94,7 @@ public class MpvConfigCreateDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        DialogControlTheme.applyOutlinedTree(binding.getRoot());
         if (scriptSettingsMode) setupScriptSettings();
         else if (scriptButtonMode) setupScriptButton();
         else if (MpvConfigStore.TARGET_SCRIPTS.equals(target)) setupScriptCreation();

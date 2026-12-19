@@ -107,6 +107,8 @@ public class PlaybackRemoteSyncDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        DialogControlTheme.applyOutlinedTree(binding.getRoot());
+        binding.syncOnStartupRow.setOnClickListener(v -> binding.syncOnStartup.performClick());
         setupInputs();
         showList();
     }

@@ -14,7 +14,6 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -69,7 +68,7 @@ public class MpvCustomButtonDialog extends DialogFragment {
         LinearLayout heading = column(requireContext(), 0);
         TextView title = text(requireContext(), getString(R.string.mpv_config_custom_button_title), 21, true);
         TextView subtitle = text(requireContext(), getString(R.string.mpv_config_custom_button_subtitle), 12, false);
-        subtitle.setTextColor(Color.rgb(95, 99, 104));
+        subtitle.setTextColor(DialogControlTheme.tokens().colorOnSurfaceVariant());
         heading.addView(title);
         heading.addView(subtitle);
         header.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -104,22 +103,23 @@ public class MpvCustomButtonDialog extends DialogFragment {
         row.setPadding(ResUtil.dp2px(6), ResUtil.dp2px(6), ResUtil.dp2px(6), ResUtil.dp2px(6));
         row.setFocusable(true);
         row.setFocusableInTouchMode(Util.isLeanback());
-        if (item != null) row.setBackgroundResource(R.drawable.selector_mpv_profile_card);
+        if (item != null) DialogControlTheme.applyCard(row, DialogControlTheme.tokens(), false);
 
         TextView badge = text(requireContext(), slot, 12, false);
         badge.setGravity(Gravity.CENTER);
-        badge.setTextColor(Color.rgb(83, 101, 132));
-        badge.setBackground(badgeBackground(index < 4 ? 0xFFE7EEF9 : 0xFFF0EAF4));
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = DialogControlTheme.tokens();
+        badge.setTextColor(index < 4 ? tokens.colorOnPrimaryContainer() : tokens.colorOnSecondaryContainer());
+        badge.setBackground(badgeBackground(index < 4 ? tokens.colorPrimaryContainer() : tokens.colorSecondaryContainer()));
         row.addView(badge, new LinearLayout.LayoutParams(ResUtil.dp2px(48), ResUtil.dp2px(48)));
 
         TextView name = text(requireContext(), item == null ? getString(R.string.mpv_config_custom_button_empty_slot) : item.title, 15, item != null);
-        name.setTextColor(item == null ? Color.rgb(128, 134, 139) : Color.rgb(32, 33, 36));
+        name.setTextColor(item == null ? DialogControlTheme.tokens().colorOnSurfaceVariant() : DialogControlTheme.tokens().colorOnSurface());
         row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         if (item != null) {
             AppCompatImageButton delete = iconButton(R.drawable.ic_action_delete, R.string.mpv_config_delete);
-            delete.setColorFilter(Color.rgb(197, 34, 31));
-            delete.setBackgroundTintList(ColorStateList.valueOf(0xFFFFE3E0));
+            delete.setColorFilter(DialogControlTheme.tokens().colorError());
+            delete.setBackgroundTintList(ColorStateList.valueOf(DialogControlTheme.tokens().colorErrorContainer()));
             delete.setOnClickListener(view -> confirmDelete(item));
             row.addView(delete, new LinearLayout.LayoutParams(ResUtil.dp2px(44), ResUtil.dp2px(44)));
         }
@@ -132,10 +132,10 @@ public class MpvCustomButtonDialog extends DialogFragment {
 
     private void addImportExportCard() {
         LinearLayout card = column(requireContext(), 16);
-        card.setBackgroundResource(R.drawable.selector_mpv_profile_card);
+        DialogControlTheme.applyCard(card, DialogControlTheme.tokens(), false);
         TextView title = text(requireContext(), getString(R.string.mpv_config_custom_button_import_export), 16, true);
         TextView desc = text(requireContext(), getString(R.string.mpv_config_custom_button_import_export_desc), 12, false);
-        desc.setTextColor(Color.rgb(95, 99, 104));
+        desc.setTextColor(DialogControlTheme.tokens().colorOnSurfaceVariant());
         card.addView(title);
         card.addView(desc);
         LinearLayout actions = row(requireContext());
@@ -277,11 +277,11 @@ public class MpvCustomButtonDialog extends DialogFragment {
 
     private AppCompatImageButton iconButton(int icon, int description) {
         AppCompatImageButton view = new AppCompatImageButton(requireContext());
-        view.setBackgroundResource(R.drawable.selector_mpv_icon_button);
+        DialogControlTheme.applyIconButton(view, DialogControlTheme.tokens());
         view.setContentDescription(getString(description));
         view.setPadding(ResUtil.dp2px(10), ResUtil.dp2px(10), ResUtil.dp2px(10), ResUtil.dp2px(10));
         view.setImageResource(icon);
-        view.setColorFilter(Color.rgb(95, 99, 104));
+        view.setColorFilter(DialogControlTheme.tokens().colorOnSurfaceVariant());
         return view;
     }
 
@@ -293,9 +293,9 @@ public class MpvCustomButtonDialog extends DialogFragment {
         view.setMinWidth(0);
         if (!primary) {
             view.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
-            view.setTextColor(Color.rgb(60, 64, 67));
+            view.setTextColor(DialogControlTheme.tokens().colorOnSurface());
             view.setStrokeWidth(ResUtil.dp2px(1));
-            view.setStrokeColor(ColorStateList.valueOf(0xFFB7B9BE));
+            view.setStrokeColor(ColorStateList.valueOf(DialogControlTheme.tokens().colorOutline()));
         }
         return view;
     }
@@ -324,7 +324,7 @@ public class MpvCustomButtonDialog extends DialogFragment {
     private static TextView text(android.content.Context context, String value, int size, boolean bold) {
         TextView view = new TextView(context);
         view.setText(value);
-        view.setTextColor(Color.rgb(32, 33, 36));
+        view.setTextColor(DialogControlTheme.tokens().colorOnSurface());
         view.setTextSize(size);
         view.setTypeface(view.getTypeface(), bold ? Typeface.BOLD : Typeface.NORMAL);
         return view;
@@ -350,7 +350,7 @@ public class MpvCustomButtonDialog extends DialogFragment {
         private TextInputEditText shortCode;
         private TextInputEditText longCode;
         private TextInputEditText startupCode;
-        private CheckBox enabled;
+        private com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView enabled;
 
         static void show(FragmentManager manager, MpvConfigStore.CustomButton source, Runnable callback) {
             Editor dialog = new Editor();
@@ -368,12 +368,18 @@ public class MpvCustomButtonDialog extends DialogFragment {
             root.addView(heading, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ResUtil.dp2px(42)));
             title = input(requireContext(), getString(R.string.mpv_config_custom_button_name), source == null ? "" : source.title, false);
             root.addView(title, inputParams());
-            enabled = new CheckBox(requireContext());
-            enabled.setText(R.string.mpv_config_custom_button_enabled);
+            // 布尔项用图形开关（形态跟界面风格），整行点按、TV 焦点在开关上。
+            LinearLayout enabledRow = row(requireContext());
+            TextView enabledLabel = text(requireContext(), getString(R.string.mpv_config_custom_button_enabled), 15, false);
+            enabledRow.addView(enabledLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            enabled = new com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView(requireContext());
+            enabled.setContentDescription(getString(R.string.mpv_config_custom_button_enabled));
             enabled.setChecked(source == null || source.enabled);
-            root.addView(enabled, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            enabledRow.addView(enabled);
+            enabledRow.setOnClickListener(v -> enabled.performClick());
+            root.addView(enabledRow, inputParams());
             TextView lua = text(requireContext(), getString(R.string.mpv_config_custom_button_lua_section), 14, true);
-            lua.setTextColor(Color.rgb(60, 64, 67));
+            lua.setTextColor(DialogControlTheme.tokens().colorOnSurfaceVariant());
             root.addView(lua, inputParams());
             shortCode = input(requireContext(), getString(R.string.mpv_config_custom_button_short), source == null ? "" : source.content, true);
             longCode = input(requireContext(), getString(R.string.mpv_config_custom_button_long), source == null ? "" : source.longPressContent, true);
@@ -411,12 +417,14 @@ public class MpvCustomButtonDialog extends DialogFragment {
             edit.setHint(hint);
             edit.setText(value);
             edit.setTextSize(14);
+            edit.setTextColor(DialogControlTheme.tokens().colorOnSurface());
+            edit.setHintTextColor(DialogControlTheme.tokens().colorOnSurfaceVariant());
             edit.setInputType(multiline ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             edit.setSingleLine(!multiline);
             if (multiline) {
                 edit.setMinLines(3);
                 edit.setGravity(Gravity.TOP | Gravity.START);
-                edit.setBackgroundResource(R.drawable.shape_mpv_editor);
+                DialogControlTheme.applyInputOutlined(edit, DialogControlTheme.tokens());
                 edit.setPadding(ResUtil.dp2px(12), ResUtil.dp2px(10), ResUtil.dp2px(12), ResUtil.dp2px(10));
             }
             return edit;

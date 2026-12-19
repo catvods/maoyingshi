@@ -90,6 +90,16 @@ public class AdBlockStatsDialog {
     }
 
     private void initView() {
+        // 根底跟主题走：固定浅色板字/表头带/筛选输入框成对换 token，
+        // 自定义深色主题配系统浅色时不再深字压深底。按钮自带底字配对不动。
+        DialogControlTheme.applyOutlinedTree(binding.getRoot());
+        DialogControlTheme.applyFixedTextTree(binding.getRoot());
+        DialogControlTheme.applyBand(binding.logFilterBand, DialogControlTheme.tokens());
+        binding.statsTabs.setTabTextColors(new android.content.res.ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_selected}, new int[]{}},
+                new int[]{DialogControlTheme.tokens().colorPrimary(),
+                        DialogControlTheme.tokens().colorOnSurfaceVariant()}));
+        binding.statsTabs.setSelectedTabIndicatorColor(DialogControlTheme.tokens().colorPrimary());
         binding.reset.setOnClickListener(v -> onReset());
         binding.close.setOnClickListener(v -> dialog.dismiss());
         if (binding.statsTabs.getTabCount() == 0) {

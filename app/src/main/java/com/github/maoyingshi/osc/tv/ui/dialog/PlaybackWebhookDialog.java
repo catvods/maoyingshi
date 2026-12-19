@@ -133,6 +133,7 @@ public class PlaybackWebhookDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        DialogControlTheme.applyOutlinedTree(binding.getRoot());
         setupInputs();
         renderList();
         showList();

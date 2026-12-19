@@ -48,6 +48,12 @@ abstract class B4HostApi {
   void togglePlaybackArtworkWall();
   void toggleWebHomeFullscreen();
 
+  /// Toggles watch-together (Setting watch_together, default off;
+  /// upstream mobile enhance row is a plain switch — the room entry
+  /// itself lives on the video page action row). Host shows the
+  /// upstream enabled/disabled hint toast; Dart re-fetches after.
+  void toggleWatchTogether();
+
   /// Opens the native LabActivity (main source set, shared with TV).
   /// Fire-and-forget: it opens another screen.
   void openLab();

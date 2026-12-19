@@ -54,7 +54,7 @@
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 
-    <com.google.android.material.materialswitch.MaterialSwitch
+    <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
         android:id="@+id/toggle"
         android:layout_width="72dp"
         android:layout_height="48dp"

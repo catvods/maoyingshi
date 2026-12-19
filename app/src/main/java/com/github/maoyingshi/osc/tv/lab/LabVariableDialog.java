@@ -14,7 +14,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
-import com.google.android.material.switchmaterial.SwitchMaterial;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputLayout;
 
@@ -41,7 +41,7 @@ public final class LabVariableDialog {
         scroll.addView(container, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         List<EditText> inputs = new ArrayList<>();
-        List<SwitchMaterial> switches = new ArrayList<>();
+        List<UiStyleSwitchView> switches = new ArrayList<>();
         for (LabModels.Variable variable : variables) {
             TextView label = new TextView(context);
             label.setText(variable.name + (variable.required ? " *" : ""));
@@ -50,7 +50,7 @@ public final class LabVariableDialog {
             container.addView(label);
 
             if ("switch".equals(variable.type)) {
-                SwitchMaterial sw = new SwitchMaterial(context);
+                UiStyleSwitchView sw = new UiStyleSwitchView(context);
                 sw.setChecked(!"false".equalsIgnoreCase(variable.defaultValue));
                 sw.setMinimumHeight(96);
                 container.addView(sw);
@@ -109,7 +109,7 @@ public final class LabVariableDialog {
             Map<String, String> values = new HashMap<>();
             for (int i = 0; i < variables.size(); i++) {
                 LabModels.Variable variable = variables.get(i);
-                SwitchMaterial sw = switches.get(i);
+                UiStyleSwitchView sw = switches.get(i);
                 EditText edit = inputs.get(i);
                 if (sw != null) {
                     values.put(variable.key, String.valueOf(sw.isChecked()));

@@ -154,8 +154,8 @@ public class UiStyleSwitchView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         setMeasuredDimension(
-                resolveSize(Math.round(dp(trackWidthDp())), widthMeasureSpec),
-                resolveSize(Math.round(dp(trackHeightDp())), heightMeasureSpec));
+                resolveSize(Math.max(Math.round(dp(trackWidthDp())), getSuggestedMinimumWidth()), widthMeasureSpec),
+                resolveSize(Math.max(Math.round(dp(trackHeightDp())), getSuggestedMinimumHeight()), heightMeasureSpec));
     }
 
     @Override
@@ -255,6 +255,11 @@ public class UiStyleSwitchView extends View {
     private static int withAlpha(int color, float fraction) {
         return Color.argb(Math.round(Color.alpha(color) * fraction),
                 Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    /** 与 CompoundButton.toggle() 同义：宿主行转发点击时用。 */
+    public void toggle() {
+        performClick();
     }
 
     @Override

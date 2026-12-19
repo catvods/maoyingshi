@@ -118,6 +118,7 @@ public final class DownloadEpisodeDialog {
         public void onBindViewHolder(@NonNull Holder holder, int position) {
             Episode episode = episodes.get(position);
             holder.binding.name.setText(episode.getName());
+            DialogControlTheme.applyCheckBoxTint(holder.binding.check, DialogControlTheme.tokens());
             holder.binding.check.setChecked(selected.contains(position));
             holder.binding.getRoot().setOnClickListener(v -> toggle(position));
         }

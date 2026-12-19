@@ -119,6 +119,7 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
         rows.add(row("oneKeySync", R.string.setting_one_key_sync, activity.getString(R.string.device_select), false));
         rows.add(row("webdavSync", R.string.webdav_title, activity.getString(R.string.webdav_summary), false));
         rows.add(safeRow("lanMesh", R.string.lan_mesh_title, () -> LanMeshDialog.summary(activity)));
+        rows.add(safeRow("watchTogether", R.string.watch_title, () -> getSwitch(Setting.isWatchTogether())));
         rows.add(safeRow("loginState", R.string.setting_login_state, () -> {
             int learned = LoginStateSync.learnedCount();
             int pending = LoginStateSync.pendingPaths().size();
@@ -290,6 +291,12 @@ public class B4HostApiImpl implements B4Messages.B4HostApi {
     @Override
     public void toggleHomeWidget() {
         Setting.putHomeWidget(!Setting.isHomeWidget());
+    }
+
+    @Override
+    public void toggleWatchTogether() {
+        Setting.putWatchTogether(!Setting.isWatchTogether());
+        Notify.show(Setting.isWatchTogether() ? R.string.watch_enabled_hint : R.string.watch_disabled_hint);
     }
 
     @Override

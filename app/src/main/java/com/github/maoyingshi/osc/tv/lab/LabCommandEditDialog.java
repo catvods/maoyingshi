@@ -17,7 +17,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.materialswitch.MaterialSwitch;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputLayout;
 
@@ -36,7 +36,7 @@ public final class LabCommandEditDialog {
         EditText inputTitle = root.findViewById(R.id.inputTitle);
         EditText inputDesc = root.findViewById(R.id.inputDesc);
         EditText inputCommand = root.findViewById(R.id.inputCommand);
-        MaterialSwitch switchAuto = root.findViewById(R.id.switchAutoExecute);
+        UiStyleSwitchView switchAuto = root.findViewById(R.id.switchAutoExecute);
         LinearLayout variablesSection = root.findViewById(R.id.variablesSection);
         LinearLayout variablesContainer = root.findViewById(R.id.variablesContainer);
         Map<String, String> vars = new HashMap<>();
@@ -221,7 +221,7 @@ public final class LabCommandEditDialog {
         if ("switch".equals(variable.type)) {
             TextView name = row.findViewById(R.id.name);
             TextView hint = row.findViewById(R.id.hint);
-            MaterialSwitch sw = row.findViewById(R.id.switchView);
+            UiStyleSwitchView sw = row.findViewById(R.id.switchView);
             name.setText(variable.name + (variable.required ? " *" : ""));
             if (TextUtils.isEmpty(variable.hint)) {
                 hint.setVisibility(View.GONE);

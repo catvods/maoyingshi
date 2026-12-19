@@ -281,6 +281,7 @@ public final class MetadataFieldRulesDialog {
             if (origin == Origin.TMDB && !Setting.isTmdbReady()) label = activity.getString(R.string.metadata_fields_unconfigured, label);
             var row = holder.views;
             row.sourceEnabled.setOnCheckedChangeListener(null);
+            DialogControlTheme.applyCheckBoxTint(row.sourceEnabled, DialogControlTheme.tokens());
             row.sourceEnabled.setChecked(enabled);
             row.sourceEnabled.setText(label);
             row.sourceEnabled.setContentDescription(activity.getString(R.string.metadata_fields_source_label, activity.getString(fieldLabel(section.field)), label));

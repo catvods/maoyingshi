@@ -25,13 +25,11 @@ import java.util.function.IntConsumer;
 /** Programmatic modal surfaces shared by playback performance settings. */
 final class PlaybackPerformanceModal {
 
-    private static final int COLOR_TEXT = Color.rgb(32, 33, 36);
-    private static final int COLOR_SECONDARY = Color.rgb(95, 99, 104);
-    private static final int COLOR_BLUE = Color.rgb(26, 115, 232);
-    private static final int COLOR_BLUE_TEXT = Color.rgb(23, 78, 166);
-    private static final int COLOR_BLUE_LIGHT = Color.rgb(232, 240, 254);
-    private static final int COLOR_STROKE = Color.rgb(196, 199, 197);
-    private static final int COLOR_BLUE_STROKE = Color.rgb(138, 180, 248);
+    // 底是主题壳（shape_shell_proxy_dialog），字/按钮底成对走 token，
+    // 不再写死深色字 + 白按钮底（自定义深色主题下标题/正文看不见）。
+    private static com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens() {
+        return DialogControlTheme.tokens();
+    }
 
     private PlaybackPerformanceModal() {
     }
@@ -92,7 +90,7 @@ final class PlaybackPerformanceModal {
         titleBar.setGravity(Gravity.CENTER_VERTICAL);
         MaterialTextView titleView = new MaterialTextView(context);
         titleView.setText(title);
-        titleView.setTextColor(COLOR_TEXT);
+        titleView.setTextColor(tokens().colorOnSurface());
         titleView.setTextSize(18);
         titleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         titleView.setGravity(Gravity.CENTER_VERTICAL);
@@ -158,7 +156,7 @@ final class PlaybackPerformanceModal {
             CharSequence message) {
         MaterialTextView view = new MaterialTextView(context);
         view.setText(message);
-        view.setTextColor(COLOR_SECONDARY);
+        view.setTextColor(tokens().colorOnSurfaceVariant());
         view.setTextSize(14);
         view.setLineSpacing(dp(context, 3), 1f);
         view.setTextIsSelectable(false);
@@ -201,11 +199,11 @@ final class PlaybackPerformanceModal {
             MaterialButton button,
             boolean selected,
             boolean focused) {
-        int text = focused ? Color.WHITE
-                : selected ? COLOR_BLUE_TEXT : COLOR_TEXT;
-        int background = focused ? COLOR_BLUE
-                : selected ? COLOR_BLUE_LIGHT : Color.WHITE;
-        int stroke = focused || selected ? COLOR_BLUE : COLOR_STROKE;
+        int text = focused ? tokens().colorOnPrimary()
+                : selected ? tokens().colorOnPrimaryContainer() : tokens().colorOnSurface();
+        int background = focused ? tokens().colorPrimary()
+                : selected ? tokens().colorPrimaryContainer() : tokens().colorSurface();
+        int stroke = focused || selected ? tokens().colorPrimary() : tokens().colorOutline();
         button.setTextColor(ColorStateList.valueOf(text));
         button.setBackgroundTintList(ColorStateList.valueOf(background));
         button.setStrokeColor(ColorStateList.valueOf(stroke));
@@ -265,11 +263,10 @@ final class PlaybackPerformanceModal {
             boolean focused) {
         boolean filled = primary || focused;
         button.setTextColor(ColorStateList.valueOf(
-                filled ? Color.WHITE : COLOR_BLUE_TEXT));
+                filled ? tokens().colorOnPrimary() : tokens().colorPrimary()));
         button.setBackgroundTintList(ColorStateList.valueOf(
-                filled ? COLOR_BLUE : Color.WHITE));
-        button.setStrokeColor(ColorStateList.valueOf(
-                filled ? COLOR_BLUE : COLOR_BLUE_STROKE));
+                filled ? tokens().colorPrimary() : tokens().colorSurface()));
+        button.setStrokeColor(ColorStateList.valueOf(tokens().colorPrimary()));
         button.setStrokeWidth(dp(button.getContext(), 1));
     }
 
@@ -304,11 +301,11 @@ final class PlaybackPerformanceModal {
             MaterialButton button,
             boolean focused) {
         button.setTextColor(ColorStateList.valueOf(
-                focused ? Color.WHITE : COLOR_SECONDARY));
+                focused ? tokens().colorOnPrimary() : tokens().colorOnSurfaceVariant()));
         button.setBackgroundTintList(ColorStateList.valueOf(
-                focused ? COLOR_BLUE : Color.WHITE));
+                focused ? tokens().colorPrimary() : tokens().colorSurface()));
         button.setStrokeColor(ColorStateList.valueOf(
-                focused ? COLOR_BLUE : COLOR_STROKE));
+                focused ? tokens().colorPrimary() : tokens().colorOutline()));
         button.setStrokeWidth(dp(button.getContext(), focused ? 1 : 0));
     }
 

@@ -35,15 +35,14 @@
         android:gravity="center_vertical|end"
         android:orientation="horizontal">
 
-        <com.google.android.material.materialswitch.MaterialSwitch
+        <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
             android:id="@+id/entryEnabled"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:focusable="true"
             android:minWidth="48dp"
-            android:minHeight="48dp"
-            tools:ignore="UseSwitchCompatOrMaterialXml" />
+            android:minHeight="48dp" />
 
         <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/entryParams"

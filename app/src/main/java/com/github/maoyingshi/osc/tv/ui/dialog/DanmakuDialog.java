@@ -226,7 +226,7 @@ public final class DanmakuDialog extends BaseBottomSheetDialog implements Danmak
      * 图标只换 tint 不动底（leanback 的 selector_glass_icon_action 焦点环保留），
      * 列表行走 adapter 的 applyChip。initEvent 在 bindDialogTheme 之后跑，
      * 显式颜色不会再被 ThemeBinder 改写（与 QuickSearchDialog 同一口径）。
-     * load 是 MaterialSwitch（不是进度圈），按开关接 primary tint。
+     * load 是图形开关（不是进度圈），形态跟界面风格、配色走主题 token。
      */
     private void applyPanelTheme() {
         ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
@@ -236,21 +236,8 @@ public final class DanmakuDialog extends BaseBottomSheetDialog implements Danmak
         PlaybackPanelTheme.applyIcon(binding.content, tokens);
         PlaybackPanelTheme.applyIcon(binding.choose, tokens);
         PlaybackPanelTheme.applyIcon(binding.setting, tokens);
-        tintLoadSwitch(tokens);
+        binding.load.refreshStyle();
         adapter.setPanelTokens(tokens);
-    }
-
-    private void tintLoadSwitch(ThemeTokens tokens) {
-        int[][] states = new int[][]{
-                new int[]{-android.R.attr.state_enabled},
-                new int[]{android.R.attr.state_checked},
-                new int[]{}};
-        binding.load.setThumbTintList(new ColorStateList(states, new int[]{
-                tokens.colorSurfaceContainerHighest(), tokens.colorOnPrimary(), tokens.colorOutline()}));
-        binding.load.setTrackTintList(new ColorStateList(states, new int[]{
-                tokens.colorSurfaceContainerHigh(), tokens.colorPrimary(), tokens.colorSurfaceContainerHighest()}));
-        binding.load.setThumbIconTintList(new ColorStateList(states, new int[]{
-                tokens.colorOnSurfaceVariant(), tokens.colorPrimary(), tokens.colorOnSurfaceVariant()}));
     }
 
     private void onLoadChanged(boolean enabled) {

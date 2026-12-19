@@ -137,6 +137,7 @@ public class ShellProxyDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        DialogControlTheme.applyOutlinedTree(binding.getRoot());
         adapter = new RuleAdapter();
         proxyEnabled = Setting.isShellProxy();
         updateProxyEnabledText();
@@ -460,6 +461,7 @@ public class ShellProxyDialog extends BaseAlertDialog {
         int index = adapter.itemIndex(position);
         Rule item = adapter.getItems().get(index);
         DialogShellProxyRuleEditBinding editor = DialogShellProxyRuleEditBinding.inflate(getLayoutInflater());
+        DialogControlTheme.applyOutlinedTree(editor.getRoot());
         editor.hosts.setText(item.hosts);
         editor.url.setText(item.url);
         setupEditableText(editor.hosts, true);

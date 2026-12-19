@@ -37,26 +37,52 @@
                     android:layout_height="wrap_content"
                     android:text="@string/dialog_ai_section_service" />
 
-                <com.google.android.material.switchmaterial.SwitchMaterial
-                    android:id="@+id/enabled"
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/enabledRow"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
                     android:layout_marginTop="8dp"
-                    android:text="@string/dialog_ai_enable"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="15sp"
-                    app:thumbTint="@color/dialog_switch_thumb"
-                    app:trackTint="@color/dialog_switch_track" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <com.google.android.material.switchmaterial.SwitchMaterial
-                    android:id="@+id/titleExtraction"
+                    <com.google.android.material.textview.MaterialTextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/dialog_ai_enable"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="15sp" />
+
+                    <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                        android:id="@+id/enabled"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/dialog_ai_enable"
+                        android:focusable="true" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/titleExtractionRow"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:text="@string/dialog_ai_title_extraction"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="15sp"
-                    app:thumbTint="@color/dialog_switch_thumb"
-                    app:trackTint="@color/dialog_switch_track" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.textview.MaterialTextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/dialog_ai_title_extraction"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="15sp" />
+
+                    <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                        android:id="@+id/titleExtraction"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:contentDescription="@string/dialog_ai_title_extraction"
+                        android:focusable="true" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
 
                 <com.google.android.material.textview.MaterialTextView
                     style="@style/Widget.WebHTV.Label"

@@ -31,18 +31,30 @@
         android:overScrollMode="never"
         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
 
-    <androidx.appcompat.widget.SwitchCompat
-        android:id="@+id/enabled"
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/enabledRow"
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:layout_marginTop="10dp"
-        android:focusable="true"
-        android:nextFocusDown="@id/input"
-        android:text="@string/setting_github_proxy_enabled"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="15sp"
-    app:thumbTint="@color/dialog_switch_thumb"
-    app:trackTint="@color/dialog_switch_track" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.textview.MaterialTextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/setting_github_proxy_enabled"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="15sp" />
+
+        <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+            android:id="@+id/enabled"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/setting_github_proxy_enabled"
+            android:focusable="true"
+            android:nextFocusDown="@id/input" />
+    </androidx.appcompat.widget.LinearLayoutCompat>
 
     <com.google.android.material.button.MaterialButtonToggleGroup
         android:id="@+id/modeGroup"

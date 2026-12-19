@@ -38,14 +38,13 @@
             tools:text="版本 1.0.0 · 运行时 js · 启用" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 
-    <com.google.android.material.materialswitch.MaterialSwitch
+    <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
         android:id="@+id/entryEnabled"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical"
         android:layout_marginStart="8dp"
-        android:focusable="true"
-        tools:ignore="UseSwitchCompatOrMaterialXml" />
+        android:focusable="true" />
 
     <androidx.appcompat.widget.AppCompatImageButton
         android:id="@+id/entryParams"

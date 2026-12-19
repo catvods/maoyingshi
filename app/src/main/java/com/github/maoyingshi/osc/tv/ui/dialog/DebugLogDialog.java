@@ -25,7 +25,6 @@ import android.widget.ScrollView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.widget.LinearLayoutCompat;
-import androidx.appcompat.widget.SwitchCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.fragment.app.FragmentManager;
@@ -79,7 +78,7 @@ public final class DebugLogDialog extends BaseAlertDialog {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<DebugLogEntry> allEntries = new ArrayList<>();
     private final List<DebugLogEntry> filteredEntries = new ArrayList<>();
-    private final List<SwitchCompat> categorySwitches = new ArrayList<>();
+    private final List<com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView> categorySwitches = new ArrayList<>();
 
     private DebugLogParser.FilterTab activeFilter = DebugLogParser.FilterTab.ALL;
     private String searchQuery = "";
@@ -219,6 +218,10 @@ public final class DebugLogDialog extends BaseAlertDialog {
                 stickToBottom = adapter.getItemCount() == 0 || lastVisible >= adapter.getItemCount() - 3;
             }
         });
+        // 开关整行点按（形态跟界面风格，TV 焦点仍在开关上）。
+        binding.switchCaptureRow.setOnClickListener(v -> binding.switchCapture.performClick());
+        binding.switchVerboseRow.setOnClickListener(v -> binding.switchVerbose.performClick());
+        binding.switchLanShareRow.setOnClickListener(v -> binding.switchLanShare.performClick());
         buildCategorySwitches();
         binding.tabGroup.check(R.id.tabLogs);
         binding.filterGroup.check(R.id.chipAll);
@@ -374,23 +377,33 @@ public final class DebugLogDialog extends BaseAlertDialog {
         }
     }
 
-    private SwitchCompat createCategorySwitch(DiagnosticCategories.Category category, int mask, boolean endMargin) {
-        SwitchCompat toggle = new SwitchCompat(requireContext());
-        toggle.setText(category.title);
-        toggle.setTextColor(ThemeController.current().colorOnSurface());
-        toggle.setTextSize(13);
+    private View createCategorySwitch(DiagnosticCategories.Category category, int mask, boolean endMargin) {
+        // 标签 + 图形开关整行（形态跟界面风格），字色走主题 token。
+        LinearLayoutCompat row = new LinearLayoutCompat(requireContext());
+        row.setOrientation(LinearLayoutCompat.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(ResUtil.dp2px(4), ResUtil.dp2px(4), ResUtil.dp2px(4), ResUtil.dp2px(4));
+        android.widget.TextView label = new android.widget.TextView(requireContext());
+        label.setText(category.title);
+        label.setTextColor(ThemeController.current().colorOnSurface());
+        label.setTextSize(13);
+        row.addView(label, new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView toggle =
+                new com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView(requireContext());
+        toggle.setContentDescription(category.title);
         toggle.setFocusable(true);
-        toggle.setPadding(ResUtil.dp2px(4), ResUtil.dp2px(4), ResUtil.dp2px(4), ResUtil.dp2px(4));
         toggle.setChecked(DiagnosticCategories.accepts(mask, category));
         toggle.setOnCheckedChangeListener((button, checked) -> {
             DebugLogStore.setCategory(category, checked);
             refreshControlsStatus();
         });
+        row.addView(toggle);
+        row.setOnClickListener(v -> toggle.performClick());
         LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         if (endMargin) params.setMarginStart(ResUtil.dp2px(12));
-        toggle.setLayoutParams(params);
+        row.setLayoutParams(params);
         categorySwitches.add(toggle);
-        return toggle;
+        return row;
     }
 
     private void syncCaptureSwitch() {

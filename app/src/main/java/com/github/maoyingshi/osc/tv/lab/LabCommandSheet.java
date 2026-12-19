@@ -17,7 +17,7 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
-import com.google.android.material.materialswitch.MaterialSwitch;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputLayout;
 
@@ -204,7 +204,7 @@ public final class LabCommandSheet implements LabRunner.OutputListener {
         if ("switch".equals(variable.type)) {
             TextView name = row.findViewById(R.id.name);
             TextView hint = row.findViewById(R.id.hint);
-            MaterialSwitch sw = row.findViewById(R.id.switchView);
+            UiStyleSwitchView sw = row.findViewById(R.id.switchView);
             name.setText(variable.name + (variable.required ? " *" : ""));
             if (TextUtils.isEmpty(variable.hint)) {
                 hint.setVisibility(View.GONE);

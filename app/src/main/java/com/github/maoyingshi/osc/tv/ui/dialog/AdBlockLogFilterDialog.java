@@ -64,9 +64,8 @@ public final class AdBlockLogFilterDialog {
         search.setSingleLine(true);
         search.setHint(R.string.ad_log_filter_search_hint);
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
-        search.setBackgroundResource(R.drawable.selector_dialog_input);
-        search.setTextColor(activity.getResources().getColor(R.color.dialog_outlined_button_text));
-        search.setHintTextColor(0xFF80868B);
+        // 输入框底/描边/字/提示成对走主题（静态 selector 不跟自定义主题）。
+        DialogControlTheme.applyInputOutlined(search, DialogControlTheme.tokens());
         search.setPadding(dp(activity, 10), 0, dp(activity, 10), 0);
         root.addView(search, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 48)));
@@ -86,7 +85,7 @@ public final class AdBlockLogFilterDialog {
 
         TextView empty = new TextView(activity);
         empty.setText(R.string.ad_log_filter_options_empty);
-        empty.setTextColor(0xFF5F6368);
+        empty.setTextColor(DialogControlTheme.tokens().colorOnSurfaceVariant());
         empty.setGravity(Gravity.CENTER);
         empty.setVisibility(options.isEmpty() ? View.VISIBLE : View.GONE);
         LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(
@@ -265,7 +264,8 @@ public final class AdBlockLogFilterDialog {
             checkBox.setMinHeight(dp(activity, 48));
             checkBox.setGravity(Gravity.CENTER_VERTICAL);
             checkBox.setPadding(dp(activity, 8), 0, dp(activity, 8), 0);
-            checkBox.setTextColor(0xFF202124);
+            // 多选勾选框保留，勾选色/字色走主题；焦点底与字成对。
+            DialogControlTheme.applyCheckBox(checkBox, DialogControlTheme.tokens());
             boolean touchDevice = activity.getResources().getConfiguration().touchscreen
                     != Configuration.TOUCHSCREEN_NOTOUCH;
             checkBox.setFocusable(!touchDevice);

@@ -84,6 +84,7 @@ public class TmdbSourceDialog {
         MaterialAlertDialogBuilder builder = builder();
         dialogContext = builder.getContext();
         View view = LayoutInflater.from(dialogContext).inflate(R.layout.dialog_tmdb_source, null);
+        DialogControlTheme.applyOutlinedTree(view);
         enabledChips = view.findViewById(R.id.enabledChips);
         disabledChips = view.findViewById(R.id.disabledChips);
         disabledLabel = view.findViewById(R.id.disabledLabel);

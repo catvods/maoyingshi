@@ -904,7 +904,7 @@ public class PluginManagerActivity extends BaseActivity {
             holder.binding.entryParams.setEnabled(!busy);
             holder.binding.entryDelete.setEnabled(!busy);
             if (Util.isMobile()) {
-                holder.binding.entryEnabled.setText(state);
+                // 图形开关不带开/关文字，状态已在 entryMeta 里。
                 holder.binding.entryEnabled.setContentDescription(name + " · " + state);
                 holder.binding.entryParams.setContentDescription(context.getString(R.string.plugin_manager_params) + " · " + name);
                 holder.binding.entryDelete.setContentDescription(context.getString(R.string.setting_delete) + " · " + name);
@@ -1013,6 +1013,7 @@ public class PluginManagerActivity extends BaseActivity {
             holder.binding.candidateMeta.setText(context.getString(
                     R.string.plugin_manager_remote_candidate_meta, candidate.version(), candidate.runtimeApi()));
             holder.binding.candidatePermissions.setText(permissionSpans(candidate.permissions()));
+            com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.applyCheckBoxTint(holder.binding.candidateCheck, com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.tokens());
             holder.binding.candidateCheck.setChecked(isChecked);
             holder.binding.getRoot().setOnClickListener(view -> {
                 // 绑定位置在行被回收后会变成 NO_POSITION；按它取值会越界，所以先问一次。

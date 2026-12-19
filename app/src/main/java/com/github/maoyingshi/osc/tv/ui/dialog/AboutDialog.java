@@ -114,6 +114,8 @@ public final class AboutDialog {
         binding.modeGroup.check(GithubProxy.MODE_STRIP_SCHEME.equals(Setting.getGithubProxyMode())
                 ? R.id.modeStrip
                 : R.id.modeFull);
+        DialogControlTheme.applyOutlinedTree(binding.getRoot());
+        binding.enabledRow.setOnClickListener(v -> binding.enabled.performClick());
         binding.enabled.setChecked(Setting.isGithubProxyEnabled());
         binding.enabled.setOnCheckedChangeListener((buttonView, isChecked) -> Setting.putGithubProxyEnabled(isChecked));
         refreshGithubProxy(binding);

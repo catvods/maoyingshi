@@ -31,14 +31,28 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <com.google.android.material.checkbox.MaterialCheckBox
-                android:id="@+id/enabled"
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:id="@+id/enabledRow"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:buttonTint="@color/dialog_checkbox_tint"
-                android:text="@string/multi_thread_proxy_enable"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp" />
+                android:layout_height="48dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/multi_thread_proxy_enable"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="16sp" />
+
+                <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                    android:id="@+id/enabled"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/multi_thread_proxy_enable"
+                    android:focusable="true" />
+            </androidx.appcompat.widget.LinearLayoutCompat>
 
             <com.google.android.material.textview.MaterialTextView
                 android:layout_width="match_parent"

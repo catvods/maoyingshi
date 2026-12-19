@@ -83,6 +83,8 @@ class _EnhanceSettingsViewState extends State<EnhanceSettingsView>
         api.openWebDavSync();
       case 'lanMesh':
         afterDialog(api.openLanMesh());
+      case 'watchTogether':
+        act(() => api.toggleWatchTogether());
       case 'loginState':
         afterDialog(api.openLoginState());
       case 'shellProxy':
@@ -217,6 +219,8 @@ IconData _iconFor(String key) {
       return Icons.sync_outlined;
     case 'lanMesh':
       return Icons.lan_outlined;
+    case 'watchTogether':
+      return Icons.people_outlined;
     case 'loginState':
       return Icons.account_circle_outlined;
     case 'shellProxy':
@@ -262,6 +266,7 @@ IconData _iconFor(String key) {
 Color _colorFor(String key) {
   switch (key) {
     case 'lab':
+    case 'watchTogether':
     case 'managePage':
     case 'novelSource':
     case 'comicSource':
@@ -313,6 +318,7 @@ bool _isToggleKey(String key) {
     case 'debugLog':
     case 'searchCurrentSite':
     case 'homeWidget':
+    case 'watchTogether':
     case 'smbBrowser':
       return true;
     default:
@@ -329,6 +335,7 @@ bool _chevronFor(String key) {
     case 'playbackArtworkWall':
     case 'searchCurrentSite':
     case 'homeWidget':
+    case 'watchTogether':
       return false;
     default:
       return true;

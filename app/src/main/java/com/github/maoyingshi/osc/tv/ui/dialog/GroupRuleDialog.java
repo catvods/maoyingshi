@@ -1,7 +1,6 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.content.DialogInterface;
-import android.graphics.Color;
 import android.graphics.Rect;
 import android.text.TextUtils;
 import android.view.KeyEvent;
@@ -190,6 +189,7 @@ public final class GroupRuleDialog {
     private void showEditor(GroupRule existing, String configKey) {
         MaterialAlertDialogBuilder builder = builder();
         View view = LayoutInflater.from(builder.getContext()).inflate(R.layout.dialog_group_rule_edit, null);
+        DialogControlTheme.applyOutlinedTree(view);
         TextInputEditText nameInput = view.findViewById(R.id.nameInput);
         TextInputEditText regexInput = view.findViewById(R.id.regexInput);
         if (existing != null) {
@@ -420,6 +420,7 @@ public final class GroupRuleDialog {
     private void showAiPreview(AiRequest request, AiConfig config, int retry, AiGroupRuleService.AnalysisResult result, AiGroupRuleService.PreviewIndex previewIndex) {
         MaterialAlertDialogBuilder builder = builder();
         View view = LayoutInflater.from(builder.getContext()).inflate(R.layout.dialog_ai_group_rule_preview, null);
+        DialogControlTheme.applyOutlinedTree(view);
         NestedScrollView contentScroll = view.findViewById(R.id.contentScroll);
         TextView summary = view.findViewById(R.id.summary);
         TextView groupsText = view.findViewById(R.id.groupsText);
@@ -429,7 +430,8 @@ public final class GroupRuleDialog {
             MaterialCheckBox check = new MaterialCheckBox(builder.getContext());
             check.setText(activity.getString(R.string.group_rule_ai_rule_summary,
                     displayName(candidate.getRule()), candidate.getRule().getRegex(), candidate.getMatchedSourceCount(), candidate.getGroupCount(), candidate.getIncrementalCoverage(), candidate.getRepeatedSourceCount()));
-            check.setTextColor(Color.rgb(32, 33, 36));
+            // 多选勾选框保留，勾选色/焦点底/字色成对走主题（原写死深色字）。
+            DialogControlTheme.applyCheckBox(check, DialogControlTheme.tokens());
             check.setTextSize(14);
             check.setChecked(true);
             check.setFocusable(true);

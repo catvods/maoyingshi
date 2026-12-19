@@ -18,7 +18,7 @@ import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.SliderUtil;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
-import com.google.android.material.materialswitch.MaterialSwitch;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.google.android.material.slider.Slider;
 
 import java.util.Locale;
@@ -191,7 +191,7 @@ final class DanmakuSettingPanel {
         applyTab(binding.tabDisplay, tokens);
         applyTab(binding.reset, tokens);
         for (TextView choice : choiceViews()) applyChoice(choice, tokens);
-        for (MaterialSwitch switchView : switchViews()) tintSwitch(switchView, tokens);
+        for (UiStyleSwitchView switchView : switchViews()) switchView.refreshStyle();
         tintSlider(binding.appearance.textSizeSlider, tokens);
         tintSlider(binding.appearance.alphaSlider, tokens);
         tintSlider(binding.appearance.shadowAlphaSlider, tokens);
@@ -232,9 +232,9 @@ final class DanmakuSettingPanel {
                 appearance.colorDefault, appearance.colorColorful, appearance.colorGradient};
     }
 
-    private MaterialSwitch[] switchViews() {
+    private UiStyleSwitchView[] switchViews() {
         var display = binding.display;
-        return new MaterialSwitch[]{binding.appearance.textBoldSwitch,
+        return new UiStyleSwitchView[]{binding.appearance.textBoldSwitch,
                 display.showScrollSwitch, display.showTopSwitch, display.showBottomSwitch,
                 display.showReverseSwitch, display.showPositionedSwitch,
                 display.showSubtitleSwitch, display.showSpecialSwitch};
@@ -317,19 +317,6 @@ final class DanmakuSettingPanel {
                 withAlpha(tokens.colorOnSurfaceVariant(), 0x99),
                 tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
                 tokens.colorOnSurface(), tokens.colorOnSurface(), tokens.colorOnSurface()};
-    }
-
-    private void tintSwitch(MaterialSwitch switchView, ThemeTokens tokens) {
-        int[][] states = new int[][]{
-                new int[]{-android.R.attr.state_enabled},
-                new int[]{android.R.attr.state_checked},
-                new int[]{}};
-        switchView.setThumbTintList(new ColorStateList(states, new int[]{
-                tokens.colorSurfaceContainerHighest(), tokens.colorOnPrimary(), tokens.colorOutline()}));
-        switchView.setTrackTintList(new ColorStateList(states, new int[]{
-                tokens.colorSurfaceContainerHigh(), tokens.colorPrimary(), tokens.colorSurfaceContainerHighest()}));
-        switchView.setThumbIconTintList(new ColorStateList(states, new int[]{
-                tokens.colorOnSurfaceVariant(), tokens.colorPrimary(), tokens.colorOnSurfaceVariant()}));
     }
 
     private void tintSlider(Slider slider, ThemeTokens tokens) {
@@ -517,7 +504,7 @@ final class DanmakuSettingPanel {
         });
     }
 
-    private void setupSwitch(CompoundButton button, boolean value, Consumer<Boolean> setter, Runnable after) {
+    private void setupSwitch(UiStyleSwitchView button, boolean value, Consumer<Boolean> setter, Runnable after) {
         button.setOnCheckedChangeListener(null);
         button.setChecked(value);
         button.setOnCheckedChangeListener((source, checked) -> {
@@ -528,7 +515,7 @@ final class DanmakuSettingPanel {
         });
     }
 
-    private void setupSwitch(CompoundButton button, boolean value, Consumer<Boolean> setter) {
+    private void setupSwitch(UiStyleSwitchView button, boolean value, Consumer<Boolean> setter) {
         setupSwitch(button, value, setter, null);
     }
 

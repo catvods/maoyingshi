@@ -99,6 +99,8 @@ public class MultiThreadProxyDialog extends BaseAlertDialog {
 
     @Override
     protected void initView() {
+        DialogControlTheme.applyOutlinedTree(binding.getRoot());
+        binding.enabledRow.setOnClickListener(v -> binding.enabled.performClick());
         ProxyRuntimeConfig config = MultiThreadProxySetting.get();
         binding.enabled.setChecked(config.enabled());
         binding.rangeConcurrency.setText(String.valueOf(config.rangeConcurrency()));

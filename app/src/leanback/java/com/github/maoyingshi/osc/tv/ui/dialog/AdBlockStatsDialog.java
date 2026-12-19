@@ -98,6 +98,14 @@ public class AdBlockStatsDialog {
     }
 
     private void initView() {
+        // 电视版内容区是刻意固定浅底、底字成对，不套主题；只把筛选输入框的
+        // 提示色钉回固定浅底配对色（?attr 提示会被 ThemeBinder 改成自定义
+        // 主题色，压在固定浅色输入底上会看不见）。
+        int hint = androidx.core.content.ContextCompat.getColor(activity, R.color.fixed_light_text_muted);
+        binding.blockedAtFilter.setHintTextColor(hint);
+        binding.segmentStartFilter.setHintTextColor(hint);
+        binding.segmentEndFilter.setHintTextColor(hint);
+        binding.segmentDurationFilter.setHintTextColor(hint);
         binding.reset.setOnClickListener(v -> onReset());
         binding.close.setOnClickListener(v -> dialog.dismiss());
         if (binding.statsTabs.getTabCount() == 0) {

@@ -479,15 +479,29 @@
                     android:orientation="vertical"
                     android:padding="12dp">
 
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/switchCapture"
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/switchCaptureRow"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:focusable="true"
-                        android:text="@string/debug_log_capture_toggle"
-                        android:textColor="@color/webhtv_color_on_surface"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:layout_height="48dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.textview.MaterialTextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/debug_log_capture_toggle"
+                            android:textColor="@color/webhtv_color_on_surface"
+                            android:textSize="15sp"
+                                android:textStyle="bold" />
+
+                        <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                            android:id="@+id/switchCapture"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/debug_log_capture_toggle"
+                            android:focusable="true" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
 
                     <com.google.android.material.textview.MaterialTextView
                         android:layout_width="match_parent"
@@ -498,15 +512,29 @@
                         android:textColor="@color/webhtv_color_on_surface_variant"
                         android:textSize="12sp" />
 
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/switchVerbose"
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/switchVerboseRow"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="48dp"
                         android:layout_marginTop="10dp"
-                        android:focusable="true"
-                        android:text="@string/debug_log_verbose_toggle"
-                        android:textColor="@color/webhtv_color_on_surface"
-                        android:textSize="14sp" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.textview.MaterialTextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/debug_log_verbose_toggle"
+                            android:textColor="@color/webhtv_color_on_surface"
+                            android:textSize="14sp" />
+
+                        <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                            android:id="@+id/switchVerbose"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/debug_log_verbose_toggle"
+                            android:focusable="true" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
 
                 </androidx.appcompat.widget.LinearLayoutCompat>
 
@@ -848,15 +876,29 @@
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
-                    <androidx.appcompat.widget.SwitchCompat
-                        android:id="@+id/switchLanShare"
+                    <androidx.appcompat.widget.LinearLayoutCompat
+                        android:id="@+id/switchLanShareRow"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="48dp"
                         android:layout_marginTop="8dp"
-                        android:focusable="true"
-                        android:text="@string/debug_log_lan_share_toggle"
-                        android:textColor="@color/webhtv_color_on_surface"
-                        android:textSize="14sp" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.textview.MaterialTextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/debug_log_lan_share_toggle"
+                            android:textColor="@color/webhtv_color_on_surface"
+                            android:textSize="14sp" />
+
+                        <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                            android:id="@+id/switchLanShare"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/debug_log_lan_share_toggle"
+                            android:focusable="true" />
+                    </androidx.appcompat.widget.LinearLayoutCompat>
 
                     <com.google.android.material.textview.MaterialTextView
                         android:id="@+id/lanShareStatus"

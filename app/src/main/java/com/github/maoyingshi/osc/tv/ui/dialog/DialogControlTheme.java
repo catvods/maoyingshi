@@ -9,10 +9,14 @@ import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.TextView;
 
+import android.widget.Button;
+
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.textfield.TextInputLayout;
 
 /**
  * 同步类弹窗（局域网共享 / WebDAV / 一键同步）控件的主题取色。
@@ -26,17 +30,17 @@ import com.google.android.material.checkbox.MaterialCheckBox;
  * 勾选色、焦点底、字色成对写入，几何（7dp 圆角、2dp 焦点描边）
  * 与原 selector 一致，默认主题下外观不变。
  */
-final class DialogControlTheme {
+public final class DialogControlTheme {
 
     private DialogControlTheme() {
     }
 
-    static ThemeTokens tokens() {
+    public static ThemeTokens tokens() {
         return ThemeController.current();
     }
 
     /** 遍历弹窗视图树：勾选框全套主题色；inputs 为真时输入框一并处理。 */
-    static void applyToTree(View root, boolean inputs) {
+    public static void applyToTree(View root, boolean inputs) {
         if (root == null) return;
         ThemeTokens tokens = tokens();
         applyToTree(root, tokens, inputs);
@@ -53,7 +57,7 @@ final class DialogControlTheme {
     }
 
     /** 勾选框/单选钮：勾选色、焦点底、字色成对走主题 token。 */
-    static void applyCheckBox(CompoundButton button, ThemeTokens tokens) {
+    public static void applyCheckBox(CompoundButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
         button.setButtonTintList(new ColorStateList(
                 new int[][]{
@@ -71,15 +75,212 @@ final class DialogControlTheme {
     }
 
     /** 输入框：焦点底 primaryContainer 配 onPrimaryContainer 字，常态透明底配 onSurface。 */
-    static void applyInput(EditText edit, ThemeTokens tokens) {
+    public static void applyInput(EditText edit, ThemeTokens tokens) {
         if (edit == null || tokens == null) return;
         edit.setBackground(focusBackground(tokens));
         edit.setTextColor(textColors(tokens));
         edit.setHintTextColor(tokens.colorOnSurfaceVariant());
     }
 
+    /**
+     * 描边输入框族（{@code selector_dialog_input} / {@code Widget.WebHTV.Input} /
+     * TextInputLayout 盒）与多选勾选框的整树主题化：输入框底/描边/字/提示成对
+     * 走 token，几何与原 selector 一致（8dp 圆角、常态 1dp outline、聚焦
+     * 1.5dp primary，填充 surfaceContainerHighest）；勾选框只换勾选色与字色、
+     * 保留行自带底（surface row 等）；图形开关重读界面风格。
+     * TextInputLayout 内的输入框不另设底，改盒子的填充/描边/提示色，避免双框。
+     */
+    public static void applyOutlinedTree(View root) {
+        if (root == null) return;
+        applyOutlinedTree(root, tokens());
+    }
+
+    private static void applyOutlinedTree(View view, ThemeTokens tokens) {
+        if (view instanceof UiStyleSwitchView switchView) switchView.refreshStyle();
+        else if (view instanceof CompoundButton button) applyCheckBoxTint(button, tokens);
+        else if (view instanceof EditText edit) applyInputOutlined(edit, tokens);
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyOutlinedTree(group.getChildAt(i), tokens);
+            }
+        }
+    }
+
+    /** 多选勾选框/单选钮：勾选色与字色走 token，背景保留行自带底。 */
+    public static void applyCheckBoxTint(CompoundButton button, ThemeTokens tokens) {
+        if (button == null || tokens == null) return;
+        button.setButtonTintList(new ColorStateList(
+                new int[][]{
+                        new int[]{-android.R.attr.state_enabled},
+                        new int[]{android.R.attr.state_checked},
+                        new int[]{android.R.attr.state_focused},
+                        new int[]{}},
+                new int[]{
+                        tokens.colorOutlineVariant(),
+                        tokens.colorPrimary(),
+                        tokens.colorPrimary(),
+                        tokens.colorOnSurfaceVariant()}));
+        button.setTextColor(new ColorStateList(
+                new int[][]{
+                        new int[]{-android.R.attr.state_enabled},
+                        new int[]{}},
+                new int[]{
+                        withAlpha(tokens.colorOnSurfaceVariant(), 0x99),
+                        tokens.colorOnSurface()}));
+    }
+
+    /** 描边输入框：底/描边/字/提示成对；TextInputLayout 内只主题化盒子与字。 */
+    public static void applyInputOutlined(EditText edit, ThemeTokens tokens) {
+        if (edit == null || tokens == null) return;
+        edit.setTextColor(tokens.colorOnSurface());
+        edit.setHintTextColor(tokens.colorOnSurfaceVariant());
+        if (edit.getParent() instanceof TextInputLayout layout) {
+            layout.setBoxBackgroundColor(tokens.colorSurfaceContainerHighest());
+            layout.setBoxStrokeColorStateList(new ColorStateList(
+                    new int[][]{
+                            new int[]{android.R.attr.state_focused},
+                            new int[]{}},
+                    new int[]{tokens.colorPrimary(), tokens.colorOutline()}));
+            layout.setHintTextColor(ColorStateList.valueOf(tokens.colorOnSurfaceVariant()));
+            layout.setDefaultHintTextColor(ColorStateList.valueOf(tokens.colorOnSurfaceVariant()));
+            return;
+        }
+        float radius = ResUtil.dp2px(8);
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(tokens.colorSurfaceContainerHighest());
+        focused.setCornerRadius(radius);
+        focused.setStroke(Math.max(1, Math.round(ResUtil.dp2px(1) * 1.5f)), tokens.colorPrimary());
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(tokens.colorSurfaceContainerHighest());
+        normal.setCornerRadius(radius);
+        normal.setStroke(ResUtil.dp2px(1), tokens.colorOutline());
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{}, normal);
+        edit.setBackground(states);
+    }
+
+    /**
+     * 固定浅色板写死字（#202124 一族）在主题底上的精确改写：只认已知字面量，
+     * 按角色映射到 token；按钮/输入框/勾选框有自带底字配对，不碰。调用方须
+     * 确认宿主底跟主题走（固定浅底上的成对文字不要套这个）。
+     */
+    public static void applyFixedTextTree(View root) {
+        if (root == null) return;
+        applyFixedTextTree(root, tokens());
+    }
+
+    private static void applyFixedTextTree(View view, ThemeTokens tokens) {
+        if (view instanceof TextView text
+                && !(view instanceof Button)
+                && !(view instanceof EditText)
+                && !(view instanceof CompoundButton)) {
+            ColorStateList colors = text.getTextColors();
+            int def = colors == null ? 0 : colors.getDefaultColor();
+            int focused = colors == null ? def
+                    : colors.getColorForState(new int[]{android.R.attr.state_focused}, def);
+            Integer mapped = fixedTextRole(def, tokens);
+            if (mapped != null) {
+                if (focused != def && fixedTextRole(focused, tokens) != null) {
+                    text.setTextColor(new ColorStateList(
+                            new int[][]{
+                                    new int[]{android.R.attr.state_focused},
+                                    new int[]{android.R.attr.state_pressed},
+                                    new int[]{}},
+                            new int[]{fixedTextRole(focused, tokens),
+                                    fixedTextRole(focused, tokens), mapped}));
+                } else {
+                    text.setTextColor(mapped);
+                }
+            }
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyFixedTextTree(group.getChildAt(i), tokens);
+            }
+        }
+    }
+
+    private static Integer fixedTextRole(int color, ThemeTokens tokens) {
+        return switch (color) {
+            case 0xFF202124, 0xFF1A1C1E -> tokens.colorOnSurface();
+            case 0xFF3C4043, 0xFF5F6368, 0xFF80868B, 0xFF44474F -> tokens.colorOnSurfaceVariant();
+            case 0xFF174EA6, 0xFF0B57D0, 0xFF1A73E8 -> tokens.colorPrimary();
+            case 0xFFB3261E, 0xFFC5221F -> tokens.colorError();
+            case 0xFF146C2E, 0xFF137333 -> tokens.colorSuccess();
+            default -> null;
+        };
+    }
+
+    /**
+     * 卡片行底（原 {@code selector_mpv_profile_card} 写死浅色）：10dp 圆角，
+     * 常态 surface + outlineVariant 描边（muted 时 surfaceContainer），
+     * 选中/聚焦 primaryContainer + 2dp focus 描边，字色由调用方配 onSurface。
+     */
+    public static void applyCard(View view, ThemeTokens tokens, boolean muted) {
+        if (view == null || tokens == null) return;
+        float radius = ResUtil.dp2px(10);
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(tokens.colorPrimaryContainer());
+        focused.setCornerRadius(radius);
+        focused.setStroke(ResUtil.dp2px(2), tokens.colorFocus());
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setColor(tokens.colorPrimaryContainer());
+        pressed.setCornerRadius(radius);
+        pressed.setStroke(ResUtil.dp2px(1), tokens.colorPrimary());
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(muted ? tokens.colorSurfaceContainer() : tokens.colorSurface());
+        normal.setCornerRadius(radius);
+        normal.setStroke(ResUtil.dp2px(1), tokens.colorOutlineVariant());
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_selected}, focused);
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        view.setBackground(states);
+    }
+
+    /**
+     * 图标按钮（原 {@code selector_mpv_icon_button} 写死浅色焦点底 + 固定深色
+     * 图标）：8dp 圆角，聚焦 primaryContainer 底 + 2dp focus 描边配
+     * onPrimaryContainer 图标，常态透明底配 onSurfaceVariant 图标，成对走 token。
+     */
+    public static void applyIconButton(View view, ThemeTokens tokens) {
+        if (view == null || tokens == null) return;
+        float radius = ResUtil.dp2px(8);
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(tokens.colorPrimaryContainer());
+        focused.setCornerRadius(radius);
+        focused.setStroke(ResUtil.dp2px(2), tokens.colorFocus());
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(0x00000000);
+        normal.setCornerRadius(radius);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{android.R.attr.state_pressed}, focused);
+        states.addState(new int[]{}, normal);
+        view.setBackground(states);
+        if (view instanceof android.widget.ImageView image) {
+            image.setImageTintList(new ColorStateList(
+                    new int[][]{
+                            new int[]{android.R.attr.state_focused},
+                            new int[]{android.R.attr.state_pressed},
+                            new int[]{}},
+                    new int[]{tokens.colorOnPrimaryContainer(),
+                            tokens.colorOnPrimaryContainer(), tokens.colorOnSurfaceVariant()}));
+        }
+    }
+
+    /** 表头带底（原固定浅灰带）：surfaceContainer 实色无圆角，带内字配 onSurface。 */
+    public static void applyBand(View view, ThemeTokens tokens) {
+        if (view == null || tokens == null) return;
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(tokens.colorSurfaceContainer());
+        view.setBackground(background);
+    }
+
     /** 纯色分区底（如网页设置区）：surfaceContainer 实色 + 12dp 圆角，不再是静态色。 */
-    static void applySection(View section, ThemeTokens tokens) {
+    public static void applySection(View section, ThemeTokens tokens) {
         if (section == null || tokens == null) return;
         GradientDrawable background = new GradientDrawable();
         background.setColor(tokens.colorSurfaceContainer());
@@ -88,7 +289,7 @@ final class DialogControlTheme {
     }
 
     /** 分区内文字：主文字 onSurface、次要 onSurfaceVariant、链接色 primary。 */
-    static void applyText(TextView text, ThemeTokens tokens, boolean muted, boolean accent) {
+    public static void applyText(TextView text, ThemeTokens tokens, boolean muted, boolean accent) {
         if (text == null || tokens == null) return;
         text.setTextColor(accent ? tokens.colorPrimary()
                 : muted ? tokens.colorOnSurfaceVariant() : tokens.colorOnSurface());

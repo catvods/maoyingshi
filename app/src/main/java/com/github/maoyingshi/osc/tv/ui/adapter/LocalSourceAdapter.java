@@ -146,6 +146,7 @@ public class LocalSourceAdapter extends RecyclerView.Adapter<LocalSourceAdapter.
         applyCardBackground(holder.binding.getRoot());
         applyTextColors(holder.binding);
         holder.binding.check.setVisibility(checkable ? View.VISIBLE : View.GONE);
+        com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.applyCheckBoxTint(holder.binding.check, com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.tokens());
         holder.binding.check.setChecked(selected.contains(site.getKey()));
         holder.binding.check.setOnCheckedChangeListener((button, checked) -> {
             if (checked) selected.add(site.getKey());

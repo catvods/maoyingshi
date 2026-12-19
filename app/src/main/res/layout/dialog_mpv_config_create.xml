@@ -102,11 +102,10 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
+            <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
                 android:id="@+id/scriptEnabled"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checked="true" />
+                android:layout_height="wrap_content" />
 
         </androidx.appcompat.widget.LinearLayoutCompat>
 
@@ -125,11 +124,10 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
+            <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
                 android:id="@+id/buttonEnabled"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checked="true" />
+                android:layout_height="wrap_content" />
 
         </androidx.appcompat.widget.LinearLayoutCompat>
 

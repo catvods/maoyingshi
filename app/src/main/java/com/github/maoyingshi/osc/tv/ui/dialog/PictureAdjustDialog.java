@@ -17,7 +17,7 @@ import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.slider.Slider;
-import com.google.android.material.switchmaterial.SwitchMaterial;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.google.android.material.textview.MaterialTextView;
 
 /**
@@ -84,13 +84,24 @@ public final class PictureAdjustDialog {
             sliders[i] = slider;
         }
 
-        SwitchMaterial anime4k = new SwitchMaterial(activity);
-        anime4k.setText(R.string.pic_anime4k);
+        // 标签 + 图形开关整行（形态跟界面风格），字色走面板 token。
+        LinearLayout anime4kRow = new LinearLayout(activity);
+        anime4kRow.setOrientation(LinearLayout.HORIZONTAL);
+        anime4kRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        MaterialTextView anime4kLabel = new MaterialTextView(activity);
+        anime4kLabel.setText(R.string.pic_anime4k);
+        PlaybackPanelTheme.applyTitle(anime4kLabel, tokens);
+        anime4kLabel.setTextSize(15);
+        anime4kRow.addView(anime4kLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        UiStyleSwitchView anime4k = new UiStyleSwitchView(activity);
+        anime4k.setContentDescription(activity.getString(R.string.pic_anime4k));
         anime4k.setChecked(PictureAdjustSetting.isAnime4kEnabled());
         anime4k.setEnabled(anime4kReason == null);
+        anime4kRow.addView(anime4k);
+        anime4kRow.setOnClickListener(v -> anime4k.performClick());
         LinearLayout.LayoutParams switchParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         switchParams.topMargin = ResUtil.dp2px(8);
-        container.addView(anime4k, switchParams);
+        container.addView(anime4kRow, switchParams);
 
         MaterialTextView hint = new MaterialTextView(activity);
         hint.setText(anime4kReason == null ? activity.getString(R.string.pic_anime4k_hint) : anime4kReason);

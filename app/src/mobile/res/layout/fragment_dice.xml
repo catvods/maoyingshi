@@ -404,32 +404,74 @@
                 android:layout_marginTop="4dp"
                 app:singleSelection="true" />
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchNoRepeat"
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:id="@+id/switchNoRepeatRow"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:text="@string/dice_no_repeat"
-                android:textColor="@android:color/white"
-                app:thumbTint="@color/dice_switch_thumb"
-                app:trackTint="@color/dice_switch_track" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchBlockGenre"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:text="@string/dice_block_genre"
-                android:textColor="@android:color/white"
-                app:thumbTint="@color/dice_switch_thumb"
-                app:trackTint="@color/dice_switch_track" />
+                <com.google.android.material.textview.MaterialTextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/dice_no_repeat"
+                    android:textColor="@android:color/white"
+                    android:textSize="15sp" />
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchBlockFilm"
+                <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                    android:id="@+id/switchNoRepeat"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/dice_no_repeat"
+                    android:focusable="true" />
+            </androidx.appcompat.widget.LinearLayoutCompat>
+
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:id="@+id/switchBlockGenreRow"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:text="@string/dice_block_film"
-                android:textColor="@android:color/white"
-                app:thumbTint="@color/dice_switch_thumb"
-                app:trackTint="@color/dice_switch_track" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/dice_block_genre"
+                    android:textColor="@android:color/white"
+                    android:textSize="15sp" />
+
+                <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                    android:id="@+id/switchBlockGenre"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/dice_block_genre"
+                    android:focusable="true" />
+            </androidx.appcompat.widget.LinearLayoutCompat>
+
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:id="@+id/switchBlockFilmRow"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/dice_block_film"
+                    android:textColor="@android:color/white"
+                    android:textSize="15sp" />
+
+                <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                    android:id="@+id/switchBlockFilm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/dice_block_film"
+                    android:focusable="true" />
+            </androidx.appcompat.widget.LinearLayoutCompat>
 
         </androidx.appcompat.widget.LinearLayoutCompat>
 

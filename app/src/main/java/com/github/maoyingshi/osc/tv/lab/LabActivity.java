@@ -54,7 +54,7 @@ import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.PermissionUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.github.catvod.utils.Path;
-import com.google.android.material.materialswitch.MaterialSwitch;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -672,9 +672,9 @@ public class LabActivity extends AppCompatActivity implements LabPackageAdapter.
         EditText input = root.findViewById(R.id.input);
         EditText rootInput = root.findViewById(R.id.rootInput);
         View folder = root.findViewById(R.id.folder);
-        MaterialSwitch foreground = root.findViewById(R.id.foregroundSwitch);
-        MaterialSwitch battery = root.findViewById(R.id.batterySwitch);
-        MaterialSwitch proxy = root.findViewById(R.id.proxySwitch);
+        UiStyleSwitchView foreground = root.findViewById(R.id.foregroundSwitch);
+        UiStyleSwitchView battery = root.findViewById(R.id.batterySwitch);
+        UiStyleSwitchView proxy = root.findViewById(R.id.proxySwitch);
         EditText proxyPort = root.findViewById(R.id.proxyPort);
         EditText proxyNoProxy = root.findViewById(R.id.proxyNoProxy);
         String[] items = {getString(R.string.lab_source_local), getString(R.string.lab_source_url)};
@@ -698,6 +698,10 @@ public class LabActivity extends AppCompatActivity implements LabPackageAdapter.
         escapeVerticalKeys(cycle, dropdown, input, rootInput, proxyPort, proxyNoProxy);
         folder.setOnClickListener(v -> openLocalPicker());
         rootInput.setText(LabConfig.get().getRootOverride());
+        com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.applyOutlinedTree(root);
+        root.findViewById(R.id.foregroundRow).setOnClickListener(v -> foreground.performClick());
+        root.findViewById(R.id.batteryRow).setOnClickListener(v -> battery.performClick());
+        root.findViewById(R.id.proxyRow).setOnClickListener(v -> proxy.performClick());
         foreground.setChecked(LabConfig.get().getForeground());
         battery.setChecked(LabConfig.get().getBattery());
         proxy.setChecked(LabConfig.get().getGlobalProxy());

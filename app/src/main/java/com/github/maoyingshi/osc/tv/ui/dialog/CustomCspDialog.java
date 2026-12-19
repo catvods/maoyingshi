@@ -1701,6 +1701,11 @@ public class CustomCspDialog extends BaseAlertDialog {
             binding.typeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> onTypeChecked(checkedId, isChecked));
             binding.liveTypeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> onLiveTypeChecked(checkedId, isChecked));
             binding.playerTypeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> onPlayerTypeChecked(checkedId, isChecked));
+            DialogControlTheme.applyOutlinedTree(binding.getRoot());
+            binding.hideRow.setOnClickListener(view -> binding.hide.performClick());
+            binding.searchableRow.setOnClickListener(view -> binding.searchable.performClick());
+            binding.changeableRow.setOnClickListener(view -> binding.changeable.performClick());
+            binding.quickSearchRow.setOnClickListener(view -> binding.quickSearch.performClick());
             binding.hide.setOnCheckedChangeListener((button, checked) -> sync());
             binding.searchable.setOnCheckedChangeListener((button, checked) -> sync());
             binding.changeable.setOnCheckedChangeListener((button, checked) -> sync());

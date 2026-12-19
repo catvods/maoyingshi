@@ -23,7 +23,7 @@ import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.Task;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.switchmaterial.SwitchMaterial;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.google.android.material.textfield.TextInputEditText;
 
 import java.util.ArrayList;
@@ -47,8 +47,8 @@ public class AiConfigDialog {
     private MaterialButton promptButton;
     private MaterialButton testButton;
 
-    private SwitchMaterial enabled;
-    private SwitchMaterial titleExtraction;
+    private UiStyleSwitchView enabled;
+    private UiStyleSwitchView titleExtraction;
     private AutoCompleteTextView mode;
     private AutoCompleteTextView protocol;
     private TextInputEditText endpoint;
@@ -86,6 +86,10 @@ public class AiConfigDialog {
         View view = LayoutInflater.from(dialogContext).inflate(R.layout.dialog_ai_config, null);
         enabled = view.findViewById(R.id.enabled);
         titleExtraction = view.findViewById(R.id.titleExtraction);
+        // 输入框底/描边/字成对走主题，开关整行点按（形态跟界面风格）。
+        DialogControlTheme.applyOutlinedTree(view);
+        view.findViewById(R.id.enabledRow).setOnClickListener(v -> enabled.performClick());
+        view.findViewById(R.id.titleExtractionRow).setOnClickListener(v -> titleExtraction.performClick());
         mode = view.findViewById(R.id.mode);
         protocol = view.findViewById(R.id.protocol);
         endpoint = view.findViewById(R.id.endpoint);
@@ -153,6 +157,7 @@ public class AiConfigDialog {
     private void showPromptConfig() {
         MaterialAlertDialogBuilder builder = builder();
         View view = LayoutInflater.from(builder.getContext()).inflate(R.layout.dialog_ai_prompt_config, null);
+        DialogControlTheme.applyOutlinedTree(view);
         TextInputEditText recommendPrompt = view.findViewById(R.id.recommendPrompt);
         TextInputEditText titleExtractionPrompt = view.findViewById(R.id.titleExtractionPrompt);
         TextInputEditText viewingReportPrompt = view.findViewById(R.id.viewingReportPrompt);

@@ -1,5 +1,5 @@
 import 'dart:async' show unawaited;
-import 'dart:convert' show jsonDecode;
+import 'dart:convert' show jsonDecode, jsonEncode;
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
@@ -188,18 +188,19 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
   /// A zip-safe file name for one exported theme: illegal
   /// characters become '_', and names that collide after
   /// sanitizing get a ' (2)' / ' (3)' suffix before the extension.
-  String _zipEntryName(String name, Set<String> used) {
+  String _zipEntryName(String name, Set<String> used,
+      [String extension = '.lzt']) {
     String base =
         name.replaceAll(RegExp(r'[\/\\:*?"<>|\x00-\x1F]'), '_').trim();
     if (base.isEmpty) base = '未命名主题';
     String stem = base;
     int n = 2;
-    while (used.contains('$stem.lzt')) {
+    while (used.contains('$stem$extension')) {
       stem = '$base ($n)';
       n++;
     }
-    used.add('$stem.lzt');
-    return '$stem.lzt';
+    used.add('$stem$extension');
+    return '$stem$extension';
   }
 
   /// Shows a batch result: how many went through and, for the ones
@@ -269,6 +270,32 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
         try {
           final _ParsedGlobalTheme parsed =
               _parseGlobalThemeJson(zipEntry.text!);
+          if (parsed.mergedParams != null) {
+            // A default-structure theme exported as JSON: recreate
+            // the merged record itself (structure ''), not a
+            // palette-only package. An identical record already in
+            // the library counts as existed, like the other routes.
+            final MergedThemeParams params = parsed.mergedParams!;
+            final bool duplicate = mergedUserThemes.value.any(
+                (MergedThemeRecord r) =>
+                    r.params.structureId == params.structureId &&
+                    r.params.customJson == params.customJson &&
+                    r.structureSourceId.isEmpty &&
+                    r.params.name == params.name &&
+                    r.params.palette.accent == params.palette.accent &&
+                    r.params.palette.background ==
+                        params.palette.background &&
+                    r.params.palette.gradient == params.palette.gradient &&
+                    r.params.palette.surface == params.palette.surface);
+            if (duplicate) {
+              existed.add(params.name);
+            } else {
+              await saveMergedTheme(
+                  id: null, params: params, structureSourceId: '');
+              imported.add(params.name);
+            }
+            continue;
+          }
           final ImportedGlobalTheme saved;
           if (parsed.version == 2) {
             saved = await importGlobalThemeV2(
@@ -385,6 +412,68 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       background: v1['background'],
       gradient: v1['gradient'],
       surface: v1['surface'],
+      mergedParams: _mergedParamsFromJson(decoded, v1),
+    );
+  }
+
+  /// The merged-record parameters a v1 file carries when it has a
+  /// "structure" key — the export shape of a default-structure
+  /// theme. Only '' (the built-in home) is supported in JSON; a
+  /// structure template travels as its .lzt source instead.
+  /// Returns null for a plain palette file. Throws
+  /// [FormatException] on an unsupported structure value.
+  MergedThemeParams? _mergedParamsFromJson(
+      Map<String, dynamic> decoded, Map<String, String> v1) {
+    if (!decoded.containsKey('structure')) return null;
+    final Object? structure = decoded['structure'];
+    if (structure != '' && structure != 'custom') {
+      throw const FormatException('unsupported structure in json theme');
+    }
+    String text(String key, String fallback) {
+      final Object? value = decoded[key];
+      return value is String && value.isNotEmpty ? value : fallback;
+    }
+
+    double number(String key, double fallback, double min, double max) {
+      final Object? value = decoded[key];
+      return value is num
+          ? value.toDouble().clamp(min, max).toDouble()
+          : fallback;
+    }
+
+    final String layout = text('layout', 'posters');
+    final String titleFont = text('titleFont', 'sans');
+    final String? navigationStyle = text('navigationStyle', '');
+    return MergedThemeParams(
+      name: v1['name']!,
+      description: text('description', ''),
+      structureId: structure as String,
+      palette: MergedPalette(
+        accent: v1['accent']!,
+        background: v1['background']!,
+        gradient: v1['gradient']!,
+        surface: v1['surface']!,
+      ),
+      titleFont: const <String>['sans', 'serif', 'wenkai', 'mono']
+              .contains(titleFont)
+          ? titleFont
+          : 'sans',
+      layout: const <String>['posters', 'landscape', 'compact']
+              .contains(layout)
+          ? layout
+          : 'posters',
+      hero: decoded['hero'] != false,
+      heroHeight: number('heroHeight', 220, 100, 400),
+      gridColumns: number('gridColumns', 3, 2, 4).round(),
+      cardRadius: number('cardRadius', 16, 0, 40),
+      floatingNavigation: decoded['floatingNavigation'] != false,
+      glassNavigation: decoded['glassNavigation'] == true,
+      navigationOpacity: number('navigationOpacity', 0.28, 0, 1),
+      navigationStyle:
+          BottomNavStyle.fromId(navigationStyle)?.id,
+      customJson: decoded['custom'] is Map
+          ? jsonEncode(decoded['custom'])
+          : '',
     );
   }
 
@@ -435,6 +524,17 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     return out;
   }
 
+  /// The stored 自定义结构 definition as a JSON object for export;
+  /// a malformed stored value exports as absent (defaults import).
+  Object? _decodeCustomJson(String customJson) {
+    try {
+      final Object? decoded = jsonDecode(customJson);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _exportBatch() async {
     final List<MergedThemeEntry> mine = <MergedThemeEntry>[
       ...mergedRecordEntries(mergedUserThemes.value),
@@ -454,7 +554,45 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       final String sourceId =
           record != null ? record.structureSourceId : (homeEntry?.id ?? '');
       if (sourceId.isEmpty) {
-        failures.add('${entry.name}：没有可导出的源码');
+        // A default-structure record has no RFW source: it exports
+        // as a global-theme JSON carrying the four colours, the
+        // component parameters and "structure": "" — importing it
+        // recreates the same default-structure record (see
+        // _importBatch), so the round trip keeps the theme whole.
+        if (record != null &&
+            (record.params.structureId.isEmpty ||
+                record.params.structureId == 'custom')) {
+          final MergedThemeParams p = record.params;
+          files.add(<String, String>{
+            'name': _zipEntryName(entry.name, usedNames, '.json'),
+            'text': jsonEncode(<String, Object?>{
+              'type': 'moao-global-theme',
+              'version': 1,
+              'name': p.name,
+              'description': p.description,
+              'accent': p.palette.accent,
+              'background': p.palette.background,
+              'gradient': p.palette.gradient,
+              'surface': p.palette.surface,
+              'structure': p.structureId,
+              if (p.customJson.isNotEmpty)
+                'custom': _decodeCustomJson(p.customJson),
+              'layout': p.layout,
+              'hero': p.hero,
+              'heroHeight': p.heroHeight,
+              'gridColumns': p.gridColumns,
+              'cardRadius': p.cardRadius,
+              'floatingNavigation': p.floatingNavigation,
+              'glassNavigation': p.glassNavigation,
+              'navigationOpacity': p.navigationOpacity,
+              if (p.navigationStyle != null)
+                'navigationStyle': p.navigationStyle,
+              'titleFont': p.titleFont,
+            }),
+          });
+        } else {
+          failures.add('${entry.name}：没有可导出的源码');
+        }
         continue;
       }
       try {
@@ -543,7 +681,9 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
         if (nowStructure != homeThemeId.value) {
           homeThemeId.value = nowStructure;
         }
-        if (homeThemeId.value != record.structureSourceId) {
+        // A default-structure record owns no source file ('').
+        if (record.structureSourceId.isNotEmpty &&
+            homeThemeId.value != record.structureSourceId) {
           await deleteUserTheme(record.structureSourceId);
         }
         await loadMergedThemeId();
@@ -917,6 +1057,7 @@ class _ParsedGlobalTheme {
     this.seedColor,
     this.light,
     this.dark,
+    this.mergedParams,
   });
 
   final int version;
@@ -928,6 +1069,10 @@ class _ParsedGlobalTheme {
   final String? seedColor;
   final Map<String, Object>? light;
   final Map<String, Object>? dark;
+
+  /// Set when a v1 file carries "structure": "" — a
+  /// default-structure theme to recreate as a merged record.
+  final MergedThemeParams? mergedParams;
 }
 
 /// The 16 colour slots of one v2 mode; every one is required.

@@ -1419,6 +1419,9 @@ public class C1ScreenActivity extends AppCompatActivity {
         // as "not declared").
         params.put("navigationStyle", mergedArg(args, "navigationStyle"));
         params.put("titleFont", mergedArg(args, "titleFont"));
+        // 自定义结构 definition JSON (null removes the key, like
+        // navigationStyle above).
+        params.put("custom", mergedArg(args, "custom"));
         UserGlobalThemes.MergedEntry saved = UserGlobalThemes.saveMerged(userId, params, validated.profile());
         // An edit to the live merged theme re-applies at once.
         SharedPreferences prefs = getPreferences(MODE_PRIVATE);

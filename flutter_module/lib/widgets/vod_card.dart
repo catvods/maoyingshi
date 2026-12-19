@@ -42,6 +42,7 @@ class VodCard extends StatelessWidget {
     required this.deleteMode,
     required this.onTap,
     required this.onLongPress,
+    this.cornerRadius = 8,
   });
 
   /// Fixed info-area height: two single lines (14sp name + 2dp gap + 12sp
@@ -82,16 +83,20 @@ class VodCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
+  /// Card corner radius; the stock card is 8, a 自定义结构 theme
+  /// may declare its own.
+  final double cornerRadius;
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool twoLines = remarks != null;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(cornerRadius),
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(cornerRadius),
         child: Stack(
           children: [
             Column(
@@ -120,10 +125,10 @@ class VodCard extends StatelessWidget {
                             constraints: const BoxConstraints(maxWidth: 92),
                             child: GlassSurface(
                               solidColor: scheme.surfaceContainer,
-                              borderRadius: const BorderRadius.only(
-                                topLeft: Radius.circular(8),
-                                topRight: Radius.circular(8),
-                                bottomRight: Radius.circular(8),
+                              borderRadius: BorderRadius.only(
+                                topLeft: Radius.circular(cornerRadius),
+                                topRight: Radius.circular(cornerRadius),
+                                bottomRight: Radius.circular(cornerRadius),
                               ),
                               padding: const EdgeInsets.all(4),
                               child: Text(

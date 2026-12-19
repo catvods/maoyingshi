@@ -1,6 +1,9 @@
+import 'dart:convert' show jsonDecode, jsonEncode;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'bottom_nav_style.dart';
 import 'global_theme.dart';
 import 'home_theme.dart';
 import 'ui_glass.dart';
@@ -348,6 +351,7 @@ class MergedThemeParams {
     this.glassNavigation = false,
     this.navigationOpacity = 0.28,
     this.navigationStyle,
+    this.customJson = '',
   });
 
   String name;
@@ -371,6 +375,153 @@ class MergedThemeParams {
   /// materialized source's meta header, where _userEntryFromHost
   /// parses it into HomeThemeEntry.barStyle.
   String? navigationStyle;
+
+  /// The 自定义结构 definition (CustomHomeDefinition JSON), kept
+  /// on the record whatever structure is currently selected, so
+  /// switching between 默认 / 自定义 / a template structure never
+  /// loses the拼版. '' = never defined (defaults apply).
+  String customJson;
+}
+
+/// One home section in a 自定义结构 definition: a real block of
+/// the built-in home (see b11_home_page.dart), switchable and
+/// reorderable in the editor's拼版区.
+class CustomHomeSection {
+  CustomHomeSection(this.id, this.on);
+
+  final String id;
+  bool on;
+}
+
+/// A user-defined home structure （自定义结构）: which of the
+/// built-in home's sections show, in what order, and how the
+/// poster wall draws its cards. Stored as JSON on the merged
+/// record (params.custom); structureRef 'custom' with an empty
+/// structureSourceId applies it on the native home, exactly like
+/// the default structure ('') but with this definition rendering.
+class CustomHomeDefinition {
+  CustomHomeDefinition({
+    required this.sections,
+    this.posterShape = 'rounded',
+    this.posterColumns = 0,
+    this.posterRatio = 'poster',
+  });
+
+  /// Section ids in render order, each with its switch.
+  final List<CustomHomeSection> sections;
+
+  /// rounded / circle / ellipse / star / heart / list.
+  String posterShape;
+
+  /// Poster columns; 0 follows the site's own column count.
+  int posterColumns;
+
+  /// poster （竖版） / square （方图） / wide （宽幅） image ratio.
+  String posterRatio;
+
+  /// Every real section of the built-in home, in stock order.
+  static const List<(String, String)> sectionCatalog =
+      <(String, String)>[
+    ('topbar', '站源标题'),
+    ('search', '搜索条'),
+    ('banner', '轮播主视觉'),
+    ('continue', '继续观看'),
+    ('ai', 'AI 为你推荐'),
+    ('widgets', '小部件区块'),
+    ('tabs', '分类条'),
+    ('grid', '海报墙'),
+  ];
+
+  static const List<(String, String)> shapeCatalog =
+      <(String, String)>[
+    ('rounded', '圆角矩形'),
+    ('circle', '圆盘'),
+    ('ellipse', '椭圆'),
+    ('star', '星形'),
+    ('heart', '心形'),
+    ('list', '列表'),
+  ];
+
+  static const List<(String, String)> ratioCatalog =
+      <(String, String)>[
+    ('poster', '竖版海报'),
+    ('square', '方图'),
+    ('wide', '宽幅'),
+  ];
+
+  factory CustomHomeDefinition.defaults() => CustomHomeDefinition(
+        sections: <CustomHomeSection>[
+          for (final (String id, String _) in sectionCatalog)
+            CustomHomeSection(id, true),
+        ],
+      );
+
+  /// Parses a stored definition; anything malformed falls back to
+  /// the defaults piece by piece, unknown sections are dropped and
+  /// sections missing from an older definition append switched on.
+  factory CustomHomeDefinition.parse(String json) {
+    final CustomHomeDefinition out = CustomHomeDefinition.defaults();
+    if (json.trim().isEmpty) return out;
+    Object? decoded;
+    try {
+      decoded = jsonDecode(json);
+    } catch (_) {
+      return out;
+    }
+    if (decoded is! Map<String, dynamic>) return out;
+    final Object? rawSections = decoded['sections'];
+    if (rawSections is List) {
+      final List<CustomHomeSection> sections = <CustomHomeSection>[];
+      final Set<String> seen = <String>{};
+      for (final Object? item in rawSections) {
+        if (item is Map) {
+          final String id = '${item['id'] ?? ''}';
+          if (sectionCatalog.any(((String, String) e) => e.$1 == id) &&
+              seen.add(id)) {
+            sections.add(CustomHomeSection(id, item['on'] != false));
+          }
+        }
+      }
+      for (final (String id, String _) in sectionCatalog) {
+        if (seen.add(id)) sections.add(CustomHomeSection(id, true));
+      }
+      if (sections.isNotEmpty) {
+        out.sections
+          ..clear()
+          ..addAll(sections);
+      }
+    }
+    final String shape = '${decoded['posterShape'] ?? ''}';
+    if (shapeCatalog.any(((String, String) e) => e.$1 == shape)) {
+      out.posterShape = shape;
+    }
+    final Object? columns = decoded['posterColumns'];
+    if (columns is num) {
+      out.posterColumns = columns.round().clamp(0, 5).toInt();
+    }
+    final String ratio = '${decoded['posterRatio'] ?? ''}';
+    if (ratioCatalog.any(((String, String) e) => e.$1 == ratio)) {
+      out.posterRatio = ratio;
+    }
+    return out;
+  }
+
+  String encode() => jsonEncode(<String, Object?>{
+        'sections': <Map<String, Object?>>[
+          for (final CustomHomeSection s in sections)
+            <String, Object?>{'id': s.id, 'on': s.on},
+        ],
+        'posterShape': posterShape,
+        'posterColumns': posterColumns,
+        'posterRatio': posterRatio,
+      });
+
+  bool sectionOn(String id) {
+    for (final CustomHomeSection s in sections) {
+      if (s.id == id) return s.on;
+    }
+    return true;
+  }
 }
 
 /// A user merged theme record, as the host reports it: the editor
@@ -613,6 +764,7 @@ MergedThemeRecord _recordFromHost(Map<dynamic, dynamic> map) {
       navigationOpacity: number('navigationOpacity', 0.28),
       navigationStyle:
           text('navigationStyle').isEmpty ? null : text('navigationStyle'),
+      customJson: text('custom'),
     ),
   );
 }
@@ -700,6 +852,7 @@ Future<String> saveMergedTheme({
       'navigationOpacity': params.navigationOpacity,
       'navigationStyle': params.navigationStyle,
       'titleFont': params.titleFont,
+      'custom': params.customJson.isEmpty ? null : params.customJson,
     },
   );
   await loadMergedUserThemes();
@@ -716,6 +869,74 @@ Future<String> saveMergedTheme({
   }
   await loadUiConfig();
   return savedId;
+}
+
+/// The live 自定义结构 definition, when the applied merged
+/// record is a custom-structure theme on the built-in home;
+/// null otherwise. The home page renders its sections from this.
+CustomHomeDefinition? activeCustomHomeDefinition() {
+  for (final MergedThemeRecord record in mergedUserThemes.value) {
+    if (record.id != mergedThemeId.value) continue;
+    if (record.params.structureId != 'custom' ||
+        record.structureSourceId.isNotEmpty) {
+      return null;
+    }
+    return CustomHomeDefinition.parse(record.params.customJson);
+  }
+  return null;
+}
+
+/// The live custom-structure record's params (card radius, title
+/// font), for the home page's poster wall; null when no custom
+/// structure is applied.
+MergedThemeParams? activeCustomHomeParams() {
+  for (final MergedThemeRecord record in mergedUserThemes.value) {
+    if (record.id == mergedThemeId.value &&
+        record.params.structureId == 'custom' &&
+        record.structureSourceId.isEmpty) {
+      return record.params;
+    }
+  }
+  return null;
+}
+
+/// The bar-facing entry for the live merged record when it uses
+/// the default structure (structureRef and structureSourceId both
+/// ''): the built-in home has no catalog entry carrying the
+/// record's palette or bar component settings, so the shell bar
+/// reads them from the record instead — the same mapping
+/// _userEntryFromHost applies to a materialized source's meta
+/// (background tint, accent, glass-off = opaque, floating off =
+/// edge-to-edge, declared navigation style). Null when the live
+/// selection is not such a record.
+HomeThemeEntry? activeDefaultStructureEntry() {
+  for (final MergedThemeRecord record in mergedUserThemes.value) {
+    if (record.id != mergedThemeId.value) continue;
+    if ((record.params.structureId.isNotEmpty &&
+            record.params.structureId != 'custom') ||
+        record.structureSourceId.isNotEmpty) {
+      return null;
+    }
+    final MergedThemeParams p = record.params;
+    final Color background =
+        mergedHexColor(p.palette.background) ?? const Color(0xFF455A64);
+    final Color gradient =
+        mergedHexColor(p.palette.gradient) ?? const Color(0xFF607D8B);
+    return HomeThemeEntry(
+      id: '',
+      name: p.name,
+      tag: '我的主题',
+      description: p.description,
+      colors: <Color>[background, gradient],
+      dark: background.computeLuminance() < 0.18,
+      barTint: background,
+      barAccent: mergedHexColor(p.palette.accent),
+      barOpacity: p.glassNavigation ? p.navigationOpacity : 1.0,
+      barFloating: p.floatingNavigation ? null : false,
+      barStyle: BottomNavStyle.fromId(p.navigationStyle),
+    );
+  }
+  return null;
 }
 
 /// Deletes a merged record host-side and returns the structure id

@@ -65,12 +65,14 @@ MergedThemeParams paramsFromMergedEntry(MergedThemeEntry entry) {
       glassNavigation: p.glassNavigation,
       navigationOpacity: p.navigationOpacity,
       navigationStyle: p.navigationStyle,
+      customJson: p.customJson,
     );
   }
-  final String structureId = (entry.structureId == null ||
-          entry.structureId!.isEmpty)
-      ? homeThemeCatalog[1].id
-      : entry.structureId!;
+  // A null structureId is a palette-only card (structure untouched
+  // on apply): editing it starts from the first catalog structure.
+  // An empty one is the built-in default home itself — the editor's
+  // 默认主题结构 — and stays empty.
+  final String structureId = entry.structureId ?? homeThemeCatalog[1].id;
   final MergedComponentDefaults defaults =
       componentDefaultsFor(structureId);
   return MergedThemeParams(
@@ -113,6 +115,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   /// 组件 section below; saved into the meta header by [_metaJson]
   /// and into the record by [_collect].
   late String? _navigationStyle;
+
+  /// The 自定义结构 definition being edited. Loaded from the
+  /// record whatever structure it currently uses and always saved
+  /// back, so switching structure away and back keeps the拼版.
+  late final CustomHomeDefinition _custom;
   bool _saving = false;
 
   /// The materialized source the record being edited owns, so a
@@ -145,6 +152,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     _glassNavigation = initial.glassNavigation;
     _navigationOpacity = initial.navigationOpacity;
     _navigationStyle = initial.navigationStyle;
+    _custom = CustomHomeDefinition.parse(initial.customJson);
     if (widget.editingId != null) {
       for (final MergedThemeRecord record in mergedUserThemes.value) {
         if (record.id == widget.editingId) {
@@ -211,6 +219,14 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       ];
 
   List<(String, String)> get _structureOptions => <(String, String)>[
+        // '' is the built-in home (home_theme_id '' everywhere else):
+        // the app's own layout with only the four colours and the
+        // component settings applied, no structure template.
+        ('', '默认主题结构'),
+        // 'custom': the user拼s the built-in home's own sections
+        // (switches + order + poster shape) in the拼版区 below;
+        // like the default it materializes no RFW source.
+        ('custom', '自定义结构'),
         for (final HomeThemeEntry entry in homeThemeCatalog)
           if (entry.id.isNotEmpty) (entry.id, entry.name),
         for (final HomeThemeEntry entry in userThemes.value)
@@ -319,6 +335,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       glassNavigation: _glassNavigation,
       navigationOpacity: _navigationOpacity,
       navigationStyle: _navigationStyle,
+      customJson: _custom.encode(),
     );
   }
 
@@ -403,30 +420,42 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     if (params == null || _saving) return;
     setState(() => _saving = true);
     try {
-      final String source = await loadThemeText(params.structureId);
-      final String text =
-          _bakeCardRadius(_withMeta(source, params), params.cardRadius);
-      try {
-        parseLibraryFile(text);
-      } catch (_) {
-        _toast('主题源码不合法，无法保存');
-        return;
-      }
-      final HomeThemeEntry? imported = await importUserThemeText(text);
-      if (imported == null) {
-        _toast('保存失败');
-        return;
+      // The default structure has no RFW source to materialize:
+      // the record's structureSourceId stays '' — the same value
+      // home_theme_id carries for the built-in home — so applying
+      // the record writes '' and the native home renders with the
+      // record's palette (and bar component settings) only.
+      String sourceId = '';
+      if (params.structureId.isNotEmpty &&
+          params.structureId != 'custom') {
+        final String source = await loadThemeText(params.structureId);
+        final String text =
+            _bakeCardRadius(_withMeta(source, params), params.cardRadius);
+        try {
+          parseLibraryFile(text);
+        } catch (_) {
+          _toast('主题源码不合法，无法保存');
+          return;
+        }
+        final HomeThemeEntry? imported = await importUserThemeText(text);
+        if (imported == null) {
+          _toast('保存失败');
+          return;
+        }
+        sourceId = imported.id;
       }
       final String mergedId = await saveMergedTheme(
         id: widget.editingId,
         params: params,
-        structureSourceId: imported.id,
+        structureSourceId: sourceId,
       );
       // Retire the previous materialized source once the record
       // points at the new one — unless the home still uses it as a
       // standalone selection (then it stays a usable source theme).
       final String? oldSource = _oldSourceId;
-      if (oldSource != null && oldSource != imported.id) {
+      if (oldSource != null &&
+          oldSource.isNotEmpty &&
+          oldSource != sourceId) {
         final bool stillUsedStandalone =
             homeThemeId.value == oldSource && mergedThemeId.value != mergedId;
         if (!stillUsedStandalone) {
@@ -606,6 +635,142 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     );
   }
 
+  /// The 自定义结构拼版区： the built-in home's real sections with
+  /// switches and up/down ordering, plus the poster wall's shape,
+  /// columns and image ratio. Every control writes the definition
+  /// the home page renders from — no decorative switches.
+  Widget _customBuilder() {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    String labelOf(String id) {
+      for (final (String key, String label)
+          in CustomHomeDefinition.sectionCatalog) {
+        if (key == id) return label;
+      }
+      return id;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const SizedBox(height: 6),
+        Text(
+          '自定义结构 · 拼版',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: scheme.primary,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '开关决定区块显不显示，上下箭头排顺序，应用后首页照此渲染。海报墙排在后面的区块会落在列表末尾。',
+          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 4),
+        for (int i = 0; i < _custom.sections.length; i++)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    labelOf(_custom.sections[i].id),
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: _custom.sections[i].on
+                          ? scheme.onSurface
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.arrow_upward, size: 18),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: i == 0
+                      ? null
+                      : () => setState(() {
+                            final CustomHomeSection moved =
+                                _custom.sections.removeAt(i);
+                            _custom.sections.insert(i - 1, moved);
+                          }),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.arrow_downward, size: 18),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: i == _custom.sections.length - 1
+                      ? null
+                      : () => setState(() {
+                            final CustomHomeSection moved =
+                                _custom.sections.removeAt(i);
+                            _custom.sections.insert(i + 1, moved);
+                          }),
+                ),
+                UiStyleSwitch(
+                  value: _custom.sections[i].on,
+                  onChanged: (bool value) =>
+                      setState(() => _custom.sections[i].on = value),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 8),
+        _dropdownField(
+          label: '海报形状',
+          value: _labelFor(
+              CustomHomeDefinition.shapeCatalog, _custom.posterShape),
+          onTap: () => unawaited(_pick(
+            '海报形状',
+            CustomHomeDefinition.shapeCatalog,
+            _custom.posterShape,
+            (String value) => setState(() => _custom.posterShape = value),
+          )),
+        ),
+        if (_custom.posterShape != 'list') ...<Widget>[
+          _valueRow(
+            label: '海报列数',
+            valueLabel: _custom.posterColumns == 0
+                ? '跟随站源'
+                : '${_custom.posterColumns} 列',
+            options: const <(String, String)>[
+              ('0', '跟随站源'),
+              ('2', '2 列'),
+              ('3', '3 列'),
+              ('4', '4 列'),
+              ('5', '5 列'),
+            ],
+            current: '${_custom.posterColumns}',
+            onPick: (String value) =>
+                setState(() => _custom.posterColumns = int.parse(value)),
+          ),
+          _dropdownField(
+            label: '海报比例',
+            value: _labelFor(
+                CustomHomeDefinition.ratioCatalog, _custom.posterRatio),
+            onTap: () => unawaited(_pick(
+              '海报比例',
+              CustomHomeDefinition.ratioCatalog,
+              _custom.posterRatio,
+              (String value) =>
+                  setState(() => _custom.posterRatio = value),
+            )),
+          ),
+          if (_custom.posterShape == 'rounded')
+            _valueRow(
+              label: '卡片圆角',
+              valueLabel: '${_cardRadius.round()}',
+              options: <(String, String)>[
+                for (final int r in <int>[4, 8, 12, 16, 18, 20, 22, 26, 30])
+                  ('$r', '$r'),
+              ],
+              current: '${_cardRadius.round()}',
+              onPick: (String value) =>
+                  setState(() => _cardRadius = double.parse(value)),
+            ),
+        ],
+      ],
+    );
+  }
+
   Widget _preview() {
     final MergedPalette palette = MergedPalette(
       accent: _hex(_accent) ?? '#000000',
@@ -770,6 +935,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
               (String value) => setState(() => _structureId = value),
             )),
           ),
+          if (_structureId == 'custom') _customBuilder(),
           _dropdownField(
             label: '标题字体',
             value: _labelFor(
@@ -806,8 +972,18 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             ),
           ),
           const SizedBox(height: 8),
-          _dropdownField(
-            label: '布局',
+          if (_structureId.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                '默认主题结构用应用自带首页版式：四色与底栏组件（悬浮/玻璃/透明度/样式）生效；布局、轮播、列数、圆角、标题字体是结构模板参数，会保存但不套用到默认首页。',
+                style:
+                    TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          if (_structureId != 'custom')
+            _dropdownField(
+              label: '布局',
             value: _labelFor(
               const <(String, String)>[
                 ('posters', '海报墙'),
@@ -827,12 +1003,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
               (String value) => setState(() => _layout = value),
             )),
           ),
-          _toggleRow(
-            label: '轮播主视觉',
+          if (_structureId != 'custom')
+            _toggleRow(
+              label: '轮播主视觉',
             value: _hero,
             onChanged: (bool value) => setState(() => _hero = value),
           ),
-          if (_hero)
+          if (_structureId != 'custom' && _hero)
             _valueRow(
               label: '主视觉高度',
               valueLabel: '${_heroHeight.round()}',
@@ -844,8 +1021,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
               onPick: (String value) =>
                   setState(() => _heroHeight = double.parse(value)),
             ),
-          _valueRow(
-            label: '网格列数',
+          if (_structureId != 'custom')
+            _valueRow(
+              label: '网格列数',
             valueLabel: '$_gridColumns 列',
             options: const <(String, String)>[
               ('2', '2 列'),
@@ -856,17 +1034,18 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             onPick: (String value) =>
                 setState(() => _gridColumns = int.parse(value)),
           ),
-          _valueRow(
-            label: '卡片圆角',
-            valueLabel: '${_cardRadius.round()}',
-            options: <(String, String)>[
-              for (final int r in <int>[4, 8, 12, 16, 18, 20, 22, 26, 30])
-                ('$r', '$r'),
-            ],
-            current: '${_cardRadius.round()}',
-            onPick: (String value) =>
-                setState(() => _cardRadius = double.parse(value)),
-          ),
+          if (_structureId != 'custom')
+            _valueRow(
+              label: '卡片圆角',
+              valueLabel: '${_cardRadius.round()}',
+              options: <(String, String)>[
+                for (final int r in <int>[4, 8, 12, 16, 18, 20, 22, 26, 30])
+                  ('$r', '$r'),
+              ],
+              current: '${_cardRadius.round()}',
+              onPick: (String value) =>
+                  setState(() => _cardRadius = double.parse(value)),
+            ),
           _toggleRow(
             label: '悬浮导航',
             subtitle: '底栏悬浮胶囊；关则贴边通栏',

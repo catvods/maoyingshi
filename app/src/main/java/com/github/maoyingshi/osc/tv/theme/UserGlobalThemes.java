@@ -325,6 +325,8 @@ public final class UserGlobalThemes {
             map.put("glassNavigation", p.optBoolean("glassNavigation", false));
             map.put("navigationOpacity", p.optDouble("navigationOpacity", 0.28));
             map.put("titleFont", p.optString("titleFont", "sans"));
+            map.put("navigationStyle", p.optString("navigationStyle", ""));
+            map.put("custom", p.optString("custom", ""));
             map.put("profileSurface", orEmpty(entry.profile.slots(false).surface));
             map.put("profilePrimary", orEmpty(entry.profile.slots(false).primary));
             out.add(map);

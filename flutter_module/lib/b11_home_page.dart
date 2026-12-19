@@ -1,4 +1,4 @@
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, Offset, PointerDeviceKind;
@@ -17,6 +17,8 @@ import 'pigeon/c1_messages.g.dart';
 import 'b12_home_block_a.dart';
 import 'b13_home_block_b.dart';
 import 'home_theme.dart';
+import 'merged_theme.dart';
+import 'title_font_loader.dart';
 import 'shell_glass_bar.dart' show shellBarFolded;
 import 'themed_home.dart';
 import 'widgets/pic_image.dart';
@@ -176,18 +178,42 @@ class _B11HomePageState extends State<B11HomePage>
       _swipeOffset.value = _settleAnimation.value;
     });
     homeThemeId.addListener(_onHomeThemeChanged);
+    // A 自定义结构 record renders on this built-in home: applying,
+    // editing or deleting it changes the sections without
+    // homeThemeId ever moving off ''.
+    mergedThemeId.addListener(_onHomeThemeChanged);
+    mergedUserThemes.addListener(_onHomeThemeChanged);
+    _ensureCustomTitleFont();
     _load();
   }
 
   /// A home theme was picked in the theme library: swap the body
   /// between the built-in home and the RFW themed home.
   void _onHomeThemeChanged() {
+    _ensureCustomTitleFont();
     if (mounted) setState(() {});
+  }
+
+  /// Registers the custom structure's title font (serif/wenkai
+  /// live in the fonts module) so the site title can use it;
+  /// repaints once it lands. No-op for sans/mono/no custom theme.
+  void _ensureCustomTitleFont() {
+    final String? family = switch (activeCustomHomeParams()?.titleFont) {
+      'serif' => 'NotoSerifSC',
+      'wenkai' => 'LXGWWenKaiLite',
+      _ => null,
+    };
+    if (family == null) return;
+    unawaited(ensureTitleFontLoaded(family).then((_) {
+      if (mounted) setState(() {});
+    }));
   }
 
   @override
   void dispose() {
     homeThemeId.removeListener(_onHomeThemeChanged);
+    mergedThemeId.removeListener(_onHomeThemeChanged);
+    mergedUserThemes.removeListener(_onHomeThemeChanged);
     _typeFilterPollTimer?.cancel();
     _settleController.dispose();
     _swipeOffset.dispose();
@@ -878,41 +904,67 @@ class _B11HomePageState extends State<B11HomePage>
       onPointerCancel: _onSwipePointerCancel,
       child: CustomScrollView(
         controller: _scrollController,
-        slivers: [
-          SliverToBoxAdapter(child: _buildTopBar(screen)),
-          SliverToBoxAdapter(child: _buildSearchPill(screen)),
-          // B8 B12: the banner carousel + continue-watching row. The
-          // widgets read the B12 flag themselves: off renders the same
-          // icon-only placeholders B11 showed, on renders the real
-          // blocks. The epoch reloads them on resume / site switch.
-          SliverToBoxAdapter(
-              child: B12BannerWidget(epoch: _homeLoadEpoch)),
-          SliverToBoxAdapter(
-              child: B12ContinueWidget(epoch: _homeLoadEpoch)),
-          // B8 B12: the AI "为你推荐" row (upstream 9435fc86 #20). Same
-          // epoch as the other B12 blocks; the widget hides itself when
-          // the switch is off or there is no data.
-          SliverToBoxAdapter(
-              child: B12AiRecommendWidget(epoch: _homeLoadEpoch)),
-          // B8 B13: the JS widget sections. The widget reads the B13
-          // flag itself: off renders the same icon-only placeholder B11
-          // showed, on renders the real sections. Same epoch as B12.
-          SliverToBoxAdapter(
-              child: B13WidgetsWidget(epoch: _homeLoadEpoch)),
-          if (screen.tabs.isNotEmpty)
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _StickyTabBarDelegate(
-                builder: () => _buildTabBar(screen),
-                epoch: _homeLoadEpoch,
-                selectedTab: _selectedTab,
-                pinnedBackground: Color(screen.wallpaperColor),
-              ),
-            ),
-          _buildTabContent(screen),
-        ],
+        slivers: _homeSlivers(screen),
       ),
     );
+  }
+
+  /// The home's sections as slivers. Stock order without a custom
+  /// structure; a live 自定义结构 definition switches sections off
+  /// and reorders them (the editor's拼版区 edits exactly this
+  /// list). The B12/B13 block widgets read their own flags and
+  /// hide themselves when off or empty, as before.
+  List<Widget> _homeSlivers(B11HomeScreen screen) {
+    final CustomHomeDefinition? custom =
+        homeThemeId.value.isEmpty ? activeCustomHomeDefinition() : null;
+    Widget section(String id) {
+      switch (id) {
+        case 'topbar':
+          return SliverToBoxAdapter(child: _buildTopBar(screen));
+        case 'search':
+          return SliverToBoxAdapter(child: _buildSearchPill(screen));
+        case 'banner':
+          return SliverToBoxAdapter(
+              child: B12BannerWidget(epoch: _homeLoadEpoch));
+        case 'continue':
+          return SliverToBoxAdapter(
+              child: B12ContinueWidget(epoch: _homeLoadEpoch));
+        case 'ai':
+          return SliverToBoxAdapter(
+              child: B12AiRecommendWidget(epoch: _homeLoadEpoch));
+        case 'widgets':
+          return SliverToBoxAdapter(
+              child: B13WidgetsWidget(epoch: _homeLoadEpoch));
+        case 'tabs':
+          if (screen.tabs.isEmpty) {
+            return const SliverToBoxAdapter(child: SizedBox.shrink());
+          }
+          return SliverPersistentHeader(
+            pinned: true,
+            delegate: _StickyTabBarDelegate(
+              builder: () => _buildTabBar(screen),
+              epoch: _homeLoadEpoch,
+              selectedTab: _selectedTab,
+              pinnedBackground: Color(screen.wallpaperColor),
+            ),
+          );
+        case 'grid':
+        default:
+          return _buildTabContent(screen, custom);
+      }
+    }
+
+    if (custom == null) {
+      return <Widget>[
+        for (final (String id, String _)
+            in CustomHomeDefinition.sectionCatalog)
+          section(id),
+      ];
+    }
+    return <Widget>[
+      for (final CustomHomeSection s in custom.sections)
+        if (s.on) section(s.id),
+    ];
   }
 
   /// Native toolbar: logo + title (AppBar in fragment_vod.xml).
@@ -993,6 +1045,13 @@ class _B11HomePageState extends State<B11HomePage>
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.2,
                   color: uiConfig.value.onWallpaper,
+                  fontFamily: switch (
+                      activeCustomHomeParams()?.titleFont) {
+                    'serif' => 'NotoSerifSC',
+                    'wenkai' => 'LXGWWenKaiLite',
+                    'mono' => 'monospace',
+                    _ => null,
+                  },
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1105,7 +1164,8 @@ class _B11HomePageState extends State<B11HomePage>
   /// The tab content as a sliver for the home CustomScrollView
   /// (b8-home-sticky-tabs): the empty states fill the remaining
   /// viewport below the header, the grid renders as slivers.
-  Widget _buildTabContent(B11HomeScreen screen) {
+  Widget _buildTabContent(
+      B11HomeScreen screen, CustomHomeDefinition? custom) {
     if (screen.emptyTitle.isNotEmpty) {
       return SliverFillRemaining(
         hasScrollBody: false,
@@ -1178,6 +1238,8 @@ class _B11HomePageState extends State<B11HomePage>
       bottomPadding: _gridBottomClearance,
       controller: _scrollController,
       swipeOffset: _swipeOffset,
+      custom: custom,
+      cardRadius: activeCustomHomeParams()?.cardRadius ?? 8,
     );
   }
 }
@@ -1326,6 +1388,8 @@ class _TabVideoGrid extends StatefulWidget {
     required this.bottomPadding,
     required this.controller,
     required this.swipeOffset,
+    this.custom,
+    this.cardRadius = 8,
   });
 
   final B11HomeTab tab;
@@ -1356,6 +1420,14 @@ class _TabVideoGrid extends StatefulWidget {
   /// only reads it (via _SwipeTranslate wrappers); the page owns
   /// the swipe state and never reassigns the notifier.
   final ValueListenable<double> swipeOffset;
+
+  /// The live 自定义结构 definition, when one is applied: its
+  /// poster shape / columns / ratio override the site's own grid
+  /// style. Null renders the stock list/oval/rect styles.
+  final CustomHomeDefinition? custom;
+
+  /// Rounded-shape corner radius from the custom theme's params.
+  final double cardRadius;
 
   @override
   State<_TabVideoGrid> createState() => _TabVideoGridState();
@@ -1668,6 +1740,8 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
   }
 
   Widget _buildList() {
+    final CustomHomeDefinition? custom = widget.custom;
+    if (custom != null) return _buildCustomList(custom);
     switch (_styleType) {
       case 'list':
         return SliverPadding(
@@ -1774,6 +1848,241 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
         );
     }
   }
+}
+
+/// Poster-wall rendering for a 自定义结构 definition: the chosen
+/// shape, columns (0 = the site's own count) and image ratio
+/// replace the site's list/oval/rect style. Rounded keeps the
+/// stock VodCard (with the theme's corner radius); the shaped
+/// cards clip the poster and put name/remarks below, like the
+/// oval style; list reuses the stock row.
+extension _CustomGrid on _TabVideoGridState {
+  Widget _buildCustomList(CustomHomeDefinition custom) {
+    if (custom.posterShape == 'list') {
+      return SliverPadding(
+        padding: EdgeInsets.only(bottom: widget.bottomPadding),
+        sliver: SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (BuildContext context, int index) {
+              final B11TabVideoItem item = _items[index];
+              return _SwipeTranslate(
+                offset: widget.swipeOffset,
+                child: _B11ListRow(
+                  key: ValueKey<String>('${item.id}:${item.name}'),
+                  item: item,
+                  onTap: () => _onItemTap(item),
+                  onLongPress: () => _onItemLongPress(item),
+                ),
+              );
+            },
+            childCount: _items.length,
+          ),
+        ),
+      );
+    }
+    int columns = custom.posterColumns;
+    if (columns <= 0) {
+      // Follow the site: its grid count, or 3 when the site itself
+      // is a list (no grid geometry to follow).
+      columns = _styleType == 'list' ? 3 : _columnCount;
+    }
+    if (columns < 1) columns = 1;
+    if (columns > 6) columns = 6;
+    final double screenWidth = MediaQuery.sizeOf(context).width;
+    final double cellWidth =
+        (screenWidth - 32 - 16 * (columns - 1)) / columns;
+    final double ratio = switch (custom.posterRatio) {
+      'square' => 1.0,
+      'wide' => 0.5625,
+      _ => 1.5,
+    };
+    // A disc is round whatever ratio was picked.
+    final double imageHeight =
+        custom.posterShape == 'circle' ? cellWidth : cellWidth * ratio;
+    final bool rounded = custom.posterShape == 'rounded';
+    return SliverPadding(
+      padding: EdgeInsets.only(
+          left: 16, right: 16, bottom: 16 + widget.bottomPadding),
+      sliver: SliverGrid(
+        delegate: SliverChildBuilderDelegate(
+          (BuildContext context, int index) {
+            final B11TabVideoItem item = _items[index];
+            return _SwipeTranslate(
+              offset: widget.swipeOffset,
+              child: rounded
+                  ? VodCard(
+                      key: ValueKey<String>('${item.id}:${item.name}'),
+                      picUrl: item.picUrl,
+                      picReferer: item.picReferer,
+                      picCookie: item.picCookie,
+                      picUserAgent: item.picUserAgent,
+                      picExtraHeadersJson: item.picExtraHeadersJson,
+                      fallbackPicUrl: item.fallbackPicUrl,
+                      placeholderText: item.placeholderText,
+                      placeholderColor: item.placeholderColor,
+                      imageHeight: imageHeight,
+                      vodName: item.nameVisible ? item.name : '',
+                      remarks: item.remarks,
+                      remarksVisible: item.remarkVisible,
+                      siteName: item.siteName,
+                      siteVisible: item.siteVisible,
+                      playbackText: null,
+                      progress: null,
+                      deleteMode: false,
+                      cornerRadius: widget.cardRadius,
+                      onTap: () => _onItemTap(item),
+                      onLongPress: () => _onItemLongPress(item),
+                    )
+                  : _CustomShapeCard(
+                      key: ValueKey<String>('${item.id}:${item.name}'),
+                      item: item,
+                      shape: custom.posterShape,
+                      imageHeight: imageHeight,
+                      onTap: () => _onItemTap(item),
+                      onLongPress: () => _onItemLongPress(item),
+                    ),
+            );
+          },
+          childCount: _items.length,
+        ),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          crossAxisSpacing: 16,
+          mainAxisSpacing: 16,
+          mainAxisExtent: rounded
+              ? VodCard.totalHeight(
+                  imageHeight: imageHeight,
+                  hasProgress: false,
+                  twoLines: true,
+                )
+              : imageHeight + 46,
+        ),
+      ),
+    );
+  }
+}
+
+/// A shaped poster card （圆盘/椭圆/星形/心形）: the poster clipped
+/// to the shape, name and remarks centered below on the wallpaper
+/// text colours, like the oval style's cell.
+class _CustomShapeCard extends StatelessWidget {
+  const _CustomShapeCard({
+    super.key,
+    required this.item,
+    required this.shape,
+    required this.imageHeight,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final B11TabVideoItem item;
+  final String shape;
+  final double imageHeight;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget image = PicImage(
+      picUrl: item.picUrl,
+      picReferer: item.picReferer,
+      picCookie: item.picCookie,
+      picUserAgent: item.picUserAgent,
+      picExtraHeadersJson: item.picExtraHeadersJson,
+      fallbackPicUrl: item.fallbackPicUrl,
+      placeholderText: item.placeholderText,
+      placeholderColor: item.placeholderColor,
+      height: imageHeight,
+    );
+    final Widget clipped = switch (shape) {
+      'circle' || 'ellipse' => ClipOval(child: image),
+      'star' || 'heart' => ClipPath(
+          clipper: _PosterShapeClipper(shape),
+          child: image,
+        ),
+      _ => ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: image,
+        ),
+    };
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Column(
+        children: [
+          SizedBox(height: imageHeight, width: double.infinity, child: clipped),
+          const SizedBox(height: 4),
+          Text(
+            item.nameVisible ? item.name : '',
+            style: TextStyle(
+              fontSize: 14,
+              color: uiConfig.value.onWallpaper,
+            ),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          Text(
+            item.remarkVisible ? item.remarks : '',
+            style: TextStyle(
+              fontSize: 12,
+              color: uiConfig.value.onWallpaperVariant,
+            ),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Star / heart poster clip paths, drawn in the cell's rect.
+class _PosterShapeClipper extends CustomClipper<Path> {
+  const _PosterShapeClipper(this.shape);
+
+  final String shape;
+
+  @override
+  Path getClip(Size size) {
+    final double w = size.width;
+    final double h = size.height;
+    if (shape == 'heart') {
+      final Path path = Path()
+        ..moveTo(w * 0.5, h * 0.32)
+        ..cubicTo(w * 0.5, h * 0.18, w * 0.36, h * 0.04, w * 0.22, h * 0.04)
+        ..cubicTo(w * 0.06, h * 0.04, 0, h * 0.18, 0, h * 0.34)
+        ..cubicTo(0, h * 0.58, w * 0.24, h * 0.78, w * 0.5, h * 0.98)
+        ..cubicTo(w * 0.76, h * 0.78, w, h * 0.58, w, h * 0.34)
+        ..cubicTo(w, h * 0.18, w * 0.94, h * 0.04, w * 0.78, h * 0.04)
+        ..cubicTo(w * 0.64, h * 0.04, w * 0.5, h * 0.18, w * 0.5, h * 0.32)
+        ..close();
+      return path;
+    }
+    // Five-point star, point up, inscribed in the rect.
+    final Path path = Path();
+    final double cx = w / 2;
+    final double cy = h / 2;
+    final double outer = math.min(w, h) / 2;
+    final double inner = outer * 0.45;
+    for (int i = 0; i < 10; i++) {
+      final double radius = i.isEven ? outer : inner;
+      final double angle = -math.pi / 2 + i * math.pi / 5;
+      final double x = cx + radius * math.cos(angle);
+      final double y = cy + radius * math.sin(angle);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    return path..close();
+  }
+
+  @override
+  bool shouldReclip(_PosterShapeClipper oldClipper) =>
+      oldClipper.shape != shape;
 }
 
 /// List-style row, mirroring adapter_vod_list.xml: 40dp thumb + name

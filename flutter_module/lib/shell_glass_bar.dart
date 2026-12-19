@@ -9,6 +9,7 @@ import 'bottom_nav_style.dart';
 import 'ui_glass.dart' show StyleFloatingButton, uiConfig;
 import 'ui_style.dart';
 import 'home_theme.dart';
+import 'merged_theme.dart';
 import 'pigeon/b11_home_messages.g.dart';
 
 /// Floating glass bottom bar geometry (the native 88dp glass slot):
@@ -1260,6 +1261,13 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
   String _route = '/';
   String _themeId = '';
 
+  /// Identity of the last theme declaration handed to
+  /// [BottomNavStyleController.applyTheme] (home id + merged id +
+  /// declared style). Record-list changes that do not move it —
+  /// editing some other theme — must not re-apply the declaration
+  /// and clear a manual bar pick made since.
+  String _barStyleKey = '';
+
   /// Tab-switch slide (upstream 2b3059f5a9 animateTabSwitch, Flutter
   /// side): on a real bottom-bar tab switch the page content slides
   /// 32dp in from the switch direction and fades 0.4→1 over 200ms
@@ -1306,12 +1314,18 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     widget.modalListenable.addListener(_onModalChanged);
     _themeId = homeThemeId.value;
     homeThemeId.addListener(_onThemeChanged);
+    // A default-structure merged record carries its bar settings
+    // on the record, not on a home entry (see merged_theme.dart):
+    // applying, editing or deleting it must repaint the bar even
+    // though homeThemeId stays ''.
+    mergedThemeId.addListener(_onThemeChanged);
+    mergedUserThemes.addListener(_onThemeChanged);
     bottomNavStyleController.effective.addListener(_onStyleChanged);
     uiConfig.addListener(_onStyleChanged);
     // The theme active at startup may already declare a navigation
     // style; apply it before the first bar paints (main() awaited
     // loadBottomNavStyle, so the manual pick is loaded too).
-    bottomNavStyleController.applyTheme(homeThemeEntry(_themeId).barStyle);
+    _applyBarStyle();
     _load();
   }
 
@@ -1322,6 +1336,8 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     widget.routeListenable.removeListener(_onRouteChanged);
     widget.modalListenable.removeListener(_onModalChanged);
     homeThemeId.removeListener(_onThemeChanged);
+    mergedThemeId.removeListener(_onThemeChanged);
+    mergedUserThemes.removeListener(_onThemeChanged);
     bottomNavStyleController.effective.removeListener(_onStyleChanged);
     uiConfig.removeListener(_onStyleChanged);
     super.dispose();
@@ -1384,13 +1400,34 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     if (shellBarFolded.value != folded) shellBarFolded.value = folded;
   }
 
-  void _onThemeChanged() {
-    if (!mounted) return;
-    _themeId = homeThemeId.value;
+  /// The entry the bar styles itself from: the active home
+  /// structure's, or — on the built-in home under a
+  /// default-structure merged record — the record's own palette
+  /// and bar component settings.
+  HomeThemeEntry _barEntry() {
+    if (_themeId.isEmpty) {
+      final HomeThemeEntry? recordEntry = activeDefaultStructureEntry();
+      if (recordEntry != null) return recordEntry;
+    }
+    return homeThemeEntry(_themeId);
+  }
+
+  void _applyBarStyle() {
+    final BottomNavStyle? declared = _barEntry().barStyle;
+    final String key =
+        '$_themeId|${mergedThemeId.value}|${declared?.id ?? ''}';
+    if (key == _barStyleKey) return;
+    _barStyleKey = key;
     // A declaring theme overrides the manual pick; a
     // non-declaring theme leaves it alone (see
     // bottom_nav_style.dart for the priority rule).
-    bottomNavStyleController.applyTheme(homeThemeEntry(_themeId).barStyle);
+    bottomNavStyleController.applyTheme(declared);
+  }
+
+  void _onThemeChanged() {
+    if (!mounted) return;
+    _themeId = homeThemeId.value;
+    _applyBarStyle();
     _snapStow();
     setState(() {});
   }
@@ -1501,7 +1538,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
   Widget build(BuildContext context) {
     final B11HomeScreen? screen = _screen;
     final bool show = _barRoute && screen != null;
-    final HomeThemeEntry entry = homeThemeEntry(_themeId);
+    final HomeThemeEntry entry = _barEntry();
     // The snapshot always reports 'vod' as the selection (it
     // describes the home screen); on the other shell routes the
     // bar must highlight the section the route belongs to.

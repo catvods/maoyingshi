@@ -161,10 +161,7 @@ public class ShellProxyDialog extends BaseAlertDialog {
 
     @Override
     protected void initEvent() {
-        binding.proxyEnabled.setOnClickListener(view -> {
-            proxyEnabled = !proxyEnabled;
-            updateProxyEnabledText();
-        });
+        binding.proxyEnabled.setOnCheckedChangeListener((view, checked) -> proxyEnabled = checked);
         binding.reverse.setOnClickListener(view -> {
             reverseOrder = !reverseOrder;
             updateReverseText();
@@ -321,8 +318,7 @@ public class ShellProxyDialog extends BaseAlertDialog {
     }
 
     private void updateProxyEnabledText() {
-        binding.proxyEnabled.setText(proxyEnabled ? R.string.setting_enable : R.string.setting_disable);
-        binding.proxyEnabled.setAlpha(proxyEnabled ? 1.0f : 0.65f);
+        binding.proxyEnabled.setChecked(proxyEnabled);
     }
 
     private void updateReverseText() {

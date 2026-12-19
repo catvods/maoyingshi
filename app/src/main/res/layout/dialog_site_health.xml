@@ -35,19 +35,13 @@
             android:textColor="?attr/colorOnSurface"
             android:textSize="16sp" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/healthSort"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minHeight="36dp"
-            android:minWidth="84dp"
-            android:nextFocusDown="@id/dialogSort"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="@string/setting_enable"
-            android:textColor="@color/dialog_tonal_button_text"
-            app:backgroundTint="@color/dialog_tonal_button_bg" />
+        <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                android:id="@+id/healthSort"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:nextFocusDown="@id/dialogSort"
+                android:contentDescription="@string/setting_site_health_enable"
+                android:focusable="true" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 
@@ -66,19 +60,13 @@
             android:textColor="?attr/colorOnSurface"
             android:textSize="16sp" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/dialogSort"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:minHeight="36dp"
-            android:minWidth="84dp"
-            android:nextFocusDown="@id/report"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="@string/setting_disable"
-            android:textColor="@color/dialog_tonal_button_text"
-            app:backgroundTint="@color/dialog_tonal_button_bg" />
+        <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
+                android:id="@+id/dialogSort"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:nextFocusDown="@id/report"
+                android:contentDescription="@string/setting_site_health_dialog_sort"
+                android:focusable="true" />
 
     </androidx.appcompat.widget.LinearLayoutCompat>
 

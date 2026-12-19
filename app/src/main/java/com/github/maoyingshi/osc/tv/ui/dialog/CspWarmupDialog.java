@@ -20,6 +20,7 @@ import com.github.maoyingshi.osc.tv.api.CspWarmup;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.Site;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
@@ -72,10 +73,9 @@ public final class CspWarmupDialog {
         titleParams.rightMargin = dp(context, 16);
         header.addView(title, titleParams);
 
-        MaterialButton enabled = topSwitch(context);
-        enabled.setOnClickListener(view -> {
-            Setting.putCspWarmup(!Setting.isCspWarmup());
-            styleTopSwitch(enabled);
+        UiStyleSwitchView enabled = topSwitch(context);
+        enabled.setOnCheckedChangeListener((view, checked) -> {
+            Setting.putCspWarmup(checked);
             run(callback);
         });
         header.addView(enabled, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(context, 36)));
@@ -176,29 +176,13 @@ public final class CspWarmupDialog {
         if (callback != null) callback.run();
     }
 
-    private static MaterialButton topSwitch(Context context) {
-        MaterialButton button = new MaterialButton(context);
-        button.setAllCaps(false);
-        button.setMinWidth(dp(context, 84));
-        button.setMinimumWidth(dp(context, 84));
-        button.setMinHeight(dp(context, 36));
-        button.setMinimumHeight(dp(context, 36));
-        button.setPadding(dp(context, 10), 0, dp(context, 10), 0);
-        button.setCornerRadius(dp(context, 6));
-        button.setFocusable(true);
-        button.setFocusableInTouchMode(Util.isLeanback());
-        styleTopSwitch(button);
-        return button;
-    }
-
-    private static void styleTopSwitch(MaterialButton button) {
-        Context context = button.getContext();
-        boolean enabled = Setting.isCspWarmup();
-        button.setText(enabled ? R.string.setting_enable : R.string.setting_disable);
-        button.setAlpha(enabled ? 1.0f : 0.65f);
-        button.setTextColor(ContextCompat.getColorStateList(context, R.color.dialog_tonal_button_text));
-        button.setBackgroundTintList(ContextCompat.getColorStateList(context, R.color.dialog_tonal_button_bg));
-        button.setStrokeWidth(0);
+    private static UiStyleSwitchView topSwitch(Context context) {
+        UiStyleSwitchView switchView = new UiStyleSwitchView(context);
+        switchView.setContentDescription(context.getString(R.string.setting_csp_warmup));
+        switchView.setChecked(Setting.isCspWarmup());
+        switchView.setFocusable(true);
+        switchView.setFocusableInTouchMode(Util.isLeanback());
+        return switchView;
     }
 
     private static MaterialButton modeButton(Context context, int text, boolean selected) {

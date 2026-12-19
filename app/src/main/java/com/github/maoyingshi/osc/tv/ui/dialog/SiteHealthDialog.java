@@ -12,9 +12,9 @@ import androidx.viewbinding.ViewBinding;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.DialogSiteHealthBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
-import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 public class SiteHealthDialog extends BaseAlertDialog {
@@ -66,28 +66,21 @@ public class SiteHealthDialog extends BaseAlertDialog {
     protected void initView() {
         healthSort = Setting.isSiteHealthSort();
         dialogSort = Setting.isSiteHealthDialogSort();
-        updateButton(binding.healthSort, healthSort);
-        updateButton(binding.dialogSort, dialogSort);
+        updateSwitch(binding.healthSort, healthSort);
+        updateSwitch(binding.dialogSort, dialogSort);
     }
 
     @Override
     protected void initEvent() {
-        binding.healthSort.setOnClickListener(view -> {
-            healthSort = !healthSort;
-            updateButton(binding.healthSort, healthSort);
-        });
-        binding.dialogSort.setOnClickListener(view -> {
-            dialogSort = !dialogSort;
-            updateButton(binding.dialogSort, dialogSort);
-        });
+        binding.healthSort.setOnCheckedChangeListener((view, checked) -> healthSort = checked);
+        binding.dialogSort.setOnCheckedChangeListener((view, checked) -> dialogSort = checked);
         binding.report.setOnClickListener(view -> SiteHealthReportDialog.show(requireActivity()));
         binding.negative.setOnClickListener(view -> dismiss());
         binding.positive.setOnClickListener(view -> onPositive());
     }
 
-    private void updateButton(MaterialButton button, boolean enabled) {
-        button.setText(enabled ? R.string.setting_enable : R.string.setting_disable);
-        button.setAlpha(enabled ? 1.0f : 0.65f);
+    private void updateSwitch(UiStyleSwitchView switchView, boolean enabled) {
+        switchView.setChecked(enabled);
     }
 
     private void onPositive() {

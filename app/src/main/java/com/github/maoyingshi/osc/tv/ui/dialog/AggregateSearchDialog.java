@@ -17,12 +17,12 @@ import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.Site;
 import com.github.maoyingshi.osc.tv.databinding.DialogAggregateSearchBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.SearchScopePolicy;
 import com.github.maoyingshi.osc.tv.utils.Util;
-import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.List;
@@ -112,21 +112,15 @@ public class AggregateSearchDialog extends BaseAlertDialog {
         defaultAll = Setting.isAggregateSearch();
         mergeResult = Setting.isAggregateSearchMerge();
         binding.manageSites.setFocusableInTouchMode(!Util.isMobile());
-        updateButton(binding.defaultAll, defaultAll);
-        updateButton(binding.mergeResult, mergeResult);
+        updateSwitch(binding.defaultAll, defaultAll);
+        updateSwitch(binding.mergeResult, mergeResult);
         updateSiteCount();
     }
 
     @Override
     protected void initEvent() {
-        binding.defaultAll.setOnClickListener(view -> {
-            defaultAll = !defaultAll;
-            updateButton(binding.defaultAll, defaultAll);
-        });
-        binding.mergeResult.setOnClickListener(view -> {
-            mergeResult = !mergeResult;
-            updateButton(binding.mergeResult, mergeResult);
-        });
+        binding.defaultAll.setOnCheckedChangeListener((view, checked) -> defaultAll = checked);
+        binding.mergeResult.setOnCheckedChangeListener((view, checked) -> mergeResult = checked);
         binding.manageSites.setOnClickListener(view -> onManageSites());
         binding.negative.setOnClickListener(view -> dismiss());
         binding.positive.setOnClickListener(view -> onPositive());
@@ -144,9 +138,8 @@ public class AggregateSearchDialog extends BaseAlertDialog {
         super.onDestroyView();
     }
 
-    private void updateButton(MaterialButton button, boolean enabled) {
-        button.setChecked(enabled);
-        button.setText(enabled ? R.string.setting_enable : R.string.setting_disable);
+    private void updateSwitch(UiStyleSwitchView switchView, boolean enabled) {
+        switchView.setChecked(enabled);
     }
 
     private void updateSiteCount() {

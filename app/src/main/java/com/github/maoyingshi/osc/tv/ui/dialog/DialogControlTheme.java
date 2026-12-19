@@ -10,11 +10,13 @@ import android.widget.EditText;
 import android.widget.TextView;
 
 import android.widget.Button;
+import android.widget.ImageView;
 
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.textfield.TextInputLayout;
 
@@ -293,6 +295,219 @@ public final class DialogControlTheme {
         if (text == null || tokens == null) return;
         text.setTextColor(accent ? tokens.colorPrimary()
                 : muted ? tokens.colorOnSurfaceVariant() : tokens.colorOnSurface());
+    }
+
+    /** 状态按钮的语义档（状态条 / 设备在线离线）：底、字、描边、图标成对。 */
+    public enum StatusKind {
+        NEUTRAL, SUCCESS, ERROR, INFO
+    }
+
+    /**
+     * 弹窗按钮族（原 {@code R.color.dialog_*_button_*} 静态 selector）：selector
+     * 里是基线 token 色，{@code ThemeBinder} 跳过状态 selector，自定义主题与
+     * 系统明暗相反时 outlined 按钮浅字压白底 / 深字压深底。这里按当前主题
+     * token 代码生成与 selector 同语义的 {@link ColorStateList}：底、字、
+     * 描边、图标同一状态分支成对，默认主题下外观不变。描边宽度仍由调用方
+     * 的工厂决定（close 类不设宽度则描边不画，与原来一致）。
+     */
+    public static void applyPrimaryButton(MaterialButton button, ThemeTokens tokens) {
+        if (button == null || tokens == null) return;
+        button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
+                tokens.colorPrimaryContainer(), tokens.colorPrimaryContainer(),
+                tokens.colorPrimary()));
+        setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
+                tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                tokens.colorOnPrimary()));
+    }
+
+    /** tonal 按钮：常态 surfaceContainerHighest 底配 onSecondaryContainer 字，聚焦 secondaryContainer。 */
+    public static void applyTonalButton(MaterialButton button, ThemeTokens tokens) {
+        if (button == null || tokens == null) return;
+        button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
+                tokens.colorSecondaryContainer(), tokens.colorSecondaryContainer(),
+                tokens.colorSurfaceContainerHighest()));
+        setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
+                tokens.colorOnSecondaryContainer(), tokens.colorOnSecondaryContainer(),
+                tokens.colorOnSecondaryContainer()));
+    }
+
+    /** outlined 按钮：常态透明底 + primary 字 + outline 描边，聚焦 primaryContainer 底 + primary 字 + primary 描边。 */
+    public static void applyOutlinedButton(MaterialButton button, ThemeTokens tokens) {
+        if (button == null || tokens == null) return;
+        button.setBackgroundTintList(outlinedBackground(tokens));
+        setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
+                tokens.colorPrimary(), tokens.colorPrimary(), tokens.colorPrimary()));
+        button.setStrokeColor(outlinedStroke(tokens));
+    }
+
+    /**
+     * segment / tab / 平台切换按钮（原写死 #0B57D0/#E8F0FE/#202124 一族）：
+     * 选中 primary 底配 onPrimary 字，聚焦 primaryContainer 底配
+     * onPrimaryContainer 字，常态 surface 底配 onSurface 字 + outlineVariant
+     * 描边；状态次序与原 selector 一致（选中先于禁用）。
+     */
+    public static void applySegmentButton(MaterialButton button, ThemeTokens tokens) {
+        if (button == null || tokens == null) return;
+        button.setBackgroundTintList(checkedStates(tokens.colorPrimary(),
+                tokens.colorSurfaceContainerHighest(), tokens.colorPrimaryContainer(),
+                tokens.colorSurface()));
+        setButtonTextAndIcon(button, checkedStates(tokens.colorOnPrimary(),
+                tokens.colorOnSurfaceVariant(), tokens.colorOnPrimaryContainer(),
+                tokens.colorOnSurface()));
+        button.setStrokeColor(checkedStates(tokens.colorPrimary(),
+                tokens.colorOutlineVariant(), tokens.colorPrimary(),
+                tokens.colorOutlineVariant()));
+    }
+
+    /** danger 按钮：outlined 形态换 error 族，聚焦 errorContainer 底配 onErrorContainer 字。 */
+    public static void applyDangerButton(MaterialButton button, ThemeTokens tokens) {
+        if (button == null || tokens == null) return;
+        button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
+                tokens.colorErrorContainer(), tokens.colorErrorContainer(), 0x00000000));
+        setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
+                tokens.colorOnErrorContainer(), tokens.colorOnErrorContainer(),
+                tokens.colorError()));
+        button.setStrokeColor(buttonStates(tokens.colorOutlineVariant(),
+                tokens.colorError(), tokens.colorError(), tokens.colorError()));
+    }
+
+    /** close（×）按钮：outlined 底，字常态 onSurfaceVariant、聚焦 onPrimaryContainer。 */
+    public static void applyCloseButton(MaterialButton button, ThemeTokens tokens) {
+        if (button == null || tokens == null) return;
+        button.setBackgroundTintList(outlinedBackground(tokens));
+        setButtonTextAndIcon(button, buttonStates(
+                withAlpha(tokens.colorOnSurfaceVariant(), 0x99),
+                tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                tokens.colorOnSurfaceVariant()));
+        button.setStrokeColor(outlinedStroke(tokens));
+    }
+
+    /** list 行按钮：outlined 底，字常态 onSurface、聚焦 onPrimaryContainer。 */
+    public static void applyListButton(MaterialButton button, ThemeTokens tokens) {
+        if (button == null || tokens == null) return;
+        button.setBackgroundTintList(outlinedBackground(tokens));
+        setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
+                tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                tokens.colorOnSurface()));
+        button.setStrokeColor(outlinedStroke(tokens));
+    }
+
+    /**
+     * 状态按钮（状态条 / 设备行）：常态 container 底配 on*Container 字，
+     * 聚焦翻实色配 on* 字（原写死色无聚焦态，TV 焦点无从分辨），
+     * NEUTRAL 常态 surfaceContainerHighest 配 onSurfaceVariant、聚焦
+     * secondaryContainer 配 onSecondaryContainer。
+     */
+    public static void applyStatusButton(MaterialButton button, ThemeTokens tokens, StatusKind kind) {
+        if (button == null || tokens == null || kind == null) return;
+        int normalBg;
+        int normalFg;
+        int focusedBg;
+        int focusedFg;
+        int stroke;
+        switch (kind) {
+            case SUCCESS -> {
+                normalBg = tokens.colorSuccessContainer();
+                normalFg = tokens.colorOnSuccessContainer();
+                focusedBg = tokens.colorSuccess();
+                focusedFg = tokens.colorOnSuccess();
+                stroke = tokens.colorSuccess();
+            }
+            case ERROR -> {
+                normalBg = tokens.colorErrorContainer();
+                normalFg = tokens.colorOnErrorContainer();
+                focusedBg = tokens.colorError();
+                focusedFg = tokens.colorOnError();
+                stroke = tokens.colorError();
+            }
+            case INFO -> {
+                normalBg = tokens.colorPrimaryContainer();
+                normalFg = tokens.colorOnPrimaryContainer();
+                focusedBg = tokens.colorPrimary();
+                focusedFg = tokens.colorOnPrimary();
+                stroke = tokens.colorPrimary();
+            }
+            default -> {
+                normalBg = tokens.colorSurfaceContainerHighest();
+                normalFg = tokens.colorOnSurfaceVariant();
+                focusedBg = tokens.colorSecondaryContainer();
+                focusedFg = tokens.colorOnSecondaryContainer();
+                stroke = tokens.colorOutlineVariant();
+            }
+        }
+        button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
+                focusedBg, focusedBg, normalBg));
+        setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
+                focusedFg, focusedFg, normalFg));
+        button.setStrokeColor(buttonStates(tokens.colorOutlineVariant(),
+                stroke, stroke, stroke));
+    }
+
+    /**
+     * 文字链接按钮（如 ownerLink，原 #1967D2 + 固定浅色焦点底 selector）：
+     * 字常态 primary、聚焦 onPrimaryContainer，底走 {@link #focusBackground}
+     * 的 primaryContainer + focus 描边，底字成对。
+     */
+    public static void applyLinkButton(MaterialButton button, ThemeTokens tokens) {
+        if (button == null || tokens == null) return;
+        button.setBackground(focusBackground(tokens));
+        setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
+                tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                tokens.colorPrimary()));
+    }
+
+    /**
+     * 行内焦点底（原 {@code selector_git_cloud_inline_focus} 固定浅色）：
+     * 聚焦 primaryContainer 底 + 2dp focus 描边、常态透明，与原 selector
+     * 同几何；ImageView 另配图标色（常态 primary、聚焦 onPrimaryContainer）。
+     * 宿主文字须已跟主题走，固定深字不要套这个。
+     */
+    public static void applyInlineFocus(View view, ThemeTokens tokens) {
+        if (view == null || tokens == null) return;
+        view.setBackground(focusBackground(tokens));
+        if (view instanceof ImageView image) {
+            image.setImageTintList(buttonStates(tokens.colorOnSurfaceVariant(),
+                    tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
+                    tokens.colorPrimary()));
+        }
+    }
+
+    private static ColorStateList outlinedBackground(ThemeTokens tokens) {
+        return buttonStates(tokens.colorSurfaceContainerHighest(),
+                tokens.colorPrimaryContainer(), tokens.colorPrimaryContainer(), 0x00000000);
+    }
+
+    private static ColorStateList outlinedStroke(ThemeTokens tokens) {
+        return buttonStates(tokens.colorOutlineVariant(),
+                tokens.colorPrimary(), tokens.colorPrimary(), tokens.colorOutline());
+    }
+
+    private static void setButtonTextAndIcon(MaterialButton button, ColorStateList colors) {
+        button.setTextColor(colors);
+        button.setIconTint(colors);
+    }
+
+    /** 按钮状态表：禁用 / 聚焦 / 按下 / 常态，与 dialog_*_button_* selector 同次序。 */
+    private static ColorStateList buttonStates(int disabled, int focused, int pressed, int normal) {
+        return new ColorStateList(
+                new int[][]{
+                        new int[]{-android.R.attr.state_enabled},
+                        new int[]{android.R.attr.state_focused},
+                        new int[]{android.R.attr.state_pressed},
+                        new int[]{}},
+                new int[]{disabled, focused, pressed, normal});
+    }
+
+    /** segment 状态表：选中 / 禁用 / 聚焦或按下 / 常态，与原 segment selector 同次序。 */
+    private static ColorStateList checkedStates(int checked, int disabled, int focused, int normal) {
+        return new ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_checked},
+                        new int[]{-android.R.attr.state_enabled},
+                        new int[]{android.R.attr.state_focused},
+                        new int[]{android.R.attr.state_pressed},
+                        new int[]{}},
+                new int[]{checked, disabled, focused, focused, normal});
     }
 
     private static ColorStateList textColors(ThemeTokens tokens) {

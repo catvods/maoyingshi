@@ -79,7 +79,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.android.material.textview.MaterialTextView;
-import com.google.gson.JsonObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -2248,23 +2247,19 @@ public class GitCloudDialog extends BaseAlertDialog {
 
     private MaterialButton primary(String text) {
         MaterialButton button = baseButton(text);
-        button.setBackgroundTintList(ContextCompat.getColorStateList(requireContext(), R.color.dialog_primary_button_bg));
-        button.setTextColor(ContextCompat.getColorStateList(requireContext(), R.color.dialog_primary_button_text));
+        DialogControlTheme.applyPrimaryButton(button, DialogControlTheme.tokens());
         return button;
     }
 
     private MaterialButton tonal(String text) {
         MaterialButton button = baseButton(text);
-        button.setBackgroundTintList(ContextCompat.getColorStateList(requireContext(), R.color.dialog_tonal_button_bg));
-        button.setTextColor(ContextCompat.getColorStateList(requireContext(), R.color.dialog_tonal_button_text));
+        DialogControlTheme.applyTonalButton(button, DialogControlTheme.tokens());
         return button;
     }
 
     private MaterialButton outline(String text) {
         MaterialButton button = baseButton(text);
-        button.setBackgroundTintList(ContextCompat.getColorStateList(requireContext(), R.color.dialog_outlined_button_bg));
-        button.setTextColor(ContextCompat.getColorStateList(requireContext(), R.color.dialog_outlined_button_text));
-        button.setStrokeColor(ContextCompat.getColorStateList(requireContext(), R.color.dialog_outlined_button_stroke));
+        DialogControlTheme.applyOutlinedButton(button, DialogControlTheme.tokens());
         button.setStrokeWidth(dp(1));
         return button;
     }
@@ -2281,8 +2276,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setSingleLine(true);
         button.setEllipsize(TextUtils.TruncateAt.END);
-        button.setTextColor(Color.parseColor("#1967D2"));
-        button.setBackground(ContextCompat.getDrawable(requireContext(), R.drawable.selector_git_cloud_inline_focus));
+        DialogControlTheme.applyLinkButton(button, DialogControlTheme.tokens());
         button.setMinHeight(dp(28));
         button.setMinimumHeight(dp(28));
         button.setPadding(dp(2), 0, dp(2), 0);
@@ -2296,9 +2290,7 @@ public class GitCloudDialog extends BaseAlertDialog {
         button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         button.setIconPadding(0);
         button.setIconSize(dp(22));
-        button.setIconTint(segmentText());
-        button.setBackgroundTintList(segmentBackground());
-        button.setStrokeColor(segmentStroke());
+        DialogControlTheme.applySegmentButton(button, DialogControlTheme.tokens());
         button.setStrokeWidth(dp(1));
         button.setMinWidth(0);
         button.setPadding(0, 0, 0, 0);
@@ -2312,7 +2304,6 @@ public class GitCloudDialog extends BaseAlertDialog {
         button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         button.setIconPadding(0);
         button.setIconSize(dp(20));
-        button.setIconTint(ContextCompat.getColorStateList(requireContext(), R.color.dialog_tonal_button_text));
         button.setMinWidth(0);
         button.setPadding(0, 0, 0, 0);
         return button;
@@ -2325,7 +2316,6 @@ public class GitCloudDialog extends BaseAlertDialog {
         button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         button.setIconPadding(0);
         button.setIconSize(dp(19));
-        button.setIconTint(ContextCompat.getColorStateList(requireContext(), R.color.dialog_outlined_button_text));
         button.setMinWidth(0);
         button.setPadding(0, 0, 0, 0);
         return button;
@@ -2334,8 +2324,7 @@ public class GitCloudDialog extends BaseAlertDialog {
     private ImageButton treeToggle(boolean expanded) {
         ImageButton button = new ImageButton(requireContext());
         button.setImageResource(expanded ? R.drawable.ic_detail_minus : R.drawable.ic_detail_plus);
-        button.setBackground(ContextCompat.getDrawable(requireContext(), R.drawable.selector_git_cloud_inline_focus));
-        button.setColorFilter(Color.parseColor("#174EA6"));
+        DialogControlTheme.applyInlineFocus(button, DialogControlTheme.tokens());
         button.setPadding(dp(6), dp(6), dp(6), dp(6));
         makeFocusable(button);
         return button;
@@ -2435,60 +2424,15 @@ public class GitCloudDialog extends BaseAlertDialog {
     private MaterialButton segment(String text) {
         MaterialButton button = outline(text);
         button.setCheckable(true);
-        button.setBackgroundTintList(segmentBackground());
-        button.setTextColor(segmentText());
-        button.setStrokeColor(segmentStroke());
+        DialogControlTheme.applySegmentButton(button, DialogControlTheme.tokens());
         return button;
-    }
-
-    private ColorStateList segmentBackground() {
-        return new ColorStateList(new int[][]{
-                new int[]{android.R.attr.state_checked},
-                new int[]{-android.R.attr.state_enabled},
-                new int[]{android.R.attr.state_focused},
-                new int[]{android.R.attr.state_pressed},
-                new int[]{}
-        }, new int[]{
-                Color.parseColor("#0B57D0"),
-                Color.parseColor("#F1F3F4"),
-                Color.parseColor("#E8F0FE"),
-                Color.parseColor("#E8F0FE"),
-                Color.WHITE
-        });
-    }
-
-    private ColorStateList segmentText() {
-        return new ColorStateList(new int[][]{
-                new int[]{android.R.attr.state_checked},
-                new int[]{-android.R.attr.state_enabled},
-                new int[]{}
-        }, new int[]{
-                Color.WHITE,
-                Color.parseColor("#9AA0A6"),
-                Color.parseColor("#202124")
-        });
-    }
-
-    private ColorStateList segmentStroke() {
-        return new ColorStateList(new int[][]{
-                new int[]{android.R.attr.state_checked},
-                new int[]{android.R.attr.state_focused},
-                new int[]{android.R.attr.state_pressed},
-                new int[]{}
-        }, new int[]{
-                Color.parseColor("#0B57D0"),
-                Color.parseColor("#0B57D0"),
-                Color.parseColor("#0B57D0"),
-                Color.parseColor("#C8CDD2")
-        });
     }
 
     private MaterialButton iconButton(String text) {
         MaterialButton button = baseButton(text);
         button.setTextSize(20);
         button.setMinWidth(0);
-        button.setBackgroundTintList(ContextCompat.getColorStateList(requireContext(), R.color.dialog_outlined_button_bg));
-        button.setTextColor(Color.parseColor("#5F6368"));
+        DialogControlTheme.applyCloseButton(button, DialogControlTheme.tokens());
         return button;
     }
 

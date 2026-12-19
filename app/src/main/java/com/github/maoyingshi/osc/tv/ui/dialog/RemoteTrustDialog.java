@@ -61,6 +61,7 @@ import com.github.maoyingshi.osc.tv.remote.RemoteTokens;
 import com.github.maoyingshi.osc.tv.bean.SyncOptions;
 import com.github.maoyingshi.osc.tv.server.Server;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.PermissionUtil;
@@ -224,7 +225,8 @@ public final class RemoteTrustDialog {
         LinearLayoutCompat.LayoutParams codeParams = new LinearLayoutCompat.LayoutParams(0, dp(context, 34), 1);
         codeParams.setMarginStart(dp(context, 8));
         header.addView(binding.bindCodeButton, codeParams);
-        binding.enableToggle = compactButton(context, R.string.setting_enable);
+        binding.enableToggle = new UiStyleSwitchView(context);
+        binding.enableToggle.setContentDescription(context.getString(R.string.remote_trust_enable));
         LinearLayoutCompat.LayoutParams enableParams = new LinearLayoutCompat.LayoutParams(dp(context, 56), dp(context, 34));
         enableParams.setMarginStart(dp(context, 8));
         header.addView(binding.enableToggle, enableParams);
@@ -340,7 +342,7 @@ public final class RemoteTrustDialog {
     private static void updateHeader(Context context, Binding binding) {
         RemoteProfile profile = currentProfile(binding);
         boolean enabled = profile == null ? binding.enabled.isChecked() : profile.enabled;
-        binding.enableToggle.setText(enabled ? R.string.setting_disable : R.string.setting_enable);
+        if (binding.enableToggle.isChecked() != enabled) binding.enableToggle.setChecked(enabled);
         binding.enabled.setChecked(enabled);
         binding.bindCodeButton.setText(bindCodeText(context, binding, profile));
         binding.toolbar.setVisibility(binding.page == PAGE_DETAIL ? View.GONE : View.VISIBLE);
@@ -378,25 +380,15 @@ public final class RemoteTrustDialog {
     }
 
     private static void applyStatusStyle(Context context, MaterialButton button, RemoteProfile profile, String state) {
-        int bg = Color.parseColor("#F1F3F4");
-        int fg = Color.parseColor("#5F6368");
-        int stroke = Color.parseColor("#DADCE0");
+        DialogControlTheme.StatusKind kind = DialogControlTheme.StatusKind.NEUTRAL;
         if (profile != null && profile.enabled && TextUtils.equals(state, context.getString(R.string.remote_trust_service_ok))) {
-            bg = Color.parseColor("#E6F4EA");
-            fg = Color.parseColor("#137333");
-            stroke = Color.parseColor("#CEEAD6");
+            kind = DialogControlTheme.StatusKind.SUCCESS;
         } else if (profile != null && profile.enabled && TextUtils.equals(state, context.getString(R.string.remote_trust_service_error))) {
-            bg = Color.parseColor("#FCE8E6");
-            fg = Color.parseColor("#B3261E");
-            stroke = Color.parseColor("#F2B8B5");
+            kind = DialogControlTheme.StatusKind.ERROR;
         } else if (profile != null && profile.enabled) {
-            bg = Color.parseColor("#E8F0FE");
-            fg = Color.parseColor("#174EA6");
-            stroke = Color.parseColor("#D2E3FC");
+            kind = DialogControlTheme.StatusKind.INFO;
         }
-        button.setBackgroundTintList(ColorStateList.valueOf(bg));
-        button.setTextColor(fg);
-        button.setStrokeColor(ColorStateList.valueOf(stroke));
+        DialogControlTheme.applyStatusButton(button, DialogControlTheme.tokens(), kind);
     }
 
     private static void ensureAuto(FragmentActivity activity, Binding binding) {
@@ -1233,8 +1225,7 @@ public final class RemoteTrustDialog {
         state.add.setTextSize(12);
         state.edit.setTextSize(12);
         state.delete.setTextSize(12);
-        state.delete.setTextColor(Color.parseColor("#B3261E"));
-        state.delete.setStrokeColor(ColorStateList.valueOf(Color.parseColor("#F2B8B5")));
+        DialogControlTheme.applyDangerButton(state.delete, DialogControlTheme.tokens());
         state.actionsRow.addView(state.home, weight());
         state.actionsRow.addView(state.add, leftWeight(activity, 6));
         state.actionsRow.addView(state.edit, leftWeight(activity, 6));
@@ -3142,8 +3133,7 @@ public final class RemoteTrustDialog {
 
     private static MaterialButton dangerAction(Binding binding, Context context, int resId) {
         MaterialButton button = outlineAction(binding, context, resId);
-        button.setTextColor(Color.parseColor("#B3261E"));
-        button.setStrokeColor(ColorStateList.valueOf(Color.parseColor("#F2B8B5")));
+        DialogControlTheme.applyDangerButton(button, DialogControlTheme.tokens());
         return button;
     }
 
@@ -3173,46 +3163,33 @@ public final class RemoteTrustDialog {
 
     private static MaterialButton primary(Context context, String text) {
         MaterialButton button = button(context, text);
-        button.setBackgroundTintList(ContextCompat.getColorStateList(context, R.color.dialog_primary_button_bg));
-        button.setTextColor(ContextCompat.getColorStateList(context, R.color.dialog_primary_button_text));
+        DialogControlTheme.applyPrimaryButton(button, DialogControlTheme.tokens());
         return button;
     }
 
     private static MaterialButton tonal(Context context, String text) {
         MaterialButton button = button(context, text);
-        button.setBackgroundTintList(ContextCompat.getColorStateList(context, R.color.dialog_tonal_button_bg));
-        button.setTextColor(ContextCompat.getColorStateList(context, R.color.dialog_tonal_button_text));
+        DialogControlTheme.applyTonalButton(button, DialogControlTheme.tokens());
         return button;
     }
 
     private static MaterialButton outline(Context context, String text) {
         MaterialButton button = button(context, text);
-        button.setBackgroundTintList(ContextCompat.getColorStateList(context, R.color.dialog_outlined_button_bg));
-        button.setTextColor(ContextCompat.getColorStateList(context, R.color.dialog_outlined_button_text));
-        button.setStrokeColor(ContextCompat.getColorStateList(context, R.color.dialog_outlined_button_stroke));
+        DialogControlTheme.applyOutlinedButton(button, DialogControlTheme.tokens());
         button.setStrokeWidth(dp(context, 1));
         return button;
     }
 
     private static MaterialButton segment(Context context, String text) {
         MaterialButton button = outline(context, text);
-        button.setBackgroundTintList(segmentBackground());
-        button.setTextColor(segmentText());
-        button.setStrokeColor(segmentStroke());
+        DialogControlTheme.applySegmentButton(button, DialogControlTheme.tokens());
         return button;
     }
 
     private static MaterialButton closeButton(Context context) {
         MaterialButton button = button(context, "×");
         button.setTextSize(20);
-        button.setBackgroundTintList(ContextCompat.getColorStateList(context, R.color.dialog_outlined_button_bg));
-        button.setTextColor(Color.parseColor("#5F6368"));
-        return button;
-    }
-
-    private static MaterialButton compactButton(Context context, int resId) {
-        MaterialButton button = tonal(context, context.getString(resId));
-        button.setTextSize(12);
+        DialogControlTheme.applyCloseButton(button, DialogControlTheme.tokens());
         return button;
     }
 
@@ -3231,9 +3208,8 @@ public final class RemoteTrustDialog {
     }
 
     private static void applyDeviceStyle(Context context, MaterialButton button, boolean online) {
-        button.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor(online ? "#E6F4EA" : "#FCE8E6")));
-        button.setTextColor(Color.parseColor(online ? "#137333" : "#B3261E"));
-        button.setStrokeColor(ColorStateList.valueOf(Color.parseColor(online ? "#CEEAD6" : "#F2B8B5")));
+        DialogControlTheme.applyStatusButton(button, DialogControlTheme.tokens(),
+                online ? DialogControlTheme.StatusKind.SUCCESS : DialogControlTheme.StatusKind.ERROR);
     }
 
     private static MaterialButton iconButton(Context context, int icon, String label) {
@@ -3243,7 +3219,6 @@ public final class RemoteTrustDialog {
         button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         button.setIconPadding(0);
         button.setIconSize(dp(context, 18));
-        button.setIconTint(ContextCompat.getColorStateList(context, R.color.dialog_outlined_button_text));
         button.setMinWidth(0);
         button.setPadding(0, 0, 0, 0);
         return button;
@@ -3252,7 +3227,7 @@ public final class RemoteTrustDialog {
     private static MaterialButton listButton(Context context, String text) {
         MaterialButton button = outline(context, text);
         button.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);
-        button.setTextColor(Color.parseColor("#202124"));
+        DialogControlTheme.applyListButton(button, DialogControlTheme.tokens());
         button.setMinHeight(dp(context, 56));
         button.setMaxLines(3);
         return button;
@@ -3266,7 +3241,6 @@ public final class RemoteTrustDialog {
         button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
         button.setIconPadding(dp(context, 8));
         button.setIconSize(dp(context, 18));
-        button.setIconTint(ColorStateList.valueOf(Color.parseColor(online ? "#137333" : "#B3261E")));
         return button;
     }
 
@@ -3293,48 +3267,6 @@ public final class RemoteTrustDialog {
         if (active) return background(context, "#E6F4EA", Color.parseColor("#CEEAD6"), 8);
         if (selected) return background(context, "#E8F0FE", Color.parseColor("#D2E3FC"), 8);
         return background(context, "#F8F9FA", Color.parseColor("#DADCE0"), 8);
-    }
-
-    private static ColorStateList segmentBackground() {
-        return new ColorStateList(new int[][]{
-                new int[]{android.R.attr.state_checked},
-                new int[]{-android.R.attr.state_enabled},
-                new int[]{android.R.attr.state_focused},
-                new int[]{android.R.attr.state_pressed},
-                new int[]{}
-        }, new int[]{
-                Color.parseColor("#0B57D0"),
-                Color.parseColor("#F1F3F4"),
-                Color.parseColor("#E8F0FE"),
-                Color.parseColor("#E8F0FE"),
-                Color.WHITE
-        });
-    }
-
-    private static ColorStateList segmentText() {
-        return new ColorStateList(new int[][]{
-                new int[]{android.R.attr.state_checked},
-                new int[]{-android.R.attr.state_enabled},
-                new int[]{}
-        }, new int[]{
-                Color.WHITE,
-                Color.parseColor("#9AA0A6"),
-                Color.parseColor("#202124")
-        });
-    }
-
-    private static ColorStateList segmentStroke() {
-        return new ColorStateList(new int[][]{
-                new int[]{android.R.attr.state_checked},
-                new int[]{android.R.attr.state_focused},
-                new int[]{android.R.attr.state_pressed},
-                new int[]{}
-        }, new int[]{
-                Color.parseColor("#0B57D0"),
-                Color.parseColor("#0B57D0"),
-                Color.parseColor("#0B57D0"),
-                Color.parseColor("#C8CDD2")
-        });
     }
 
     private static LinearLayoutCompat.LayoutParams matchWrap() {
@@ -3475,7 +3407,7 @@ public final class RemoteTrustDialog {
         private MaterialTextView summary;
         private MaterialButton close;
         private MaterialButton bindCodeButton;
-        private MaterialButton enableToggle;
+        private UiStyleSwitchView enableToggle;
         private MaterialButton statusButton;
         private MaterialButton serviceButton;
         private MaterialButton settingsBackButton;

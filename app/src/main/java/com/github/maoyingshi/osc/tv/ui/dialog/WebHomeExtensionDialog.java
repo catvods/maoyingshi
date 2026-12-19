@@ -37,6 +37,7 @@ import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.Site;
 import com.github.maoyingshi.osc.tv.databinding.DialogWebHomeExtensionBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.custom.SettingClipboardOverlay;
 import com.github.maoyingshi.osc.tv.utils.FileChooser;
@@ -159,9 +160,8 @@ public class WebHomeExtensionDialog extends BaseAlertDialog {
 
     @Override
     protected void initEvent() {
-        binding.enabled.setOnClickListener(view -> {
-            enabled = !enabled;
-            updateEnabledText();
+        binding.enabled.setOnCheckedChangeListener((view, checked) -> {
+            enabled = checked;
             render();
         });
         binding.reverse.setOnClickListener(view -> {
@@ -191,8 +191,7 @@ public class WebHomeExtensionDialog extends BaseAlertDialog {
     }
 
     private void updateEnabledText() {
-        binding.enabled.setText(enabled ? R.string.setting_enable : R.string.setting_disable);
-        binding.enabled.setAlpha(enabled ? 1.0f : 0.65f);
+        binding.enabled.setChecked(enabled);
     }
 
     private void updateReverseText() {
@@ -333,14 +332,11 @@ public class WebHomeExtensionDialog extends BaseAlertDialog {
         header.setOrientation(LinearLayoutCompat.HORIZONTAL);
         root.addView(header);
         header.addView(text(getString(R.string.web_home_extension_edit_source), 16, Color.BLACK, true), new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        MaterialButton toggle = sourceActionButton(source.isEnabled() ? R.string.setting_enable : R.string.setting_disable, true, false);
-        toggle.setOnClickListener(view -> {
-            source.setDraftEnabled(!source.isEnabled());
-            toggle.setText(source.isEnabled() ? R.string.setting_enable : R.string.setting_disable);
-            toggle.setAlpha(source.isEnabled() ? 1.0f : 0.65f);
-        });
-        toggle.setAlpha(source.isEnabled() ? 1.0f : 0.65f);
-        header.addView(toggle, new LinearLayoutCompat.LayoutParams(dp(84), dp(36)));
+        UiStyleSwitchView toggle = new UiStyleSwitchView(requireContext());
+        toggle.setContentDescription(source.getName());
+        toggle.setChecked(source.isEnabled());
+        toggle.setOnCheckedChangeListener((view, checked) -> source.setDraftEnabled(checked));
+        header.addView(toggle, new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         addSourceForm(root, source);
         editingEditor = editors.isEmpty() ? null : editors.get(0);
         updateModeVisibility();
@@ -420,18 +416,23 @@ public class WebHomeExtensionDialog extends BaseAlertDialog {
         actionParams.topMargin = dp(7);
         root.addView(actions, actionParams);
 
-        MaterialButton toggle = sourceActionButton(rowEnabled ? R.string.setting_enable : R.string.setting_disable, rowEnabled, false);
+        UiStyleSwitchView toggle = new UiStyleSwitchView(requireContext());
+        toggle.setContentDescription(model.name());
+        toggle.setChecked(rowEnabled);
         toggle.setEnabled(enabled);
-        toggle.setAlpha(enabled ? 1.0f : 0.55f);
-        toggle.setOnClickListener(view -> {
+        toggle.setOnCheckedChangeListener((view, checked) -> {
             if (source != null) {
-                WebHomeExtensionSourceStore.setEnabled(source.getId(), !source.isEnabled());
+                WebHomeExtensionSourceStore.setEnabled(source.getId(), checked);
                 onSourceSaved();
             } else if (item != null) {
+                // 启用扩展要先过确认弹窗：开关先回滚到未启用，确认后 refresh 重绑为开，取消则保持关。
+                if (checked) toggle.setChecked(false);
                 toggle(item);
+            } else {
+                toggle.setChecked(rowEnabled);
             }
         });
-        actions.addView(toggle, actionLayout(0));
+        actions.addView(toggle, new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
 
         if (source != null) {
             MaterialButton edit = sourceActionButton(R.string.dialog_edit, false, false);

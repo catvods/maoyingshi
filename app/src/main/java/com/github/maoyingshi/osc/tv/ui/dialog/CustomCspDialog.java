@@ -52,6 +52,7 @@ import com.github.maoyingshi.osc.tv.setting.CustomCspSetting;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeEditorUi;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.custom.CustomNestedScrollView;
 import com.github.maoyingshi.osc.tv.ui.custom.CustomTextListener;
@@ -243,10 +244,9 @@ public class CustomCspDialog extends BaseAlertDialog {
 
     @Override
     protected void initEvent() {
-        binding.enabled.setOnClickListener(view -> {
-            enabled = !enabled;
+        binding.enabled.setOnCheckedChangeListener((view, checked) -> {
+            enabled = checked;
             markJsonDirty();
-            updateEnabledText();
             adapter.notifyDataSetChanged();
         });
         binding.reverse.setOnClickListener(view -> {
@@ -295,8 +295,7 @@ public class CustomCspDialog extends BaseAlertDialog {
     }
 
     private void updateEnabledText() {
-        binding.enabled.setText(enabled ? R.string.setting_enable : R.string.setting_disable);
-        binding.enabled.setAlpha(enabled ? 1.0f : 0.65f);
+        binding.enabled.setChecked(enabled);
     }
 
     private void updateReverseText() {
@@ -1623,17 +1622,21 @@ public class CustomCspDialog extends BaseAlertDialog {
                 actionParams.topMargin = dp(7);
                 root.addView(actions, actionParams);
 
-                MaterialButton toggle = actionButton(effective ? R.string.setting_enable : R.string.setting_disable, effective, false);
+                UiStyleSwitchView toggle = new UiStyleSwitchView(requireContext());
+                toggle.setContentDescription(item.getName());
+                toggle.setChecked(effective);
                 toggle.setEnabled(enabled);
-                toggle.setAlpha(enabled ? 1.0f : 0.55f);
                 linkCardFocus(root, toggle);
-                toggle.setOnClickListener(view -> {
+                toggle.setOnCheckedChangeListener((view, checked) -> {
                     int adapterPosition = getBindingAdapterPosition();
-                    if (adapterPosition == RecyclerView.NO_POSITION) return;
-                    item.setEnabled(!item.isEnabled());
+                    if (adapterPosition == RecyclerView.NO_POSITION) {
+                        toggle.setChecked(effective);
+                        return;
+                    }
+                    item.setEnabled(checked);
                     notifyItemChanged(adapterPosition);
                 });
-                actions.addView(toggle, actionLayout(0));
+                actions.addView(toggle, new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
 
                 MaterialButton edit = actionButton(R.string.dialog_edit, false, false);
                 linkCardFocus(root, edit);
@@ -1697,7 +1700,7 @@ public class CustomCspDialog extends BaseAlertDialog {
             binding.timeZone.addTextChangedListener(new TextSync(this));
             binding.timeout.addTextChangedListener(new TextSync(this));
             binding.otherValue.addTextChangedListener(new TextSync(this));
-            binding.enabled.setOnClickListener(view -> toggleEnabled());
+            binding.enabled.setOnCheckedChangeListener((view, checked) -> toggleEnabled(checked));
             binding.typeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> onTypeChecked(checkedId, isChecked));
             binding.liveTypeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> onLiveTypeChecked(checkedId, isChecked));
             binding.playerTypeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> onPlayerTypeChecked(checkedId, isChecked));
@@ -1732,8 +1735,8 @@ public class CustomCspDialog extends BaseAlertDialog {
             otherInvalid = false;
             autoName = isAutoName(item.getName(), item.getKind());
             autoKey = isAutoKey(item.getKey());
-            binding.enabled.setAlpha(item.isEnabled() ? 1.0f : 0.65f);
-            binding.enabled.setText(item.isEnabled() ? R.string.setting_enable : R.string.setting_disable);
+            binding.enabled.setContentDescription(item.getName());
+            binding.enabled.setChecked(item.isEnabled());
             binding.typeGroup.check(item.isOther() ? R.id.otherMode : item.isLive() ? R.id.liveMode : item.isWebHome() ? R.id.webHomeMode : R.id.cspMode);
             setText(binding.name, item.getName());
             setText(binding.key, item.getKey());
@@ -1780,12 +1783,12 @@ public class CustomCspDialog extends BaseAlertDialog {
             updateValidity();
         }
 
-        private void toggleEnabled() {
-            if (item == null) return;
-            boolean checked = !item.isEnabled();
+        private void toggleEnabled(boolean checked) {
+            if (item == null) {
+                binding.enabled.setChecked(!checked);
+                return;
+            }
             item.setEnabled(checked);
-            binding.enabled.setAlpha(checked ? 1.0f : 0.65f);
-            binding.enabled.setText(checked ? R.string.setting_enable : R.string.setting_disable);
         }
 
         private void toggleExtensions() {

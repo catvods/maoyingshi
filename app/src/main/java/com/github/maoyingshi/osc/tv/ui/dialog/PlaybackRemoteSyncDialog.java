@@ -31,6 +31,7 @@ import com.github.maoyingshi.osc.tv.playback.PlaybackRemoteSyncStore;
 import com.github.maoyingshi.osc.tv.playback.PlaybackRemoteSyncer;
 import com.github.maoyingshi.osc.tv.playback.RemoteSyncConfig;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.custom.CustomTextListener;
 import com.github.maoyingshi.osc.tv.utils.Formatters;
@@ -125,10 +126,7 @@ public class PlaybackRemoteSyncDialog extends BaseAlertDialog {
             else dismiss();
         });
         binding.delete.setOnClickListener(view -> deleteEditing());
-        binding.enabled.setOnClickListener(view -> {
-            editEnabled = !editEnabled;
-            updateEnabledButton();
-        });
+        binding.enabled.setOnCheckedChangeListener((view, checked) -> editEnabled = checked);
         binding.advancedToggle.setOnClickListener(view -> {
             advanced = !advanced;
             updateAdvanced();
@@ -192,13 +190,16 @@ public class PlaybackRemoteSyncDialog extends BaseAlertDialog {
         actionParams.topMargin = dp(7);
         root.addView(actions, actionParams);
 
-        MaterialButton toggle = actionButton(config.enabled ? R.string.setting_disable : R.string.setting_enable, !config.enabled, false);
-        toggle.setOnClickListener(view -> {
-            config.enabled = !config.enabled;
+        // 原按钮是动作语义（开时显示“禁用”）；开关 checked 直接等于 config.enabled。
+        UiStyleSwitchView toggle = new UiStyleSwitchView(requireContext());
+        toggle.setContentDescription(config.displayName());
+        toggle.setChecked(config.enabled);
+        toggle.setOnCheckedChangeListener((view, checked) -> {
+            config.enabled = checked;
             PlaybackRemoteSyncStore.upsert(config);
             renderList();
         });
-        actions.addView(toggle, actionLayout(0));
+        actions.addView(toggle, new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
 
         MaterialButton sync = actionButton(R.string.playback_remote_sync_now, true, false);
         sync.setOnClickListener(view -> syncNow(config.id));
@@ -315,8 +316,7 @@ public class PlaybackRemoteSyncDialog extends BaseAlertDialog {
     }
 
     private void updateEnabledButton() {
-        binding.enabled.setText(editEnabled ? R.string.setting_enable : R.string.setting_disable);
-        binding.enabled.setAlpha(editEnabled ? 1.0f : 0.65f);
+        binding.enabled.setChecked(editEnabled);
     }
 
     private void updateAdvanced() {

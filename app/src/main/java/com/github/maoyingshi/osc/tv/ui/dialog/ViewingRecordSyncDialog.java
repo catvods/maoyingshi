@@ -26,6 +26,7 @@ import com.github.maoyingshi.osc.tv.playback.PlaybackWebhookStore;
 import com.github.maoyingshi.osc.tv.playback.RemoteSyncConfig;
 import com.github.maoyingshi.osc.tv.playback.ViewingRecordSyncStore;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.button.MaterialButton;
@@ -114,16 +115,16 @@ public class ViewingRecordSyncDialog extends BaseAlertDialog {
                 getString(R.string.setting_viewing_record_sync),
                 getString(R.string.viewing_record_sync_master_desc),
                 ViewingRecordSyncStore.isEnabled(),
-                view -> {
-                    ViewingRecordSyncStore.setEnabled(!ViewingRecordSyncStore.isEnabled());
+                (view, checked) -> {
+                    ViewingRecordSyncStore.setEnabled(checked);
                     render();
                 }));
         binding.content.addView(switchRow(
                 getString(R.string.viewing_record_sync_local_write),
                 getString(R.string.viewing_record_sync_local_write_desc),
                 ViewingRecordSyncStore.isLocalWriteEnabled(),
-                view -> {
-                    ViewingRecordSyncStore.setLocalWriteEnabled(!ViewingRecordSyncStore.isLocalWriteEnabled());
+                (view, checked) -> {
+                    ViewingRecordSyncStore.setLocalWriteEnabled(checked);
                     render();
                 }));
         binding.content.addView(sectionTitle(R.string.playback_remote_sync));
@@ -148,13 +149,15 @@ public class ViewingRecordSyncDialog extends BaseAlertDialog {
         return view;
     }
 
-    private View switchRow(String title, String detail, boolean enabled, View.OnClickListener listener) {
+    private View switchRow(String title, String detail, boolean enabled, UiStyleSwitchView.OnCheckedChangeListener listener) {
         LinearLayoutCompat root = rowRoot();
         LinearLayoutCompat header = header(root);
         header.addView(text(title, 15, ThemeController.current().colorOnSurface(), true), new LinearLayoutCompat.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        MaterialButton toggle = actionButton(enabled ? R.string.setting_enable : R.string.setting_disable, enabled, false);
-        toggle.setOnClickListener(listener);
-        header.addView(toggle, new LinearLayoutCompat.LayoutParams(dp(92), dp(36)));
+        UiStyleSwitchView toggle = new UiStyleSwitchView(requireContext());
+        toggle.setContentDescription(title);
+        toggle.setChecked(enabled);
+        toggle.setOnCheckedChangeListener(listener);
+        header.addView(toggle, new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         addDetail(root, detail);
         return root;
     }

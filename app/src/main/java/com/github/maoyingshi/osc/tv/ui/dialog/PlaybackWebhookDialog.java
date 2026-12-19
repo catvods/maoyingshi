@@ -29,6 +29,7 @@ import com.github.maoyingshi.osc.tv.databinding.DialogPlaybackWebhookBinding;
 import com.github.maoyingshi.osc.tv.playback.PlaybackWebhookStore;
 import com.github.maoyingshi.osc.tv.playback.WebhookConfig;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.custom.CustomTextListener;
 import com.github.maoyingshi.osc.tv.utils.Notify;
@@ -151,10 +152,7 @@ public class PlaybackWebhookDialog extends BaseAlertDialog {
             else dismiss();
         });
         binding.delete.setOnClickListener(view -> deleteEditing());
-        binding.enabled.setOnClickListener(view -> {
-            editEnabled = !editEnabled;
-            updateEnabledButton();
-        });
+        binding.enabled.setOnCheckedChangeListener((view, checked) -> editEnabled = checked);
         binding.advancedToggle.setOnClickListener(view -> {
             advanced = !advanced;
             updateAdvanced();
@@ -233,16 +231,20 @@ public class PlaybackWebhookDialog extends BaseAlertDialog {
         actionParams.topMargin = dp(7);
         root.addView(actions, actionParams);
 
-        MaterialButton toggle = actionButton(config.enabled && !config.suspended ? R.string.setting_disable : R.string.setting_enable, !config.enabled || config.suspended, false);
-        toggle.setOnClickListener(view -> {
-            config.enabled = !config.enabled || config.suspended;
+        // 原按钮是动作语义（开时显示“禁用”）；开关 checked = 有效启用态（启用且未挂起），
+        // 挂起时为关，拨开即恢复启用并清挂起，与原点击结果一致。
+        UiStyleSwitchView toggle = new UiStyleSwitchView(requireContext());
+        toggle.setContentDescription(config.displayName());
+        toggle.setChecked(config.enabled && !config.suspended);
+        toggle.setOnCheckedChangeListener((view, checked) -> {
+            config.enabled = checked;
             config.suspended = false;
             config.failureCount = 0;
             config.lastError = "";
             PlaybackWebhookStore.upsert(config);
             renderList();
         });
-        actions.addView(toggle, actionLayout(0));
+        actions.addView(toggle, new LinearLayoutCompat.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
 
         MaterialButton edit = actionButton(R.string.dialog_edit, false, false);
         edit.setOnClickListener(view -> showEdit(copy(config)));
@@ -346,8 +348,7 @@ public class PlaybackWebhookDialog extends BaseAlertDialog {
     }
 
     private void updateEnabledButton() {
-        binding.enabled.setText(editEnabled ? R.string.setting_enable : R.string.setting_disable);
-        binding.enabled.setAlpha(editEnabled ? 1.0f : 0.65f);
+        binding.enabled.setChecked(editEnabled);
     }
 
     private void updateAdvanced() {

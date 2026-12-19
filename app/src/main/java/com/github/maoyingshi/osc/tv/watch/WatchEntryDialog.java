@@ -59,8 +59,8 @@ public final class WatchEntryDialog {
             }
         }
         EditText codeField = roomCode;
-        WebHtvAlertDialogBuilder builder = new WebHtvAlertDialogBuilder(activity)
-                .setTitle(R.string.watch_title)
+        WebHtvAlertDialogBuilder builder = new WebHtvAlertDialogBuilder(activity);
+        builder.setTitle(R.string.watch_title)
                 .setView(root)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(R.string.watch_join, (dialog, which) -> {

@@ -30,6 +30,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.WindowCompat;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -578,36 +579,63 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         }
     }
 
+    /**
+     * 全屏窗口边到边：关 decorFitsSystemWindows + cutout ALWAYS，内容才占满
+     * 整屏。此前只藏系统栏 + SHORT_EDGES，内容仍被左侧 cutout/导航栏 inset
+     * 顶偏（左侧露白条、左右黑边不对称、画面不居中）。退出全部恢复。
+     */
+    private void applyFullscreenWindow(boolean enter) {
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), !enter);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams attrs = getWindow().getAttributes();
+            if (!enter) {
+                attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            } else {
+                attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            getWindow().setAttributes(attrs);
+        }
+        if (enter) {
+            // 万一系统仍留 inset 区，底色纯黑与视频黑边一体，不露白条。
+            getWindow().setStatusBarColor(Color.BLACK);
+            getWindow().setNavigationBarColor(Color.BLACK);
+            Util.hideSystemUI(this);
+        } else {
+            Util.showSystemUI(this);
+        }
+    }
+
     private void toggleFullscreen() {
         if (Util.isLeanback()) return;
         fullscreen = !fullscreen;
         if (fullscreen) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            Util.hideSystemUI(this);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                WindowManager.LayoutParams attrs = getWindow().getAttributes();
-                attrs.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                getWindow().setAttributes(attrs);
-            }
+            applyFullscreenWindow(true);
             fullscreenButton.setText(R.string.watch_exit_fullscreen);
         } else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-            Util.showSystemUI(this);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                WindowManager.LayoutParams attrs = getWindow().getAttributes();
-                attrs.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
-                getWindow().setAttributes(attrs);
-            }
+            applyFullscreenWindow(false);
             fullscreenButton.setText(R.string.watch_fullscreen);
         }
         applyLayout();
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // 旋转/瞬态系统栏后重藏，避免 inset 回来把画面顶偏。
+        if (fullscreen && hasFocus) Util.hideSystemUI(this);
+    }
+
+    @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (fullscreen) applyFullscreenWindow(true);
         applyLayout();
     }
 

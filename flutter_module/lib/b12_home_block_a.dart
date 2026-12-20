@@ -164,6 +164,10 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
     _autoPlayTimer = null;
   }
 
+  void _setPage(int page) {
+    if (mounted) setState(() => _page = page);
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<B12BannerItem>? items = _items;
@@ -376,7 +380,7 @@ extension _ShapedBanner on _B12BannerWidgetState {
               controller: _controller,
               itemCount: items.length,
               onPageChanged: (int page) {
-                if (mounted) setState(() => _page = page);
+                _setPage(page);
               },
               itemBuilder: (BuildContext context, int index) {
                 final B12BannerItem item = items[index];

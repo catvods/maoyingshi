@@ -2,9 +2,50 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'home_theme.dart';
+import 'merged_theme.dart';
 import 'pigeon/b12_home_a_messages.g.dart';
+import 'poster_shape.dart';
 import 'widgets/pic_image.dart';
 import 'ui_glass.dart';
+
+/// The live 自定义结构 definition when it renders on the built-in
+/// home, else null — the same gate the B11 page applies before
+/// handing the definition to its poster wall. These blocks follow
+/// its poster shape/ratio so the home reads as one design: the
+/// banner becomes a centred shaped poster (below), the continue /
+/// AI rows clip and size their thumbs by the shape's true ratio.
+/// Deliberate exceptions: 列表 is a wall layout, so these rows
+/// keep their stock rounded thumb; and a 圆角矩形 banner stays
+/// the wide hero (title/scrim/dots geometry), whatever ratio the
+/// wall uses.
+CustomHomeDefinition? _customHomeDefinition() =>
+    homeThemeId.value.isEmpty ? activeCustomHomeDefinition() : null;
+
+/// True when the banner should render as a centred shaped poster
+/// instead of the wide hero.
+bool _bannerShaped(CustomHomeDefinition? custom) =>
+    custom != null &&
+    custom.posterShape != 'rounded' &&
+    custom.posterShape != 'list';
+
+/// Thumb height for the 104dp-wide continue/AI rows: the shape's
+/// true ratio at that width, or the stock 140 when no custom
+/// structure (or 列表） applies.
+double _rowImageHeight(CustomHomeDefinition? custom) {
+  if (custom == null || custom.posterShape == 'list') return 140;
+  return 104 *
+      posterShapeHeightRatio(
+        shape: custom.posterShape,
+        ratio: custom.posterRatio,
+      );
+}
+
+/// Card radius for custom-structure thumbs; stock rows keep 16.
+double _rowCardRadius(CustomHomeDefinition? custom) =>
+    custom == null || custom.posterShape == 'list'
+        ? 16
+        : activeHomeRecordParams()?.cardRadius ?? 16;
 
 /// B8 B12: the mobile home blocks A (banner carousel + continue
 /// watching) as widgets inside the /home family (B11 page), not pages.
@@ -137,6 +178,10 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
     if (items.isEmpty) {
       // No recommendations: hidden, like native View.GONE.
       return const SizedBox.shrink();
+    }
+    final CustomHomeDefinition? custom = _customHomeDefinition();
+    if (_bannerShaped(custom)) {
+      return _buildShapedBanner(items, custom!);
     }
     return SizedBox(
       height: 188,
@@ -294,6 +339,146 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
   }
 }
 
+/// The banner under a non-rounded 自定义结构 shape: each slide is
+/// the poster clipped to the shape at its true ratio, centred in
+/// the hero area, with title/remarks below on the wallpaper text
+/// colours. Stretching the shape over the wide hero box is
+/// exactly the deformation the shape table exists to prevent, and
+/// overlaying the title inside a heart/star tip would clip it —
+/// so the shaped poster gets its own geometry and the caption
+/// moves out from under the scrim. Dots sit on the wallpaper, so
+/// they take the wallpaper foreground, not constant white.
+extension _ShapedBanner on _B12BannerWidgetState {
+  Widget _buildShapedBanner(
+    List<B12BannerItem> items,
+    CustomHomeDefinition custom,
+  ) {
+    final double ratio = posterShapeHeightRatio(
+      shape: custom.posterShape,
+      ratio: custom.posterRatio,
+    );
+    return SizedBox(
+      height: 236,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (ScrollNotification notification) {
+          if (notification is ScrollStartNotification) {
+            _userDragging = true;
+            _stopAutoPlay();
+          } else if (notification is ScrollEndNotification) {
+            _userDragging = false;
+            _restartAutoPlay();
+          }
+          return false;
+        },
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: _controller,
+              itemCount: items.length,
+              onPageChanged: (int page) {
+                if (mounted) setState(() => _page = page);
+              },
+              itemBuilder: (BuildContext context, int index) {
+                final B12BannerItem item = items[index];
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _api.openBannerItem(index),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: 188,
+                        child: Center(
+                          child: SizedBox(
+                            width: 180 / ratio,
+                            height: 180,
+                            child: PosterShapeClip(
+                              shape: custom.posterShape,
+                              radius:
+                                  activeHomeRecordParams()?.cardRadius ??
+                                      16,
+                              shadowDepth: 8,
+                              child: PicImage(
+                                picUrl: item.picUrl,
+                                picReferer: item.picReferer,
+                                picCookie: item.picCookie,
+                                picUserAgent: item.picUserAgent,
+                                picExtraHeadersJson:
+                                    item.picExtraHeadersJson,
+                                fallbackPicUrl: item.fallbackPicUrl,
+                                placeholderText: item.placeholderText,
+                                placeholderColor: item.placeholderColor,
+                                height: 180,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 24),
+                        child: Text(
+                          item.name,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: uiConfig.value.onWallpaper,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      if (item.remarksVisible)
+                        Padding(
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: 24),
+                          child: Text(
+                            item.remarks,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: uiConfig.value.onWallpaperVariant,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            if (items.length > 1)
+              Positioned(
+                top: 12,
+                right: 20,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (int i = 0; i < items.length; i++)
+                      Container(
+                        width: i == _page ? 18 : 6,
+                        height: 6,
+                        margin: EdgeInsets.only(
+                          right: i < items.length - 1 ? 6 : 0,
+                        ),
+                        decoration: BoxDecoration(
+                          color: i == _page
+                              ? uiConfig.value.onWallpaper
+                              : uiConfig.value.onWallpaper.withAlpha(102),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// B8 B12: the continue-watching row (native VodFragment.refreshContinue
 /// + ContinueAdapter). Horizontal list, newest unfinished first, at
 /// most 10 items; hidden when empty. Taps resume via the host.
@@ -347,6 +532,14 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
       // Nothing unfinished: hidden, like native View.GONE.
       return const SizedBox.shrink();
     }
+    // 自定义结构： thumbs clip/size by the chosen shape; a shaped
+    // (non-rounded) thumb moves its progress bar below the shape
+    // instead of clipping it into the shape's narrow bottom.
+    final CustomHomeDefinition? custom = _customHomeDefinition();
+    final double imageHeight = _rowImageHeight(custom);
+    final bool shaped = custom != null &&
+        custom.posterShape != 'rounded' &&
+        custom.posterShape != 'list';
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 8),
       child: Column(
@@ -365,7 +558,7 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
           ),
           const SizedBox(height: 8),
           SizedBox(
-            height: 184,
+            height: imageHeight + (shaped ? 54 : 44),
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -383,14 +576,18 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
                       children: [
                         SizedBox(
                           width: 104,
-                          height: 140,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
+                          height: imageHeight,
+                          child: PosterShapeClip(
+                            shape: custom?.posterShape ?? 'rounded',
+                            radius: _rowCardRadius(custom),
+                            shadowDepth: shaped
+                                ? themeFineTune.value.cardShadow
+                                : 0,
                             child: Stack(
                               children: [
                                 SizedBox(
                                   width: double.infinity,
-                                  height: 140,
+                                  height: imageHeight,
                                   child: item.hasRealPic
                                       ? PicImage(
                                           picUrl: item.picUrl,
@@ -406,7 +603,7 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
                                               item.placeholderText,
                                           placeholderColor:
                                               item.placeholderColor,
-                                          height: 140,
+                                          height: imageHeight,
                                         )
                                       : Container(
                                           // Native continue_placeholder.xml:
@@ -429,29 +626,47 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
                                           ),
                                         ),
                                 ),
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 0,
-                                  child: SizedBox(
-                                    height: 4,
-                                    child: LinearProgressIndicator(
-                                      value: item.progressPercent / 100,
-                                      backgroundColor:
-                                          Colors.white.withAlpha(64),
-                                      valueColor:
-                                          AlwaysStoppedAnimation<Color>(
-                                        Theme.of(context)
-                                            .colorScheme
-                                            .primary,
+                                if (!shaped)
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: SizedBox(
+                                      height: 4,
+                                      child: LinearProgressIndicator(
+                                        value: item.progressPercent / 100,
+                                        backgroundColor:
+                                            Colors.white.withAlpha(64),
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
+                                          Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
                               ],
                             ),
                           ),
                         ),
+                        if (shaped) ...[
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: SizedBox(
+                              height: 4,
+                              child: LinearProgressIndicator(
+                                value: item.progressPercent / 100,
+                                backgroundColor:
+                                    uiConfig.value.onWallpaper.withAlpha(64),
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  Theme.of(context).colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 4),
                         Text(
                           item.displayName,
@@ -542,6 +757,8 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
       // View.GONE.
       return const SizedBox.shrink();
     }
+    final CustomHomeDefinition? custom = _customHomeDefinition();
+    final double imageHeight = _rowImageHeight(custom);
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 8),
       child: Column(
@@ -560,7 +777,7 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
           ),
           const SizedBox(height: 8),
           SizedBox(
-            height: 204,
+            height: imageHeight + 64,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -578,9 +795,15 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
                       children: [
                         SizedBox(
                           width: 104,
-                          height: 140,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
+                          height: imageHeight,
+                          child: PosterShapeClip(
+                            shape: custom?.posterShape ?? 'rounded',
+                            radius: _rowCardRadius(custom),
+                            shadowDepth: custom != null &&
+                                    custom.posterShape != 'rounded' &&
+                                    custom.posterShape != 'list'
+                                ? themeFineTune.value.cardShadow
+                                : 0,
                             child: PicImage(
                               picUrl: item.picUrl,
                               picReferer: item.picReferer,
@@ -590,7 +813,7 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
                               fallbackPicUrl: item.fallbackPicUrl,
                               placeholderText: item.placeholderText,
                               placeholderColor: item.placeholderColor,
-                              height: 140,
+                              height: imageHeight,
                             ),
                           ),
                         ),

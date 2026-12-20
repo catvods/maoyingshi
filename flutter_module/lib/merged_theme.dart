@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'bottom_nav_style.dart';
 import 'global_theme.dart';
 import 'home_theme.dart';
+import 'poster_shape.dart';
 import 'ui_glass.dart';
 
 /// The merged theme library: one theme = a home structure (an RFW
@@ -473,6 +474,20 @@ String dualPalettesToJson(MergedPalette light, MergedPalette dark) =>
       'dark': dark.toMap(),
     });
 
+/// The palette set in effect right now for [params]: the dual set
+/// matching the live light/dark mode (uiConfig.darkMode, which the
+/// host resolves from the system appearance), or the single
+/// headline palette. Every surface that paints from a record —
+/// bottom bar, library card — must read through here; reading
+/// params.palette directly always yields the light set of a dual
+/// theme, even in system dark.
+MergedPalette activePaletteOf(MergedThemeParams params) {
+  final ({MergedPalette light, MergedPalette dark})? dual =
+      dualPalettesOf(params);
+  if (dual == null) return params.palette;
+  return uiConfig.value.darkMode ? dual.dark : dual.light;
+}
+
 /// One home section in a 自定义结构 definition: a real block of
 /// the built-in home (see b11_home_page.dart), switchable and
 /// reorderable in the editor's拼版区.
@@ -500,7 +515,9 @@ class CustomHomeDefinition {
   /// Section ids in render order, each with its switch.
   final List<CustomHomeSection> sections;
 
-  /// rounded / circle / ellipse / star / heart / list.
+  /// One of [shapeCatalog]'s ids. How it combines with
+  /// [posterRatio] (fixed / clamped / verbatim) is owned by
+  /// posterShapeHeightRatio in poster_shape.dart.
   String posterShape;
 
   /// Poster columns; 0 follows the site's own column count.
@@ -522,13 +539,20 @@ class CustomHomeDefinition {
     ('grid', '海报墙'),
   ];
 
+  /// Every poster shape, in picker order. Ids are persisted in
+  /// saved themes: never rename one, and a retired id must keep
+  /// mapping through normalizePosterShape instead of vanishing.
   static const List<(String, String)> shapeCatalog =
       <(String, String)>[
     ('rounded', '圆角矩形'),
+    ('arch', '拱形'),
+    ('capsule', '胶囊'),
+    ('chamfer', '斜切'),
+    ('hexagon', '六边形'),
     ('circle', '圆盘'),
     ('ellipse', '椭圆'),
-    ('star', '星形'),
     ('heart', '心形'),
+    ('star', '星形'),
     ('list', '列表'),
   ];
 
@@ -581,9 +605,12 @@ class CustomHomeDefinition {
           ..addAll(sections);
       }
     }
+    // Normalize instead of whitelist-or-default: aliases and any
+    // retired/unknown stored value land on a real shape
+    // （圆角矩形）, never on a value no renderer knows.
     final String shape = '${decoded['posterShape'] ?? ''}';
-    if (shapeCatalog.any(((String, String) e) => e.$1 == shape)) {
-      out.posterShape = shape;
+    if (shape.isNotEmpty) {
+      out.posterShape = normalizePosterShape(shape);
     }
     final Object? columns = decoded['posterColumns'];
     if (columns is num) {
@@ -790,8 +817,8 @@ List<MergedThemeEntry> mergedRecordEntries(List<MergedThemeRecord> records) {
         description: record.params.description.isEmpty
             ? '参数编辑器创建的主题：结构与配色一体应用。'
             : record.params.description,
-        colors: record.params.palette.colors,
-        dark: record.params.palette.dark,
+        colors: activePaletteOf(record.params).colors,
+        dark: activePaletteOf(record.params).dark,
         record: record,
       ),
   ];
@@ -1045,10 +1072,13 @@ HomeThemeEntry? activeDefaultStructureEntry() {
       return null;
     }
     final MergedThemeParams p = record.params;
+    // Dual themes: the bar follows the set the system appearance
+    // picks, not the headline (light) palette.
+    final MergedPalette palette = activePaletteOf(p);
     final Color background =
-        mergedHexColor(p.palette.background) ?? const Color(0xFF455A64);
+        mergedHexColor(palette.background) ?? const Color(0xFF455A64);
     final Color gradient =
-        mergedHexColor(p.palette.gradient) ?? const Color(0xFF607D8B);
+        mergedHexColor(palette.gradient) ?? const Color(0xFF607D8B);
     return HomeThemeEntry(
       id: '',
       name: p.name,
@@ -1057,7 +1087,7 @@ HomeThemeEntry? activeDefaultStructureEntry() {
       colors: <Color>[background, gradient],
       dark: background.computeLuminance() < 0.18,
       barTint: background,
-      barAccent: mergedHexColor(p.palette.accent),
+      barAccent: mergedHexColor(palette.accent),
       barOpacity: p.glassNavigation ? p.navigationOpacity : 1.0,
       barFloating: p.floatingNavigation ? null : false,
       barStyle: BottomNavStyle.fromId(p.navigationStyle),

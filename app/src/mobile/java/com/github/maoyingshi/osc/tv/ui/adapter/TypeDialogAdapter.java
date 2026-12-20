@@ -7,6 +7,8 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.bean.Class;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.databinding.AdapterTypeDialogBinding;
 
 import java.util.List;
@@ -15,6 +17,8 @@ public class TypeDialogAdapter extends RecyclerView.Adapter<TypeDialogAdapter.Vi
 
     private final TypeAdapter.OnClickListener listener;
     private final List<Class> mItems;
+
+    private ThemeTokens panelTokens;
 
     public TypeDialogAdapter(TypeAdapter.OnClickListener listener, List<Class> items) {
         this.listener = listener;
@@ -37,6 +41,8 @@ public class TypeDialogAdapter extends RecyclerView.Adapter<TypeDialogAdapter.Vi
         Class item = mItems.get(position);
         holder.binding.text.setText(item.getTypeName());
         holder.binding.text.setSelected(item.isSelected());
+        if (panelTokens == null) panelTokens = PlaybackPanelTheme.tokens(holder.binding.text.getContext());
+        PlaybackPanelTheme.applyPillChip(holder.binding.text, panelTokens);
         holder.binding.text.setOnClickListener(v -> listener.onItemClick(position, item));
     }
 

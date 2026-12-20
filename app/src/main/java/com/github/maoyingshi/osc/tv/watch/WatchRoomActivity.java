@@ -131,6 +131,10 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
     private View inputRow;
     private TextView fullscreenButton;
     private boolean fullscreen;
+    // System-bar colours from before fullscreen forced them black,
+    // restored on exit (Integer.MIN_VALUE = not captured).
+    private int savedStatusBarColor = Integer.MIN_VALUE;
+    private int savedNavigationBarColor = Integer.MIN_VALUE;
     private boolean statusWanted;
     private PlayerView playerView;
     private DanmakuOverlayView danmakuView;
@@ -602,10 +606,26 @@ public class WatchRoomActivity extends AppCompatActivity implements WatchSession
         }
         if (enter) {
             // 万一系统仍留 inset 区，底色纯黑与视频黑边一体，不露白条。
+            if (savedStatusBarColor == Integer.MIN_VALUE) {
+                savedStatusBarColor = getWindow().getStatusBarColor();
+                savedNavigationBarColor = getWindow().getNavigationBarColor();
+            }
             getWindow().setStatusBarColor(Color.BLACK);
             getWindow().setNavigationBarColor(Color.BLACK);
             Util.hideSystemUI(this);
         } else {
+            // Restore the pre-fullscreen bar colours; leaving them
+            // black kept a black status bar over the light room UI.
+            if (savedStatusBarColor != Integer.MIN_VALUE) {
+                getWindow().setStatusBarColor(savedStatusBarColor);
+                getWindow().setNavigationBarColor(savedNavigationBarColor);
+                savedStatusBarColor = Integer.MIN_VALUE;
+                savedNavigationBarColor = Integer.MIN_VALUE;
+            } else {
+                int surface = ThemeController.current().colorSurface();
+                getWindow().setStatusBarColor(surface);
+                getWindow().setNavigationBarColor(surface);
+            }
             Util.showSystemUI(this);
         }
     }

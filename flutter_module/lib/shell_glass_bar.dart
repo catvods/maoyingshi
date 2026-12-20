@@ -1409,7 +1409,37 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
       final HomeThemeEntry? recordEntry = activeDefaultStructureEntry();
       if (recordEntry != null) return recordEntry;
     }
-    return homeThemeEntry(_themeId);
+    final HomeThemeEntry entry = homeThemeEntry(_themeId);
+    // A dual-palette record on a template structure: the
+    // materialized source's meta (and so this entry) only carries
+    // the light set, so in system dark the bar would stay light
+    // while the rest of the app went dark. Override tint/accent/
+    // dark from the record's active set; geometry and the declared
+    // style still come from the entry.
+    for (final MergedThemeRecord record in mergedUserThemes.value) {
+      if (record.id != mergedThemeId.value ||
+          record.structureSourceId != _themeId ||
+          _themeId.isEmpty) {
+        continue;
+      }
+      final MergedPalette palette = activePaletteOf(record.params);
+      final Color? tint = mergedHexColor(palette.background);
+      if (tint == null) return entry;
+      return HomeThemeEntry(
+        id: entry.id,
+        name: entry.name,
+        tag: entry.tag,
+        description: entry.description,
+        colors: entry.colors,
+        dark: tint.computeLuminance() < 0.18,
+        barTint: tint,
+        barAccent: mergedHexColor(palette.accent) ?? entry.barAccent,
+        barOpacity: entry.barOpacity,
+        barFloating: entry.barFloating,
+        barStyle: entry.barStyle,
+      );
+    }
+    return entry;
   }
 
   void _applyBarStyle() {

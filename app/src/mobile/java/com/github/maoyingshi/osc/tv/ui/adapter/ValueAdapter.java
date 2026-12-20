@@ -8,6 +8,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.bean.Filter;
 import com.github.maoyingshi.osc.tv.bean.Value;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.databinding.AdapterValueBinding;
 import com.github.maoyingshi.osc.tv.impl.FilterListener;
 
@@ -18,6 +20,8 @@ public class ValueAdapter extends RecyclerView.Adapter<ValueAdapter.ViewHolder> 
     private final FilterListener listener;
     private final List<Value> mItems;
     private final String mKey;
+
+    private ThemeTokens panelTokens;
 
     public ValueAdapter(FilterListener listener, Filter filter) {
         this.listener = listener;
@@ -41,6 +45,8 @@ public class ValueAdapter extends RecyclerView.Adapter<ValueAdapter.ViewHolder> 
         Value item = mItems.get(position);
         holder.binding.text.setText(item.getN());
         holder.binding.text.setSelected(item.isSelected());
+        if (panelTokens == null) panelTokens = PlaybackPanelTheme.tokens(holder.binding.text.getContext());
+        PlaybackPanelTheme.applyPillChip(holder.binding.text, panelTokens);
         holder.binding.text.setOnClickListener(v -> onItemClick(item));
     }
 

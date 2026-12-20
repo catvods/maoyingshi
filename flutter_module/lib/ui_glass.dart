@@ -344,6 +344,7 @@ class GlassSurface extends StatefulWidget {
     this.padding,
     this.showRim = true,
     this.keepBlurWhileScrolling = false,
+    this.minTintAlpha = 0,
   });
 
   final Widget child;
@@ -364,6 +365,14 @@ class GlassSurface extends StatefulWidget {
   /// the passing content is the effect itself. List-content
   /// surfaces leave this false and never backdrop-blur.
   final bool keepBlurWhileScrolling;
+
+  /// Floor for the glass tint alpha. Fixed floating panels that sit
+  /// over poster grids / text (dialogs, sheets, the category filter
+  /// panel) pass ~0.92: the translucency slider alone can drop the
+  /// tint to 0.05, and even blurred, poster titles then show through
+  /// and collide with the panel's own text. The blur still comes
+  /// from the global setting; only the tint stops short of clear.
+  final double minTintAlpha;
 
   @override
   State<GlassSurface> createState() => _GlassSurfaceState();
@@ -487,7 +496,10 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // iOS chrome frost: a denser tint than the global glass
         // default (content under an iOS nav bar is a wash, not a
         // readable ghost) and no brightness lift.
-        final double tintAlpha = iosFrost ? 0.72 : cfg.globalTintAlpha;
+        final double rawTintAlpha = iosFrost ? 0.72 : cfg.globalTintAlpha;
+        final double tintAlpha = rawTintAlpha < widget.minTintAlpha
+            ? widget.minTintAlpha
+            : rawTintAlpha;
         final double brightness = iosFrost
             ? 0.0
             : (0.5 - cfg.globalTranslucency).clamp(0.0, 0.5) * 0.12;
@@ -608,6 +620,19 @@ Color glassButtonColor(BuildContext context, Color base) {
   return base.withAlpha((cfg.globalTintAlpha * 255).round());
 }
 
+/// The foreground paired with a [glassButtonColor] fill: [onBase]
+/// while the fill is solid enough to carry it, and [base] itself
+/// once global-glass translucency washes the fill toward the page
+/// surface (a white onPrimary label on a near-transparent primary
+/// plate over a light surface simply disappears). [base] is the
+/// accent, which the theme resolver already keeps readable on the
+/// surface, so it stays legible at every translucency.
+Color glassButtonForeground(BuildContext context, Color base, Color onBase) {
+  final UiConfig cfg = uiConfig.value;
+  if (!cfg.globalGlassActive || cfg.globalTintAlpha >= 0.55) return onBase;
+  return base;
+}
+
 /// The one frame color shared by [GlassSurface]'s rim and every
 /// framed control below: white at alpha 72 in dark mode (the home
 /// bar's alpha-36 rim, doubled, so it clearly reads), black at
@@ -725,6 +750,7 @@ Widget glassDialog({
   required Widget child,
   double? radius,
   Color? solidColor,
+  EdgeInsets? insetPadding,
 }) {
   final double r = radius ?? uiStyle.value.tokens.dialogRadius;
   final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -735,6 +761,10 @@ Widget glassDialog({
       };
   final bool glass = uiConfig.value.globalGlassActive;
   return Dialog(
+    // Compact pickers pass a tighter inset; everyone else keeps
+    // the stock Dialog inset exactly.
+    insetPadding: insetPadding ??
+        const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
     backgroundColor: glass ? Colors.transparent : face,
     // Glass on: GlassSurface casts the shadow. Off: the stock
     // dialog elevation (dialogTheme, iOS flat) as before.
@@ -746,6 +776,10 @@ Widget glassDialog({
       borderRadius: BorderRadius.circular(r),
       solidColor: face,
       tintColor: face,
+      // Fixed panel over content: tint floor so poster text behind
+      // the dialog cannot show through and collide with its text,
+      // however high the translucency slider sits.
+      minTintAlpha: 0.92,
       child: child,
     ),
   );
@@ -770,6 +804,7 @@ Widget glassSheet({
     borderRadius: BorderRadius.vertical(top: Radius.circular(r)),
     solidColor: face,
     tintColor: face,
+    minTintAlpha: 0.92,
     child: child,
   );
 }
@@ -1388,7 +1423,17 @@ class CategoryPillChip extends StatelessWidget {
               ];
           }
         } else if (cfg.globalGlassActive) {
-          fill = glassButtonColor(context, scheme.surfaceContainerHighest);
+          // Over wallpaper / a fixed dark surface the chip cannot go
+          // near-clear: the paired onSurface label would sit straight
+          // on the wall (light theme + dark wall = black on black).
+          // Floor the fill alpha so the label's own face covers it;
+          // on a scheme surface the panel behind already pairs.
+          fill = (onWallpaper || onDark)
+              ? scheme.surfaceContainerHighest.withAlpha(
+                  ((cfg.globalTintAlpha < 0.88 ? 0.88 : cfg.globalTintAlpha) *
+                          255)
+                      .round())
+              : glassButtonColor(context, scheme.surfaceContainerHighest);
           foreground = scheme.onSurface.withAlpha(217);
           final BorderSide? side = glassFrameSide(context);
           border = side == null ? null : Border.all(color: side.color);

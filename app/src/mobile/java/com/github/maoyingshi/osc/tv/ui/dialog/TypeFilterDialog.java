@@ -1,6 +1,7 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
 import android.app.Dialog;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -19,9 +20,12 @@ import com.github.maoyingshi.osc.tv.bean.Class;
 import com.github.maoyingshi.osc.tv.bean.Filter;
 import com.github.maoyingshi.osc.tv.databinding.DialogTypeFilterBinding;
 import com.github.maoyingshi.osc.tv.impl.FilterListener;
+import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.adapter.FilterAdapter;
 import com.github.maoyingshi.osc.tv.ui.adapter.TypeAdapter;
 import com.github.maoyingshi.osc.tv.ui.adapter.TypeDialogAdapter;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.flexbox.FlexDirection;
 import com.google.android.flexbox.FlexWrap;
@@ -115,6 +119,7 @@ public class TypeFilterDialog extends BaseBottomSheetDialog implements TypeAdapt
 
     @Override
     protected void initView() {
+        applyPanelTheme();
         boolean land = ResUtil.isLand(requireContext());
         int typeRatio = land ? 32 : 40;
         int filterRatio = land ? 32 : 40;
@@ -148,6 +153,24 @@ public class TypeFilterDialog extends BaseBottomSheetDialog implements TypeAdapt
         if (filterProvider != null) refreshFilterSection(filterProvider.getFilters(position));
     }
 
+    /**
+     * 面板跟随主题：底、筛选标题、分隔线成对走 token（与直播/选集等
+     * 浮层面板同一套 PlaybackPanelTheme）。此前底是写死的半透明深蓝
+     * 渐变（shape_dialog_type_filter_wallpaper，约 60% 不透明，布局里
+     * 只作首帧兜底），主题盖不住它，海报标题透出来与 chip 字叠字；
+     * chip 本身在 TypeDialogAdapter/ValueAdapter 里同样接 token。
+     * 玻璃（液态或全局任一开）时底保留高 tint 透光 + 窗口真模糊，
+     * 关时全不透明，浅/深/自定义与系统明暗相反都可读。
+     */
+    private void applyPanelTheme() {
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        boolean glassOn = Setting.isLiquidGlass() || Setting.isGlassGlobal();
+        binding.getRoot().setBackground(
+                PlaybackPanelTheme.filterSheetBackground(requireContext(), tokens, glassOn));
+        PlaybackPanelTheme.applyTitle(binding.filterTitle, tokens);
+        binding.filterDivider.setBackgroundColor(tokens.colorOutlineVariant());
+    }
+
     private void configureWindow(Window window) {
         if (window == null) return;
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_FULLSCREEN);
@@ -156,5 +179,25 @@ public class TypeFilterDialog extends BaseBottomSheetDialog implements TypeAdapt
         window.setAttributes(params);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         WindowCompat.setDecorFitsSystemWindows(window, true);
+        applyPanelBlur(window);
+    }
+
+    /**
+     * 窗口背景真模糊（API 31+）：液态玻璃与全局玻璃任一开都模糊，
+     * 半径取已开那套的模糊设置（两套都开取大者），下限 12dp——
+     * 面板压在海报网格上，半径太小身后标题仍可辨、与 chip 字叠字；
+     * 高 tint 底（filterSheetBackground）是另一道保证，低版本无
+     * 窗口模糊时靠它盖字。两套玻璃都关则明确清零，面板全不透明。
+     * ThemeController.bindDialog 只按液态玻璃设半径且在 initView
+     * 之后跑，这里在 setBehavior（show 时）再设一次覆盖它。
+     */
+    private void applyPanelBlur(Window window) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || getContext() == null) return;
+        int radiusDp = 0;
+        if (Setting.isLiquidGlass()) radiusDp = Math.max(radiusDp, Setting.getGlassBlur());
+        if (Setting.isGlassGlobal()) radiusDp = Math.max(radiusDp, Setting.getGlassGlobalBlur());
+        if (Setting.isLiquidGlass() || Setting.isGlassGlobal()) radiusDp = Math.max(radiusDp, 12);
+        float density = getContext().getResources().getDisplayMetrics().density;
+        window.setBackgroundBlurRadius(Math.round(radiusDp * density));
     }
 }

@@ -18,6 +18,7 @@ import 'b12_home_block_a.dart';
 import 'b13_home_block_b.dart';
 import 'home_theme.dart';
 import 'merged_theme.dart';
+import 'poster_shape.dart';
 import 'title_font_loader.dart';
 import 'shell_glass_bar.dart' show shellBarFolded;
 import 'themed_home.dart';
@@ -155,6 +156,13 @@ class _B11HomePageState extends State<B11HomePage>
   /// never grid swipes).
   final GlobalKey _tabBarKey = GlobalKey();
 
+  /// Zero-height markers bracketing the poster-wall sliver, so the
+  /// tab-swipe gate measures the grid's actual on-screen range
+  /// wherever a 自定义结构 puts it (above the category bar, below
+  /// other sections, or with the bar switched off entirely).
+  final GlobalKey _gridTopKey = GlobalKey();
+  final GlobalKey _gridBottomKey = GlobalKey();
+
   /// Per-tab scroll positions, keyed by tab identity (typeId +
   /// typeJson, the grid's own reload identity): native kept one
   /// TypeFragment scroll position per pager page. Identity keys
@@ -198,10 +206,13 @@ class _B11HomePageState extends State<B11HomePage>
   /// live in the fonts module) so the site title can use it;
   /// repaints once it lands. No-op for sans/mono/no custom theme.
   void _ensureCustomTitleFont() {
-    final String? family = switch (activeCustomHomeParams()?.titleFont) {
+    final String? titleFont = activeHomeRecordParams()?.titleFont;
+    final String? family = switch (titleFont) {
       'serif' => 'NotoSerifSC',
       'wenkai' => 'LXGWWenKaiLite',
-      _ => null,
+      _ => (titleFont?.startsWith('userfont-') ?? false)
+          ? titleFont
+          : null,
     };
     if (family == null) return;
     unawaited(ensureTitleFontLoaded(family).then((_) {
@@ -540,22 +551,47 @@ class _B11HomePageState extends State<B11HomePage>
     return next >= 0 && next < screen.tabs.length;
   }
 
-  /// Grid-area gating: only drags starting below the pinned tab
-  /// bar's bottom edge may switch tabs. The tab bar is pinned, so
-  /// its rect is stable once scrolled; at scroll offset 0 its
-  /// natural position is measured the same way. A missing or
-  /// unlaid-out bar fails safe (no swipe), never misroutes a banner
-  /// drag. Drags starting on the banner, the continue-watching row,
-  /// the B13 sections or the chips row all start above this edge.
+  /// Grid-area gating: only drags starting on the poster wall
+  /// itself may switch tabs (see the marker measurement below).
   bool _swipeStartsInGrid(Offset position) {
-    final BuildContext? tabBarContext = _tabBarKey.currentContext;
-    final RenderObject? renderObject =
-        tabBarContext?.findRenderObject();
-    final RenderBox? box = renderObject is RenderBox ? renderObject : null;
-    if (box == null || !box.hasSize) return false;
-    final double barBottom =
-        box.localToGlobal(Offset(0, box.size.height)).dy;
-    return position.dy >= barBottom;
+    double? markerY(GlobalKey key) {
+      final RenderObject? renderObject =
+          key.currentContext?.findRenderObject();
+      final RenderBox? box =
+          renderObject is RenderBox ? renderObject : null;
+      if (box == null || !box.hasSize) return null;
+      return box.localToGlobal(Offset.zero).dy;
+    }
+
+    // The grid's measured range decides, not the category bar's
+    // position: a 自定义结构 may put the poster wall above the
+    // bar (drags on it were rejected), put other sections between
+    // bar and grid (drags on those switched tabs), switch the bar
+    // off (no swipe at all) or switch the grid off (drags below
+    // the bar still switched). No markers = no grid = no swipe.
+    final double? gridTop = markerY(_gridTopKey);
+    final double? gridBottom = markerY(_gridBottomKey);
+    // A marker far outside the viewport+cache is not built: a
+    // missing bottom marker with the top on screen means the wall
+    // extends well below (and vice versa), so only a present
+    // marker bounds the range. Both missing = the grid section is
+    // off or nowhere near the screen.
+    if (gridTop == null && gridBottom == null) return false;
+    if (gridTop != null && position.dy < gridTop) return false;
+    if (gridBottom != null && position.dy > gridBottom) return false;
+    // The pinned category bar can overlap the grid while scrolled;
+    // a drag starting on the chips themselves is a chip drag.
+    final RenderObject? tabRender =
+        _tabBarKey.currentContext?.findRenderObject();
+    final RenderBox? tabBox = tabRender is RenderBox ? tabRender : null;
+    if (tabBox != null && tabBox.hasSize) {
+      final double barTop = tabBox.localToGlobal(Offset.zero).dy;
+      if (position.dy >= barTop &&
+          position.dy < barTop + tabBox.size.height) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void _onSwipePointerDown(PointerDownEvent event) {
@@ -969,16 +1005,29 @@ class _B11HomePageState extends State<B11HomePage>
       }
     }
 
+    // The grid section expands to marker + content + marker as
+    // sibling slivers (not a group: the empty states are
+    // SliverFillRemaining, which must stay a direct child).
+    List<Widget> sectionSlivers(String id) {
+      if (id != 'grid') return <Widget>[section(id)];
+      return <Widget>[
+        SliverToBoxAdapter(child: SizedBox(key: _gridTopKey, height: 0)),
+        section(id),
+        SliverToBoxAdapter(
+            child: SizedBox(key: _gridBottomKey, height: 0)),
+      ];
+    }
+
     if (custom == null) {
       return <Widget>[
         for (final (String id, String _)
             in CustomHomeDefinition.sectionCatalog)
-          section(id),
+          ...sectionSlivers(id),
       ];
     }
     return <Widget>[
       for (final CustomHomeSection s in custom.sections)
-        if (s.on) section(s.id),
+        if (s.on) ...sectionSlivers(s.id),
     ];
   }
 
@@ -1061,10 +1110,13 @@ class _B11HomePageState extends State<B11HomePage>
                   letterSpacing: 0.2,
                   color: uiConfig.value.onWallpaper,
                   fontFamily: switch (
-                      activeCustomHomeParams()?.titleFont) {
+                      activeHomeRecordParams()?.titleFont) {
                     'serif' => 'NotoSerifSC',
                     'wenkai' => 'LXGWWenKaiLite',
                     'mono' => 'monospace',
+                    final String font
+                        when font.startsWith('userfont-') =>
+                      font,
                     _ => null,
                   },
                 ),
@@ -1872,7 +1924,14 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
 /// replace the site's list/oval/rect style. Rounded keeps the
 /// stock VodCard (with the theme's corner radius); the shaped
 /// cards clip the poster and put name/remarks below, like the
-/// oval style; list reuses the stock row.
+/// oval style; list reuses the stock row (a layout, so its thumb
+/// deliberately stays the stock rounded thumb).
+///
+/// The image box height comes from posterShapeHeightRatio, never
+/// from the ratio option alone: intrinsic shapes （圆盘/椭圆/心形/
+/// 星形/六边形） keep their own proportion at every column count,
+/// flexible ones clamp the option, and only 圆角矩形 follows it
+/// verbatim. The poster cover-crops inside the box.
 extension _CustomGrid on _TabVideoGridState {
   Widget _buildCustomList(CustomHomeDefinition custom) {
     if (custom.posterShape == 'list') {
@@ -1906,16 +1965,17 @@ extension _CustomGrid on _TabVideoGridState {
     if (columns < 1) columns = 1;
     if (columns > 6) columns = 6;
     final double screenWidth = MediaQuery.sizeOf(context).width;
+    // The spacing scale feeds the delegate below, so it must feed
+    // the cell width too — otherwise a spacing change silently
+    // re-stretches every shape away from its ratio.
+    final double spacing = 16 * themeFineTune.value.spacingScale;
     final double cellWidth =
-        (screenWidth - 32 - 16 * (columns - 1)) / columns;
-    final double ratio = switch (custom.posterRatio) {
-      'square' => 1.0,
-      'wide' => 0.5625,
-      _ => 1.5,
-    };
-    // A disc is round whatever ratio was picked.
-    final double imageHeight =
-        custom.posterShape == 'circle' ? cellWidth : cellWidth * ratio;
+        (screenWidth - 32 - spacing * (columns - 1)) / columns;
+    final double imageHeight = cellWidth *
+        posterShapeHeightRatio(
+          shape: custom.posterShape,
+          ratio: custom.posterRatio,
+        );
     final bool rounded = custom.posterShape == 'rounded';
     return SliverPadding(
       padding: EdgeInsets.only(
@@ -1956,6 +2016,7 @@ extension _CustomGrid on _TabVideoGridState {
                       item: item,
                       shape: custom.posterShape,
                       imageHeight: imageHeight,
+                      cardRadius: widget.cardRadius,
                       onTap: () => _onItemTap(item),
                       onLongPress: () => _onItemLongPress(item),
                     ),
@@ -1965,8 +2026,8 @@ extension _CustomGrid on _TabVideoGridState {
         ),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
-          crossAxisSpacing: 16 * themeFineTune.value.spacingScale,
-          mainAxisSpacing: 16 * themeFineTune.value.spacingScale,
+          crossAxisSpacing: spacing,
+          mainAxisSpacing: spacing,
           mainAxisExtent: rounded
               ? VodCard.totalHeight(
                   imageHeight: imageHeight,
@@ -1980,15 +2041,18 @@ extension _CustomGrid on _TabVideoGridState {
   }
 }
 
-/// A shaped poster card （圆盘/椭圆/星形/心形）: the poster clipped
-/// to the shape, name and remarks centered below on the wallpaper
-/// text colours, like the oval style's cell.
+/// A shaped poster card （拱形/胶囊/斜切/六边形/圆盘/椭圆/心形/
+/// 星形）: the poster clipped to the shape at its true ratio
+/// (the grid sized the box from posterShapeHeightRatio), name
+/// and remarks centered below on the wallpaper text colours,
+/// like the oval style's cell.
 class _CustomShapeCard extends StatelessWidget {
   const _CustomShapeCard({
     super.key,
     required this.item,
     required this.shape,
     required this.imageHeight,
+    required this.cardRadius,
     required this.onTap,
     required this.onLongPress,
   });
@@ -1996,34 +2060,12 @@ class _CustomShapeCard extends StatelessWidget {
   final B11TabVideoItem item;
   final String shape;
   final double imageHeight;
+  final double cardRadius;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    final Widget image = PicImage(
-      picUrl: item.picUrl,
-      picReferer: item.picReferer,
-      picCookie: item.picCookie,
-      picUserAgent: item.picUserAgent,
-      picExtraHeadersJson: item.picExtraHeadersJson,
-      fallbackPicUrl: item.fallbackPicUrl,
-      placeholderText: item.placeholderText,
-      placeholderColor: item.placeholderColor,
-      height: imageHeight,
-    );
-    final Widget clipped = switch (shape) {
-      'circle' || 'ellipse' => ClipOval(child: image),
-      'star' || 'heart' => ClipPath(
-          clipper: _PosterShapeClipper(shape),
-          child: image,
-        ),
-      _ => ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: image,
-        ),
-    };
-    final double shadow = themeFineTune.value.cardShadow;
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -2032,20 +2074,24 @@ class _CustomShapeCard extends StatelessWidget {
           SizedBox(
             height: imageHeight,
             width: double.infinity,
-            child: shadow <= 0
-                ? clipped
-                : DecoratedBox(
-                    decoration: BoxDecoration(
-                      boxShadow: <BoxShadow>[
-                        BoxShadow(
-                          color: Colors.black.withAlpha(90),
-                          offset: Offset(0, shadow / 3),
-                          blurRadius: shadow,
-                        ),
-                      ],
-                    ),
-                    child: clipped,
-                  ),
+            child: PosterShapeClip(
+              shape: shape,
+              radius: cardRadius,
+              // Silhouette shadow, not a rectangle behind the
+              // shape (see PosterShapeClip).
+              shadowDepth: themeFineTune.value.cardShadow,
+              child: PicImage(
+                picUrl: item.picUrl,
+                picReferer: item.picReferer,
+                picCookie: item.picCookie,
+                picUserAgent: item.picUserAgent,
+                picExtraHeadersJson: item.picExtraHeadersJson,
+                fallbackPicUrl: item.fallbackPicUrl,
+                placeholderText: item.placeholderText,
+                placeholderColor: item.placeholderColor,
+                height: imageHeight,
+              ),
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -2072,53 +2118,6 @@ class _CustomShapeCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Star / heart poster clip paths, drawn in the cell's rect.
-class _PosterShapeClipper extends CustomClipper<Path> {
-  const _PosterShapeClipper(this.shape);
-
-  final String shape;
-
-  @override
-  Path getClip(Size size) {
-    final double w = size.width;
-    final double h = size.height;
-    if (shape == 'heart') {
-      final Path path = Path()
-        ..moveTo(w * 0.5, h * 0.32)
-        ..cubicTo(w * 0.5, h * 0.18, w * 0.36, h * 0.04, w * 0.22, h * 0.04)
-        ..cubicTo(w * 0.06, h * 0.04, 0, h * 0.18, 0, h * 0.34)
-        ..cubicTo(0, h * 0.58, w * 0.24, h * 0.78, w * 0.5, h * 0.98)
-        ..cubicTo(w * 0.76, h * 0.78, w, h * 0.58, w, h * 0.34)
-        ..cubicTo(w, h * 0.18, w * 0.94, h * 0.04, w * 0.78, h * 0.04)
-        ..cubicTo(w * 0.64, h * 0.04, w * 0.5, h * 0.18, w * 0.5, h * 0.32)
-        ..close();
-      return path;
-    }
-    // Five-point star, point up, inscribed in the rect.
-    final Path path = Path();
-    final double cx = w / 2;
-    final double cy = h / 2;
-    final double outer = math.min(w, h) / 2;
-    final double inner = outer * 0.45;
-    for (int i = 0; i < 10; i++) {
-      final double radius = i.isEven ? outer : inner;
-      final double angle = -math.pi / 2 + i * math.pi / 5;
-      final double x = cx + radius * math.cos(angle);
-      final double y = cy + radius * math.sin(angle);
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-    return path..close();
-  }
-
-  @override
-  bool shouldReclip(_PosterShapeClipper oldClipper) =>
-      oldClipper.shape != shape;
 }
 
 /// List-style row, mirroring adapter_vod_list.xml: 40dp thumb + name

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 首页筛选面板专用背景：跟随壁纸。
+<!-- 首页筛选面板首帧兜底背景（运行时被主题底覆盖，见 TypeFilterDialog.applyPanelTheme）。
      旧版用 shape_dialog_control_glass_panel（填充 80–90% 不透明），把壁纸盖得死死的，
      面板看起来就是一块实色深蓝紫底。
      本文件只降填充不透明度到约 60%（色相/角度/22dp 顶圆角/1dp 白描边与旧版一致），

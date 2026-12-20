@@ -43,6 +43,8 @@ class ThemeDesignParams {
     this.parametric = false,
     this.heroHeight,
     this.gridColumns,
+    this.dualLight,
+    this.dualDark,
   });
 
   final String? name;
@@ -98,6 +100,51 @@ class ThemeDesignParams {
   /// parametric metas).
   final double? heroHeight;
   final int? gridColumns;
+
+  /// 浅深双套 palettes from the meta's "dual" object, when the
+  /// editor saved one. The headline accent/background/surface
+  /// fields above carry the light set; [resolvedFor] swaps in the
+  /// set the system appearance picks so a template-structure dual
+  /// theme's home background follows light/dark like its profile
+  /// does. Null for single-palette themes.
+  final ({Color accent, List<Color> backgroundColors, Color? surfaceColor})?
+      dualLight;
+  final ({Color accent, List<Color> backgroundColors, Color? surfaceColor})?
+      dualDark;
+
+  /// This params set with accent/background/surface taken from the
+  /// dual set matching [dark]; identity for single-palette themes.
+  ThemeDesignParams resolvedFor(bool dark) {
+    final ({Color accent, List<Color> backgroundColors, Color? surfaceColor})?
+        set = dark ? dualDark : dualLight;
+    if (set == null) return this;
+    return ThemeDesignParams(
+      name: name,
+      description: description,
+      accent: set.accent,
+      backgroundColors: set.backgroundColors,
+      surfaceColor: set.surfaceColor,
+      cardRadius: cardRadius,
+      layout: layout,
+      hero: hero,
+      designStyle: designStyle,
+      titleFont: titleFont,
+      backgroundOpacity: backgroundOpacity,
+      panelOpacity: panelOpacity,
+      navigationOpacity: navigationOpacity,
+      floatingNavigation: floatingNavigation,
+      glassNavigation: glassNavigation,
+      navigationStyle: navigationStyle,
+      liquidGlass: liquidGlass,
+      cinema: cinema,
+      nativeDesign: nativeDesign,
+      parametric: parametric,
+      heroHeight: heroHeight,
+      gridColumns: gridColumns,
+      dualLight: dualLight,
+      dualDark: dualDark,
+    );
+  }
 
   /// The poster treatment the design layer applies for this
   /// style. Each mapping is evidenced by the theme's own
@@ -304,6 +351,26 @@ class ThemeDesignParams {
       }
     }
     final double? columns = number('gridColumns');
+    ({Color accent, List<Color> backgroundColors, Color? surfaceColor})?
+        dualSet(String key) {
+      final Object? dual = meta['dual'];
+      if (dual is! Map) return null;
+      final Object? raw = dual[key];
+      if (raw is! Map) return null;
+      final Color? accent = _hex(raw['accent']);
+      final Color? background = _hex(raw['background']);
+      final Color? gradient = _hex(raw['gradient']);
+      if (accent == null || background == null) return null;
+      return (
+        accent: accent,
+        backgroundColors: <Color>[
+          background,
+          if (gradient != null) gradient,
+        ],
+        surfaceColor: _hex(raw['surface']),
+      );
+    }
+
     return ThemeDesignParams(
       name: string('name'),
       description: string('description'),
@@ -327,6 +394,8 @@ class ThemeDesignParams {
       parametric: flag('parametric') ?? false,
       heroHeight: number('heroHeight'),
       gridColumns: columns?.round(),
+      dualLight: dualSet('light'),
+      dualDark: dualSet('dark'),
     );
   }
 }

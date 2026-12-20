@@ -2,9 +2,20 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'home_theme.dart';
+import 'merged_theme.dart';
 import 'pigeon/b13_home_b_messages.g.dart';
+import 'poster_shape.dart';
 import 'widgets/pic_image.dart';
 import 'ui_glass.dart';
+
+/// The live 自定义结构 definition when it renders on the built-in
+/// home, else null (same gate as the B11 page / B12 blocks).
+/// Widget-row thumbs follow its poster shape/ratio like every
+/// other home poster surface; 列表 keeps the stock rounded thumb
+/// because it is a wall layout, not a shape.
+CustomHomeDefinition? _customHomeDefinition() =>
+    homeThemeId.value.isEmpty ? activeCustomHomeDefinition() : null;
 
 /// B8 B13: the mobile home blocks B (JS widget sections) as a widget
 /// inside the /home family (B11 page), not a page.
@@ -97,6 +108,15 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
   }
 
   Widget _buildSection(B13WidgetSection section) {
+    final CustomHomeDefinition? custom = _customHomeDefinition();
+    final double imageHeight =
+        custom == null || custom.posterShape == 'list'
+            ? 140
+            : 104 *
+                posterShapeHeightRatio(
+                  shape: custom.posterShape,
+                  ratio: custom.posterRatio,
+                );
     return Padding(
       padding: const EdgeInsets.only(top: 4, bottom: 4),
       child: Column(
@@ -137,7 +157,7 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
           ),
           const SizedBox(height: 8),
           SizedBox(
-            height: 184,
+            height: imageHeight + 44,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -155,9 +175,19 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
                       children: [
                         SizedBox(
                           width: 104,
-                          height: 140,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
+                          height: imageHeight,
+                          child: PosterShapeClip(
+                            shape: custom?.posterShape ?? 'rounded',
+                            radius: custom == null ||
+                                    custom.posterShape == 'list'
+                                ? 16
+                                : activeHomeRecordParams()?.cardRadius ??
+                                    16,
+                            shadowDepth: custom != null &&
+                                    custom.posterShape != 'rounded' &&
+                                    custom.posterShape != 'list'
+                                ? themeFineTune.value.cardShadow
+                                : 0,
                             child: PicImage(
                               picUrl: item.picUrl,
                               picReferer: item.picReferer,
@@ -168,7 +198,7 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
                               fallbackPicUrl: item.fallbackPicUrl,
                               placeholderText: item.placeholderText,
                               placeholderColor: item.placeholderColor,
-                              height: 140,
+                              height: imageHeight,
                             ),
                           ),
                         ),

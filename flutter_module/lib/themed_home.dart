@@ -11,6 +11,7 @@ import 'home_theme.dart';
 import 'peek_home_library.dart';
 import 'theme_design.dart';
 import 'title_font_loader.dart';
+import 'ui_glass.dart' show uiConfig;
 import 'pigeon/b11_home_messages.g.dart';
 import 'pigeon/b12_home_a_messages.g.dart';
 import 'pigeon/b8_category_messages.g.dart';
@@ -988,8 +989,13 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       widget: const FullyQualifiedWidgetName(_themeName, 'root'),
       onEvent: _onEvent,
     );
-    final ThemeDesignParams? params = _designParams;
+    // Dual-palette themes: paint the set the system appearance
+    // picks (the meta headline fields are the light set), and keep
+    // the peek library's hook on the same resolved set.
+    final ThemeDesignParams? params =
+        _designParams?.resolvedFor(uiConfig.value.darkMode);
     if (params != null) {
+      PeekHomeHooks.designParams = params;
       // The design layer's page base: the meta's background pair
       // painted behind the whole themed home. The RFW templates
       // never paint a page background — their surfaces are

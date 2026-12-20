@@ -60,6 +60,56 @@ public final class PlaybackPanelTheme {
         return panelGradient(tokens, new float[]{radius, radius, 0f, 0f, 0f, 0f, radius, radius});
     }
 
+    /**
+     * 分类/筛选底部面板背景（TypeFilterDialog）：与 sheetBackground 同结构，
+     * 但 tint 强度按「压在海报网格上」定档。旧底是写死的半透明深蓝渐变
+     * （shape_dialog_type_filter_wallpaper，约 60% 不透明），不跟主题走，
+     * 海报标题透出来与 chip 字叠字，浅色/自定义主题下整块面板还是深蓝。
+     * 玻璃开时保留一点透光（F5/EE/EA，配窗口背景模糊），玻璃关时全不透明；
+     * 两种情况下 tint 都足以盖住身后文字，底字成对走 surface/onSurface。
+     */
+    public static Drawable filterSheetBackground(Context context, ThemeTokens tokens, boolean glassOn) {
+        float radius = ResUtil.dp2px(panelRadiusDp(context));
+        GradientDrawable background = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xF5 : 0xFF),
+                        withAlpha(tokens.colorSurface(), glassOn ? 0xEE : 0xFF),
+                        withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xEA : 0xFF)});
+        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0f, 0f, 0f, 0f});
+        background.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
+        return background;
+    }
+
+    /**
+     * 分类/筛选 pill chip 的主题底+字色：几何沿用旧
+     * selector_control_sheet_button（34dp 高、16dp 圆角，Material 风格
+     * 收成 9dp 与 Flutter CategoryPillChip 一致），颜色成对走 token——
+     * 常态 surfaceContainerHigh + onSurface，选中/激活
+     * primaryContainer + onPrimaryContainer + 2dp primary 描边，
+     * 按下/聚焦 surfaceContainerHighest。填充强制不透明：chip 压在
+     * 面板上再透一层，海报字会从 chip 底透出来。
+     * 每个 chip 一份新 drawable（有状态，不可共用）。
+     */
+    public static void applyPillChip(TextView chip, ThemeTokens tokens) {
+        if (chip == null || tokens == null) return;
+        float radius = ResUtil.dp2px("material".equals(uiStyle(chip.getContext())) ? 9 : 17);
+        GradientDrawable pressed = shape(withAlpha(tokens.colorSurfaceContainerHighest(), 0xFF),
+                tokens.colorPrimary(), 2, radius);
+        GradientDrawable selected = shape(withAlpha(tokens.colorPrimaryContainer(), 0xFF),
+                tokens.colorPrimary(), 2, radius);
+        GradientDrawable def = shape(withAlpha(tokens.colorSurfaceContainerHigh(), 0xFF),
+                tokens.colorOutlineVariant(), 1, radius);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{android.R.attr.state_activated}, selected);
+        states.addState(new int[]{android.R.attr.state_selected}, selected);
+        states.addState(new int[]{android.R.attr.state_focused}, pressed);
+        states.addState(new int[]{}, def);
+        chip.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(withAlpha(tokens.colorOnSurface(), 0x33)), states, null));
+        chip.setTextColor(textColors(tokens, false));
+    }
+
     private static Drawable panelGradient(ThemeTokens tokens, float[] radii) {
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,

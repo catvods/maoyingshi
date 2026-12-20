@@ -411,10 +411,43 @@ Route<dynamic>? _c0GenerateRoute(RouteSettings settings) {
 /// so the native theme-color editor recolors every Flutter screen;
 /// the historical Mooyingshi accent #0B57D0 seed remains only as the
 /// fallback before the host answers.
-class C0ShellApp extends StatelessWidget {
+class C0ShellApp extends StatefulWidget {
   const C0ShellApp({super.key, required this.initialRoute});
 
   final String initialRoute;
+
+  @override
+  State<C0ShellApp> createState() => _C0ShellAppState();
+}
+
+class _C0ShellAppState extends State<C0ShellApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// A system light/dark toggle (or returning from the system
+  /// settings where it was toggled) must re-resolve the host
+  /// palette: dual-palette themes pick their set from
+  /// uiConfig.darkMode, and without this the app kept the stale
+  /// set until the next host route switch happened to reload it.
+  @override
+  void didChangePlatformBrightness() {
+    loadUiConfig();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) loadUiConfig();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -446,7 +479,7 @@ class C0ShellApp extends StatelessWidget {
             cfg.scheme ??
                 ColorScheme.fromSeed(seedColor: const Color(0xFF0B57D0)),
           ),
-      initialRoute: initialRoute,
+      initialRoute: widget.initialRoute,
       routes: _c0Routes,
       // B8 B8: the category list cannot use the literal routes table —
       // its parameters (key, typeId, the Class JSON, history-resume

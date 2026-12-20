@@ -12,6 +12,7 @@ import 'color_picker.dart';
 import 'global_theme.dart';
 import 'home_theme.dart';
 import 'merged_theme.dart';
+import 'poster_shape.dart';
 import 'title_font_loader.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
@@ -80,19 +81,91 @@ MergedThemeParams paramsFromMergedEntry(MergedThemeEntry entry) {
   final String structureId = entry.structureId ?? homeThemeCatalog[1].id;
   final MergedComponentDefaults defaults =
       componentDefaultsFor(structureId);
+  // A user source theme's meta header (an editor-materialized or
+  // imported .lzt) carries the full parameter set — dual palettes,
+  // fine-tune, imported font, component values. Copying/editing
+  // such a card must carry them into the form, not reset them to
+  // the structure defaults; the catalog defaults only fill what
+  // the meta does not declare. The declared bottom-bar style
+  // likewise comes from the card (catalog entries declare it in
+  // the catalog, user entries parse it from the same meta).
+  Map<dynamic, dynamic> meta = const <dynamic, dynamic>{};
+  final String metaJson = entry.homeEntry?.metaJson ?? '';
+  if (metaJson.isNotEmpty) {
+    try {
+      final Object? decoded = jsonDecode(metaJson);
+      if (decoded is Map) meta = decoded;
+    } catch (_) {
+      // A malformed meta copies as the catalog defaults.
+    }
+  }
+  String metaText(String key, String fallback) {
+    final Object? value = meta[key];
+    return value is String && value.isNotEmpty ? value : fallback;
+  }
+
+  double metaNumber(String key, double fallback) {
+    final Object? value = meta[key];
+    return value is num ? value.toDouble() : fallback;
+  }
+
+  bool metaFlag(String key, bool fallback) {
+    final Object? value = meta[key];
+    return value is bool ? value : fallback;
+  }
+
+  String metaJsonText(String key) {
+    final Object? value = meta[key];
+    return value is Map ? jsonEncode(value) : '';
+  }
+
+  MergedPalette? metaPalette() {
+    final Object? backgrounds = meta['backgroundColors'];
+    if (backgrounds is! List || backgrounds.length < 2) return null;
+    final String accent = metaText('accent', '');
+    final String background = '${backgrounds[0]}';
+    final String gradient = '${backgrounds[1]}';
+    if (mergedHexColor(accent) == null ||
+        mergedHexColor(background) == null ||
+        mergedHexColor(gradient) == null) {
+      return null;
+    }
+    final String surface = metaText('surfaceColor', background);
+    return MergedPalette(
+      accent: accent,
+      background: background,
+      gradient: gradient,
+      surface: mergedHexColor(surface) == null ? background : surface,
+    );
+  }
+
   return MergedThemeParams(
     name: entry.name,
+    description: metaText('description', ''),
     structureId: structureId,
-    palette: entry.palette ??
+    palette: metaPalette() ??
+        entry.palette ??
         globalPalettes[entry.globalId ?? ''] ??
         globalPalettes['']!,
-    titleFont: defaults.titleFont,
-    layout: defaults.layout,
-    hero: defaults.hero,
-    cardRadius: defaults.cardRadius,
-    floatingNavigation: defaults.floatingNavigation,
-    glassNavigation: defaults.glassNavigation,
-    navigationOpacity: defaults.navigationOpacity,
+    titleFont: metaText('titleFont', defaults.titleFont),
+    layout: metaText('layout', defaults.layout),
+    hero: metaFlag('hero', defaults.hero),
+    heroHeight: metaNumber('heroHeight', 220),
+    gridColumns: metaNumber('gridColumns', 3).round().clamp(2, 4).toInt(),
+    cardRadius: metaNumber('cardRadius', defaults.cardRadius),
+    floatingNavigation:
+        metaFlag('floatingNavigation', defaults.floatingNavigation),
+    glassNavigation:
+        metaFlag('glassNavigation', defaults.glassNavigation),
+    navigationOpacity:
+        metaNumber('navigationOpacity', defaults.navigationOpacity),
+    navigationStyle: BottomNavStyle.fromId(
+            metaText('navigationStyle', entry.homeEntry?.barStyle?.id ?? ''))
+        ?.id,
+    customJson: metaJsonText('custom'),
+    dualJson: metaJsonText('dual'),
+    fineJson: metaJsonText('fine'),
+    fontName: metaText('fontName', ''),
   );
 }
 
@@ -210,7 +283,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       }
     }
     for (final TextEditingController c in <TextEditingController>[
-      _accent, _background, _gradient, _surface,
+      _name, _accent, _background, _gradient, _surface,
     ]) {
       c.addListener(() => setState(() {}));
     }
@@ -350,6 +423,170 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     if (picked != null) onPick(picked);
   }
 
+  /// The 海报形状 picker: a compact visual grid instead of the
+  /// generic text list — every shape previews itself (sample
+  /// gradient clipped at its true effective ratio under the
+  /// current 海报比例）, the selected cell carries the theme's
+  /// primary-container face + border + check badge, and a tap
+  /// picks and closes at once. The face is glassDialog, so the
+  /// global-glass switch gives it the real backdrop blur/tint and
+  /// the interface style sets its corner radius; cell radius
+  /// follows the style tokens too. Sized to its content (no
+  /// full-width white slab): five columns, two rows.
+  Future<void> _pickPosterShape() async {
+    final String? picked = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) {
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        final double cellRadius = uiStyle.value.tokens.cardRadius;
+        Widget cell((String, String) option) {
+          final bool selected = option.$1 == _custom.posterShape;
+          return InkWell(
+            onTap: () => Navigator.of(context).pop(option.$1),
+            borderRadius: BorderRadius.circular(cellRadius),
+            child: Container(
+              decoration: BoxDecoration(
+                color: selected
+                    ? scheme.primaryContainer
+                    : scheme.surfaceContainerHighest.withAlpha(150),
+                borderRadius: BorderRadius.circular(cellRadius),
+                border: Border.all(
+                  color: selected ? scheme.primary : scheme.outlineVariant,
+                  width: selected ? 1.5 : 1,
+                ),
+              ),
+              padding: const EdgeInsets.fromLTRB(2, 8, 2, 6),
+              child: Stack(
+                children: <Widget>[
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      SizedBox(
+                        height: 42,
+                        child: Center(
+                          child: PosterShapePreview(
+                            shape: option.$1,
+                            ratio: _custom.posterRatio,
+                            maxWidth: 44,
+                            maxHeight: 42,
+                            radius: _cardRadius.clamp(0.0, 16.0).toDouble(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        option.$2,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                          color: selected
+                              ? scheme.onPrimaryContainer
+                              : scheme.onSurface,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                  if (selected)
+                    Positioned(
+                      top: 0,
+                      right: 2,
+                      child: Container(
+                        width: 16,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: scheme.primary,
+                        ),
+                        child: Icon(
+                          Icons.check,
+                          size: 11,
+                          color: scheme.onPrimary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return glassDialog(
+          context: context,
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          '海报形状',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () => Navigator.of(context).pop(),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.close,
+                            size: 18,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '预览按当前海报比例显示；固有比例形状（圆盘/椭圆/心形/星形/六边形）不变形。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  GridView.count(
+                    crossAxisCount: 5,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 0.66,
+                    children: <Widget>[
+                      for (final (String, String) option
+                          in CustomHomeDefinition.shapeCatalog)
+                        cell(option),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null) {
+      setState(() => _custom.posterShape = picked);
+    }
+  }
+
   MergedPalette _paletteFromFields() => MergedPalette(
         accent: _hex(_accent) ?? '#000000',
         background: _hex(_background) ?? '#000000',
@@ -426,7 +663,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
 
   void _pushColorHistory(Iterable<String> hexes) {
     final List<String> next = <String>[..._colorHistory];
-    for (final String hex in hexes) {
+    // Insert reversed so the first colour passed (the accent)
+    // ends up at the front, not buried behind the rest.
+    for (final String hex in hexes.toList().reversed) {
       final String normalized = hex.toLowerCase();
       if (!RegExp(r'^#[0-9a-f]{6}$').hasMatch(normalized)) continue;
       next.remove(normalized);
@@ -541,10 +780,36 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     final bool darkSet = _dual
         ? _editDark
         : byLuminance(true).computeLuminance() < 0.18;
-    final Color background = darkSet ? byLuminance(true) : byLuminance(false);
+    Color background = darkSet ? byLuminance(true) : byLuminance(false);
     Color gradient = colors.length > 1 ? colors[1] : accent;
     if (gradient == background && colors.length > 2) gradient = colors[2];
-    final Color surface = Color.lerp(background, gradient, 0.35)!;
+    Color surface = Color.lerp(background, gradient, 0.35)!;
+    // Normalize into the set being edited: absorbing a dark image
+    // into the light set must still yield a light set (hue kept,
+    // lightness moved), and vice versa. Storing the raw dark
+    // colours as the "light" set paired them with the light
+    // mode's near-black text after applying, while the preview
+    // (which pairs text by the background itself) looked fine.
+    Color fitSet(Color color, double minL, double maxL) {
+      final HSLColor hsl = HSLColor.fromColor(color);
+      return hsl
+          .withLightness(hsl.lightness.clamp(minL, maxL).toDouble())
+          .toColor();
+    }
+
+    if (_dual) {
+      if (darkSet) {
+        background = fitSet(background, 0.05, 0.16);
+        gradient = fitSet(gradient, 0.08, 0.24);
+        surface = fitSet(surface, 0.08, 0.22);
+        accent = fitSet(accent, 0.55, 0.85);
+      } else {
+        background = fitSet(background, 0.88, 0.97);
+        gradient = fitSet(gradient, 0.78, 0.92);
+        surface = fitSet(surface, 0.90, 0.99);
+        accent = fitSet(accent, 0.25, 0.55);
+      }
+    }
     setState(() {
       _loadPaletteIntoFields(MergedPalette(
         accent: mergedColorHex(accent),
@@ -554,7 +819,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       ));
     });
     _pushColorHistory(<String>[
-      for (final Color c in colors) mergedColorHex(c),
+      mergedColorHex(accent),
+      mergedColorHex(background),
+      mergedColorHex(gradient),
+      mergedColorHex(surface),
     ]);
     if (mounted) setState(() {});
   }
@@ -759,7 +1027,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           oldSource != sourceId) {
         final bool stillUsedStandalone =
             homeThemeId.value == oldSource && mergedThemeId.value != mergedId;
-        if (!stillUsedStandalone) {
+        // Materialized sources are content-addressed: another
+        // record saved with identical parameters shares this file,
+        // and deleting it would break that record's home.
+        final bool sharedWithRecord = mergedUserThemes.value.any(
+            (MergedThemeRecord r) =>
+                r.id != mergedId && r.structureSourceId == oldSource);
+        if (!stillUsedStandalone && !sharedWithRecord) {
           try {
             await deleteUserTheme(oldSource);
           } catch (_) {
@@ -781,6 +1055,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     required String label,
     required String value,
     required VoidCallback onTap,
+    Widget? leading,
   }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Padding(
@@ -795,6 +1070,18 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
               context,
               borderRadius: const BorderRadius.all(Radius.circular(28)),
             ),
+            // Optional visual preview （海报形状行）: fixed slot so the
+            // value text never shifts between shapes.
+            prefixIcon: leading == null
+                ? null
+                : SizedBox(
+                    width: 40,
+                    height: 32,
+                    child: Center(child: leading),
+                  ),
+            prefixIconConstraints: leading == null
+                ? null
+                : const BoxConstraints(minWidth: 0, minHeight: 0),
             suffixIcon: const Icon(Icons.arrow_drop_down),
           ),
           child: Text(value, style: TextStyle(color: scheme.onSurface)),
@@ -811,8 +1098,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     String label,
     TextEditingController controller,
   ) async {
-    _activeColor = controller;
-    _activeColorLabel = label;
+    setState(() {
+      _activeColor = controller;
+      _activeColorLabel = label;
+    });
     final Color initial =
         mergedHexColor(controller.text) ?? const Color(0xFF808080);
     final Color? picked = await showColorPickerDialog(
@@ -987,7 +1276,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       final Color? color = mergedHexColor(hex);
       if (color == null) return const SizedBox.shrink();
       return InkWell(
-        onTap: () => setState(() => _activeColor.text = hex),
+        onTap: () {
+          setState(() => _activeColor.text = hex);
+          _pushColorHistory(<String>[hex]);
+          if (mounted) setState(() {});
+        },
         borderRadius: BorderRadius.circular(14),
         child: Container(
           width: 28,
@@ -1117,16 +1410,25 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             ),
           ),
         const SizedBox(height: 8),
+        // Shape row carries a live mini preview of the current
+        // shape at its true ratio (editing palette colours), and
+        // opens the visual shape picker, not the text list.
         _dropdownField(
           label: '海报形状',
           value: _labelFor(
               CustomHomeDefinition.shapeCatalog, _custom.posterShape),
-          onTap: () => unawaited(_pick(
-            '海报形状',
-            CustomHomeDefinition.shapeCatalog,
-            _custom.posterShape,
-            (String value) => setState(() => _custom.posterShape = value),
-          )),
+          leading: PosterShapePreview(
+            shape: _custom.posterShape,
+            ratio: _custom.posterRatio,
+            maxWidth: 36,
+            maxHeight: 30,
+            radius: _cardRadius.clamp(0.0, 12.0).toDouble(),
+            gradientColors: <Color>[
+              mergedHexColor(_accent.text) ?? scheme.primary,
+              mergedHexColor(_gradient.text) ?? scheme.tertiary,
+            ],
+          ),
+          onTap: () => unawaited(_pickPosterShape()),
         ),
         if (_custom.posterShape != 'list') ...<Widget>[
           _valueRow(
@@ -1145,19 +1447,42 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             onPick: (String value) =>
                 setState(() => _custom.posterColumns = int.parse(value)),
           ),
-          _dropdownField(
-            label: '海报比例',
-            value: _labelFor(
-                CustomHomeDefinition.ratioCatalog, _custom.posterRatio),
-            onTap: () => unawaited(_pick(
-              '海报比例',
-              CustomHomeDefinition.ratioCatalog,
-              _custom.posterRatio,
-              (String value) =>
-                  setState(() => _custom.posterRatio = value),
-            )),
-          ),
-          if (_custom.posterShape == 'rounded')
+          // Fixed-ratio shapes decide their own proportion: the
+          // ratio field shows the saved value but does not open,
+          // so no control on screen silently does nothing. The
+          // saved ratio is kept and applies again on switching
+          // back to a flexible shape.
+          if (posterShapeHasFixedRatio(_custom.posterShape))
+            _dropdownField(
+              label: '海报比例（固有比例，不生效）',
+              value: _labelFor(
+                  CustomHomeDefinition.ratioCatalog, _custom.posterRatio),
+              onTap: () {},
+            )
+          else
+            _dropdownField(
+              label: '海报比例',
+              value: _labelFor(
+                  CustomHomeDefinition.ratioCatalog, _custom.posterRatio),
+              onTap: () => unawaited(_pick(
+                '海报比例',
+                CustomHomeDefinition.ratioCatalog,
+                _custom.posterRatio,
+                (String value) =>
+                    setState(() => _custom.posterRatio = value),
+              )),
+            ),
+          if (posterShapeRatioHint(_custom.posterShape) != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                posterShapeRatioHint(_custom.posterShape)!,
+                style: TextStyle(
+                    fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          if (_custom.posterShape == 'rounded' ||
+              _custom.posterShape == 'arch')
             _valueRow(
               label: '卡片圆角',
               valueLabel: '${_cardRadius.round()}',
@@ -1214,45 +1539,25 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         _structureId == 'custom' ? _custom.posterShape : 'rounded';
 
     Widget poster() {
-      final Widget face = Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: <Color>[panel, grad],
-          ),
-        ),
-        child: Icon(Icons.play_arrow_rounded, color: accent, size: 18),
-      );
-      final Widget clipped = switch (shape) {
-        'circle' || 'ellipse' => ClipOval(child: face),
-        'star' || 'heart' => ClipPath(
-            clipper: _PreviewShapeClipper(shape),
-            child: face,
-          ),
-        _ => ClipRRect(
-            borderRadius:
-                BorderRadius.circular(_cardRadius.clamp(0.0, 30.0).toDouble()),
-            child: face,
-          ),
-      };
+      // True effective ratio, fitted into the mock cell: the
+      // preview must not stretch a heart/star the way the wall
+      // used to.
       return Expanded(
-        child: Container(
-          height: shape == 'list' ? 30 : 64,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(
-                shape == 'rounded' ? _cardRadius.clamp(0.0, 30.0).toDouble() : 30),
-            boxShadow: _cardShadow <= 0
-                ? const <BoxShadow>[]
-                : <BoxShadow>[
-                    BoxShadow(
-                      color: Colors.black.withAlpha(90),
-                      offset: Offset(0, _cardShadow / 3),
-                      blurRadius: _cardShadow,
-                    ),
-                  ],
+        child: SizedBox(
+          height: 84,
+          child: Center(
+            child: PosterShapePreview(
+              shape: shape,
+              ratio: _structureId == 'custom'
+                  ? _custom.posterRatio
+                  : 'poster',
+              maxWidth: 76,
+              maxHeight: 84,
+              radius: _cardRadius.clamp(0.0, 30.0).toDouble(),
+              gradientColors: <Color>[accent, grad],
+              shadowDepth: _cardShadow,
+            ),
           ),
-          child: clipped,
         ),
       );
     }
@@ -1364,40 +1669,84 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           ],
           if (sectionOn('banner') && (_structureId == 'custom' || _hero)) ...<Widget>[
             SizedBox(height: gap),
-            Container(
-              height: 54,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: <Color>[accent, grad],
+            if (_structureId == 'custom' &&
+                shape != 'rounded' &&
+                shape != 'list')
+              // Shaped banner mock: centred shaped poster, like
+              // the real banner under this shape.
+              SizedBox(
+                height: 64,
+                child: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      PosterShapePreview(
+                        shape: shape,
+                        ratio: _custom.posterRatio,
+                        maxWidth: 72,
+                        maxHeight: 60,
+                        radius: _cardRadius.clamp(0.0, 30.0).toDouble(),
+                        gradientColors: <Color>[accent, grad],
+                        shadowDepth: _cardShadow,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '轮播主视觉',
+                        style: TextStyle(
+                          color: onBg,
+                          fontSize: 13 * _fontScale,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: fontFamily,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                borderRadius:
-                    BorderRadius.circular(_cardRadius.clamp(0.0, 30.0).toDouble()),
-              ),
-              alignment: Alignment.bottomLeft,
-              padding: const EdgeInsets.all(10),
-              child: Text(
-                '轮播主视觉',
-                style: TextStyle(
-                  color: onAccent,
-                  fontSize: 13 * _fontScale,
-                  fontWeight: FontWeight.w600,
-                  fontFamily: fontFamily,
+              )
+            else
+              Container(
+                height: 54,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: <Color>[accent, grad],
+                  ),
+                  borderRadius:
+                      BorderRadius.circular(_cardRadius.clamp(0.0, 30.0).toDouble()),
+                ),
+                alignment: Alignment.bottomLeft,
+                padding: const EdgeInsets.all(10),
+                child: Text(
+                  '轮播主视觉',
+                  style: TextStyle(
+                    color: onAccent,
+                    fontSize: 13 * _fontScale,
+                    fontWeight: FontWeight.w600,
+                    fontFamily: fontFamily,
+                  ),
                 ),
               ),
-            ),
           ],
           if (sectionOn('grid')) ...<Widget>[
             SizedBox(height: gap),
-            Row(
-              children: <Widget>[
-                poster(),
-                SizedBox(width: gap),
-                poster(),
-                SizedBox(width: gap),
-                poster(),
-              ],
-            ),
+            if (shape == 'list')
+              Column(
+                children: <Widget>[
+                  Row(children: <Widget>[poster()]),
+                  SizedBox(height: gap),
+                  Row(children: <Widget>[poster()]),
+                ],
+              )
+            else
+              Row(
+                children: <Widget>[
+                  poster(),
+                  SizedBox(width: gap),
+                  poster(),
+                  SizedBox(width: gap),
+                  poster(),
+                ],
+              ),
           ],
           SizedBox(height: gap),
           // Bottom-bar mock: floating capsule vs edge-to-edge,
@@ -1815,6 +2164,8 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
               side: glassFrameSide(context),
               backgroundColor:
                   glassButtonColor(context, scheme.primary),
+              foregroundColor: glassButtonForeground(
+                  context, scheme.primary, scheme.onPrimary),
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
             onPressed: _saving ? null : () => unawaited(_save()),
@@ -1829,48 +2180,4 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       ),
     );
   }
-}
-
-/// Star / heart clip for the editor preview's poster mock (the
-/// home page has its own copy for real cards).
-class _PreviewShapeClipper extends CustomClipper<Path> {
-  const _PreviewShapeClipper(this.shape);
-
-  final String shape;
-
-  @override
-  Path getClip(Size size) {
-    final double w = size.width;
-    final double h = size.height;
-    if (shape == 'heart') {
-      return Path()
-        ..moveTo(w * 0.5, h * 0.32)
-        ..cubicTo(w * 0.5, h * 0.18, w * 0.36, h * 0.04, w * 0.22, h * 0.04)
-        ..cubicTo(w * 0.06, h * 0.04, 0, h * 0.18, 0, h * 0.34)
-        ..cubicTo(0, h * 0.58, w * 0.24, h * 0.78, w * 0.5, h * 0.98)
-        ..cubicTo(w * 0.76, h * 0.78, w, h * 0.58, w, h * 0.34)
-        ..cubicTo(w, h * 0.18, w * 0.94, h * 0.04, w * 0.78, h * 0.04)
-        ..cubicTo(w * 0.64, h * 0.04, w * 0.5, h * 0.18, w * 0.5, h * 0.32)
-        ..close();
-    }
-    final Path path = Path();
-    final double outer = math.min(w, h) / 2;
-    final double inner = outer * 0.45;
-    for (int i = 0; i < 10; i++) {
-      final double radius = i.isEven ? outer : inner;
-      final double angle = -math.pi / 2 + i * math.pi / 5;
-      final double x = w / 2 + radius * math.cos(angle);
-      final double y = h / 2 + radius * math.sin(angle);
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-    return path..close();
-  }
-
-  @override
-  bool shouldReclip(_PreviewShapeClipper oldClipper) =>
-      oldClipper.shape != shape;
 }

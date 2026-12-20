@@ -25,6 +25,7 @@ class HomeThemeEntry {
     this.barOpacity,
     this.barFloating,
     this.barStyle,
+    this.metaJson = '',
   });
 
   /// '' for the built-in home; otherwise the theme file stem.
@@ -64,6 +65,12 @@ class HomeThemeEntry {
   /// editorial paper / newspaper → simple); every other built-in
   /// and imported theme leaves it null.
   final BottomNavStyle? barStyle;
+
+  /// The raw leecat meta header JSON of a user source theme ('' for
+  /// built-ins and meta-less imports). The parametric editor's
+  /// copy/edit prefill reads the full parameter set (dual, fine,
+  /// font, components) back out of it.
+  final String metaJson;
 }
 
 const List<HomeThemeEntry> homeThemeCatalog = <HomeThemeEntry>[
@@ -767,6 +774,7 @@ HomeThemeEntry _userEntryFromHost(Map<dynamic, dynamic> map) {
         ? false
         : null,
     barStyle: BottomNavStyle.fromId(navStyle?.group(1)),
+    metaJson: meta,
   );
 }
 
@@ -844,11 +852,17 @@ Future<bool> exportThemeText(String fileName, String text) async {
 /// file name inside the zip; [text] is its UTF-8 source (null when
 /// the host skipped the entry, with the reason in [error]).
 class ThemeZipEntry {
-  const ThemeZipEntry({required this.name, this.text, this.error});
+  const ThemeZipEntry(
+      {required this.name, this.text, this.error, this.fontData});
 
   final String name;
   final String? text;
   final String? error;
+
+  /// Base64 font bytes for a .ttf/.otf/.ttc entry (an exported
+  /// theme's imported title font travels as its own binary entry,
+  /// not base64 inside the theme JSON).
+  final String? fontData;
 }
 
 /// Picks a .zip and returns its theme sources for Dart-side import
@@ -867,6 +881,7 @@ Future<List<ThemeZipEntry>?> importThemeZip() async {
         name: '${item['name'] ?? ''}',
         text: item['text'] as String?,
         error: item['error'] as String?,
+        fontData: item['fontData'] as String?,
       ));
     }
   }

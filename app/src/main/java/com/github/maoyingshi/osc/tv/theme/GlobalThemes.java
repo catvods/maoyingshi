@@ -154,7 +154,14 @@ public final class GlobalThemes {
             UserGlobalThemes.Entry user = UserGlobalThemes.find(id);
             if (user != null) {
                 ThemeProfile profile = user.profile.copy();
-                profile.mode = ThemeProfile.normalizeMode(ThemeProfileStore.load().mode);
+                // A package stored as MODE_SYSTEM (v2 dual imports)
+                // declares "follow the system": inheriting a forced
+                // light/dark mode would lock its dual sets to one
+                // side. Other packages keep the current mode.
+                profile.mode = ThemeProfile.MODE_SYSTEM.equals(
+                        ThemeProfile.normalizeMode(profile.mode))
+                        ? ThemeProfile.MODE_SYSTEM
+                        : ThemeProfile.normalizeMode(ThemeProfileStore.load().mode);
                 ThemeProfileStore.ApplyResult result = ThemeProfileStore.apply(profile);
                 if (!result.success()) return false;
                 if (prefs != null) prefs.edit().putString(PREF_KEY, user.id).apply();
@@ -210,6 +217,9 @@ public final class GlobalThemes {
         int surfaceColor = parseColor(surface, parseColor(background, 0xFF20242A));
         slots.surfaceContainer = formatColor(surfaceColor);
         slots.surfaceContainerHigh = formatColor(toneShift(surfaceColor, darkPalette ? 6 : -6));
+        int backgroundColor = parseColor(background, darkPalette ? 0xFF101418 : 0xFFF7F7F7);
+        slots.onSurface = pairedOnColor(slots.onSurface, backgroundColor, surfaceColor);
+        slots.onSurfaceVariant = pairedOnColor(slots.onSurfaceVariant, backgroundColor, surfaceColor);
         profile.seedSource = ThemeProfile.SEED_CUSTOM;
         profile.seedColor = formatColor(seed);
         return profile;
@@ -226,6 +236,49 @@ public final class GlobalThemes {
         int surfaceColor = parseColor(surface, parseColor(background, 0xFF20242A));
         slots.surfaceContainer = formatColor(surfaceColor);
         slots.surfaceContainerHigh = formatColor(toneShift(surfaceColor, dark ? 6 : -6));
+        // Pair the text slots with the surface actually chosen:
+        // the seed-generated onSurface assumes this mode's usual
+        // luminance side, so a dark background absorbed into the
+        // light set (or a light one into the dark set) would keep
+        // near-black text on a dark surface. Only override when
+        // the generated pair is unreadable on the chosen surfaces.
+        int backgroundColor = parseColor(background, dark ? 0xFF101418 : 0xFFF7F7F7);
+        slots.onSurface = pairedOnColor(slots.onSurface, backgroundColor, surfaceColor);
+        slots.onSurfaceVariant = pairedOnColor(slots.onSurfaceVariant, backgroundColor, surfaceColor);
+    }
+
+    /** [current] when it reads on both surfaces, else black/white by contrast. */
+    private static String pairedOnColor(String current, int background, int surface) {
+        int color = parseColor(current, 0xFF000000);
+        if (contrastRatio(color, background) >= 4.5
+                && contrastRatio(color, surface) >= 4.5) {
+            return current;
+        }
+        double black = Math.min(contrastRatio(0xFF000000, background),
+                contrastRatio(0xFF000000, surface));
+        double white = Math.min(contrastRatio(0xFFFFFFFF, background),
+                contrastRatio(0xFFFFFFFF, surface));
+        return black >= white ? "#000000" : "#FFFFFF";
+    }
+
+    private static double contrastRatio(int a, int b) {
+        double la = relativeLuminance(a);
+        double lb = relativeLuminance(b);
+        double hi = Math.max(la, lb);
+        double lo = Math.min(la, lb);
+        return (hi + 0.05) / (lo + 0.05);
+    }
+
+    private static double relativeLuminance(int color) {
+        double r = channel(((color >> 16) & 0xFF) / 255.0);
+        double g = channel(((color >> 8) & 0xFF) / 255.0);
+        double b = channel((color & 0xFF) / 255.0);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double channel(double value) {
+        return value <= 0.03928 ? value / 12.92
+                : Math.pow((value + 0.055) / 1.055, 2.4);
     }
 
     /**

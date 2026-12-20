@@ -885,6 +885,25 @@ public class C1ScreenActivity extends AppCompatActivity {
         boolean known = magic.equals("\u0000\u0001\u0000\u0000") || magic.equals("OTTO")
                 || magic.equals("ttcf") || magic.equals("true") || magic.equals("typ1");
         if (!known) return null;
+        // Magic bytes alone accept truncated/corrupt fonts that
+        // FontLoader then silently fails to register; verify the
+        // platform can actually parse it before storing.
+        File probe = File.createTempFile("theme-font-probe", ".ttf", themeFontDir());
+        try (OutputStream out = new FileOutputStream(probe)) {
+            out.write(bytes);
+        }
+        try {
+            android.graphics.Typeface typeface =
+                    android.graphics.Typeface.createFromFile(probe);
+            if (typeface == null
+                    || typeface.equals(android.graphics.Typeface.DEFAULT)) {
+                return null;
+            }
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            probe.delete();
+        }
         MessageDigest digest = MessageDigest.getInstance("MD5");
         byte[] hash = digest.digest(bytes);
         StringBuilder hex = new StringBuilder();
@@ -1046,7 +1065,15 @@ public class C1ScreenActivity extends AppCompatActivity {
     // ------------------------------------------------------------------
 
     private static final int MAX_THEME_ZIP_ENTRIES = 50;
-    private static final int MAX_THEME_ZIP_BYTES = 32 * 1024 * 1024;
+    private static final int MAX_THEME_ZIP_BYTES = 64 * 1024 * 1024;
+    // Per-entry caps by kind: RFW sources stay at the theme-source
+    // limit; a theme JSON may carry a legacy base64-embedded font
+    // (exports before fonts became their own entry), and a font
+    // entry may be a full Chinese font. The total uncompressed cap
+    // bounds memory regardless of entry mix.
+    private static final int MAX_THEME_JSON_BYTES = 48 * 1024 * 1024;
+    private static final int MAX_THEME_FONT_BYTES = 32 * 1024 * 1024;
+    private static final long MAX_THEME_ZIP_UNCOMPRESSED = 96L * 1024 * 1024;
 
     private List<Map<String, Object>> readThemeZipEntries(String path) throws Exception {
         InputStream in = path.startsWith("content://")
@@ -1061,7 +1088,7 @@ public class C1ScreenActivity extends AppCompatActivity {
             while ((len = input.read(buf)) != -1) {
                 out.write(buf, 0, len);
                 if (out.size() > MAX_THEME_ZIP_BYTES) {
-                    throw new IllegalArgumentException("主题包太大（超过 32MB）");
+                    throw new IllegalArgumentException("主题包太大（超过 64MB）");
                 }
             }
             zipBytes = out.toByteArray();
@@ -1070,6 +1097,7 @@ public class C1ScreenActivity extends AppCompatActivity {
             throw new IllegalArgumentException("所选文件不是有效的主题包（.zip）");
         }
         List<Map<String, Object>> entries = new ArrayList<>();
+        long totalUncompressed = 0;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
@@ -1083,19 +1111,42 @@ public class C1ScreenActivity extends AppCompatActivity {
                 }
                 Map<String, Object> map = new HashMap<>();
                 map.put("name", base);
+                String lower = base.toLowerCase(Locale.ROOT);
+                boolean fontEntry = lower.endsWith(".ttf")
+                        || lower.endsWith(".otf") || lower.endsWith(".ttc");
+                int entryLimit = fontEntry ? MAX_THEME_FONT_BYTES
+                        : lower.endsWith(".json") ? MAX_THEME_JSON_BYTES
+                        : MAX_THEME_BYTES + 65536;
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[8192];
                 int len;
                 boolean tooBig = false;
                 while ((len = zip.read(buf)) != -1) {
                     out.write(buf, 0, len);
-                    if (out.size() > MAX_THEME_BYTES + 65536) {
+                    totalUncompressed += len;
+                    if (totalUncompressed > MAX_THEME_ZIP_UNCOMPRESSED) {
+                        throw new IllegalArgumentException("主题包解压后太大");
+                    }
+                    if (out.size() > entryLimit) {
                         tooBig = true;
+                        // Drain the rest so the next entry reads
+                        // cleanly, still counting toward the total.
+                        while ((len = zip.read(buf)) != -1) {
+                            totalUncompressed += len;
+                            if (totalUncompressed > MAX_THEME_ZIP_UNCOMPRESSED) {
+                                throw new IllegalArgumentException("主题包解压后太大");
+                            }
+                        }
                         break;
                     }
                 }
                 if (tooBig) {
-                    map.put("error", "文件过大（超过 512KB）");
+                    map.put("error", fontEntry ? "字体文件过大（超过 32MB）"
+                            : lower.endsWith(".json") ? "文件过大（超过 48MB）"
+                            : "文件过大（超过 512KB）");
+                } else if (fontEntry) {
+                    map.put("fontData", Base64.encodeToString(
+                            out.toByteArray(), Base64.NO_WRAP));
                 } else {
                     map.put("text", out.toString("UTF-8"));
                 }
@@ -1114,7 +1165,12 @@ public class C1ScreenActivity extends AppCompatActivity {
                 ZipEntry entry = new ZipEntry(String.valueOf(file.get("name")));
                 entry.setTime(System.currentTimeMillis());
                 zip.putNextEntry(entry);
-                zip.write(String.valueOf(file.get("text")).getBytes(StandardCharsets.UTF_8));
+                Object fontData = file.get("fontData");
+                if (fontData != null) {
+                    zip.write(Base64.decode(String.valueOf(fontData), Base64.DEFAULT));
+                } else {
+                    zip.write(String.valueOf(file.get("text")).getBytes(StandardCharsets.UTF_8));
+                }
                 zip.closeEntry();
             }
         }
@@ -1443,7 +1499,15 @@ public class C1ScreenActivity extends AppCompatActivity {
             // plus its stored palette profile, in one step.
             prefs.edit().putString("home_theme_id", record.structureSourceId()).apply();
             ThemeProfile profile = record.profile.copy();
-            profile.mode = ThemeProfile.normalizeMode(ThemeProfileStore.load().mode);
+            // A 浅深双套 record follows the system appearance by
+            // definition: inheriting a previously forced light/dark
+            // mode (the 浅色/深色 packages force one) would lock it
+            // to that set forever. Single-palette records keep the
+            // current mode, as before.
+            String dual = record.params.optString("dual", "");
+            profile.mode = dual != null && !dual.isEmpty()
+                    ? ThemeProfile.MODE_SYSTEM
+                    : ThemeProfile.normalizeMode(ThemeProfileStore.load().mode);
             if (!ThemeProfileStore.apply(profile).success()) {
                 throw new IllegalStateException("主题配色应用失败");
             }

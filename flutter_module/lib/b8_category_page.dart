@@ -545,51 +545,64 @@ class _FilterSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    // The filter area is a panel with its own themed face, not bare
+    // chips on whatever the page background happens to be: solid
+    // surfaceContainerLow with glass off; with global glass on, the
+    // same face as a high-tint blurred GlassSurface (minTintAlpha
+    // floor, so poster text can never show through the panel and
+    // collide with the group titles / chips). Group titles pair
+    // onSurfaceVariant with that face; chips stay CategoryPillChip.
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.4,
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final B8FilterGroup group in filters) ...[
-                    if (group.name.isNotEmpty)
-                      Text(
-                        group.name,
-                        style: TextStyle(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onSurfaceVariant,
-                          fontSize: 12,
-                        ),
-                      ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final B8FilterValue value in group.values)
-                          CategoryPillChip(
-                            label: value.label,
-                            selected: value.selected,
-                            onTap: busy
-                                ? null
-                                : () => onTap(group, value),
+      child: GlassSurface(
+        solidColor: scheme.surfaceContainerLow,
+        tintColor: scheme.surfaceContainerLow,
+        minTintAlpha: 0.92,
+        showRim: false,
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final B8FilterGroup group in filters) ...[
+                      if (group.name.isNotEmpty)
+                        Text(
+                          group.name,
+                          style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
+                        ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final B8FilterValue value in group.values)
+                            CategoryPillChip(
+                              label: value.label,
+                              selected: value.selected,
+                              onTap: busy
+                                  ? null
+                                  : () => onTap(group, value),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
-          ],
+              Divider(height: 1, color: scheme.outlineVariant),
+            ],
+          ),
         ),
       ),
     );

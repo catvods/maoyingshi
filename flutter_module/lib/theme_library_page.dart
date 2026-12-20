@@ -121,8 +121,8 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
   Future<void> _copyTheme(MergedThemeEntry entry) async {
     final MergedThemeParams params = paramsFromMergedEntry(entry);
     params.name = '${params.name} 副本';
-    if (params.name.length > 30) {
-      params.name = params.name.substring(0, 30);
+    if (params.name.runes.length > 30) {
+      params.name = String.fromCharCodes(params.name.runes.take(30));
     }
     final String? saved = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(
@@ -282,7 +282,26 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     final List<String> importedGlobal = <String>[];
     final List<String> existedGlobal = <String>[];
     final List<String> failures = <String>[];
+    // Imported title fonts travel as their own binary entries;
+    // store them first (content-addressed, so the family a theme
+    // JSON references lands on the same id) — also when the theme
+    // itself turns out to be a duplicate already in the library.
     for (final ThemeZipEntry zipEntry in entries) {
+      if (zipEntry.fontData == null) continue;
+      try {
+        await _channel.invokeMethod<Map<dynamic, dynamic>>(
+          'importThemeFontData',
+          <String, Object?>{
+            'data': zipEntry.fontData,
+            'name': zipEntry.name,
+          },
+        );
+      } catch (_) {
+        failures.add('${zipEntry.name}：字体导入失败');
+      }
+    }
+    for (final ThemeZipEntry zipEntry in entries) {
+      if (zipEntry.fontData != null) continue;
       if (zipEntry.text == null) {
         failures.add('${zipEntry.name}：${zipEntry.error ?? '无法读取'}');
         continue;
@@ -300,6 +319,16 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
             // palette-only package. An identical record already in
             // the library counts as existed, like the other routes.
             final MergedThemeParams params = parsed.mergedParams!;
+            // A template structure without its source text cannot
+            // be recreated (applying would silently fall back to
+            // the built-in home); report it instead of importing a
+            // theme that lost its structure.
+            if (params.structureId.isNotEmpty &&
+                params.structureId != 'custom' &&
+                (parsed.sourceText == null ||
+                    parsed.sourceText!.isEmpty)) {
+              throw const FormatException('missing theme source');
+            }
             final bool duplicate = mergedUserThemes.value.any(
                 (MergedThemeRecord r) =>
                     r.params.structureId == params.structureId &&
@@ -307,6 +336,20 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
                     r.params.dualJson == params.dualJson &&
                     r.params.fineJson == params.fineJson &&
                     r.params.name == params.name &&
+                    r.params.description == params.description &&
+                    r.params.titleFont == params.titleFont &&
+                    r.params.fontName == params.fontName &&
+                    r.params.layout == params.layout &&
+                    r.params.hero == params.hero &&
+                    r.params.heroHeight == params.heroHeight &&
+                    r.params.gridColumns == params.gridColumns &&
+                    r.params.cardRadius == params.cardRadius &&
+                    r.params.floatingNavigation ==
+                        params.floatingNavigation &&
+                    r.params.glassNavigation == params.glassNavigation &&
+                    r.params.navigationOpacity ==
+                        params.navigationOpacity &&
+                    r.params.navigationStyle == params.navigationStyle &&
                     r.params.palette.accent == params.palette.accent &&
                     r.params.palette.background ==
                         params.palette.background &&
@@ -331,7 +374,9 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
                 if (family.isNotEmpty) params.titleFont = family;
               }
               String sourceId = '';
-              if (parsed.sourceText != null &&
+              if (params.structureId.isNotEmpty &&
+                  params.structureId != 'custom' &&
+                  parsed.sourceText != null &&
                   parsed.sourceText!.isNotEmpty) {
                 final HomeThemeEntry? source =
                     await importUserThemeText(parsed.sourceText!);
@@ -610,6 +655,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     final List<Map<String, String>> files = <Map<String, String>>[];
     final List<String> failures = <String>[];
     final Set<String> usedNames = <String>{};
+    final Set<String> exportedFonts = <String>{};
     for (final MergedThemeEntry entry in mine) {
       final MergedThemeRecord? record = entry.record;
       final HomeThemeEntry? homeEntry = entry.homeEntry;
@@ -630,6 +676,18 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
           if (p.titleFont.startsWith('userfont-')) {
             fontData = await _channel.invokeMethod<String>(
                 'getThemeFontData', p.titleFont);
+            if (fontData == null) {
+              failures.add('${entry.name}：字体文件缺失，导出不含字体');
+            } else if (exportedFonts.add(p.titleFont)) {
+              // The font travels as its own binary zip entry: a
+              // full Chinese font base64-embedded in the JSON blew
+              // past the importer's per-entry size limit, so the
+              // exported package could not be imported back.
+              files.add(<String, String>{
+                'name': 'fonts/${p.titleFont}.ttf',
+                'fontData': fontData,
+              });
+            }
           }
           files.add(<String, String>{
             'name': _zipEntryName(entry.name, usedNames, '.json'),
@@ -662,7 +720,6 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
                 'navigationStyle': p.navigationStyle,
               'titleFont': p.titleFont,
               if (p.fontName.isNotEmpty) 'fontName': p.fontName,
-              if (fontData != null) 'fontData': fontData,
             }),
           });
         } catch (_) {
@@ -737,6 +794,11 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
                     context,
                     Theme.of(context).colorScheme.primary,
                   ),
+                  foregroundColor: glassButtonForeground(
+                    context,
+                    Theme.of(context).colorScheme.primary,
+                    Theme.of(context).colorScheme.onPrimary,
+                  ),
                 ),
                 onPressed: () => Navigator.of(context).pop(true),
                 child: const Text('删除'),
@@ -759,7 +821,15 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
           homeThemeId.value = nowStructure;
         }
         // A default-structure record owns no source file ('').
+        // Content-addressed sources can be shared with another
+        // record saved with identical parameters; only delete the
+        // file when no remaining record references it.
+        final bool sharedWithRecord = mergedUserThemes.value.any(
+            (MergedThemeRecord r) =>
+                r.id != record.id &&
+                r.structureSourceId == record.structureSourceId);
         if (record.structureSourceId.isNotEmpty &&
+            !sharedWithRecord &&
             homeThemeId.value != record.structureSourceId) {
           await deleteUserTheme(record.structureSourceId);
         }

@@ -420,6 +420,77 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   /// 默认 / 自定义 are the native home — there is no equivalent
   /// RFW source to hand over — so the dialog says so plainly and
   /// the code starts as a copy of a real template instead.
+  /// Colour scheme derived from the palette being edited (the set
+  /// in the fields right now), for every picker dialog this page
+  /// opens. The dialogs used to take the applied theme's scheme,
+  /// so editing a dark palette under a light applied theme (or
+  /// vice versa) gave white-faced pickers that ignored the colours
+  /// on screen. Face = 面板色 lifted toward 背景色， text paired by
+  /// the background's own luminance like the preview.
+  ColorScheme _editingScheme() {
+    final MergedPalette palette = _paletteFromFields();
+    final Color bg = mergedHexColor(palette.background) ?? Colors.black;
+    final Color grad = mergedHexColor(palette.gradient) ?? bg;
+    final Color panel = mergedHexColor(palette.surface) ?? bg;
+    final Color accent = mergedHexColor(palette.accent) ?? Colors.white;
+    final bool dark = bg.computeLuminance() < 0.18;
+    final Color onBg = dark ? Colors.white : const Color(0xFF1B1B1F);
+    final Color onAccent =
+        accent.computeLuminance() > 0.18 ? Colors.black : Colors.white;
+    return ColorScheme(
+      brightness: dark ? Brightness.dark : Brightness.light,
+      primary: accent,
+      onPrimary: onAccent,
+      primaryContainer: Color.lerp(panel, accent, 0.28)!,
+      onPrimaryContainer: onBg,
+      secondary: grad,
+      onSecondary: grad.computeLuminance() > 0.18
+          ? Colors.black
+          : Colors.white,
+      secondaryContainer: Color.lerp(panel, grad, 0.3)!,
+      onSecondaryContainer: onBg,
+      tertiary: accent,
+      onTertiary: onAccent,
+      tertiaryContainer: Color.lerp(panel, accent, 0.2)!,
+      onTertiaryContainer: onBg,
+      error: dark ? const Color(0xFFF2B8B5) : const Color(0xFFB3261E),
+      onError: dark ? const Color(0xFF601410) : Colors.white,
+      errorContainer: Color.lerp(panel, const Color(0xFFB3261E), 0.25)!,
+      onErrorContainer: onBg,
+      surface: bg,
+      onSurface: onBg,
+      onSurfaceVariant: onBg.withAlpha(190),
+      surfaceContainerLowest: Color.lerp(bg, panel, 0.35)!,
+      surfaceContainerLow: Color.lerp(bg, panel, 0.55)!,
+      surfaceContainer: panel,
+      surfaceContainerHigh: Color.lerp(panel, grad, 0.22)!,
+      surfaceContainerHighest: Color.lerp(panel, grad, 0.4)!,
+      outline: onBg.withAlpha(120),
+      outlineVariant: onBg.withAlpha(56),
+      shadow: Colors.black,
+      scrim: Colors.black,
+      inverseSurface: onBg,
+      onInverseSurface: bg,
+      inversePrimary: accent,
+    );
+  }
+
+  /// Wraps a picker dialog so its face and text follow the
+  /// editing palette (see [_editingScheme]), glass included.
+  Widget _editingDialog(BuildContext context, Widget child) {
+    final ColorScheme editing = _editingScheme();
+    return Theme(
+      data: Theme.of(context).copyWith(colorScheme: editing),
+      child: Builder(
+        builder: (BuildContext context) => glassDialog(
+          context: context,
+          solidColor: editing.surfaceContainerHigh,
+          child: child,
+        ),
+      ),
+    );
+  }
+
   Future<String?> _pickCodeTemplate() async {
     final List<(String, String)> options = <(String, String)>[
       for (final HomeThemeEntry entry in homeThemeCatalog)
@@ -433,11 +504,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     return showDialog<String>(
       context: context,
       builder: (BuildContext context) {
-        final ColorScheme scheme = Theme.of(context).colorScheme;
-        return glassDialog(
-          context: context,
-          solidColor: scheme.surfaceContainerHigh,
-          child: AlertDialog(
+        final ColorScheme scheme = _editingScheme();
+        return _editingDialog(
+          context,
+          AlertDialog(
             backgroundColor: Colors.transparent,
             elevation: 0,
             surfaceTintColor: Colors.transparent,
@@ -553,10 +623,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       final bool? discard = await showDialog<bool>(
         context: context,
         builder: (BuildContext context) {
-          return glassDialog(
-            context: context,
-            solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-            child: AlertDialog(
+          return _editingDialog(
+            context,
+            AlertDialog(
               backgroundColor: Colors.transparent,
               elevation: 0,
               surfaceTintColor: Colors.transparent,
@@ -636,46 +705,103 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     );
   }
 
+  /// Shared choice dialog for every dropdown on this page. Face
+  /// and text follow the editing palette, long lists （主题结构
+  /// 44 项 / 配色约 50 项） open scrolled to the current item with
+  /// it highlighted, and [swatches] adds a colour-dot preview per
+  /// row （配色 presets).
   Future<void> _pick(
     String title,
     List<(String, String)> options,
     String current,
-    ValueChanged<String> onPick,
-  ) async {
+    ValueChanged<String> onPick, {
+    Map<String, List<Color>>? swatches,
+  }) async {
+    final int currentIndex =
+        options.indexWhere(((String, String) o) => o.$1 == current);
+    const double itemExtent = 52;
     final String? picked = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
-        return glassDialog(
-          context: context,
-          child: AlertDialog(
+        final ColorScheme scheme = _editingScheme();
+        final double listHeight = (options.length * itemExtent)
+            .clamp(0, MediaQuery.sizeOf(context).height * 0.55)
+            .toDouble();
+        return _editingDialog(
+          context,
+          AlertDialog(
             backgroundColor: Colors.transparent,
             elevation: 0,
             surfaceTintColor: Colors.transparent,
             insetPadding: EdgeInsets.zero,
             title: Text(title),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  for (final option in options)
-                    InkWell(
-                      onTap: () => Navigator.of(context).pop(option.$1),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 4, vertical: 12),
-                        child: Row(
-                          children: <Widget>[
-                            Expanded(child: Text(option.$2)),
-                            if (option.$1 == current)
-                              Icon(Icons.check,
-                                  size: 18,
-                                  color:
-                                      Theme.of(context).colorScheme.primary),
+            content: SizedBox(
+              width: 320,
+              height: listHeight,
+              child: ListView.builder(
+                itemExtent: itemExtent,
+                controller: ScrollController(
+                  initialScrollOffset: currentIndex <= 2
+                      ? 0
+                      : (currentIndex - 2) * itemExtent,
+                ),
+                itemCount: options.length,
+                itemBuilder: (BuildContext context, int index) {
+                  final (String, String) option = options[index];
+                  final bool selected = option.$1 == current;
+                  final List<Color>? dots = swatches?[option.$1];
+                  return InkWell(
+                    onTap: () => Navigator.of(context).pop(option.$1),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      decoration: selected
+                          ? BoxDecoration(
+                              color: scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(12),
+                            )
+                          : null,
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 10),
+                      child: Row(
+                        children: <Widget>[
+                          if (dots != null) ...<Widget>[
+                            for (final Color dot in dots)
+                              Container(
+                                width: 16,
+                                height: 16,
+                                margin: const EdgeInsets.only(right: 4),
+                                decoration: BoxDecoration(
+                                  color: dot,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                      color: scheme.outlineVariant),
+                                ),
+                              ),
+                            const SizedBox(width: 6),
                           ],
-                        ),
+                          Expanded(
+                            child: Text(
+                              option.$2,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: selected
+                                    ? scheme.onPrimaryContainer
+                                    : scheme.onSurface,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                          if (selected)
+                            Icon(Icons.check,
+                                size: 18, color: scheme.primary),
+                        ],
                       ),
                     ),
-                ],
+                  );
+                },
               ),
             ),
           ),
@@ -699,7 +825,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     final String? picked = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
-        final ColorScheme scheme = Theme.of(context).colorScheme;
+        final ColorScheme scheme = _editingScheme();
         final double cellRadius = uiStyle.value.tokens.cardRadius;
         Widget cell((String, String) option) {
           final bool selected = option.$1 == _custom.posterShape;
@@ -777,11 +903,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           );
         }
 
-        return glassDialog(
-          context: context,
-          insetPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          child: ConstrainedBox(
+        return _editingDialog(
+          context,
+          ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -1427,6 +1551,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       context,
       title: label,
       initialColor: initial,
+      scheme: _editingScheme(),
     );
     if (picked != null) {
       controller.text = mergedColorHex(picked);
@@ -1859,6 +1984,14 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     final String shape =
         _structureId == 'custom' ? _custom.posterShape : 'rounded';
 
+    // Preview columns follow the definition being edited (0 =
+    // 跟随站源 previews as 3, the wall's own fallback), so the
+    // mock poster's size matches the applied wall.
+    final int previewColumns = _structureId == 'custom'
+        ? (_custom.posterColumns <= 0
+            ? 3
+            : _custom.posterColumns.clamp(2, 5).toInt())
+        : 3;
     Widget poster() {
       // True effective ratio, fitted into the mock cell: the
       // preview must not stretch a heart/star the way the wall
@@ -1872,7 +2005,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
               ratio: _structureId == 'custom'
                   ? _custom.posterRatio
                   : 'poster',
-              maxWidth: 76,
+              maxWidth: 228 / previewColumns,
               maxHeight: 84,
               radius: _cardRadius.clamp(0.0, 30.0).toDouble(),
               gradientColors: <Color>[accent, grad],
@@ -2061,11 +2194,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             else
               Row(
                 children: <Widget>[
-                  poster(),
-                  SizedBox(width: gap),
-                  poster(),
-                  SizedBox(width: gap),
-                  poster(),
+                  for (int i = 0; i < previewColumns; i++) ...<Widget>[
+                    if (i > 0) SizedBox(width: gap),
+                    poster(),
+                  ],
                 ],
               ),
           ],
@@ -2207,7 +2339,19 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                 for (int i = 0; i < _palettePresets.length; i++)
                   ('$i', _palettePresets[i].$1),
               ],
-              '',
+              () {
+                final MergedPalette now = _paletteFromFields();
+                for (int i = 0; i < _palettePresets.length; i++) {
+                  final MergedPalette p = _palettePresets[i].$2;
+                  if (p.accent == now.accent &&
+                      p.background == now.background &&
+                      p.gradient == now.gradient &&
+                      p.surface == now.surface) {
+                    return '$i';
+                  }
+                }
+                return '';
+              }(),
               (String value) {
                 final MergedPalette palette =
                     _palettePresets[int.parse(value)].$2;
@@ -2217,6 +2361,19 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                   _gradient.text = palette.gradient;
                   _surface.text = palette.surface;
                 });
+              },
+              swatches: <String, List<Color>>{
+                for (int i = 0; i < _palettePresets.length; i++)
+                  '$i': <Color>[
+                    mergedHexColor(_palettePresets[i].$2.accent) ??
+                        Colors.transparent,
+                    mergedHexColor(_palettePresets[i].$2.background) ??
+                        Colors.transparent,
+                    mergedHexColor(_palettePresets[i].$2.gradient) ??
+                        Colors.transparent,
+                    mergedHexColor(_palettePresets[i].$2.surface) ??
+                        Colors.transparent,
+                  ],
               },
             )),
           ),

@@ -263,7 +263,13 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
             surfaceTintColor: Colors.transparent,
             insetPadding: EdgeInsets.zero,
             title: Text(title),
-            content: Text('$summary\n${failures.join('\n')}'),
+            content: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.55),
+              child: SingleChildScrollView(
+                child: Text('$summary\n${failures.join('\n')}'),
+              ),
+            ),
             actions: <Widget>[
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),

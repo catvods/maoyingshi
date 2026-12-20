@@ -5651,7 +5651,18 @@ class _PinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   Widget build(
       BuildContext context, double shrinkOffset, bool overlapsContent) {
-    return SizedBox(height: height, child: child);
+    // Pinned over scrolling posters the header needs its own
+    // themed face, or poster titles show through and collide
+    // with the tab labels. At rest it stays transparent so the
+    // template's own background shows.
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: height,
+      color: overlapsContent
+          ? scheme.surface.withAlpha(242)
+          : Colors.transparent,
+      child: child,
+    );
   }
 
   @override

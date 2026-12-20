@@ -1428,12 +1428,13 @@ class CategoryPillChip extends StatelessWidget {
           // on the wall (light theme + dark wall = black on black).
           // Floor the fill alpha so the label's own face covers it;
           // on a scheme surface the panel behind already pairs.
-          fill = (onWallpaper || onDark)
-              ? scheme.surfaceContainerHighest.withAlpha(
-                  ((cfg.globalTintAlpha < 0.88 ? 0.88 : cfg.globalTintAlpha) *
-                          255)
-                      .round())
-              : glassButtonColor(context, scheme.surfaceContainerHighest);
+          // Floor everywhere, not only over wallpaper: on a
+          // themed panel (filter sheet) a near-clear chip lost
+          // its face against the panel and the label floated.
+          fill = scheme.surfaceContainerHighest.withAlpha(
+              ((cfg.globalTintAlpha < 0.88 ? 0.88 : cfg.globalTintAlpha) *
+                      255)
+                  .round());
           foreground = scheme.onSurface.withAlpha(217);
           final BorderSide? side = glassFrameSide(context);
           border = side == null ? null : Border.all(color: side.color);

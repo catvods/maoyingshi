@@ -100,19 +100,25 @@ Future<Color?> showColorPickerDialog(
   BuildContext context, {
   required String title,
   required Color initialColor,
+  ColorScheme? scheme,
 }) {
   return showDialog<Color>(
     context: context,
-    builder: (BuildContext context) =>
-        _ColorPickerDialog(title: title, initialColor: initialColor),
+    builder: (BuildContext context) => _ColorPickerDialog(
+        title: title, initialColor: initialColor, scheme: scheme),
   );
 }
 
 class _ColorPickerDialog extends StatefulWidget {
-  const _ColorPickerDialog({required this.title, required this.initialColor});
+  const _ColorPickerDialog(
+      {required this.title, required this.initialColor, this.scheme});
 
   final String title;
   final Color initialColor;
+
+  /// Face scheme override: the theme editor passes the palette
+  /// being edited so the picker follows it, not the applied theme.
+  final ColorScheme? scheme;
 
   @override
   State<_ColorPickerDialog> createState() => _ColorPickerDialogState();
@@ -238,14 +244,15 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final ColorScheme scheme =
+        widget.scheme ?? Theme.of(context).colorScheme;
     final Color color = _color;
     final String currentHex = colorPickerHex(color, upperCase: true);
     final Color onColor =
         color.computeLuminance() > 0.18 ? Colors.black : Colors.white;
-    return glassDialog(
+    final Widget dialog = glassDialog(
       context: context,
-      solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+      solidColor: scheme.surfaceContainerHigh,
       child: AlertDialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -348,6 +355,11 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
           ),
         ],
       ),
+    );
+    if (widget.scheme == null) return dialog;
+    return Theme(
+      data: Theme.of(context).copyWith(colorScheme: widget.scheme),
+      child: dialog,
     );
   }
 }

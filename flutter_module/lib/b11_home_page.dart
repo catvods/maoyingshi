@@ -1806,6 +1806,21 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
     );
   }
 
+  /// Image height under the fine-tune spacing scale: the host
+  /// geometry assumes 16dp gaps, so when 首页间距 changes the
+  /// spacing the cell width changes with it and the height must
+  /// follow (same aspect), or posters silently stretch/crop
+  /// away from their ratio — a disc row turned elliptical.
+  double get _scaledImageHeight {
+    if (_imageWidthDp <= 0 || _columnCount < 1) return _imageHeightDp;
+    final double spacing = 16 * themeFineTune.value.spacingScale;
+    final double screenWidth = MediaQuery.sizeOf(context).width;
+    final double cellWidth =
+        (screenWidth - 32 - spacing * (_columnCount - 1)) / _columnCount;
+    if (cellWidth <= 0) return _imageHeightDp;
+    return cellWidth * (_imageHeightDp / _imageWidthDp);
+  }
+
   Widget _buildList() {
     final CustomHomeDefinition? custom = widget.custom;
     if (custom != null) return _buildCustomList(custom);
@@ -1844,7 +1859,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
                     key: ValueKey<String>('${item.id}:${item.name}'),
                     item: item,
                     imageWidth: _imageWidthDp,
-                    imageHeight: _imageHeightDp,
+                    imageHeight: _scaledImageHeight,
                     onTap: () => _onItemTap(item),
                     onLongPress: () => _onItemLongPress(item),
                   ),
@@ -1854,10 +1869,10 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
             ),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: _columnCount,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
+              crossAxisSpacing: 16 * themeFineTune.value.spacingScale,
+              mainAxisSpacing: 16 * themeFineTune.value.spacingScale,
               // Image + one 14sp name line + a 4dp gap (see _B11OvalCard).
-              mainAxisExtent: _imageHeightDp + 24,
+              mainAxisExtent: _scaledImageHeight + 24,
             ),
           ),
         );
@@ -1882,7 +1897,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
                     fallbackPicUrl: item.fallbackPicUrl,
                     placeholderText: item.placeholderText,
                     placeholderColor: item.placeholderColor,
-                    imageHeight: _imageHeightDp,
+                    imageHeight: _scaledImageHeight,
                     vodName: item.nameVisible ? item.name : '',
                     remarks: item.remarks,
                     remarksVisible: item.remarkVisible,
@@ -1908,7 +1923,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
               // The info area is always two lines (see VodCard): the
               // remarks line is transparent when the item hides it.
               mainAxisExtent: VodCard.totalHeight(
-                imageHeight: _imageHeightDp,
+                imageHeight: _scaledImageHeight,
                 hasProgress: false,
                 twoLines: true,
               ),
@@ -2074,23 +2089,58 @@ class _CustomShapeCard extends StatelessWidget {
           SizedBox(
             height: imageHeight,
             width: double.infinity,
-            child: PosterShapeClip(
-              shape: shape,
-              radius: cardRadius,
-              // Silhouette shadow, not a rectangle behind the
-              // shape (see PosterShapeClip).
-              shadowDepth: themeFineTune.value.cardShadow,
-              child: PicImage(
-                picUrl: item.picUrl,
-                picReferer: item.picReferer,
-                picCookie: item.picCookie,
-                picUserAgent: item.picUserAgent,
-                picExtraHeadersJson: item.picExtraHeadersJson,
-                fallbackPicUrl: item.fallbackPicUrl,
-                placeholderText: item.placeholderText,
-                placeholderColor: item.placeholderColor,
-                height: imageHeight,
-              ),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: PosterShapeClip(
+                    shape: shape,
+                    radius: cardRadius,
+                    // Silhouette shadow, not a rectangle behind the
+                    // shape (see PosterShapeClip).
+                    shadowDepth: themeFineTune.value.cardShadow,
+                    child: PicImage(
+                      picUrl: item.picUrl,
+                      picReferer: item.picReferer,
+                      picCookie: item.picCookie,
+                      picUserAgent: item.picUserAgent,
+                      picExtraHeadersJson: item.picExtraHeadersJson,
+                      fallbackPicUrl: item.fallbackPicUrl,
+                      placeholderText: item.placeholderText,
+                      placeholderColor: item.placeholderColor,
+                      height: imageHeight,
+                    ),
+                  ),
+                ),
+                // Site badge like the stock VodCard: shaped cards
+                // used to drop it entirely. It floats over the
+                // shape's top-left, inset so narrow shapes
+                // (heart/star/hexagon) keep it on the poster.
+                if (item.siteVisible && item.siteName.isNotEmpty)
+                  Positioned(
+                    top: 4,
+                    left: 4,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 92),
+                      child: GlassSurface(
+                        solidColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainer,
+                        borderRadius: BorderRadius.circular(
+                            cardRadius.clamp(4.0, 12.0).toDouble()),
+                        padding: const EdgeInsets.all(4),
+                        child: Text(
+                          item.siteName,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.primary,
+                            fontSize: 12,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 4),

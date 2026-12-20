@@ -174,25 +174,24 @@ Path posterShapePath(String shape, Size size, double radius) {
     case 'heart':
       return Path()
         ..moveTo(w * 0.5, h * 0.30)
-        ..cubicTo(w * 0.5, h * 0.16, w * 0.37, h * 0.03, w * 0.23, h * 0.03)
-        ..cubicTo(w * 0.07, h * 0.03, 0, h * 0.17, 0, h * 0.33)
-        ..cubicTo(0, h * 0.57, w * 0.25, h * 0.78, w * 0.5, h * 0.98)
-        ..cubicTo(w * 0.75, h * 0.78, w, h * 0.57, w, h * 0.33)
-        ..cubicTo(w, h * 0.17, w * 0.93, h * 0.03, w * 0.77, h * 0.03)
+        ..cubicTo(w * 0.5, h * 0.14, w * 0.37, 0, w * 0.23, 0)
+        ..cubicTo(w * 0.07, 0, 0, h * 0.15, 0, h * 0.32)
+        ..cubicTo(0, h * 0.57, w * 0.25, h * 0.79, w * 0.5, h)
+        ..cubicTo(w * 0.75, h * 0.79, w, h * 0.57, w, h * 0.32)
+        ..cubicTo(w, h * 0.15, w * 0.93, 0, w * 0.77, 0)
         ..cubicTo(w * 0.63, h * 0.03, w * 0.5, h * 0.16, w * 0.5, h * 0.30)
         ..close();
     case 'star':
-      // Five-point star, point up, inscribed in the smaller
-      // dimension and centred, so it stays a star even if a
-      // caller hands it a slightly off-ratio box.
+      // Five-point star, point up, filling the box (separate x/y
+      // radii): inscribed in the smaller dimension it left big
+      // empty bands above/below and the title floated far from
+      // the star. The fixed 0.95 ratio keeps the fill honest.
       final Path path = Path();
-      final double outer = math.min(w, h) / 2;
-      final double inner = outer * 0.45;
       for (int i = 0; i < 10; i++) {
-        final double r = i.isEven ? outer : inner;
+        final double f = i.isEven ? 1.0 : 0.45;
         final double angle = -math.pi / 2 + i * math.pi / 5;
-        final double x = w / 2 + r * math.cos(angle);
-        final double y = h / 2 + r * math.sin(angle);
+        final double x = w / 2 + (w / 2) * f * math.cos(angle);
+        final double y = h / 2 + (h / 2) * f * math.sin(angle);
         if (i == 0) {
           path.moveTo(x, y);
         } else {

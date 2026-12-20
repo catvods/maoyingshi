@@ -373,7 +373,9 @@ public class ModuleActivity extends AppCompatActivity {
 
     /** 当前下载阶段：代理 host / 直连，第 2 次尝试起标第几次重试。 */
     private String stageText(ModuleProgress.Stage stage) {
-        String text = stage.kind == ModuleProgress.Stage.Kind.DIRECT
+        String text = stage.kind == ModuleProgress.Stage.Kind.PROBING
+                ? getString(R.string.module_download_stage_probing)
+                : stage.kind == ModuleProgress.Stage.Kind.DIRECT
                 ? getString(R.string.module_download_stage_direct)
                 : getString(R.string.module_download_stage_proxy, stage.host);
         if (stage.attempt > 1) {

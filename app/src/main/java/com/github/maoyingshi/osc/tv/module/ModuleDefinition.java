@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 九个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
+ * 十个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
  * 该文档尚未落盘，见 P6 瘦身报告 ~/workspace/slim40/REPORT.md）。
  *
  * <p>体积为 mobile-arm64 下载口径（MiB，见 {@code ~/workspace/apk-size-analysis/REPORT.md}），
@@ -98,9 +98,32 @@ public final class ModuleDefinition {
             Collections.emptyList());
 
     /**
+     * Python 运行时（Chaquopy 3.10，上游 2026-12-20 拆为可选模块）：9 个原生库 +
+     * 内层 chaquopy-assets.zip（条目为 assets/chaquopy/**，运行时由
+     * Platform.addAssetPath 挂载；含 chaquo/requirements.txt 基础 pip 包，
+     * numpy 等扩展仍在 PYTHON_EXT 分开）。文件清单与 app/build.gradle 的
+     * moduleFiles["python"] 逐项对应；Python 版本变化时 libpython3.10.so
+     * 文件名随之变，两处同步改。基础包不再内置 Chaquopy 运行时，
+     * 未装时 .py 源明确提示下载本模块。
+     */
+    public static final ModuleDefinition PYTHON = new ModuleDefinition(
+            "python", "Python",
+            23_000_000L,
+            Arrays.asList("libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
+                    "libpython3.10.so", "libchaquopy_java.so",
+                    "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
+                    "libpython3.so", "chaquopy-assets.zip"),
+            // DT_NEEDED 顺序（上游 readelf 核对）：ssl_python 需 crypto_python，
+            // chaquopy_java 与 python3 需 python3.10，三个 *_chaquopy stub 需各自 *_python。
+            Arrays.asList("libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
+                    "libpython3.10.so", "libchaquopy_java.so",
+                    "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
+                    "libpython3.so"));
+
+    /**
      * Python 扩展（资产包 + 原生依赖库）：上游 2026-12-20 新增的
      * numpy / cryptography / cffi / pywasm 等（约 +11MB/ABI），用户定拆模块，
-     * Chaquopy 基础运行时与原有 pip 包仍留基础包（chaquo/requirements.txt），
+     * Chaquopy 运行时与基础 pip 包在 PYTHON 模块（chaquo/requirements.txt），
      * 扩展清单见 chaquo/requirements-ext.txt。模块 zip 内是整棵
      * {@code site-packages/} 树（上千文件，清单以 zip 内 manifest.json 为准），
      * 这里的 {@link #files} 只列需 System.load 预载的原生依赖库：
@@ -122,7 +145,7 @@ public final class ModuleDefinition {
                     "site-packages/chaquopy/lib/libopenblas.so"));
 
     public static final List<ModuleDefinition> ALL = Collections.unmodifiableList(
-            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON_EXT));
+            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON, PYTHON_EXT));
 
     /** 模块 id：zip 文件名与私有目录名都用它（module-&lt;id&gt;-&lt;abi&gt;-&lt;versionCode&gt;.zip）。 */
     public final String id;

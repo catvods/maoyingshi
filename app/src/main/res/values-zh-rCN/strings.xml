@@ -1224,8 +1224,9 @@
     <string name="setting_github_proxy">GitHub 加速源</string>
     <string name="setting_github_proxy_short">加速源</string>
     <string name="setting_github_proxy_hint">输入加速源 URL</string>
-    <string name="setting_github_proxy_message">点选列表中的源作为当前加速源，可在下方添加自定义源。关闭加速后 GitHub Raw/Release 使用直连。</string>
+    <string name="setting_github_proxy_message">自动模式下载前并行测速选最快镜像；点选列表中的源则固定手动使用该源，可在下方添加自定义源。关闭加速后 GitHub Raw/Release 使用直连。</string>
     <string name="setting_github_proxy_enabled">使用 GitHub 加速</string>
+    <string name="setting_github_proxy_auto">自动选最快镜像（下载前测速）</string>
     <string name="setting_github_proxy_add">添加</string>
     <string name="setting_github_proxy_remove">移除</string>
     <string name="setting_github_proxy_reset">重置默认</string>
@@ -3482,6 +3483,7 @@
     <string name="module_downloading_size_unknown">已下 %1$s</string>
     <string name="module_download_stage_proxy">代理 %1$s</string>
     <string name="module_download_stage_direct">直连</string>
+    <string name="module_download_stage_probing">测速选镜像</string>
     <string name="module_download_stage_retry">重试 %1$d/%2$d</string>
     <string name="module_mobile_confirm">当前为移动网络，下载约 %1$s，继续吗？</string>
     <string name="module_install_success">模块安装成功</string>

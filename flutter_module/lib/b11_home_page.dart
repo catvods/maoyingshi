@@ -1070,10 +1070,42 @@ class _B11HomePageState extends State<B11HomePage>
         }
       }
 
-      if (id != 'grid') return <Widget>[guarded()];
+      // Fine-grained guard: a section whose subtree throws
+      // during build (not just while constructing here) swaps
+      // to its fallback sliver instead of a mismatched error
+      // box blanking the whole scroll view. The grid retries
+      // the stock grid, then a reload affordance; other
+      // sections simply hide. resetKey re-arms on reload.
+      Widget scope(Widget child) => GuardedSliverScope(
+            resetKey: _homeLoadEpoch,
+            fallback: (BuildContext context) {
+              if (id == 'grid' && custom != null) {
+                try {
+                  return section(id, null);
+                } catch (_) {
+                  // Stock grid failed too; reload affordance.
+                }
+              }
+              if (id != 'grid') {
+                return const SliverToBoxAdapter(
+                    child: SizedBox.shrink());
+              }
+              return SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: FilledButton(
+                    onPressed: _load,
+                    child: const Text('重新加载'),
+                  ),
+                ),
+              );
+            },
+            child: child,
+          );
+      if (id != 'grid') return <Widget>[scope(guarded())];
       return <Widget>[
         SliverToBoxAdapter(child: SizedBox(key: _gridTopKey, height: 0)),
-        guarded(),
+        scope(guarded()),
         SliverToBoxAdapter(
             child: SizedBox(key: _gridBottomKey, height: 0)),
       ];

@@ -1676,3 +1676,123 @@ class CategoryPillChip extends StatelessWidget {
     );
   }
 }
+
+/// Fine-grained crash containment scope.
+///
+/// The global ErrorWidget.builder (main.dart) returns a
+/// [GuardErrorProbe]; when the failing subtree sits inside a
+/// [GuardedScope] / [GuardedSliverScope], the probe finds the
+/// nearest scope and asks it to swap in its fallback on the
+/// next frame. Without this, one throwing grid / shell bar /
+/// RFW home degraded to a shrink box — a blank page area, a
+/// missing bottom bar with no way to navigate, or a themed
+/// home whose 恢复默认主题 entry vanished with the theme.
+/// Outside any scope the probe is just the old shrink box.
+class _GuardScopeData extends InheritedWidget {
+  const _GuardScopeData({required this.report, required super.child});
+
+  final VoidCallback report;
+
+  @override
+  bool updateShouldNotify(_GuardScopeData oldWidget) =>
+      report != oldWidget.report;
+}
+
+/// What ErrorWidget.builder returns: invisible, but reports to
+/// the nearest guard scope so it can show its fallback.
+class GuardErrorProbe extends StatelessWidget {
+  const GuardErrorProbe({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final _GuardScopeData? scope =
+        context.dependOnInheritedWidgetOfExactType<_GuardScopeData>();
+    if (scope != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => scope.report());
+    }
+    return const SizedBox.shrink();
+  }
+}
+
+/// Box guard: [child] throwing during build swaps to
+/// [fallback] (built lazily, only on failure). [resetKey]
+/// changing re-arms the guard (e.g. a new theme id), so a
+/// recovered subtree is tried again instead of staying on the
+/// fallback forever.
+class GuardedScope extends StatefulWidget {
+  const GuardedScope({
+    super.key,
+    required this.child,
+    required this.fallback,
+    this.resetKey,
+  });
+
+  final Widget child;
+  final Widget Function(BuildContext context) fallback;
+  final Object? resetKey;
+
+  @override
+  State<GuardedScope> createState() => _GuardedScopeState();
+}
+
+class _GuardedScopeState extends State<GuardedScope> {
+  bool _failed = false;
+
+  @override
+  void didUpdateWidget(GuardedScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetKey != widget.resetKey) _failed = false;
+  }
+
+  void _report() {
+    if (mounted && !_failed) setState(() => _failed = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) return widget.fallback(context);
+    return _GuardScopeData(report: _report, child: widget.child);
+  }
+}
+
+/// Sliver twin of [GuardedScope] for the home grid: the
+/// fallback must itself be a sliver. A throwing grid sliver is
+/// replaced by the framework with a box error widget for one
+/// frame; the probe reports and the next frame this scope
+/// returns the fallback sliver instead of leaving the scroll
+/// view with a mismatched box (which cascaded to a blank home).
+class GuardedSliverScope extends StatefulWidget {
+  const GuardedSliverScope({
+    super.key,
+    required this.child,
+    required this.fallback,
+    this.resetKey,
+  });
+
+  final Widget child;
+  final Widget Function(BuildContext context) fallback;
+  final Object? resetKey;
+
+  @override
+  State<GuardedSliverScope> createState() => _GuardedSliverScopeState();
+}
+
+class _GuardedSliverScopeState extends State<GuardedSliverScope> {
+  bool _failed = false;
+
+  @override
+  void didUpdateWidget(GuardedSliverScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetKey != widget.resetKey) _failed = false;
+  }
+
+  void _report() {
+    if (mounted && !_failed) setState(() => _failed = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) return widget.fallback(context);
+    return _GuardScopeData(report: _report, child: widget.child);
+  }
+}

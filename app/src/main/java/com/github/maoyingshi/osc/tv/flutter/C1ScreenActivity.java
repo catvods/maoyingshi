@@ -1946,6 +1946,35 @@ public class C1ScreenActivity extends AppCompatActivity {
                 result.success(getPreferences(MODE_PRIVATE)
                         .getString("theme_color_history", ""));
             }
+            else if ("getThemeEditorDraft".equals(call.method)) {
+                // Whole-theme editor draft (code document text),
+                // keyed by the record being edited, so a process
+                // kill mid-edit does not lose unsaved code.
+                String key = call.arguments == null ? ""
+                        : String.valueOf(call.arguments)
+                                .replaceAll("[^a-zA-Z0-9_-]", "");
+                result.success(getPreferences(MODE_PRIVATE)
+                        .getString("theme_editor_draft_" + key, ""));
+            }
+            else if ("setThemeEditorDraft".equals(call.method)) {
+                Map<?, ?> args = call.arguments instanceof Map
+                        ? (Map<?, ?>) call.arguments : null;
+                String key = args == null ? "" : mergedArg(args, "key");
+                String text = args == null ? null : mergedArg(args, "text");
+                if (key != null) {
+                    key = key.replaceAll("[^a-zA-Z0-9_-]", "");
+                    if (text == null || text.isEmpty()) {
+                        getPreferences(MODE_PRIVATE).edit()
+                                .remove("theme_editor_draft_" + key)
+                                .apply();
+                    } else {
+                        getPreferences(MODE_PRIVATE).edit()
+                                .putString("theme_editor_draft_" + key, text)
+                                .apply();
+                    }
+                }
+                result.success(null);
+            }
             else if ("setColorHistory".equals(call.method)) {
                 getPreferences(MODE_PRIVATE).edit()
                         .putString("theme_color_history",

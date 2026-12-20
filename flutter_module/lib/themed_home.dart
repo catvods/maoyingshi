@@ -10,6 +10,7 @@ import 'package:rfw/rfw.dart';
 import 'home_theme.dart';
 import 'peek_home_library.dart';
 import 'theme_design.dart';
+import 'ui_glass.dart' show GuardedScope;
 import 'title_font_loader.dart';
 import 'ui_glass.dart' show uiConfig;
 import 'pigeon/b11_home_messages.g.dart';
@@ -1020,6 +1021,27 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
         );
       }
     }
-    return view;
+    // A bad RFW theme throwing inside RemoteWidget must not
+    // take the recovery entry with it: the guard swaps to the
+    // same 恢复默认主题 affordance the load-failure path shows,
+    // independent of the theme subtree. resetKey re-arms when
+    // the theme changes.
+    return GuardedScope(
+      resetKey: widget.epoch,
+      fallback: (BuildContext context) => Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text('主题加载失败'),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => setHomeThemeId(''),
+              child: const Text('恢复默认主题'),
+            ),
+          ],
+        ),
+      ),
+      child: view,
+    );
   }
 }

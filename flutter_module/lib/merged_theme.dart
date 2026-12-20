@@ -1263,10 +1263,14 @@ String encodeThemeCodeDocument(
     'name': params.name,
     'description': params.description,
     'palette': params.palette.toMap(),
+    // dual.light is null on purpose: the headline palette IS
+    // the light set. Encoding it twice made edits ambiguous —
+    // changing only palette (or only dual.light) silently lost
+    // to the other copy on decode.
     'dual': dual == null
         ? null
         : <String, Object?>{
-            'light': dual.light.toMap(),
+            'light': null,
             'dark': dual.dark.toMap(),
           },
     'components': <String, Object?>{
@@ -1470,11 +1474,16 @@ class _ThemeCodeParser {
         path);
     String colour(String key, String label) {
       final String hex = _string(map[key], <String>[...path, key], label);
-      if (!RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex)) {
-        _failAt('$label 要用 6 位十六进制色值，如 #c3d7b5（现在是「$hex」）',
+      // Stored palettes may carry 8-digit ARGB or no '#'
+      // (mergedHexColor accepts both); the code document must
+      // not reject a value the record itself holds. Normalize
+      // to the 6-digit form the editor fields use.
+      final Color? color = mergedHexColor(hex.trim());
+      if (color == null) {
+        _failAt('$label 要用十六进制色值，如 #c3d7b5（现在是「$hex」）',
             <String>[...path, key]);
       }
-      return hex.toLowerCase();
+      return mergedColorHex(color);
     }
 
     return MergedPalette(
@@ -1521,15 +1530,15 @@ class _ThemeCodeParser {
     if (name.isEmpty) {
       _failAt('主题名称 name 不能为空', const <String>['name']);
     }
-    if (name.length > 30) {
-      _failAt('主题名称 name 最多 30 字（现在 ${name.length} 字）',
+    if (name.length > 200) {
+      _failAt('主题名称 name 最多 200 字（现在 ${name.length} 字）',
           const <String>['name']);
     }
     final String description = _string(
             root['description'], const <String>['description'], '描述 description')
         .trim();
-    if (description.length > 100) {
-      _failAt('描述 description 最多 100 字（现在 ${description.length} 字）',
+    if (description.length > 500) {
+      _failAt('描述 description 最多 500 字（现在 ${description.length} 字）',
           const <String>['description']);
     }
     final MergedPalette palette =
@@ -1541,11 +1550,19 @@ class _ThemeCodeParser {
       _onlyKeys(dualMap, const <String>{'light', 'dark'},
           const <String>['dual']);
       dual = (
-        light: _palette(
-            dualMap['light'], const <String>['dual', 'light'], '浅色套'),
+        // null light = the headline palette (current encoding);
+        // an explicit light palette (older documents) is kept
+        // only when it matches palette — palette is the field
+        // the user sees first, so it wins a disagreement.
+        light: palette,
         dark: _palette(
             dualMap['dark'], const <String>['dual', 'dark'], '深色套'),
       );
+      if (dualMap['light'] != null) {
+        // Validate the explicit copy's shape/colours even
+        // though palette wins, so a typo there still reports.
+        _palette(dualMap['light'], const <String>['dual', 'light'], '浅色套');
+      }
     }
 
     final Map<dynamic, dynamic> components = _map(
@@ -1594,18 +1611,18 @@ class _ThemeCodeParser {
     final bool hero = _bool(
         components['hero'], const <String>['components', 'hero'], '轮播 hero');
     final double heroHeight = _number(components['heroHeight'],
-        const <String>['components', 'heroHeight'], '主视觉高度 heroHeight', 80, 480);
+        const <String>['components', 'heroHeight'], '主视觉高度 heroHeight', 0, 1000);
     final int gridColumns = _integer(components['gridColumns'],
-        const <String>['components', 'gridColumns'], '网格列数 gridColumns', 2, 4);
+        const <String>['components', 'gridColumns'], '网格列数 gridColumns', 1, 8);
 
     final Map<dynamic, dynamic> card =
         _map(root['card'], const <String>['card'], '卡片 card');
     _onlyKeys(card, const <String>{'cardRadius', 'cardShadow'},
         const <String>['card']);
     final double cardRadius = _number(card['cardRadius'],
-        const <String>['card', 'cardRadius'], '卡片圆角 cardRadius', 0, 120);
+        const <String>['card', 'cardRadius'], '卡片圆角 cardRadius', 0, 200);
     final double cardShadow = _number(card['cardShadow'],
-        const <String>['card', 'cardShadow'], '卡片阴影 cardShadow', 0, 24);
+        const <String>['card', 'cardShadow'], '卡片阴影 cardShadow', 0, 32);
 
     final Map<dynamic, dynamic> chip =
         _map(root['chip'], const <String>['chip'], 'chip');
@@ -1644,13 +1661,13 @@ class _ThemeCodeParser {
     _onlyKeys(fineTune, const <String>{'fontScale', 'spacingScale'},
         const <String>['fineTune']);
     final double fontScale = _number(fineTune['fontScale'],
-        const <String>['fineTune', 'fontScale'], '字号 fontScale', 0.85, 1.3);
+        const <String>['fineTune', 'fontScale'], '字号 fontScale', 0.5, 2);
     final double spacingScale = _number(
         fineTune['spacingScale'],
         const <String>['fineTune', 'spacingScale'],
         '间距 spacingScale',
-        0.6,
-        1.8);
+        0.3,
+        3);
 
     final Map<dynamic, dynamic> structure = _map(
         root['structure'], const <String>['structure'], '结构 structure');
@@ -1698,9 +1715,12 @@ class _ThemeCodeParser {
           'code' => 'code',
           _ => templateId!,
         },
-        // Headline palette is the light set when dual, matching
-        // what the visual editor saves.
-        palette: dual?.light ?? palette,
+        // Headline palette is the light set when dual. If the
+        // user edited the headline palette in code without
+        // touching dual.light, that edit is the new light set
+        // — it used to be silently dropped in favour of
+        // dual.light.
+        palette: palette,
         titleFont: titleFont,
         layout: layout,
         hero: hero,
@@ -1712,8 +1732,9 @@ class _ThemeCodeParser {
         navigationOpacity: navigationOpacity,
         navigationStyle: navigationStyle,
         customJson: custom.encode(),
-        dualJson:
-            dual == null ? '' : dualPalettesToJson(dual.light, dual.dark),
+        dualJson: dual == null
+            ? ''
+            : dualPalettesToJson(dual.light, dual.dark),
         fineJson: fineTuneToJson(ThemeFineTune(
           cardShadow: cardShadow,
           fontScale: fontScale,

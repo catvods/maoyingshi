@@ -1,34 +1,38 @@
 package com.github.maoyingshi.osc.tv.player.extractor;
 
 import android.net.Uri;
-import android.os.SystemClock;
 
 import com.github.maoyingshi.osc.tv.App;
+import com.github.maoyingshi.osc.tv.Constant;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.Episode;
+import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.exception.ExtractException;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.maoyingshi.osc.tv.player.Source;
-import com.github.maoyingshi.osc.tv.utils.Download;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
+import com.github.maoyingshi.osc.tv.utils.TorrentUrl;
 import com.github.maoyingshi.osc.tv.utils.UrlUtil;
 import com.github.catvod.utils.Path;
-import com.github.catvod.utils.Util;
 import com.xunlei.downloadlib.XLTaskHelper;
 import com.xunlei.downloadlib.parameter.GetTaskId;
-import com.xunlei.downloadlib.parameter.TorrentFileInfo;
 import com.xunlei.downloadlib.parameter.XLTaskInfo;
 
 import java.io.File;
-import java.util.Arrays;
+import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.Callable;
-import java.util.regex.Pattern;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.Call;
 
 public class Thunder implements Source.Extractor {
-
-    private GetTaskId taskId;
+    private Request current;
+    private GetTaskId playing;
 
     /** 迅雷模块是否已在本进程内预载成功（.so 一旦载入无法卸载，成功即永久有效）。 */
     private static volatile boolean sLoaded;
@@ -47,101 +51,262 @@ public class Thunder implements Source.Extractor {
         return loaded;
     }
 
+    /** 迅雷 .so 是否已在本进程载入（未载入时任何 XLTaskHelper 触碰都会抛 UnsatisfiedLinkError）。 */
+    static boolean loaded() {
+        return sLoaded;
+    }
+
+    private static void requireModule() throws ExtractException {
+        if (!ensureLoaded()) {
+            throw new ExtractException("磁力/电驴播放需要迅雷模块，请到 设置 → 特色功能 → 模块 下载「迅雷」");
+        }
+    }
+
     @Override
     public boolean match(Uri uri) {
-        return List.of("magnet", "ed2k").contains(UrlUtil.scheme(uri));
+        return List.of("magnet", "thunder", "ed2k").contains(UrlUtil.scheme(uri)) || Parser.isTorrent(uri.toString());
     }
 
     @Override
     public String fetch(String url) throws Exception {
-        if (!ensureLoaded()) {
-            throw new ExtractException("磁力/电驴播放需要迅雷模块，请到 设置 → 特色功能 → 模块 下载「迅雷」");
-        }
-        return url.startsWith("magnet") ? addTorrentTask(Uri.parse(url)) : addThunderTask(url);
-    }
-
-    private String addTorrentTask(Uri uri) throws Exception {
-        File torrent = new File(uri.getPath());
-        File parent = torrent.getParentFile();
-        String name = uri.getQueryParameter("name");
-        int index = Integer.parseInt(uri.getQueryParameter("index"));
-        taskId = XLTaskHelper.get().addTorrentTask(torrent, parent, index);
-        for (int i = 0; i < 100; i++) {
-            XLTaskInfo info = XLTaskHelper.get().getBtSubTaskInfo(taskId, index).mTaskInfo;
-            if (info.mTaskStatus == 3) throw new ExtractException(info.getErrorMsg());
-            if (info.mTaskStatus != 0) return XLTaskHelper.get().getLocalUrl(new File(parent, name));
-            SystemClock.sleep(100);
-        }
-        throw new ExtractException(ResUtil.getString(R.string.error_play_timeout));
-    }
-
-    private String addThunderTask(String url) {
-        File folder = Path.thunder(Util.md5(url));
-        taskId = XLTaskHelper.get().addThunderTask(url, folder);
-        return XLTaskHelper.get().getLocalUrl(taskId.getSaveFile());
+        Result result = new Result();
+        result.setUrl(url);
+        return fetch(result);
     }
 
     @Override
-    public void stop() {
-        if (taskId == null) return;
-        XLTaskHelper.get().deleteTask(taskId);
-        XLTaskHelper.get().release();
-        taskId = null;
+    public String fetch(Result result) throws Exception {
+        Request request = begin();
+        try {
+            String url = resolve(request, result, result.getUrl().v());
+            publish(request, true);
+            return url;
+        } finally {
+            cancel(request);
+        }
+    }
+
+    public synchronized Request begin() {
+        if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+        ThunderMetadata.cancelExit();
+        cancel(current);
+        return current = new Request();
+    }
+
+    public synchronized void cancel(Request request) {
+        if (request == null || request != current) return;
+        current = null;
+        request.cancel();
+        if (request.pending != null) discard(request.pending);
+    }
+
+    public synchronized void fail(Request request) {
+        if (request != current) return;
+        request.failed = true;
+        GetTaskId task = request.pending;
+        request.pending = null;
+        if (task != null) discard(task);
+    }
+
+    public synchronized boolean isCurrent(Request request) {
+        return request != null && request == current;
+    }
+
+    public synchronized void publish(Request request, boolean playable) {
+        request.check();
+        if (request != current) throw new CancellationException();
+        if (!playable) {
+            cancel(request);
+            return;
+        }
+        GetTaskId previous = playing;
+        playing = request.pending;
+        current = null;
+        if (previous != null) discard(previous);
+    }
+
+    public String resolve(Request request, Result result, String id) throws Exception {
+        request.check();
+        // fork 模块化：迅雷 .so 不在基础包，触 XLTaskHelper 前必须先过模块门禁。
+        requireModule();
+        String url = result.getUrl().v();
+        TorrentUrl selected = TorrentUrl.match(id) ? TorrentUrl.from(id) : null;
+        if (TorrentUrl.match(url)) {
+            TorrentUrl target = TorrentUrl.from(url);
+            if (selected == null) selected = target;
+            url = target.id();
+        }
+        // deleteTask recursively deletes all downloads under the task path, even siblings.
+        File directory = directory();
+        try {
+            ThunderMetadata.Media media = ThunderMetadata.resolve(url, result, TorrentUrl.original(id), selected, request);
+            if (media.torrent() == null && List.of("http", "https").contains(UrlUtil.scheme(media.url()))) {
+                request.remaining();
+                return media.url();
+            }
+            GetTaskId task = create(request, media, directory);
+            File file;
+            if (media.torrent() != null) {
+                // The legacy helper dereferences a null filename in getTaskInfo(BT).
+                // Use a nonexistent status path to obtain the real parent status.
+                if (task.getFileName() == null) task.mFileName = ".status-" + UUID.randomUUID();
+                int index = media.index();
+                while (true) {
+                    request.remaining();
+                    status(XLTaskHelper.get().getTaskInfo(task));
+                    request.check();
+                    if (status(XLTaskHelper.get().getBtSubTaskInfo(task, index).mTaskInfo) != 0) break;
+                    request.pause();
+                }
+                file = TorrentUrl.resolve(directory, media.name());
+            } else {
+                file = TorrentUrl.resolve(directory, task.getFileName());
+                status(XLTaskHelper.get().getTaskInfo(task));
+            }
+            request.remaining();
+            String local = XLTaskHelper.get().getLocalUrl(file);
+            request.remaining();
+            if (local == null || local.trim().isEmpty()) throw new IOException("Missing local stream");
+            result.useThunderStream();
+            return local;
+        } finally {
+            if (request.pending == null) Path.clear(directory);
+        }
+    }
+
+    private GetTaskId create(Request request, ThunderMetadata.Media media, File directory) throws Exception {
+        request.remaining();
+        ThunderMetadata.retain();
+        boolean owned = false;
+        try {
+            XLTaskHelper sdk = XLTaskHelper.get();
+            GetTaskId task = media.torrent() == null ? sdk.addThunderTask(media.url(), directory)
+                    : sdk.addTorrentTask(media.torrent(), directory, media.index());
+            if (task == null || task.getTaskId() <= 0) throw new IOException("Thunder task failed");
+            synchronized (this) {
+                if (request == current) {
+                    request.pending = task;
+                    owned = true;
+                    return task;
+                }
+            }
+            sdk.deleteTask(task);
+            throw new CancellationException();
+        } finally {
+            if (!owned) ThunderMetadata.drop();
+        }
+    }
+
+    static File directory() throws IOException {
+        File root = Path.thunder();
+        if (!root.getCanonicalFile().getParentFile().equals(Path.cache().getCanonicalFile()))
+            throw new IllegalArgumentException("Invalid Thunder root");
+        File directory = TorrentUrl.resolve(root, UUID.randomUUID().toString());
+        if (!directory.mkdir()) throw new IOException("Could not create Thunder directory");
+        return directory;
+    }
+
+    private static void discard(GetTaskId task) {
+        try {
+            XLTaskHelper.get().deleteTask(task);
+            Path.clear(task.getSavePath());
+        } finally {
+            ThunderMetadata.drop();
+        }
+    }
+
+    static int status(XLTaskInfo info) throws ExtractException {
+        if (info == null) throw new ExtractException("Missing Thunder task status");
+        if (info.mTaskStatus == 3) throw new ExtractException(info.getErrorMsg());
+        if (info.mTaskStatus < 0 || info.mTaskStatus > 2) throw new ExtractException("Unexpected Thunder status");
+        return info.mTaskStatus;
     }
 
     @Override
-    public void exit() {
-        if (sLoaded) XLTaskHelper.get().release();
+    public synchronized void stop() {
+        try {
+            cancel(current);
+        } finally {
+            GetTaskId previous = playing;
+            playing = null;
+            if (previous != null) discard(previous);
+        }
+    }
+
+    @Override
+    public synchronized void exit() {
+        try {
+            stop();
+        } finally {
+            ThunderMetadata.releaseWhenIdle();
+        }
+    }
+
+    public static final class Request {
+        private final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Constant.TIMEOUT_VOD);
+        private volatile boolean canceled;
+        private volatile boolean failed;
+        private GetTaskId pending;
+        private Call download;
+
+        public void check() {
+            if (canceled || failed || Thread.currentThread().isInterrupted()) throw new CancellationException();
+        }
+
+        public boolean canceled() {
+            return canceled;
+        }
+
+        long remaining() throws ExtractException {
+            check();
+            long left = deadline - System.nanoTime();
+            if (left <= 0) throw new ExtractException(ResUtil.getString(R.string.error_play_timeout));
+            return left;
+        }
+
+        void pause() throws Exception {
+            TimeUnit.NANOSECONDS.sleep(Math.min(remaining(), TimeUnit.MILLISECONDS.toNanos(100)));
+        }
+
+        synchronized void attach(Call call) {
+            check();
+            download = call;
+        }
+
+        synchronized void detach() {
+            download = null;
+        }
+
+        private synchronized void cancel() {
+            canceled = true;
+            if (download != null) download.cancel();
+        }
     }
 
     public record Parser(String url) implements Callable<List<Episode>> {
-
-        private static final Pattern PATTERN = Pattern.compile("(magnet|thunder|ed2k):.*");
-
         public static boolean match(String url) {
-            // 先做无 IO 的格式判断，只有真像磁力/种子链接时才查模块状态：
-            // 未安装时返回 false，剧集保持原样（单个磁力剧集），点播时 fetch 再报模块缺失；
-            // 若这里先返回 true，解析线程会在 XLTaskHelper.get() 上抛 UnsatisfiedLinkError，
-            // 导致整页剧集加载失败。
-            if (!PATTERN.matcher(url).find() && !isTorrent(url)) return false;
-            return ensureLoaded();
+            return List.of("magnet", "thunder", "ed2k").contains(UrlUtil.scheme(url)) || isTorrent(url);
         }
 
         public static Parser get(String url) {
             return new Parser(url);
         }
 
-        private static boolean isTorrent(String url) {
-            return !url.startsWith("magnet") && url.split(";")[0].toLowerCase().endsWith(".torrent");
-        }
-
-        private Episode create(GetTaskId taskId) {
-            return Episode.create(taskId.getFileName(), taskId.getRealUrl());
-        }
-
-        private Episode create(TorrentFileInfo info) {
-            return Episode.create(info.getFileName(), info.getSize(), info.getPlayUrl());
+        public static boolean isTorrent(String url) {
+            Uri uri = Uri.parse(url);
+            if (!List.of("", "file", "http", "https", "content").contains(UrlUtil.scheme(uri))) return false;
+            String path = uri.getLastPathSegment();
+            return path != null && path.split(";", 2)[0].toLowerCase(Locale.ROOT).endsWith(".torrent");
         }
 
         @Override
-        public List<Episode> call() {
-            boolean torrent = isTorrent(url);
-            GetTaskId taskId = XLTaskHelper.get().parse(url, Path.thunder(Util.md5(url)));
-            if (!torrent && !taskId.getRealUrl().startsWith("magnet")) return Arrays.asList(create(taskId));
-            if (torrent && url.startsWith("http")) Download.create(url, taskId.getSaveFile()).get();
-            if (!torrent) waitDone(taskId);
-            try {
-                return XLTaskHelper.get().getTorrentInfo(taskId.getSaveFile()).getMedias().stream().map(this::create).toList();
-            } finally {
-                XLTaskHelper.get().stopTask(taskId);
-            }
-        }
-
-        private void waitDone(GetTaskId taskId) {
-            for (int i = 0; i < 100; i++) {
-                if (XLTaskHelper.get().getTaskInfo(taskId).getTaskStatus() == 2) return;
-                SystemClock.sleep(100);
-            }
+        public List<Episode> call() throws Exception {
+            requireModule();
+            Result result = new Result();
+            ThunderMetadata.Media media = ThunderMetadata.resolve(TorrentUrl.original(url), result, TorrentUrl.original(url),
+                    TorrentUrl.match(url) ? TorrentUrl.from(url) : null, new Request());
+            if (media.torrent() != null) return result.getResolvedEpisodes();
+            return List.of(Episode.create(media.name(), media.url()));
         }
     }
 }

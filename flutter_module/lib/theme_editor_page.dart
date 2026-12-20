@@ -178,7 +178,8 @@ MergedThemeParams paramsFromMergedEntry(MergedThemeEntry entry) {
   );
 }
 
-class _ThemeEditorPageState extends State<ThemeEditorPage> {
+class _ThemeEditorPageState extends State<ThemeEditorPage>
+    with WidgetsBindingObserver {
   late final TextEditingController _name;
   late final TextEditingController _description;
   late final TextEditingController _accent;
@@ -268,6 +269,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final MergedThemeParams initial = widget.initial ??
         MergedThemeParams(
           name: '我的主题',
@@ -342,10 +344,60 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     }
     _ensurePreviewFont();
     _initialSnapshot = _snapshot();
+    unawaited(_restoreDraft());
+  }
+
+  String get _draftKey => widget.editingId ?? 'new';
+
+  /// Persist the whole form (code document) as a draft, so a
+  /// process kill mid-edit — above all after 代码编辑 saved
+  /// back into the editor — does not lose the work. Cleared on
+  /// a successful form save and on an explicit discard.
+  void _persistDraft() {
+    if (!_isDirty) return;
+    unawaited(_channel.invokeMethod<void>('setThemeEditorDraft',
+        <String, Object?>{'key': _draftKey, 'text': _snapshot()}));
+  }
+
+  void _clearDraft() {
+    unawaited(_channel.invokeMethod<void>('setThemeEditorDraft',
+        <String, Object?>{'key': _draftKey, 'text': ''}));
+  }
+
+  Future<void> _restoreDraft() async {
+    try {
+      final String? text = await _channel
+          .invokeMethod<String>('getThemeEditorDraft', _draftKey);
+      if (!mounted || text == null || text.isEmpty) return;
+      if (text == _initialSnapshot || _isDirty) return;
+      final ThemeCodeDecodeResult decoded = decodeThemeCodeDocument(text,
+          knownTemplateIds: <String>{
+            for (final (String id, String _) in _structureOptions)
+              if (id.isNotEmpty && id != 'custom') id,
+          });
+      final ThemeCodeDefinition? definition = decoded.definition;
+      if (definition == null) return;
+      _applyCodeDefinition(definition,
+          seedSource: definition.source,
+          seedOrigin: '已恢复的未保存草稿',
+          resetSeed: true);
+      _toast('已恢复上次未保存的编辑草稿');
+    } catch (_) {
+      // No draft / host cannot answer: open as before.
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _persistDraft();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final TextEditingController c in <TextEditingController>[
       _name, _description, _accent, _background, _gradient, _surface,
     ]) {
@@ -439,6 +491,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     try {
       final String text = await loadThemeText(sourceId);
       if (!mounted) return;
+      // Newer code wins: if the user already opened 代码编辑
+      // and saved fresh code back while this load was in
+      // flight, the stale saved text must not overwrite it.
+      if (_codeSource != null || _openingCode) return;
       final bool wasDirty = _isDirty;
       setState(() {
         _codeSource = text;
@@ -473,6 +529,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     final Color accent = mergedHexColor(palette.accent) ?? Colors.white;
     final bool dark = bg.computeLuminance() < 0.18;
     final Color onBg = dark ? Colors.white : const Color(0xFF1B1B1F);
+    // Dialog faces are panel-derived (surfaceContainer*), so
+    // their text must pair with the PANEL's lightness, not the
+    // background's: a white 面板色 over a black 背景色 (or the
+    // reverse) used to give white-on-white picker dialogs.
+    final bool panelDark = panel.computeLuminance() < 0.18;
+    final Color onPanel =
+        panelDark ? Colors.white : const Color(0xFF1B1B1F);
     final Color onAccent =
         accent.computeLuminance() > 0.18 ? Colors.black : Colors.white;
     return ColorScheme(
@@ -480,31 +543,36 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       primary: accent,
       onPrimary: onAccent,
       primaryContainer: Color.lerp(panel, accent, 0.28)!,
-      onPrimaryContainer: onBg,
+      onPrimaryContainer: onPanel,
       secondary: grad,
       onSecondary: grad.computeLuminance() > 0.18
           ? Colors.black
           : Colors.white,
       secondaryContainer: Color.lerp(panel, grad, 0.3)!,
-      onSecondaryContainer: onBg,
+      onSecondaryContainer: onPanel,
       tertiary: accent,
       onTertiary: onAccent,
       tertiaryContainer: Color.lerp(panel, accent, 0.2)!,
-      onTertiaryContainer: onBg,
+      onTertiaryContainer: onPanel,
       error: dark ? const Color(0xFFF2B8B5) : const Color(0xFFB3261E),
       onError: dark ? const Color(0xFF601410) : Colors.white,
       errorContainer: Color.lerp(panel, const Color(0xFFB3261E), 0.25)!,
-      onErrorContainer: onBg,
-      surface: bg,
-      onSurface: onBg,
-      onSurfaceVariant: onBg.withAlpha(190),
-      surfaceContainerLowest: Color.lerp(bg, panel, 0.35)!,
-      surfaceContainerLow: Color.lerp(bg, panel, 0.55)!,
+      onErrorContainer: onPanel,
+      // surface is the panel, not the background: every surface
+      // under this scheme (dialog face, code page scaffold and
+      // app bar, input fills) is panel-derived, so onSurface
+      // pairs with the panel above. The background colour only
+      // feeds inverseSurface and the preview.
+      surface: panel,
+      onSurface: onPanel,
+      onSurfaceVariant: onPanel.withAlpha(190),
+      surfaceContainerLowest: Color.lerp(panel, grad, 0.08)!,
+      surfaceContainerLow: Color.lerp(panel, grad, 0.14)!,
       surfaceContainer: panel,
       surfaceContainerHigh: Color.lerp(panel, grad, 0.22)!,
       surfaceContainerHighest: Color.lerp(panel, grad, 0.4)!,
-      outline: onBg.withAlpha(120),
-      outlineVariant: onBg.withAlpha(56),
+      outline: onPanel.withAlpha(120),
+      outlineVariant: onPanel.withAlpha(56),
       shadow: Colors.black,
       scrim: Colors.black,
       inverseSurface: onBg,
@@ -716,7 +784,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         );
       },
     );
-    if (discard == true && mounted) Navigator.of(context).pop();
+    if (discard == true && mounted) {
+      _clearDraft();
+      Navigator.of(context).pop();
+    }
   }
 
   /// Applies a definition saved back from 代码编辑 to every
@@ -832,6 +903,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     String? originOverride,
     bool resetSeed = false,
   }) async {
+    if (_saving) {
+      _toast('正在保存，稍等一下再打开代码编辑');
+      return false;
+    }
     if (_openingCode) return false;
     _openingCode = true;
     try {
@@ -906,6 +981,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         seedOrigin: origin,
         resetSeed: resetSeed,
       );
+      _persistDraft();
       return true;
     } catch (_) {
       _toast('主题源码读取失败');
@@ -921,6 +997,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   /// code page keeps the old code and structure exactly as
   /// they were (the old flow cleared both before picking).
   Future<void> _restartCode() async {
+    if (_saving) {
+      _toast('正在保存，稍等一下再重新开始源码');
+      return;
+    }
     if (_openingCode) return;
     if (_codeSource != null && _codeSource != _codeSeed) {
       final ColorScheme editing = _editingScheme();
@@ -1935,7 +2015,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           }
         }
       }
-      if (mounted) Navigator.of(context).pop(mergedId);
+      _clearDraft();
+      // Only pop when the editor is the top route: if the code
+      // page was opened while saving, popping would take the
+      // code page (and its edits) instead of the editor.
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        Navigator.of(context).pop(mergedId);
+      }
     } on PlatformException catch (e) {
       _toast(e.message ?? '保存失败');
     } catch (_) {
@@ -2409,6 +2495,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     final Color accent = mergedHexColor(palette.accent) ?? Colors.white;
     final bool dark = bg.computeLuminance() < 0.18;
     final Color onBg = dark ? Colors.white : const Color(0xFF1B1B1F);
+    // Dialog faces are panel-derived (surfaceContainer*), so
     final Color onAccent =
         accent.computeLuminance() > 0.18 ? Colors.black : Colors.white;
     final String? fontFamily = switch (_titleFont) {

@@ -661,6 +661,8 @@ class _B10ListRow extends StatelessWidget {
                         constraints: const BoxConstraints(maxWidth: 90),
                         child: GlassSurface(
                           solidColor: scheme.surfaceContainer,
+                          // Twin of the VodCard badge floor.
+                          minTintAlpha: 0.75,
                           borderRadius: const BorderRadius.only(
                             topLeft: Radius.circular(8),
                             topRight: Radius.circular(8),

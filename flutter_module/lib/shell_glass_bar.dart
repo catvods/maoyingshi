@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
 import 'bottom_nav_style.dart';
-import 'ui_glass.dart' show StyleFloatingButton, uiConfig;
+import 'ui_glass.dart' show GuardedScope, StyleFloatingButton, uiConfig;
 import 'ui_style.dart';
 import 'home_theme.dart';
 import 'merged_theme.dart';
@@ -1704,7 +1704,74 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                     // yellow underline text style.
                     child: Material(
                       type: MaterialType.transparency,
-                      child: GlassBottomBar(
+                      // Fine-grained guard: the glass bar
+                      // throwing must not leave the shell with
+                      // no navigation at all (and no way into
+                      // settings to recover a bad theme). The
+                      // fallback is a plain solid nav row with
+                      // the same items and tap handling.
+                      child: GuardedScope(
+                        resetKey: _route,
+                        fallback: (BuildContext context) {
+                          final ColorScheme scheme =
+                              Theme.of(context).colorScheme;
+                          return Container(
+                            height: 64,
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(32),
+                            ),
+                            child: Row(
+                              mainAxisAlignment:
+                                  MainAxisAlignment.spaceEvenly,
+                              children: <Widget>[
+                                for (final B11NavItem item
+                                    in screen.navItems)
+                                  InkWell(
+                                    onTap: () => _onTap(item),
+                                    onLongPress: () =>
+                                        _onLongPress(item),
+                                    child: Padding(
+                                      padding: const EdgeInsets
+                                          .symmetric(
+                                          horizontal: 8, vertical: 6),
+                                      child: Column(
+                                        mainAxisSize:
+                                            MainAxisSize.min,
+                                        children: <Widget>[
+                                          Icon(
+                                            uiStyleTabIcon(
+                                                item.token,
+                                                uiStyle.value,
+                                                selected: item.token ==
+                                                    routeToken,
+                                                currentFilled: true),
+                                            color: item.token ==
+                                                    routeToken
+                                                ? scheme.primary
+                                                : scheme
+                                                    .onSurfaceVariant,
+                                          ),
+                                          Text(
+                                            item.label,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: item.token ==
+                                                      routeToken
+                                                  ? scheme.primary
+                                                  : scheme
+                                                      .onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                        child: GlassBottomBar(
                         screen: screen,
                         onTap: _onTap,
                         onLongPress: _onLongPress,
@@ -1719,8 +1786,9 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                         style: style,
                         // 分体导航's standalone search: the same host
                         // call the home search pill uses.
-                        onQuickAction: () =>
-                            unawaited(_api.openSearch()),
+                          onQuickAction: () =>
+                              unawaited(_api.openSearch()),
+                        ),
                       ),
                     ),
                   ),

@@ -164,6 +164,21 @@ ThemeData derivedDialogTheme(ThemeData base, ColorScheme scheme) {
     iconTheme: base.iconTheme.copyWith(color: scheme.onSurfaceVariant),
     primaryIconTheme:
         base.primaryIconTheme.copyWith(color: scheme.onSurface),
+    // Pages opened under this theme (the whole-theme code
+    // editor) have an AppBar: without deriving it, the applied
+    // theme's appBarTheme kept its baked title/icon colours, so
+    // a non-native style + opposite-lightness palette made the
+    // code page title vanish into its bar.
+    appBarTheme: base.appBarTheme.copyWith(
+      backgroundColor: scheme.surface,
+      foregroundColor: scheme.onSurface,
+      surfaceTintColor: Colors.transparent,
+      iconTheme: IconThemeData(color: scheme.onSurface),
+      actionsIconTheme: IconThemeData(color: scheme.onSurface),
+      titleTextStyle: (base.appBarTheme.titleTextStyle ??
+              base.textTheme.titleLarge)
+          ?.copyWith(color: scheme.onSurface),
+    ),
     dialogTheme: base.dialogTheme.copyWith(
       backgroundColor: scheme.surfaceContainerHigh,
       surfaceTintColor: Colors.transparent,

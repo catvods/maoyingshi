@@ -192,12 +192,31 @@ public class TypeFilterDialog extends BaseBottomSheetDialog implements TypeAdapt
      * 之后跑，这里在 setBehavior（show 时）再设一次覆盖它。
      */
     private void applyPanelBlur(Window window) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || getContext() == null) return;
+        if (window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || getContext() == null) return;
         int radiusDp = 0;
         if (Setting.isLiquidGlass()) radiusDp = Math.max(radiusDp, Setting.getGlassBlur());
         if (Setting.isGlassGlobal()) radiusDp = Math.max(radiusDp, Setting.getGlassGlobalBlur());
         if (Setting.isLiquidGlass() || Setting.isGlassGlobal()) radiusDp = Math.max(radiusDp, 12);
         float density = getContext().getResources().getDisplayMetrics().density;
-        window.setBackgroundBlurRadius(Math.round(radiusDp * density));
+        int radiusPx = Math.round(radiusDp * density);
+        // onCreateDialog 时 decorView 还没建，PhoneWindow.setBackgroundBlurRadius
+        // 内部对 null decor 调方法直接 NPE（Realme Android 16 真机实锤）。
+        // decor 未就绪就 post 到 decor 队列等它建好再设；任何厂商实现
+        // 不支持窗口模糊时吞掉异常，回落高 tint 面（filterSheetBackground
+        // 本就保证可读），绝不因模糊崩弹窗。
+        View decor = window.peekDecorView();
+        if (decor == null) {
+            window.getDecorView().post(() -> setBlurRadiusQuietly(window, radiusPx));
+        } else {
+            setBlurRadiusQuietly(window, radiusPx);
+        }
+    }
+
+    private void setBlurRadiusQuietly(Window window, int radiusPx) {
+        try {
+            if (window.peekDecorView() != null) window.setBackgroundBlurRadius(radiusPx);
+        } catch (RuntimeException ignored) {
+            // 窗口模糊不可用：保持高 tint 面，不崩。
+        }
     }
 }

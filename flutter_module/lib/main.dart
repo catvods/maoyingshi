@@ -176,7 +176,10 @@ void main() async {
   // only one.
   ErrorWidget.builder = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
-    return const SizedBox.shrink();
+    // Invisible probe: inside a GuardedScope it swaps that
+    // scope to its fallback (grid / shell bar / themed home
+    // recovery) instead of leaving a blank area.
+    return const GuardErrorProbe();
   };
   PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
     FlutterError.presentError(

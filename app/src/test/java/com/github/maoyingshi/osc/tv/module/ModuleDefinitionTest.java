@@ -13,8 +13,8 @@ import static org.junit.Assert.assertTrue;
 public class ModuleDefinitionTest {
 
     @Test
-    public void allNineModulesDefined() {
-        assertEquals(9, ModuleDefinition.ALL.size());
+    public void allTenModulesDefined() {
+        assertEquals(10, ModuleDefinition.ALL.size());
         Set<String> ids = new HashSet<>();
         for (ModuleDefinition definition : ModuleDefinition.ALL) {
             assertTrue("duplicate id: " + definition.id, ids.add(definition.id));
@@ -42,6 +42,8 @@ public class ModuleDefinitionTest {
         assertTrue(ModuleDefinition.THUNDER.loadOrder.size() == 2);
         assertTrue(ModuleDefinition.LUT.loadOrder.isEmpty());
         assertTrue(ModuleDefinition.FONTS.loadOrder.isEmpty());
+        assertTrue(ModuleDefinition.PYTHON.loadOrder.size() == 9);
+        assertTrue(ModuleDefinition.PYTHON.files.contains("chaquopy-assets.zip"));
     }
 
     @Test

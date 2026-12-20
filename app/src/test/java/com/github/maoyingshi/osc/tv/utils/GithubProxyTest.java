@@ -98,6 +98,19 @@ public class GithubProxyTest {
     }
 
     @Test
+    public void defaultSourcesAreVerifiedMirrors() {
+        String defaults = GithubProxy.defaultSources();
+        // 2026-12-20 实测存活的镜像在清单内，已死的旧镜像不在。
+        org.junit.Assert.assertTrue(defaults.contains("https://gh-proxy.com/"));
+        org.junit.Assert.assertTrue(defaults.contains("https://gh.llkk.cc/"));
+        org.junit.Assert.assertTrue(defaults.contains("https://gh-proxy.org/"));
+        org.junit.Assert.assertTrue(defaults.contains("https://proxy.v2gh.com/"));
+        org.junit.Assert.assertTrue(defaults.contains("https://gh.dpik.top/"));
+        org.junit.Assert.assertFalse(defaults.contains("ghfast.top"));
+        org.junit.Assert.assertFalse(defaults.contains("99z.top"));
+    }
+
+    @Test
     public void configRejectsUnsafeTarget() {
         assertThrows(IllegalArgumentException.class,
                 () -> GithubProxy.config("https://ghfast.top", GithubProxy.MODE_FULL_URL, true)

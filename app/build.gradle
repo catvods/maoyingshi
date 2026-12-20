@@ -144,7 +144,7 @@ android {
         checkReleaseBuilds = !fastRelease
     }
 
-    // 模块化（单元⑤）：8 个模块的 .so 不再打进 APK，随模块 zip 分发。
+    // 模块化（单元⑤）：9 个模块的 .so/资产不再打进 APK，随模块 zip 分发。
     // 只排除这 11 个文件（×2 ABI）：其余 .so（libexo_ass.so、FFmpeg、Chaquopy、Node 等）留在基础包。
     // 安全依据（2026-11-26 对 b8-c0-40 的 mobile 两个 APK 内全部 .so 做 DT_NEEDED 全量核查）：
     // lib/ 里的 libc++_shared.so 使用方是 mpv-libs 里的 libmpv/libmvcodec/libplayer 与
@@ -299,10 +299,10 @@ dependencies {
 }
 
 // ---- 模块打包（单元⑤）----
-// 把 8 个模块的 .so/资产移出 APK 后，按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
-// 再加一个总包 modules-all-<abi>-<versionCode>.zip（8 个分包 + total-manifest.json）。
+// 把 9 个模块的 .so/资产移出 APK 后，按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
+// 再加一个总包 modules-all-<abi>-<versionCode>.zip（9 个分包 + total-manifest.json）。
 // 分包 zip 根目录：manifest.json + 模块文件（平铺，文件名与 ModuleDefinition.files 一致）；
-// 总包根目录：8 个分包 zip + total-manifest.json（{modules:[{file,module,size,sha256}]}，
+// 总包根目录：9 个分包 zip + total-manifest.json（{modules:[{file,module,size,sha256}]}，
 // 总包本身不重复放 .so，只做分包的容器；校验以总清单内各分包 sha256 为准）。
 // 确定性：ZipOutputStream 写固定时间戳（1980-01-01）+ 固定条目顺序（manifest 在首位，
 // 其余按 ModuleDefinition.files / 模块表顺序）；manifest 内容不含时间戳。
@@ -314,7 +314,7 @@ dependencies {
 
 def moduleAbis = ["arm64-v8a": "arm64_v8a", "armeabi-v7a": "armeabi_v7a"]
 
-def moduleOrder = ["mpv", "vlc", "sherpa", "dovi", "ijk", "lut", "thunder", "fonts"]
+def moduleOrder = ["mpv", "vlc", "sherpa", "dovi", "ijk", "lut", "thunder", "fonts", "python_ext"]
 
 def moduleUpstreamVersions = [
         mpv    : mpvSourceRevisions,
@@ -325,6 +325,7 @@ def moduleUpstreamVersions = [
         lut    : "lut_presets",
         thunder: "xunlei-sdk",
         fonts  : "NotoSerifSC + LXGWWenKaiLite",
+        python_ext: "numpy 1.26.2 + cryptography 50.0.2 + pywasm 1.0.8",
 ]
 
 // 文件名与 ModuleDefinition.files 逐项对应；顺序即 zip 内顺序。
@@ -341,6 +342,9 @@ def moduleFiles = [
                  "赛博朋克.cube", "通透鲜艳.cube", "钨丝灯.cube", "高级质感.cube"],
         thunder: ["libxl_stat.so", "libxl_thunder_sdk.so"],
         fonts  : ["NotoSerifSC.ttf", "LXGWWenKaiLite-Regular.ttf"],
+        // python_ext 是整棵 site-packages 树，文件清单由 stagePythonExt 动态生成，
+        // 这里只占位（与 ModuleDefinition.PYTHON_EXT.files 的预载库清单对应）。
+        python_ext: [],
 ]
 
 def sha256Hex = { File file ->
@@ -449,6 +453,70 @@ def findCmakeDoviSo = { String abi, String flavor ->
             "请确认 CMake 构建（buildCMakeRelWithDebInfo[${abi}]）已产出该 .so")
 }
 
+
+// Python 扩展模块（PYTHON_EXT）：上游新增 numpy/cryptography/cffi/pywasm 等约 +11MB/ABI，
+// 用户定拆模块。chaquo 只 install requirements.txt（基础包），扩展 wheel 在
+// third_party/python-runtime/wheelhouses/<abi>.zip 里现成（与 chaquo 同一份哈希锁定），
+// 这里按 chaquo/requirements-ext.txt 的清单逐个验 sha256（对 runtime.lock.json）后
+// 解 wheel 到 site-packages/ 树打模块 zip；运行时预载 chaquopy/lib 原生依赖 +
+// sys.path 挂载见 chaquo 的 PythonExt。返回 zip 内相对路径清单（已排序、确定性）。
+def stagePythonExt = { String abi, File stageRoot ->
+    def runtimeDir = rootProject.file('third_party/python-runtime')
+    def lock = new groovy.json.JsonSlurper().parse(new File(runtimeDir, 'runtime.lock.json'))
+    def wheelhouse = new File(runtimeDir, "wheelhouses/${abi}.zip")
+    if (!wheelhouse.isFile()) throw new GradleException("找不到 Python wheelhouse：${wheelhouse}")
+    def wanted = []
+    new File(projectDir, '../chaquo/requirements-ext.txt').eachLine { line ->
+        def m = (line.trim() =~ /^([A-Za-z0-9_.-]+)==([^\s]+)/)
+        if (m.find()) wanted << (m.group(1).toLowerCase().replace('-', '_') + '-' + m.group(2) + '-')
+    }
+    if (wanted.isEmpty()) throw new GradleException('chaquo/requirements-ext.txt 为空')
+    def sitePackages = new File(stageRoot, '.python_ext_src/site-packages')
+    sitePackages.mkdirs()
+    def names = []
+    new java.util.zip.ZipFile(wheelhouse).withCloseable { archive ->
+        wanted.each { prefix ->
+            def matches = archive.entries().toList().findAll { it.name.startsWith(prefix) && it.name.endsWith('.whl') }
+            if (matches.size() != 1) {
+                throw new GradleException("Python 扩展 wheel ${prefix}* 在 ${abi} wheelhouse 里有 ${matches.size()} 个，应为 1 个")
+            }
+            def wheelEntry = matches.first()
+            def wheelBytes = archive.getInputStream(wheelEntry).withCloseable { it.bytes }
+            def expectedSha = lock.wheels[wheelEntry.name]?.sha256
+            def actualSha = java.security.MessageDigest.getInstance('SHA-256')
+                    .digest(wheelBytes).encodeHex().toString()
+            if (expectedSha == null || actualSha != expectedSha) {
+                throw new GradleException("Python 扩展 wheel SHA-256 不符：${wheelEntry.name}")
+            }
+            new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(wheelBytes)).withCloseable { wheel ->
+                def entry
+                while ((entry = wheel.nextEntry) != null) {
+                    if (entry.isDirectory() || entry.name.contains('__pycache__')) continue
+                    if (entry.name.contains('..') || entry.name.startsWith('/')) {
+                        throw new GradleException("Python 扩展 wheel 条目路径不合法：${entry.name}")
+                    }
+                    def target = new File(sitePackages, entry.name)
+                    target.parentFile.mkdirs()
+                    new java.io.FileOutputStream(target).withCloseable { output ->
+                        byte[] buffer = new byte[65536]
+                        int n
+                        while ((n = wheel.read(buffer)) != -1) output.write(buffer, 0, n)
+                    }
+                    names << "site-packages/${entry.name}"
+                }
+            }
+        }
+    }
+    // 原生依赖库必须齐（ModuleDefinition.PYTHON_EXT.loadOrder / PythonExt 同序预载）。
+    ['chaquopy/lib/libgfortran.so.3', 'chaquopy/lib/libc++_shared.so',
+     'chaquopy/lib/libffi.so', 'chaquopy/lib/libopenblas.so'].each { lib ->
+        if (!new File(sitePackages, lib).isFile()) {
+            throw new GradleException("Python 扩展缺少原生依赖库：${lib}（ABI ${abi}）")
+        }
+    }
+    return names.sort()
+}
+
 def packageModulesAction = { String abi, String flavor ->
     def versionCode = android.defaultConfig.versionCode
     def buildDir = project.layout.buildDirectory.get().asFile
@@ -480,9 +548,11 @@ def packageModulesAction = { String abi, String flavor ->
 
     def doviRenderer = findCmakeDoviSo(abi, flavor)
 
+    def pythonExtNames = stagePythonExt(abi, stageRoot)
+
     def subZips = []
     moduleOrder.each { moduleId ->
-        def names = moduleFiles[moduleId]
+        def names = moduleId == "python_ext" ? pythonExtNames : moduleFiles[moduleId]
         def moduleStage = new File(stageRoot, moduleId)
         moduleStage.mkdirs()
         def fileInfos = []
@@ -509,6 +579,9 @@ def packageModulesAction = { String abi, String flavor ->
                 case "thunder":
                     source = new File(aarStage, "thunder/${name}")
                     break
+                case "python_ext":
+                    source = new File(stageRoot, ".python_ext_src/${name}")
+                    break
                 case "fonts":
                     // 标题字体：Flutter 模块的 assets/fonts/，pubspec 不再注册为内置字体
                     //（否则仍会打进 FontManifest.json），只从这里取文件打模块 zip。
@@ -521,7 +594,9 @@ def packageModulesAction = { String abi, String flavor ->
                 throw new GradleException("模块 ${moduleId} 缺少文件：${name}（ABI ${abi}）")
             }
             def target = new File(moduleStage, name)
-            java.nio.file.Files.copy(source.toPath(), target.toPath())
+            target.parentFile.mkdirs()
+            java.nio.file.Files.copy(source.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             fileInfos << [name: name, size: target.length(), sha256: sha256Hex(target)]
         }
         def manifest = [
@@ -545,7 +620,7 @@ def packageModulesAction = { String abi, String flavor ->
         logger.lifecycle("模块分包：${zipFile} (${zipFile.length()} 字节)")
     }
 
-    // 总包：7 个分包 + total-manifest.json（只列分包，不重复放 .so）。
+    // 总包：9 个分包 + total-manifest.json（只列分包，不重复放 .so）。
     def totalManifest = [modules: subZips]
     def totalJson = new groovy.json.JsonBuilder(totalManifest).toPrettyString()
     def totalStage = new File(stageRoot, "all")
@@ -563,7 +638,7 @@ moduleAbis.each { abi, flavor ->
     def flavorCap = flavor == "arm64_v8a" ? "Arm64_v8a" : "Armeabi_v7a"
     tasks.register("packageModules${flavorCap}") {
         group = "build"
-        description = "打包 ${abi} 的 7 个模块分包 + 总包（app/build/outputs/modules/${abi}/）"
+        description = "打包 ${abi} 的 9 个模块分包 + 总包（app/build/outputs/modules/${abi}/）"
         // DV 的渲染器 .so 由 CMake 编出。CI 实测任务名是 buildCMakeRelWithDebInfo[arm64-v8a]
         //（按 CMake 构建类型 + ABI 命名，不含 variant 名）。只依赖 release 的 CMake 任务：
         // 旧的 startsWith("buildCMake") 还会匹配到 buildCMakeDebug，白白多编一次。

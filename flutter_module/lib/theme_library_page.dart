@@ -13,6 +13,7 @@ import 'home_theme.dart';
 import 'home_theme_editor_page.dart';
 import 'merged_theme.dart';
 import 'pigeon/c1_messages.g.dart';
+import 'theme_code_editor_page.dart';
 import 'theme_editor_page.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
@@ -171,8 +172,25 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
 
   Future<void> _importFile() async {
     try {
+      final Set<String> before = <String>{
+        for (final HomeThemeEntry e in userThemes.value) e.id,
+      };
       final HomeThemeEntry? entry = await importUserTheme();
       if (entry != null) {
+        // The host picker stores before Dart sees the text, so
+        // validate after: a newly stored bad source is removed
+        // again instead of failing on the home screen. A source
+        // that already existed (same content id) is left alone —
+        // something may already point at it.
+        final ThemeSourceError? error =
+            validateThemeSource(await loadThemeText(entry.id));
+        if (error != null) {
+          if (!before.contains(entry.id)) {
+            await deleteUserTheme(entry.id);
+          }
+          _toast('源码第 ${error.line} 行有误，未导入：${error.message}');
+          return;
+        }
         setState(() => _filter = 2);
         _toast('已导入「${entry.name}」，点选即可应用');
       }
@@ -329,32 +347,63 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
                     parsed.sourceText!.isEmpty)) {
               throw const FormatException('missing theme source');
             }
-            final bool duplicate = mergedUserThemes.value.any(
-                (MergedThemeRecord r) =>
-                    r.params.structureId == params.structureId &&
-                    r.params.customJson == params.customJson &&
-                    r.params.dualJson == params.dualJson &&
-                    r.params.fineJson == params.fineJson &&
-                    r.params.name == params.name &&
-                    r.params.description == params.description &&
-                    r.params.titleFont == params.titleFont &&
-                    r.params.fontName == params.fontName &&
-                    r.params.layout == params.layout &&
-                    r.params.hero == params.hero &&
-                    r.params.heroHeight == params.heroHeight &&
-                    r.params.gridColumns == params.gridColumns &&
-                    r.params.cardRadius == params.cardRadius &&
-                    r.params.floatingNavigation ==
-                        params.floatingNavigation &&
-                    r.params.glassNavigation == params.glassNavigation &&
-                    r.params.navigationOpacity ==
-                        params.navigationOpacity &&
-                    r.params.navigationStyle == params.navigationStyle &&
-                    r.params.palette.accent == params.palette.accent &&
-                    r.params.palette.background ==
-                        params.palette.background &&
-                    r.params.palette.gradient == params.palette.gradient &&
-                    r.params.palette.surface == params.palette.surface);
+            // The source text is part of the identity: a 代码结构
+            // (or template) record whose parameters match but
+            // whose code differs is a different theme, not an
+            // already-imported duplicate.
+            if (parsed.sourceText != null &&
+                parsed.sourceText!.isNotEmpty) {
+              final ThemeSourceError? sourceError =
+                  validateThemeSource(parsed.sourceText!);
+              if (sourceError != null) {
+                throw FormatException(
+                    '源码第 ${sourceError.line} 行有误：${sourceError.message}');
+              }
+            }
+            bool duplicate = false;
+            for (final MergedThemeRecord r in mergedUserThemes.value) {
+              final bool sameParams =
+                  r.params.structureId == params.structureId &&
+                  r.params.customJson == params.customJson &&
+                  r.params.dualJson == params.dualJson &&
+                  r.params.fineJson == params.fineJson &&
+                  r.params.name == params.name &&
+                  r.params.description == params.description &&
+                  r.params.titleFont == params.titleFont &&
+                  r.params.fontName == params.fontName &&
+                  r.params.layout == params.layout &&
+                  r.params.hero == params.hero &&
+                  r.params.heroHeight == params.heroHeight &&
+                  r.params.gridColumns == params.gridColumns &&
+                  r.params.cardRadius == params.cardRadius &&
+                  r.params.floatingNavigation ==
+                      params.floatingNavigation &&
+                  r.params.glassNavigation == params.glassNavigation &&
+                  r.params.navigationOpacity ==
+                      params.navigationOpacity &&
+                  r.params.navigationStyle == params.navigationStyle &&
+                  r.params.palette.accent == params.palette.accent &&
+                  r.params.palette.background ==
+                      params.palette.background &&
+                  r.params.palette.gradient == params.palette.gradient &&
+                  r.params.palette.surface == params.palette.surface;
+              if (!sameParams) continue;
+              if (parsed.sourceText == null ||
+                  parsed.sourceText!.isEmpty) {
+                duplicate = true;
+                break;
+              }
+              if (r.structureSourceId.isEmpty) continue;
+              try {
+                if (await loadThemeText(r.structureSourceId) ==
+                    parsed.sourceText) {
+                  duplicate = true;
+                  break;
+                }
+              } catch (_) {
+                // A missing stored source cannot be the duplicate.
+              }
+            }
             if (duplicate) {
               existed.add(params.name);
             } else {
@@ -415,14 +464,23 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
           }
         } on PlatformException catch (e) {
           failures.add('${zipEntry.name}：${e.message ?? '不是有效的全局主题文件'}');
-        } on FormatException {
-          failures.add('${zipEntry.name}：不是有效的全局主题文件');
+        } on FormatException catch (e) {
+          failures.add(e.message.startsWith('源码')
+              ? '${zipEntry.name}：${e.message}'
+              : '${zipEntry.name}：不是有效的全局主题文件');
         } catch (_) {
           failures.add('${zipEntry.name}：导入失败');
         }
         continue;
       }
       try {
+        final ThemeSourceError? sourceError =
+            validateThemeSource(zipEntry.text!);
+        if (sourceError != null) {
+          failures.add(
+              '${zipEntry.name}：源码第 ${sourceError.line} 行有误：${sourceError.message}');
+          continue;
+        }
         final HomeThemeEntry? entry =
             await importUserThemeText(zipEntry.text!);
         if (entry == null) {
@@ -671,6 +729,15 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
           String? sourceText;
           if (record.structureSourceId.isNotEmpty) {
             sourceText = await loadThemeText(record.structureSourceId);
+          }
+          // A template / 代码结构 record without its source would
+          // export a JSON that cannot be imported back; report it
+          // instead of writing the broken entry.
+          if (p.structureId.isNotEmpty &&
+              p.structureId != 'custom' &&
+              (sourceText == null || sourceText.isEmpty)) {
+            failures.add('${entry.name}：结构源码缺失，未导出');
+            continue;
           }
           String? fontData;
           if (p.titleFont.startsWith('userfont-')) {

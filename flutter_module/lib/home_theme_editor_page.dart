@@ -2,9 +2,9 @@ import 'dart:async' show unawaited;
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
-import 'package:rfw/formats.dart';
 
 import 'home_theme.dart';
+import 'theme_code_editor_page.dart';
 import 'ui_glass.dart';
 
 /// The home theme source editor: a full-screen monospace source
@@ -49,7 +49,10 @@ class HomeThemeEditorPage extends StatefulWidget {
 
 class _HomeThemeEditorPageState extends State<HomeThemeEditorPage> {
   final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _sourceController = TextEditingController();
+  final ThemeSourceEditingController _sourceController =
+      ThemeSourceEditingController();
+  final GlobalKey<ThemeCodeEditorState> _editorKey =
+      GlobalKey<ThemeCodeEditorState>();
   bool _loading = false;
   bool _saving = false;
 
@@ -99,19 +102,18 @@ class _HomeThemeEditorPageState extends State<HomeThemeEditorPage> {
       _showError('请先填写或粘贴主题源码');
       return;
     }
-    final String name = _nameController.text.trim();
-    if (name.isNotEmpty) text = rewriteThemeDisplayName(text, name);
-    // The same parser themed_home runs on every theme load: if it
-    // cannot read the source, the home screen could not either.
-    try {
-      final parsed = parseLibraryFile(text);
-      if (parsed.widgets.isEmpty) {
-        throw StateError('源码里没有定义任何 widget');
-      }
-    } catch (e) {
-      _showError('源码无法解析，未保存：$e');
+    // The same parser themed_home runs on every theme load, plus
+    // the bridge/host checks: if it cannot read the source, the
+    // home screen could not either. The error names its line and
+    // the editor jumps to it; nothing is saved.
+    final ThemeSourceError? error = validateThemeSource(text);
+    if (error != null) {
+      _showError('源码第 ${error.line} 行有误，未保存：${error.message}');
+      _editorKey.currentState?.revealLine(error.line);
       return;
     }
+    final String name = _nameController.text.trim();
+    if (name.isNotEmpty) text = rewriteThemeDisplayName(text, name);
     setState(() => _saving = true);
     try {
       final HomeThemeEntry? entry = await importUserThemeText(text);
@@ -176,27 +178,15 @@ class _HomeThemeEditorPageState extends State<HomeThemeEditorPage> {
                   ),
                   const SizedBox(height: 12),
                   Expanded(
-                    child: TextField(
+                    child: ThemeCodeEditor(
+                      key: _editorKey,
                       controller: _sourceController,
-                      expands: true,
-                      maxLines: null,
-                      minLines: null,
-                      textAlignVertical: TextAlignVertical.top,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12.5,
-                        height: 1.45,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '粘贴或编辑 .lzt / .rfwtxt 主题源码（RFW 文本）',
-                        alignLabelWithHint: true,
-                        border: glassInputBorder(context),
-                      ),
+                      hintText: '粘贴或编辑 .lzt / .rfwtxt 主题源码（RFW 文本）',
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '保存为「我的主题」，不会覆盖原主题；改 leecat 头里的 accent 等元数据，底栏配色会跟着变。保存前会先做一次源码解析校验。',
+                    '保存为「我的主题」，不会覆盖原主题；改 leecat 头里的 accent 等元数据，底栏配色会跟着变。保存前会校验语法，有误定位到行且不保存。',
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.4,

@@ -356,10 +356,15 @@ class MergedThemeParams {
     this.dualJson = '',
     this.fineJson = '',
     this.fontName = '',
+    this.codeSourceId = '',
   });
 
   String name;
   String description;
+
+  /// '' 默认结构 / 'custom' 自定义结构 / 'code' 代码结构 (the
+  /// user-edited RFW source the editor materializes like a
+  /// template's) / a catalog structure id / a user source id.
   String structureId;
   MergedPalette palette;
   String titleFont;
@@ -400,6 +405,13 @@ class MergedThemeParams {
   /// Display name of an imported title font (titleFont carries
   /// the userfont-<hash> family); '' for built-in fonts.
   String fontName;
+
+  /// Editor-only pointer to the materialized source holding a
+  /// 代码结构 record's edited code, so re-editing or copying the
+  /// record brings its code back into the code editor. The host
+  /// record's structureSourceId is the persisted form; this is
+  /// never sent host-side. '' when not a code structure.
+  String codeSourceId;
 }
 
 /// Parses a fine-tune JSON string; malformed pieces fall back to

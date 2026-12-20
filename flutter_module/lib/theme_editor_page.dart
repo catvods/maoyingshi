@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart'
     show MethodChannel, PlatformException;
 import 'package:material_ui/material_ui.dart';
-import 'package:rfw/formats.dart' show parseLibraryFile;
 
 import 'bottom_nav_style.dart';
 import 'color_picker.dart';
@@ -13,6 +12,7 @@ import 'global_theme.dart';
 import 'home_theme.dart';
 import 'merged_theme.dart';
 import 'poster_shape.dart';
+import 'theme_code_editor_page.dart';
 import 'title_font_loader.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
@@ -72,6 +72,11 @@ MergedThemeParams paramsFromMergedEntry(MergedThemeEntry entry) {
       dualJson: p.dualJson,
       fineJson: p.fineJson,
       fontName: p.fontName,
+      // A 代码结构 record's edited code lives in its materialized
+      // source; carry the pointer so editing/copying brings the
+      // code back instead of re-seeding from a template.
+      codeSourceId:
+          p.structureId == 'code' ? entry.record!.structureSourceId : '',
     );
   }
   // A null structureId is a palette-only card (structure untouched
@@ -190,7 +195,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   /// The bottom-nav style this theme declares (one of the seven
   /// [BottomNavStyle] ids), or null for “不声明”: applying the
   /// theme then leaves the current bar style alone. Picked in the
-  /// 组件 section below; saved into the meta header by [_metaJson]
+  /// 组件 section below; saved into the meta header by [_withMeta]
   /// and into the record by [_collect].
   late String? _navigationStyle;
 
@@ -198,6 +203,18 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   /// record whatever structure it currently uses and always saved
   /// back, so switching structure away and back keeps the拼版.
   late final CustomHomeDefinition _custom;
+
+  /// The 代码结构 source being edited (structureId 'code'), held
+  /// in the form whatever structure is currently selected — like
+  /// [_custom], switching to 默认 / 自定义 / a template and back
+  /// never loses the code. Null until code editing first opens
+  /// (or the record's saved code loads). [_codeSeed] is the text
+  /// it started from, for the 已修改 marker; [_codeOrigin] says
+  /// where that seed came from.
+  String? _codeSource;
+  String? _codeSeed;
+  String _codeOrigin = '';
+  bool _openingCode = false;
 
   /// 浅深双套： the four controllers edit one set at a time
   /// ([_editDark] picks which); the other set waits in
@@ -282,6 +299,14 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         }
       }
     }
+    // A 代码结构 record reopens with its own saved code (the
+    // materialized source), not a fresh template copy.
+    if (initial.structureId == 'code') {
+      final String codeId = initial.codeSourceId.isNotEmpty
+          ? initial.codeSourceId
+          : (_oldSourceId ?? '');
+      if (codeId.isNotEmpty) unawaited(_loadSavedCode(codeId));
+    }
     for (final TextEditingController c in <TextEditingController>[
       _name, _accent, _background, _gradient, _surface,
     ]) {
@@ -349,6 +374,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         // (switches + order + poster shape) in the拼版区 below;
         // like the default it materializes no RFW source.
         ('custom', '自定义结构'),
+        // 'code': the user-edited RFW source itself, opened in
+        // the code editor; materializes like a template source.
+        ('code', '代码编辑（源码结构）'),
         for (final HomeThemeEntry entry in homeThemeCatalog)
           if (entry.id.isNotEmpty) (entry.id, entry.name),
         for (final HomeThemeEntry entry in userThemes.value)
@@ -372,6 +400,240 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       if (option.$1 == value) return option.$2;
     }
     return value;
+  }
+
+  Future<void> _loadSavedCode(String sourceId) async {
+    try {
+      final String text = await loadThemeText(sourceId);
+      if (!mounted) return;
+      setState(() {
+        _codeSource = text;
+        _codeSeed = text;
+        _codeOrigin = '已保存的代码结构';
+      });
+    } catch (_) {
+      _toast('代码源码读取失败，点「代码编辑」可从模板重新开始');
+    }
+  }
+
+  /// Picks the template a fresh code structure starts from.
+  /// 默认 / 自定义 are the native home — there is no equivalent
+  /// RFW source to hand over — so the dialog says so plainly and
+  /// the code starts as a copy of a real template instead.
+  Future<String?> _pickCodeTemplate() async {
+    final List<(String, String)> options = <(String, String)>[
+      for (final HomeThemeEntry entry in homeThemeCatalog)
+        if (entry.id.isNotEmpty) (entry.id, entry.name),
+      for (final HomeThemeEntry entry in userThemes.value)
+        (entry.id, '${entry.name}（我的源码）'),
+    ];
+    final String intro = _structureId == 'code'
+        ? '当前没有可用的代码源码。选一个模板，以它的源码副本为起点开始编辑。'
+        : '默认 / 自定义结构是应用的原生首页，没有等价的 RFW 源码可以直接改。代码编辑从一个现有模板的源码副本开始；保存代码后结构变为代码结构，自定义拼版的定义仍保留，切回去还在。';
+    return showDialog<String>(
+      context: context,
+      builder: (BuildContext context) {
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        return glassDialog(
+          context: context,
+          solidColor: scheme.surfaceContainerHigh,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: const Text('代码编辑 · 选择起点模板'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    intro,
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final option in options)
+                    InkWell(
+                      onTap: () => Navigator.of(context).pop(option.$1),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 12),
+                        child: Row(
+                          children: <Widget>[
+                            Icon(uiStyleIcon(Icons.code_outlined, uiStyle.value),
+                                size: 18),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text(option.$2)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('取消'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Opens the code editor on the current structure's source:
+  /// the held code when there is some, a copy of the current
+  /// template / 我的源码 source, or — from 默认 / 自定义 — a
+  /// template copy the user picks as the starting point. Saving
+  /// the code makes 代码结构 the selected structure; backing out
+  /// leaves the selection (and any held code) untouched.
+  Future<void> _openCodeEditor() async {
+    if (_openingCode) return;
+    _openingCode = true;
+    try {
+      String? seed = _codeSource;
+      String origin = _codeOrigin;
+      if (seed == null) {
+        final String fromId;
+        if (_structureId.isNotEmpty &&
+            _structureId != 'custom' &&
+            _structureId != 'code') {
+          fromId = _structureId;
+          origin =
+              '复制自「${_labelFor(_structureOptions, _structureId)}」的源码';
+        } else {
+          final String? picked = await _pickCodeTemplate();
+          if (picked == null || !mounted) return;
+          fromId = picked;
+          origin =
+              '以模板「${_labelFor(_structureOptions, picked)}」的源码为起点';
+        }
+        seed = await loadThemeText(fromId);
+        if (!mounted) return;
+        setState(() {
+          _codeSource = seed;
+          _codeSeed = seed;
+          _codeOrigin = origin;
+        });
+      }
+      final String? edited = await Navigator.of(context).push<String>(
+        MaterialPageRoute<String>(
+          builder: (BuildContext context) => ThemeCodeEditorPage(
+            initialSource: seed!,
+            originLabel: origin,
+            note:
+                '首行 leecat 元数据头保存时按当前配色与组件重写（其余元数据如 designStyle 保留）；布局、轮播、列数仍经元数据注入，卡片圆角等字面值以代码为准。',
+          ),
+        ),
+      );
+      if (edited != null && mounted) {
+        setState(() {
+          _codeSource = edited;
+          _structureId = 'code';
+        });
+      }
+    } catch (_) {
+      _toast('主题源码读取失败');
+    } finally {
+      _openingCode = false;
+    }
+  }
+
+  /// Discards the held code and re-seeds from the current
+  /// structure (with a confirm when it was edited), for starting
+  /// over from a different template.
+  Future<void> _restartCode() async {
+    if (_codeSource != null && _codeSource != _codeSeed) {
+      final bool? discard = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) {
+          return glassDialog(
+            context: context,
+            solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+            child: AlertDialog(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+              insetPadding: EdgeInsets.zero,
+              title: const Text('放弃已编辑的代码？'),
+              content: const Text('将从当前结构重新复制一份源码开始，已编辑的代码会被丢弃。'),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('保留代码'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('重新开始'),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      if (discard != true || !mounted) return;
+    }
+    setState(() {
+      _codeSource = null;
+      _codeSeed = null;
+      _codeOrigin = '';
+      if (_structureId == 'code') _structureId = '';
+    });
+    await _openCodeEditor();
+  }
+
+  /// The 代码编辑 entry row under the structure dropdown: always
+  /// reachable whatever structure is selected, showing whether
+  /// code is already held and that switching away keeps it.
+  Widget _codeEntryRow() {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final String? code = _codeSource;
+    final String status;
+    if (code == null) {
+      status = _structureId.isEmpty || _structureId == 'custom'
+          ? '从模板源码副本开始，直接编辑结构'
+          : '直接编辑当前结构的源码';
+    } else {
+      final int lines = '\n'.allMatches(code).length + 1;
+      final String edited = code != _codeSeed ? ' · 已修改' : '';
+      final String current =
+          _structureId == 'code' ? ' · 当前结构' : ' · 切回代码结构不丢';
+      status = '已有源码 $lines 行 · $_codeOrigin$edited$current';
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        children: <Widget>[
+          OutlinedButton.icon(
+            onPressed: () => unawaited(_openCodeEditor()),
+            icon: Icon(uiStyleIcon(Icons.code_outlined, uiStyle.value),
+                size: 18),
+            label: const Text('代码编辑'),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              status,
+              style:
+                  TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ),
+          if (code != null)
+            IconButton(
+              tooltip: '从当前结构重新开始',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => unawaited(_restartCode()),
+              icon: const Icon(Icons.restart_alt, size: 20),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _pick(
@@ -896,6 +1158,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         chipShape: _chipShape,
       )),
       fontName: _titleFont.startsWith('userfont-') ? _fontName : '',
+      codeSourceId: _structureId == 'code' ? (_oldSourceId ?? '') : '',
     );
   }
 
@@ -903,7 +1166,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   /// same shape LeeCat's own themes carry, plus the bridge's data
   /// parameters (heroHeight / gridColumns) and the parametric
   /// marker the bridge keys its injection on.
-  String _metaJson(MergedThemeParams params) {
+  Map<String, Object?> _metaMap(MergedThemeParams params) {
     final Map<String, Object?> meta = <String, Object?>{
       'id': 'user-parametric',
       'name': params.name,
@@ -940,13 +1203,40 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     if (params.fontName.isNotEmpty) {
       meta['fontName'] = params.fontName;
     }
-    return jsonEncode(meta);
+    return meta;
   }
 
-  String _withMeta(String source, MergedThemeParams params) {
-    final String header = '// leecat-theme: ${_metaJson(params)}';
+  /// Writes the form's meta header onto [source]. With
+  /// [preserve] (the 代码结构 save), meta keys the form does not
+  /// own — designStyle, nativeDesign, the opacity fields a
+  /// template or the user's own code declares — survive the
+  /// rewrite; the form's keys (palette, components, name) still
+  /// win, so what the form shows is what applies.
+  String _withMeta(String source, MergedThemeParams params,
+      {bool preserve = false}) {
+    Map<String, Object?> meta = _metaMap(params);
     final int nl = source.indexOf('\n');
     final String first = nl >= 0 ? source.substring(0, nl) : source;
+    if (preserve && first.contains('leecat-theme:')) {
+      final int open = first.indexOf('{');
+      final int close = first.lastIndexOf('}');
+      if (open >= 0 && close > open) {
+        try {
+          final Object? decoded =
+              jsonDecode(first.substring(open, close + 1));
+          if (decoded is Map) {
+            meta = <String, Object?>{
+              for (final MapEntry<dynamic, dynamic> entry in decoded.entries)
+                '${entry.key}': entry.value,
+              ...meta,
+            };
+          }
+        } catch (_) {
+          // A malformed existing header is replaced wholesale.
+        }
+      }
+    }
+    final String header = '// leecat-theme: ${jsonEncode(meta)}';
     if (first.contains('leecat-theme:')) {
       return header + (nl >= 0 ? source.substring(nl) : '');
     }
@@ -995,15 +1285,44 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
       // the record writes '' and the native home renders with the
       // record's palette (and bar component settings) only.
       String sourceId = '';
-      if (params.structureId.isNotEmpty &&
+      if (params.structureId == 'code') {
+        // 代码结构： the held source is the structure. It is
+        // validated again here (the code editor already did, but
+        // the form save must never store bad code), materialized
+        // through the same 我的源码 import path as a template,
+        // and applied by pointing home_theme_id at it — exactly
+        // like a template structure, except the literals are the
+        // user's own: no card-radius baking over their code.
+        final String? code = _codeSource;
+        if (code == null || code.trim().isEmpty) {
+          _toast('还没有代码源码，请先点「代码编辑」完成源码');
+          return;
+        }
+        final ThemeSourceError? error = validateThemeSource(code);
+        if (error != null) {
+          _toast('源码第 ${error.line} 行有误，未保存：${error.message}');
+          return;
+        }
+        final String text = _withMeta(code, params, preserve: true);
+        final ThemeSourceError? metaError = validateThemeSource(text);
+        if (metaError != null) {
+          _toast('源码第 ${metaError.line} 行有误，未保存：${metaError.message}');
+          return;
+        }
+        final HomeThemeEntry? imported = await importUserThemeText(text);
+        if (imported == null) {
+          _toast('保存失败');
+          return;
+        }
+        sourceId = imported.id;
+      } else if (params.structureId.isNotEmpty &&
           params.structureId != 'custom') {
         final String source = await loadThemeText(params.structureId);
         final String text =
             _bakeCardRadius(_withMeta(source, params), params.cardRadius);
-        try {
-          parseLibraryFile(text);
-        } catch (_) {
-          _toast('主题源码不合法，无法保存');
+        final ThemeSourceError? error = validateThemeSource(text);
+        if (error != null) {
+          _toast('主题源码第 ${error.line} 行不合法，无法保存：${error.message}');
           return;
         }
         final HomeThemeEntry? imported = await importUserThemeText(text);
@@ -1532,7 +1851,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         ? '默认结构'
         : _structureId == 'custom'
             ? '自定义结构'
-            : _labelFor(_structureOptions, _structureId);
+            : _structureId == 'code'
+                ? '代码结构'
+                : _labelFor(_structureOptions, _structureId);
     bool sectionOn(String id) =>
         _structureId != 'custom' || _custom.sectionOn(id);
     final String shape =
@@ -1910,9 +2231,19 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
               '主题结构',
               _structureOptions,
               _structureId,
-              (String value) => setState(() => _structureId = value),
+              (String value) {
+                // Picking 代码编辑 opens the code editor (seeding
+                // from the current structure); the structure only
+                // becomes 'code' once code is saved there.
+                if (value == 'code') {
+                  unawaited(_openCodeEditor());
+                } else {
+                  setState(() => _structureId = value);
+                }
+              },
             )),
           ),
+          _codeEntryRow(),
           if (_structureId == 'custom') _customBuilder(),
           _dropdownField(
             label: '标题字体',
@@ -1981,6 +2312,15 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(
                 '默认主题结构用应用自带首页版式：四色与底栏组件（悬浮/玻璃/透明度/样式）生效；布局、轮播、列数、圆角、标题字体是结构模板参数，会保存但不套用到默认首页。',
+                style:
+                    TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          if (_structureId == 'code')
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                '代码结构按源码渲染（上方预览是配色与组件示意）：布局、轮播、列数仍经元数据注入源码，卡片圆角等字面值以代码为准，不再自动改写。',
                 style:
                     TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),

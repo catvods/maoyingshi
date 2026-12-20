@@ -166,14 +166,19 @@ public final class ModuleManager {
         Prefers.put("module_enabled_" + moduleId, enabled);
     }
 
-    /** 已安装模块占用的字节数（未安装返回 0）。 */
+    /** 已安装模块占用的字节数（未安装返回 0；递归统计，Python 扩展是整棵目录树）。 */
     public long installedSizeBytes(String moduleId) {
-        File dir = moduleDir(moduleId);
-        if (!dir.isDirectory()) return 0L;
+        return directorySize(moduleDir(moduleId));
+    }
+
+    private static long directorySize(File dir) {
+        if (dir == null || !dir.isDirectory()) return 0L;
         long size = 0L;
         File[] files = dir.listFiles();
         if (files != null) {
-            for (File file : files) if (file.isFile()) size += file.length();
+            for (File file : files) {
+                size += file.isDirectory() ? directorySize(file) : file.length();
+            }
         }
         return size;
     }

@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 八个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
+ * 九个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
  * 该文档尚未落盘，见 P6 瘦身报告 ~/workspace/slim40/REPORT.md）。
  *
  * <p>体积为 mobile-arm64 下载口径（MiB，见 {@code ~/workspace/apk-size-analysis/REPORT.md}），
@@ -97,8 +97,32 @@ public final class ModuleDefinition {
             Arrays.asList("NotoSerifSC.ttf", "LXGWWenKaiLite-Regular.ttf"),
             Collections.emptyList());
 
+    /**
+     * Python 扩展（资产包 + 原生依赖库）：上游 2026-12-20 新增的
+     * numpy / cryptography / cffi / pywasm 等（约 +11MB/ABI），用户定拆模块，
+     * Chaquopy 基础运行时与原有 pip 包仍留基础包（chaquo/requirements.txt），
+     * 扩展清单见 chaquo/requirements-ext.txt。模块 zip 内是整棵
+     * {@code site-packages/} 树（上千文件，清单以 zip 内 manifest.json 为准），
+     * 这里的 {@link #files} 只列需 System.load 预载的原生依赖库：
+     * numpy 的扩展 .so DT_NEEDED libopenblas/libc++_shared，openblas 需要
+     * libgfortran.so.3，cffi 的 _cffi_backend 需要 libffi——先预载这四件，
+     * 再把 site-packages 加入 sys.path 即可 import（见 chaquo 的 PythonExt）。
+     * 未安装时普通 Python 源照常，需要扩展的源明确提示下载本模块。
+     */
+    public static final ModuleDefinition PYTHON_EXT = new ModuleDefinition(
+            "python_ext", "Python 扩展",
+            11_500_000L,
+            Arrays.asList("site-packages/chaquopy/lib/libgfortran.so.3",
+                    "site-packages/chaquopy/lib/libc++_shared.so",
+                    "site-packages/chaquopy/lib/libffi.so",
+                    "site-packages/chaquopy/lib/libopenblas.so"),
+            Arrays.asList("site-packages/chaquopy/lib/libgfortran.so.3",
+                    "site-packages/chaquopy/lib/libc++_shared.so",
+                    "site-packages/chaquopy/lib/libffi.so",
+                    "site-packages/chaquopy/lib/libopenblas.so"));
+
     public static final List<ModuleDefinition> ALL = Collections.unmodifiableList(
-            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS));
+            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON_EXT));
 
     /** 模块 id：zip 文件名与私有目录名都用它（module-&lt;id&gt;-&lt;abi&gt;-&lt;versionCode&gt;.zip）。 */
     public final String id;

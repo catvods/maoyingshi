@@ -15,6 +15,8 @@ public final class ModuleProgress {
     /** 下载当前走的线路与尝试次数（供界面显示“代理 gh-proxy.com · 重试 1/2”）。 */
     public static final class Stage {
         public enum Kind {
+            /** 下载前并行测速选镜像中。 */
+            PROBING,
             PROXY,
             DIRECT
         }

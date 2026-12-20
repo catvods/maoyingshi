@@ -23,6 +23,9 @@ public class Loader {
 
     public Loader() {
         startPythonOnce();
+        // Python 扩展模块（numpy 等）已安装时预载原生库 + 挂 sys.path；
+        // 未安装什么都不做，普通 Python 源照常（见 PythonExt）。
+        PythonExt.ensureLoaded();
         try {
             Python.getInstance().getModule("webhtv_logging").callAttr("install");
         } catch (RuntimeException error) {
@@ -61,20 +64,28 @@ public class Loader {
     }
 
     public Spider spider(String api, boolean trackVersion) {
+        // 模块可能在 Python 启动后才下载安装：每次加载源前再试一次（成功后零成本）。
+        PythonExt.ensureLoaded();
         String name = scriptName(api);
         String source = source(api, name);
-        if (!trackVersion) {
-            try (PyObject opened = app.callAttr("spider", Path.py().getAbsolutePath(), source, name)) {
-                List<PyObject> entry = opened.asList();
-                return new Spider(app, entry.get(0), api, entry.get(1));
+        try {
+            if (!trackVersion) {
+                try (PyObject opened = app.callAttr("spider", Path.py().getAbsolutePath(), source, name)) {
+                    List<PyObject> entry = opened.asList();
+                    return new Spider(app, entry.get(0), api, entry.get(1));
+                }
             }
+            var loaded = app.callAttr("spider_with_version", Path.py().getAbsolutePath(), source, name).asList();
+            PyObject obj = loaded.get(0);
+            PyObject owner = app.callAttr("spider_entry_owner", obj);
+            Spider spider = new Spider(app, obj, api, owner);
+            versions.put(spider, loaded.get(1).toString());
+            return spider;
+        } catch (RuntimeException error) {
+            // 需要 numpy/cryptography 等扩展而模块未装：给明确提示，不抛裸 ImportError。
+            IllegalStateException missing = PythonExt.missingModuleError(error);
+            throw missing != null ? missing : error;
         }
-        var loaded = app.callAttr("spider_with_version", Path.py().getAbsolutePath(), source, name).asList();
-        PyObject obj = loaded.get(0);
-        PyObject owner = app.callAttr("spider_entry_owner", obj);
-        Spider spider = new Spider(app, obj, api, owner);
-        versions.put(spider, loaded.get(1).toString());
-        return spider;
     }
 
     public byte[] verifiedPreloadScript(Spider active, String api) {

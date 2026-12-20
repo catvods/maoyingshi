@@ -2,7 +2,7 @@ name: 陌奥影视构建
 
 # 陌奥影视构建：手动触发（push 分支 b8-flutter-rewrite 已停用，仅保留触发配置）。
 # 构建 4 个风味 release APK（含 Flutter module），上传 artifact 并记录包体积，
-# 再把 4 个 APK + 18 个模块 zip（8 模块 × 2 ABI + 2 总包，packageModules 产出）
+# 再把 4 个 APK + 20 个模块 zip（9 模块 × 2 ABI + 2 总包，packageModules 产出）
 # + sizes.txt 发布为 prerelease。发版命名为日期版：tag = 构建当天日期
 # YYYY.MM.DD（Asia/Shanghai），同一天多次构建加序号后缀 -2、-3……
 # 每个 APK 单独一个附件、可直接下载。不碰 update-channel 清单与正式版 tag。

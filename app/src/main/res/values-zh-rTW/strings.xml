@@ -1138,8 +1138,9 @@
     <string name="setting_github_proxy">GitHub 加速源</string>
     <string name="setting_github_proxy_short">加速源</string>
     <string name="setting_github_proxy_hint">輸入加速源 URL</string>
-    <string name="setting_github_proxy_message">點選列表中的源作為目前加速源，可在下方新增自訂源。關閉加速後 GitHub Raw/Release 使用直連。</string>
+    <string name="setting_github_proxy_message">自動模式下載前並行測速選最快鏡像；點選列表中的源則固定手動使用該源，可在下方新增自訂源。關閉加速後 GitHub Raw/Release 使用直連。</string>
     <string name="setting_github_proxy_enabled">使用 GitHub 加速</string>
+    <string name="setting_github_proxy_auto">自動選最快鏡像（下載前測速）</string>
     <string name="setting_github_proxy_add">新增</string>
     <string name="setting_github_proxy_remove">移除</string>
     <string name="setting_github_proxy_reset">重設預設</string>

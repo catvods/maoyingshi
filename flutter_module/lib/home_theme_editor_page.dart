@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'home_theme.dart';
 import 'theme_code_editor_page.dart';
+import 'theme_design.dart';
 import 'ui_glass.dart';
 
 /// The home theme source editor: a full-screen monospace source
@@ -56,9 +57,30 @@ class _HomeThemeEditorPageState extends State<HomeThemeEditorPage> {
   bool _loading = false;
   bool _saving = false;
 
+  /// Last preview signature (meta colours + display name), so
+  /// typing in the source body does not rebuild the page on
+  /// every keystroke — only a meta/name change repaints the
+  /// preview band.
+  String _previewSignature = '';
+  bool _ready = false;
+
+  void _onTextChanged() {
+    final ThemeDesignParams? params =
+        ThemeDesignParams.fromSource(_sourceController.text);
+    final String signature =
+        '${params?.accent}|${params?.backgroundColors}|${_nameController.text}';
+    if (signature == _previewSignature) return;
+    _previewSignature = signature;
+    // The initial name fill happens inside initState; the first
+    // build already shows it, no setState needed (or wanted).
+    if (_ready && mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    _nameController.addListener(_onTextChanged);
+    _sourceController.addListener(_onTextChanged);
     final HomeThemeEntry? entry = widget.entry;
     if (entry != null) {
       _nameController.text =
@@ -68,10 +90,13 @@ class _HomeThemeEditorPageState extends State<HomeThemeEditorPage> {
         unawaited(_loadSource(entry.id));
       }
     }
+    _ready = true;
   }
 
   @override
   void dispose() {
+    _nameController.removeListener(_onTextChanged);
+    _sourceController.removeListener(_onTextChanged);
     _nameController.dispose();
     _sourceController.dispose();
     super.dispose();
@@ -139,6 +164,78 @@ class _HomeThemeEditorPageState extends State<HomeThemeEditorPage> {
     }
   }
 
+  /// Live preview of the leecat meta header: the home background
+  /// gradient (top to bottom, as the design layer paints it)
+  /// with the display name paired against the colour under it
+  /// and the accent as a dot. This editor used to save blind —
+  /// the hint promised the bar colour follows the accent, but
+  /// nothing showed the palette until the theme was applied.
+  /// No meta header (PeekPro-style sources) or no colours in it:
+  /// no band, the editor is exactly as before.
+  Widget _previewBand(ColorScheme scheme) {
+    final ThemeDesignParams? params =
+        ThemeDesignParams.fromSource(_sourceController.text);
+    if (params == null ||
+        (params.accent == null && params.backgroundColors.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+    final List<Color> backgrounds = params.backgroundColors.isEmpty
+        ? <Color>[scheme.surfaceContainerHighest]
+        : params.backgroundColors;
+    final String name = _nameController.text.trim().isNotEmpty
+        ? _nameController.text.trim()
+        : (params.name ?? '');
+    final Color nameText = backgrounds.last.computeLuminance() > 0.18
+        ? const Color(0xFF1B1B1F)
+        : Colors.white;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        height: 56,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: scheme.outlineVariant),
+          gradient: backgrounds.length == 1
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: backgrounds,
+                ),
+          color: backgrounds.length == 1 ? backgrounds.first : null,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: nameText,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            if (params.accent != null)
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: params.accent,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: scheme.outlineVariant),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -176,6 +273,7 @@ class _HomeThemeEditorPageState extends State<HomeThemeEditorPage> {
                       border: glassInputBorder(context),
                     ),
                   ),
+                  _previewBand(scheme),
                   const SizedBox(height: 12),
                   Expanded(
                     child: ThemeCodeEditor(
@@ -186,7 +284,7 @@ class _HomeThemeEditorPageState extends State<HomeThemeEditorPage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '保存为「我的主题」，不会覆盖原主题；改 leecat 头里的 accent 等元数据，底栏配色会跟着变。保存前会校验语法，有误定位到行且不保存。',
+                    '保存为「我的主题」，不会覆盖原主题；改 leecat 头里的 accent 等元数据，上方预览与底栏配色会跟着变。保存前会校验语法，有误定位到行且不保存。',
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.4,

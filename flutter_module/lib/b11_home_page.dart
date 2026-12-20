@@ -206,18 +206,24 @@ class _B11HomePageState extends State<B11HomePage>
   /// live in the fonts module) so the site title can use it;
   /// repaints once it lands. No-op for sans/mono/no custom theme.
   void _ensureCustomTitleFont() {
-    final String? titleFont = activeHomeRecordParams()?.titleFont;
-    final String? family = switch (titleFont) {
-      'serif' => 'NotoSerifSC',
-      'wenkai' => 'LXGWWenKaiLite',
-      _ => (titleFont?.startsWith('userfont-') ?? false)
-          ? titleFont
-          : null,
-    };
-    if (family == null) return;
-    unawaited(ensureTitleFontLoaded(family).then((_) {
-      if (mounted) setState(() {});
-    }));
+    // Runs from initState and theme-change listeners: a stored
+    // record/font failure here must never break home entry.
+    try {
+      final String? titleFont = activeHomeRecordParams()?.titleFont;
+      final String? family = switch (titleFont) {
+        'serif' => 'NotoSerifSC',
+        'wenkai' => 'LXGWWenKaiLite',
+        _ => (titleFont?.startsWith('userfont-') ?? false)
+            ? titleFont
+            : null,
+      };
+      if (family == null) return;
+      unawaited(ensureTitleFontLoaded(family).then((_) {
+        if (mounted) setState(() {});
+      }).catchError((Object _) {}));
+    } catch (_) {
+      // Title falls back to the system font.
+    }
   }
 
   @override
@@ -296,7 +302,9 @@ class _B11HomePageState extends State<B11HomePage>
             forgetHomeTabKey();
           }
         }
-        if (_selectedTab >= screen.tabs.length) _selectedTab = 0;
+        if (_selectedTab < 0 || _selectedTab >= screen.tabs.length) {
+          _selectedTab = 0;
+        }
       });
       _maybeShowToast(screen);
       _maybeCloseForFallback(screen);
@@ -739,12 +747,22 @@ class _B11HomePageState extends State<B11HomePage>
     // tap, dialog, snapshot clamp) drops a stale drag offset,
     // mirroring native render() zeroing translationX on content
     // swap. The settle path syncs _swipeTab before the rebuild, so
-    // the slide-in is unaffected. No setState here: only the offset
-    // notifier and the settle controller are touched.
+    // the slide-in is unaffected. The offset reset is deferred to
+    // post-frame: writing the notifier here notified the mounted
+    // _SwipeTranslate builders synchronously inside build, and
+    // their setState-during-build is a FlutterError whenever the
+    // offset was non-zero (chip tap mid slide-in, dialog apply
+    // after an interrupted settle).
     if (_swipeTab != _selectedTab) {
       _swipeTab = _selectedTab;
       _settleController.stop();
-      _swipeOffset.value = 0;
+      if (_swipeOffset.value != 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _swipeTab == _selectedTab) {
+            _swipeOffset.value = 0;
+          }
+        });
+      }
     }
     return PopScope(
       canPop: false,
@@ -766,7 +784,11 @@ class _B11HomePageState extends State<B11HomePage>
   /// Applies the live theme's 首页字号 fine-tune as a text scaler
   /// multiplier over the system one (stock 1.0 = untouched).
   Widget _fineScaled(BuildContext context, Widget child) {
-    final double scale = themeFineTune.value.fontScale;
+    // A NaN/out-of-range stored fine-tune must not reach
+    // TextScaler.linear (NaN scale is a layout error everywhere).
+    final double rawScale = themeFineTune.value.fontScale;
+    final double scale =
+        rawScale.isFinite ? rawScale.clamp(0.85, 1.3).toDouble() : 1.0;
     if (scale == 1.0) return child;
     final MediaQueryData mq = MediaQuery.of(context);
     return MediaQuery(
@@ -966,9 +988,25 @@ class _B11HomePageState extends State<B11HomePage>
   /// list). The B12/B13 block widgets read their own flags and
   /// hide themselves when off or empty, as before.
   List<Widget> _homeSlivers(B11HomeScreen screen) {
-    final CustomHomeDefinition? custom =
-        homeThemeId.value.isEmpty ? activeCustomHomeDefinition() : null;
-    Widget section(String id) {
+    // Crash containment for the custom structure: resolving or
+    // building from a stored 自定义结构 definition must never
+    // take the home down. Any failure — parse, geometry, a
+    // section constructor — falls back to the stock structure
+    // for this build; the stored definition is untouched, so
+    // fixing it in the editor brings it back.
+    CustomHomeDefinition? custom;
+    try {
+      custom =
+          homeThemeId.value.isEmpty ? activeCustomHomeDefinition() : null;
+      // A definition with every section off renders a blank
+      // home that reads as a crash; treat it as no definition.
+      if (custom != null && !custom.sections.any((s) => s.on)) {
+        custom = null;
+      }
+    } catch (_) {
+      custom = null;
+    }
+    Widget section(String id, CustomHomeDefinition? custom) {
       switch (id) {
         case 'topbar':
           return SliverToBoxAdapter(child: _buildTopBar(screen));
@@ -996,7 +1034,12 @@ class _B11HomePageState extends State<B11HomePage>
               builder: () => _buildTabBar(screen),
               epoch: _homeLoadEpoch,
               selectedTab: _selectedTab,
-              pinnedBackground: Color(screen.wallpaperColor),
+              // A transparent wallpaper colour from the host
+              // would leave the pinned chips floating over the
+              // scrolling cards with no face at all.
+              pinnedBackground: Color(screen.wallpaperColor).a == 0
+                  ? Theme.of(context).colorScheme.surface
+                  : Color(screen.wallpaperColor),
             ),
           );
         case 'grid':
@@ -1008,27 +1051,48 @@ class _B11HomePageState extends State<B11HomePage>
     // The grid section expands to marker + content + marker as
     // sibling slivers (not a group: the empty states are
     // SliverFillRemaining, which must stay a direct child).
-    List<Widget> sectionSlivers(String id) {
-      if (id != 'grid') return <Widget>[section(id)];
+    // Each section builds inside its own guard: one failing
+    // section hides (or, for the grid, retries stock) instead
+    // of failing the whole home build.
+    List<Widget> sectionSlivers(String id, CustomHomeDefinition? custom) {
+      Widget guarded() {
+        try {
+          return section(id, custom);
+        } catch (_) {
+          if (id == 'grid' && custom != null) {
+            try {
+              return section(id, null);
+            } catch (_) {
+              // Stock grid failed too; hide the section.
+            }
+          }
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
+        }
+      }
+
+      if (id != 'grid') return <Widget>[guarded()];
       return <Widget>[
         SliverToBoxAdapter(child: SizedBox(key: _gridTopKey, height: 0)),
-        section(id),
+        guarded(),
         SliverToBoxAdapter(
             child: SizedBox(key: _gridBottomKey, height: 0)),
       ];
     }
 
-    if (custom == null) {
+    List<Widget> stockSlivers() => <Widget>[
+          for (final (String id, String _)
+              in CustomHomeDefinition.sectionCatalog)
+            ...sectionSlivers(id, null),
+        ];
+    if (custom == null) return stockSlivers();
+    try {
       return <Widget>[
-        for (final (String id, String _)
-            in CustomHomeDefinition.sectionCatalog)
-          ...sectionSlivers(id),
+        for (final CustomHomeSection s in custom.sections)
+          if (s.on) ...sectionSlivers(s.id, custom),
       ];
+    } catch (_) {
+      return stockSlivers();
     }
-    return <Widget>[
-      for (final CustomHomeSection s in custom.sections)
-        if (s.on) ...sectionSlivers(s.id),
-    ];
   }
 
   /// Native toolbar: logo + title (AppBar in fragment_vod.xml).
@@ -1296,7 +1360,20 @@ class _B11HomePageState extends State<B11HomePage>
     // reloads page 1 on tab switch (new tab), on shell reload (new
     // epoch) and on dialog filter picks (new filter epoch); folder
     // cards drill down into the /category screen.
-    final B11HomeTab tab = screen.tabs[_selectedTab];
+    // Local clamp, no state write in build: _load already clamps
+    // _selectedTab, but a snapshot swap must never index past
+    // the tab list on the home's first frame.
+    final int safeTab = _selectedTab.clamp(0, screen.tabs.length - 1);
+    final B11HomeTab tab = screen.tabs[safeTab];
+    double cardRadius = 8;
+    try {
+      final double? stored = activeHomeRecordParams()?.cardRadius;
+      if (stored != null && stored.isFinite) {
+        cardRadius = stored.clamp(0.0, 200.0).toDouble();
+      }
+    } catch (_) {
+      // Stock radius.
+    }
     return _TabVideoGrid(
       tab: tab,
       epoch: _homeLoadEpoch,
@@ -1306,7 +1383,7 @@ class _B11HomePageState extends State<B11HomePage>
       controller: _scrollController,
       swipeOffset: _swipeOffset,
       custom: custom,
-      cardRadius: activeHomeRecordParams()?.cardRadius ?? 8,
+      cardRadius: cardRadius,
     );
   }
 }
@@ -1806,24 +1883,70 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
     );
   }
 
+  /// Effective text scale for caption geometry (home 首页字号
+  /// fine-tune over system), floored at stock: fixed caption
+  /// allowances overflowed once the combined scale grew.
+  double get _textScale {
+    final double scale = MediaQuery.textScalerOf(context).scale(1.0);
+    return scale.isFinite ? scale.clamp(1.0, 2.0).toDouble() : 1.0;
+  }
+
+  /// Fine-tune spacing scale, finite-clamped: a stored NaN
+  /// slips through double.clamp in the parser and would poison
+  /// every grid extent here.
+  double get _spacingScale {
+    final double scale = themeFineTune.value.spacingScale;
+    return scale.isFinite ? scale.clamp(0.6, 1.8).toDouble() : 1.0;
+  }
+
   /// Image height under the fine-tune spacing scale: the host
   /// geometry assumes 16dp gaps, so when 首页间距 changes the
   /// spacing the cell width changes with it and the height must
   /// follow (same aspect), or posters silently stretch/crop
   /// away from their ratio — a disc row turned elliptical.
   double get _scaledImageHeight {
-    if (_imageWidthDp <= 0 || _columnCount < 1) return _imageHeightDp;
-    final double spacing = 16 * themeFineTune.value.spacingScale;
+    if (!_imageWidthDp.isFinite ||
+        !_imageHeightDp.isFinite ||
+        _imageWidthDp <= 0 ||
+        _imageHeightDp <= 0 ||
+        _columnCount < 1) {
+      return _imageHeightDp.isFinite && _imageHeightDp > 0
+          ? _imageHeightDp
+          : 0;
+    }
+    final double spacing = 16 * _spacingScale;
     final double screenWidth = MediaQuery.sizeOf(context).width;
     final double cellWidth =
         (screenWidth - 32 - spacing * (_columnCount - 1)) / _columnCount;
-    if (cellWidth <= 0) return _imageHeightDp;
-    return cellWidth * (_imageHeightDp / _imageWidthDp);
+    if (!cellWidth.isFinite || cellWidth <= 0) return _imageHeightDp;
+    final double scaled = cellWidth * (_imageHeightDp / _imageWidthDp);
+    return scaled.isFinite && scaled > 0 ? scaled : _imageHeightDp;
   }
 
+  /// Poster wall with crash containment: a custom-structure
+  /// build failure retries the stock list once, and a stock
+  /// failure hides the wall instead of failing the home.
   Widget _buildList() {
-    final CustomHomeDefinition? custom = widget.custom;
-    if (custom != null) return _buildCustomList(custom);
+    try {
+      final CustomHomeDefinition? custom = widget.custom;
+      if (custom != null) return _buildCustomList(custom);
+      return _buildStockList();
+    } catch (_) {
+      if (widget.custom != null) {
+        try {
+          return _buildStockList();
+        } catch (_) {
+          // Fall through to the empty wall.
+        }
+      }
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+  }
+
+  Widget _buildStockList() {
+    // Host column count reaches the grid delegate unclamped; a
+    // zero/negative count is a delegate assertion on entry.
+    final int columns = _columnCount.clamp(1, 10);
     switch (_styleType) {
       case 'list':
         return SliverPadding(
@@ -1868,11 +1991,11 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
               childCount: _items.length,
             ),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: _columnCount,
-              crossAxisSpacing: 16 * themeFineTune.value.spacingScale,
-              mainAxisSpacing: 16 * themeFineTune.value.spacingScale,
+              crossAxisCount: columns,
+              crossAxisSpacing: 16 * _spacingScale,
+              mainAxisSpacing: 16 * _spacingScale,
               // Image + one 14sp name line + a 4dp gap (see _B11OvalCard).
-              mainAxisExtent: _scaledImageHeight + 24,
+              mainAxisExtent: _scaledImageHeight + 4 + 20 * _textScale,
             ),
           ),
         );
@@ -1909,6 +2032,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
                     deleteMode: false,
                     cornerRadius: widget.cardRadius,
                     shadowDepth: themeFineTune.value.cardShadow,
+                    textScale: _textScale,
                     onTap: () => _onItemTap(item),
                     onLongPress: () => _onItemLongPress(item),
                   ),
@@ -1917,15 +2041,16 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
               childCount: _items.length,
             ),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: _columnCount,
-              crossAxisSpacing: 16 * themeFineTune.value.spacingScale,
-              mainAxisSpacing: 16 * themeFineTune.value.spacingScale,
+              crossAxisCount: columns,
+              crossAxisSpacing: 16 * _spacingScale,
+              mainAxisSpacing: 16 * _spacingScale,
               // The info area is always two lines (see VodCard): the
               // remarks line is transparent when the item hides it.
               mainAxisExtent: VodCard.totalHeight(
                 imageHeight: _scaledImageHeight,
                 hasProgress: false,
                 twoLines: true,
+                textScale: _textScale,
               ),
             ),
           ),
@@ -1983,14 +2108,21 @@ extension _CustomGrid on _TabVideoGridState {
     // The spacing scale feeds the delegate below, so it must feed
     // the cell width too — otherwise a spacing change silently
     // re-stretches every shape away from its ratio.
-    final double spacing = 16 * themeFineTune.value.spacingScale;
-    final double cellWidth =
+    final double spacing = 16 * _spacingScale;
+    final double rawCellWidth =
         (screenWidth - 32 - spacing * (columns - 1)) / columns;
-    final double imageHeight = cellWidth *
+    // A non-finite/non-positive cell (corrupt spacing, absurd
+    // column count on a narrow window) must not reach the grid
+    // delegate as a negative extent assertion.
+    final double cellWidth =
+        rawCellWidth.isFinite && rawCellWidth > 0 ? rawCellWidth : 100;
+    final double rawImageHeight = cellWidth *
         posterShapeHeightRatio(
           shape: custom.posterShape,
           ratio: custom.posterRatio,
         );
+    final double imageHeight =
+        rawImageHeight.isFinite && rawImageHeight > 0 ? rawImageHeight : 140;
     final bool rounded = custom.posterShape == 'rounded';
     return SliverPadding(
       padding: EdgeInsets.only(
@@ -2023,6 +2155,7 @@ extension _CustomGrid on _TabVideoGridState {
                       deleteMode: false,
                       cornerRadius: widget.cardRadius,
                       shadowDepth: themeFineTune.value.cardShadow,
+                      textScale: _textScale,
                       onTap: () => _onItemTap(item),
                       onLongPress: () => _onItemLongPress(item),
                     )
@@ -2048,8 +2181,9 @@ extension _CustomGrid on _TabVideoGridState {
                   imageHeight: imageHeight,
                   hasProgress: false,
                   twoLines: true,
+                  textScale: _textScale,
                 )
-              : imageHeight + 46,
+              : imageHeight + 4 + 42 * _textScale,
         ),
       ),
     );
@@ -2081,20 +2215,24 @@ class _CustomShapeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final double safeHeight =
+        imageHeight.isFinite && imageHeight > 0 ? imageHeight : 140;
+    final double safeRadius =
+        cardRadius.isFinite ? cardRadius.clamp(0.0, 200.0).toDouble() : 8;
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
       child: Column(
         children: [
           SizedBox(
-            height: imageHeight,
+            height: safeHeight,
             width: double.infinity,
             child: Stack(
               children: [
                 Positioned.fill(
                   child: PosterShapeClip(
                     shape: shape,
-                    radius: cardRadius,
+                    radius: safeRadius,
                     // Silhouette shadow, not a rectangle behind the
                     // shape (see PosterShapeClip).
                     shadowDepth: themeFineTune.value.cardShadow,
@@ -2107,7 +2245,7 @@ class _CustomShapeCard extends StatelessWidget {
                       fallbackPicUrl: item.fallbackPicUrl,
                       placeholderText: item.placeholderText,
                       placeholderColor: item.placeholderColor,
-                      height: imageHeight,
+                      height: safeHeight,
                     ),
                   ),
                 ),
@@ -2125,8 +2263,11 @@ class _CustomShapeCard extends StatelessWidget {
                         solidColor: Theme.of(context)
                             .colorScheme
                             .surfaceContainer,
+                        // Badge text over the poster art: tint
+                        // floor like the VodCard badges.
+                        minTintAlpha: 0.75,
                         borderRadius: BorderRadius.circular(
-                            cardRadius.clamp(4.0, 12.0).toDouble()),
+                            safeRadius.clamp(4.0, 12.0).toDouble()),
                         padding: const EdgeInsets.all(4),
                         child: Text(
                           item.siteName,

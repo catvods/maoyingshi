@@ -3,12 +3,17 @@ import 'dart:async' show Timer, unawaited;
 import 'package:material_ui/material_ui.dart';
 import 'package:rfw/formats.dart' show parseLibraryFile;
 
+import 'color_picker.dart';
+import 'merged_theme.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
 
-/// The theme structure code editor: direct editing of a theme's
-/// RFW source, shared by the parametric theme editor's 代码编辑
-/// entry and the library's source editor （编辑 / 编辑副本 / 粘贴
+/// The theme code editors: [ThemeDefinitionCodeEditorPage] edits
+/// the WHOLE theme definition (structured JSON for palette /
+/// components / card / chip / font / fine-tune / structure, plus
+/// the raw RFW source segment) from the parametric editor's
+/// top-level 代码编辑 entry, and [ThemeCodeEditorPage] edits one
+/// RFW source, shared by the library's source editor （编辑 / 编辑副本 / 粘贴
 /// 源码）. Monospace, line numbers aligned to the soft-wrapped
 /// lines, syntax colours from the live theme scheme (keywords /
 /// strings / numbers / comments), find & replace, and validation
@@ -177,14 +182,19 @@ ThemeSourceError? validateThemeSource(String text) {
   final String masked = _maskSource(text);
   // The bridge only provides these two libraries; any other
   // import parses fine but fails when the home renders.
+  final Set<String> imports = <String>{};
   for (final RegExpMatch match
-      in RegExp(r'^\s*import\s+([\w.]+)\s*;', multiLine: true)
+      in RegExp(r'^\s*import\s+([^;\n]+);', multiLine: true)
           .allMatches(masked)) {
-    final String library = match.group(1)!;
+    final String library = match.group(1)!.trim();
     if (library != 'core.widgets' && library != 'peek.home') {
       return ThemeSourceError(
           'import 的「$library」首页桥不提供（只能 import core.widgets 和 peek.home）',
           _lineAt(masked, match.start));
+    }
+    if (!imports.add(library)) {
+      return ThemeSourceError(
+          'import $library 重复了，删掉一行', _lineAt(masked, match.start));
     }
   }
   if (!RegExp(r'\bwidget\s+root\b').hasMatch(masked)) {
@@ -193,6 +203,8 @@ ThemeSourceError? validateThemeSource(String text) {
   }
   final ThemeSourceError? bracket = _bracketError(masked);
   if (bracket != null) return bracket;
+  final ThemeSourceError? widgetError = _widgetRegistryError(masked);
+  if (widgetError != null) return widgetError;
   try {
     final parsed = parseLibraryFile(text);
     if (parsed.widgets.isEmpty) {
@@ -212,6 +224,149 @@ ThemeSourceError? validateThemeSource(String text) {
   return null;
 }
 
+/// The 39 widgets RFW's `core.widgets` library registers
+/// (createCoreWidgets), verbatim.
+const Set<String> _coreWidgets = <String>{
+  'Align', 'AnimationDefaults', 'AspectRatio', 'Center', 'ClipRRect',
+  'ColoredBox', 'Column', 'Container', 'DefaultTextStyle',
+  'Directionality', 'Expanded', 'Flexible', 'FittedBox',
+  'FractionallySizedBox', 'GestureDetector', 'GridView', 'Icon',
+  'IconTheme', 'Image', 'IntrinsicHeight', 'IntrinsicWidth',
+  'ListBody', 'ListView', 'Opacity', 'Padding', 'Placeholder',
+  'Positioned', 'Rotation', 'Row', 'SafeArea', 'Scale',
+  'SingleChildScrollView', 'SizedBox', 'SizedBoxExpand',
+  'SizedBoxShrink', 'Spacer', 'Stack', 'Text', 'Wrap',
+};
+
+/// The widgets `peek.home` registers (createPeekHomeWidgets in
+/// peek_home_library.dart), verbatim — keep in step with that
+/// registry or valid themes get refused here.
+const Set<String> _peekWidgets = <String>{
+  'T4Image', 'PeekGlass', 'PeekCarousel', 'PeekImmersiveBackdrop',
+  'PeekImmersiveHero', 'PeekImmersiveScaffold', 'PosterCaption',
+  'HomeCaption', 'PeekStickyGrid', 'ClipPath', 'RotatedBox',
+  'Transform', 'CustomPaint',
+};
+
+int _editDistance(String a, String b) {
+  final List<int> previous = List<int>.generate(b.length + 1, (int i) => i);
+  for (int i = 1; i <= a.length; i++) {
+    int diagonal = previous[0];
+    previous[0] = i;
+    for (int j = 1; j <= b.length; j++) {
+      final int above = previous[j];
+      previous[j] = <int>[
+        previous[j] + 1,
+        previous[j - 1] + 1,
+        diagonal + (a[i - 1] == b[j - 1] ? 0 : 1),
+      ].reduce((int x, int y) => x < y ? x : y);
+      diagonal = above;
+    }
+  }
+  return previous[b.length];
+}
+
+/// Checks every capitalised constructor call in the masked
+/// source against the bridge's registries plus the widgets the
+/// source itself defines. A misspelled widget (Contaner) or a
+/// peek/core widget used without its import parses fine and
+/// only fails when the home renders — refuse it here, at its
+/// line, with the likely intended name when one is close.
+ThemeSourceError? _widgetRegistryError(String masked) {
+  final Set<String> defined = <String>{
+    for (final RegExpMatch match
+        in RegExp(r'\bwidget\s+([A-Za-z_]\w*)\s*=').allMatches(masked))
+      match.group(1)!,
+  };
+  final Set<String> imports = <String>{
+    for (final RegExpMatch match
+        in RegExp(r'^\s*import\s+([\w.]+)\s*;', multiLine: true)
+            .allMatches(masked))
+      match.group(1)!,
+  };
+  for (final RegExpMatch match in RegExp(
+          r'(^|[^\w.])([A-Z][A-Za-z0-9_]*)\s*\(',
+          multiLine: true)
+      .allMatches(masked)) {
+    final String name = match.group(2)!;
+    if (defined.contains(name)) continue;
+    final int line = _lineAt(masked, match.start + match.group(1)!.length);
+    if (_peekWidgets.contains(name)) {
+      if (!imports.contains('peek.home')) {
+        return ThemeSourceError(
+            '用了 peek.home 的「$name」但没 import peek.home（文件头加 import peek.home;）',
+            line);
+      }
+      continue;
+    }
+    if (_coreWidgets.contains(name)) {
+      if (!imports.contains('core.widgets')) {
+        return ThemeSourceError(
+            '用了 core.widgets 的「$name」但没 import core.widgets（文件头加 import core.widgets;）',
+            line);
+      }
+      continue;
+    }
+    String? suggestion;
+    int best = 3;
+    for (final String known in <String>[
+      ..._coreWidgets,
+      ..._peekWidgets,
+      ...defined,
+    ]) {
+      final int distance = _editDistance(name, known);
+      if (distance < best) {
+        best = distance;
+        suggestion = known;
+      }
+    }
+    return ThemeSourceError(
+        '未知 widget「$name」，首页桥没有注册'
+        '${suggestion == null ? '' : '（是不是想写 $suggestion？）'}'
+        '只能用 core.widgets、peek.home 和本文件 widget 定义的名字',
+        line);
+  }
+  return null;
+}
+
+/// Validates a whole-theme code document: the JSON definition
+/// (fields / colours / enums / ranges, located by line) plus,
+/// when a source segment is present, the RFW source against
+/// the bridge registry, reported at its document line. Returns
+/// the decoded definition, or the first error.
+({ThemeCodeDefinition? definition, ThemeSourceError? error})
+    validateThemeCodeDocument(
+  String text, {
+  Set<String>? knownTemplateIds,
+}) {
+  final ThemeCodeDecodeResult decoded =
+      decodeThemeCodeDocument(text, knownTemplateIds: knownTemplateIds);
+  if (decoded.error != null) {
+    return (
+      definition: null,
+      error: ThemeSourceError(decoded.error!.message, decoded.error!.line),
+    );
+  }
+  final ThemeCodeDefinition definition = decoded.definition!;
+  final String? source = definition.source;
+  if (source != null) {
+    final ThemeSourceError? sourceError = validateThemeSource(source);
+    if (sourceError != null) {
+      final int segmentStart = themeCodeSegmentStartLine(text);
+      return (
+        definition: null,
+        error: ThemeSourceError(
+          '源码段：${sourceError.message}',
+          segmentStart == 0
+              ? sourceError.line
+              : segmentStart + sourceError.line - 1,
+        ),
+      );
+    }
+  }
+  return (definition: definition, error: null);
+}
+
 /// A [TextEditingController] that paints RFW syntax colours.
 /// Colours are set from the live scheme by [ThemeCodeEditor] on
 /// every build, so light/dark and custom themes stay readable;
@@ -227,7 +382,7 @@ class ThemeSourceEditingController extends TextEditingController {
   static final RegExp _tokenPattern = RegExp(
       r'//[^\n]*|"(?:\\.|[^"\\])*"'
       r'|\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b'
-      r'|\b(?:import|widget|switch|for|in|true|false|default|event)\b');
+      r'|\b(?:import|widget|switch|for|in|true|false|null|default|event)\b');
 
   String? _cacheText;
   int _cacheKey = 0;
@@ -705,13 +860,69 @@ class ThemeCodeEditorState extends State<ThemeCodeEditor> {
   }
 }
 
+/// Full-screen code editing for the WHOLE theme definition:
+/// structured JSON （配色/双套、组件、卡片、chip、字体、细调、
+/// 结构） plus the raw RFW source segment under the marker line.
+/// Opens with the visual editor's current values, validates
+/// everything (JSON fields/colours/enums and the RFW registry)
+/// with line locations before handing back, and pops with the
+/// decoded [ThemeCodeDefinition] so the visual editor updates
+/// every field from it. Backing out with unsaved changes asks
+/// first — code is never dropped silently.
+class ThemeDefinitionCodeEditorPage extends StatelessWidget {
+  const ThemeDefinitionCodeEditorPage({
+    super.key,
+    required this.initialText,
+    required this.originLabel,
+    this.note,
+    this.scheme,
+    this.knownTemplateIds,
+  });
+
+  /// The encoded document (encodeThemeCodeDocument).
+  final String initialText;
+  final String originLabel;
+  final String? note;
+
+  /// The editing palette's scheme, so the page itself previews
+  /// the colours being edited; null follows the applied theme.
+  final ColorScheme? scheme;
+
+  /// Structure ids a `template` type may name.
+  final Set<String>? knownTemplateIds;
+
+  @override
+  Widget build(BuildContext context) {
+    return _ThemeCodePage(
+      title: '代码编辑 · 整个主题',
+      initialText: initialText,
+      originLabel: originLabel,
+      note: note,
+      hintText: '编辑整个主题定义（JSON + RFW 源码段）',
+      footerText:
+          '上半是整个主题的 JSON 定义（配色/双套、组件、卡片、chip、字体、细调、结构），'
+          '标记行下面是 RFW 源码段。保存代码会校验 JSON 字段/色值/枚举和源码 widget，'
+          '有误定位到行且不保存；回到编辑器后可视化字段同步更新，点「保存」整套生效。'
+          '源码首行 leecat 元数据头以 JSON 为准，保存主题时重写。',
+      scheme: scheme,
+      onSave: (BuildContext context, String text) {
+        final ({ThemeCodeDefinition? definition, ThemeSourceError? error})
+            result = validateThemeCodeDocument(text,
+                knownTemplateIds: knownTemplateIds);
+        if (result.error != null) return result.error;
+        Navigator.of(context).pop(result.definition);
+        return null;
+      },
+    );
+  }
+}
+
 /// Full-screen code editing for one theme structure. Pops with
 /// the edited source once it validates, or null when backed out
 /// (with a confirm when there are unsaved changes). The caller
-/// owns what saving means — the parametric editor binds the
-/// source to its record as the 代码结构， the library editor
-/// stores it as a 我的源码 theme.
-class ThemeCodeEditorPage extends StatefulWidget {
+/// owns what saving means — the library editor stores it as a
+/// 我的源码 theme.
+class ThemeCodeEditorPage extends StatelessWidget {
   const ThemeCodeEditorPage({
     super.key,
     required this.initialSource,
@@ -729,21 +940,66 @@ class ThemeCodeEditorPage extends StatefulWidget {
   final String? note;
 
   @override
-  State<ThemeCodeEditorPage> createState() => _ThemeCodeEditorPageState();
+  Widget build(BuildContext context) {
+    return _ThemeCodePage(
+      title: '代码编辑',
+      initialText: initialSource,
+      originLabel: originLabel,
+      note: note,
+      hintText: '编辑主题结构源码（RFW 文本）',
+      footerText:
+          '保存代码前会校验语法：括号、字符串、import、widget root、widget 注册表和 RFW 解析，'
+          '有误会定位到行且不保存。',
+      onSave: (BuildContext context, String text) {
+        final ThemeSourceError? error = validateThemeSource(text);
+        if (error != null) return error;
+        Navigator.of(context).pop(text);
+        return null;
+      },
+    );
+  }
 }
 
-class _ThemeCodeEditorPageState extends State<ThemeCodeEditorPage> {
+class _ThemeCodePage extends StatefulWidget {
+  const _ThemeCodePage({
+    required this.title,
+    required this.initialText,
+    required this.originLabel,
+    required this.note,
+    required this.hintText,
+    required this.footerText,
+    required this.onSave,
+    this.scheme,
+  });
+
+  final String title;
+  final String initialText;
+  final String originLabel;
+  final String? note;
+  final String hintText;
+  final String footerText;
+  final ColorScheme? scheme;
+
+  /// Validates and pops on success; returns the error to show
+  /// (and stay) otherwise.
+  final ThemeSourceError? Function(BuildContext context, String text) onSave;
+
+  @override
+  State<_ThemeCodePage> createState() => _ThemeCodePageState();
+}
+
+class _ThemeCodePageState extends State<_ThemeCodePage> {
   late final ThemeSourceEditingController _controller;
   final GlobalKey<ThemeCodeEditorState> _editorKey =
       GlobalKey<ThemeCodeEditorState>();
   ThemeSourceError? _error;
 
-  bool get _dirty => _controller.text != widget.initialSource;
+  bool get _dirty => _controller.text != widget.initialText;
 
   @override
   void initState() {
     super.initState();
-    _controller = ThemeSourceEditingController(text: widget.initialSource);
+    _controller = ThemeSourceEditingController(text: widget.initialText);
   }
 
   @override
@@ -753,13 +1009,11 @@ class _ThemeCodeEditorPageState extends State<ThemeCodeEditorPage> {
   }
 
   void _saveCode() {
-    final ThemeSourceError? error = validateThemeSource(_controller.text);
+    final ThemeSourceError? error = widget.onSave(context, _controller.text);
     if (error != null) {
       setState(() => _error = error);
       _editorKey.currentState?.revealLine(error.line);
-      return;
     }
-    Navigator.of(context).pop(_controller.text);
   }
 
   Future<void> _requestLeave() async {
@@ -767,29 +1021,41 @@ class _ThemeCodeEditorPageState extends State<ThemeCodeEditorPage> {
       Navigator.of(context).pop();
       return;
     }
+    final ColorScheme scheme =
+        widget.scheme ?? Theme.of(context).colorScheme;
     final bool? discard = await showDialog<bool>(
       context: context,
       builder: (BuildContext context) {
-        return glassDialog(
-          context: context,
-          solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
-            title: const Text('放弃代码修改？'),
-            content: const Text('源码已经改过，还没保存。放弃后回到主题编辑器，原来的结构不变。'),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('继续编辑'),
+        // Full derived component theme, not just a face colour:
+        // title/body/buttons pair with the face in every
+        // interface style.
+        return Theme(
+          data: derivedDialogTheme(Theme.of(context), scheme),
+          child: Builder(
+            builder: (BuildContext context) => glassDialog(
+              context: context,
+              solidColor: scheme.surfaceContainerHigh,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text('放弃代码修改？',
+                    style: TextStyle(color: scheme.onSurface)),
+                content: Text('代码已经改过，还没保存。放弃后原来的主题定义不变。',
+                    style: TextStyle(color: scheme.onSurface)),
+                actions: <Widget>[
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('继续编辑'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('放弃修改'),
+                  ),
+                ],
               ),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('放弃修改'),
-              ),
-            ],
+            ),
           ),
         );
       },
@@ -799,6 +1065,15 @@ class _ThemeCodeEditorPageState extends State<ThemeCodeEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme? scheme = widget.scheme;
+    if (scheme == null) return _buildScaffold(context);
+    return Theme(
+      data: derivedDialogTheme(Theme.of(context), scheme),
+      child: Builder(builder: _buildScaffold),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope(
@@ -817,7 +1092,7 @@ class _ThemeCodeEditorPageState extends State<ThemeCodeEditorPage> {
             icon: const Icon(Icons.arrow_back),
             onPressed: () => unawaited(_requestLeave()),
           ),
-          title: const Text('代码编辑'),
+          title: Text(widget.title),
           actions: <Widget>[
             TextButton(onPressed: _saveCode, child: const Text('保存代码')),
           ],
@@ -883,12 +1158,12 @@ class _ThemeCodeEditorPageState extends State<ThemeCodeEditorPage> {
                 child: ThemeCodeEditor(
                   key: _editorKey,
                   controller: _controller,
-                  hintText: '编辑主题结构源码（RFW 文本）',
+                  hintText: widget.hintText,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                '保存代码前会校验语法：括号、字符串、import、widget root 和 RFW 解析，有误会定位到行且不保存。回到主题编辑器点「保存」后，结构就是这份源码，应用后首页按源码渲染。',
+                widget.footerText,
                 style: TextStyle(
                     fontSize: 12,
                     height: 1.4,

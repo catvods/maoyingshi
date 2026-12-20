@@ -126,12 +126,24 @@ String? posterShapeRatioHint(String shape) {
 /// 拱形 uses it for its bottom corners — every other shape's
 /// geometry is its own.
 Path posterShapePath(String shape, Size size, double radius) {
+  // Geometry inputs come from stored theme records (card radius)
+  // and caller math; a negative/NaN radius or a non-finite size
+  // must degrade to a plain rect, never reach Radius.circular /
+  // the canvas as an assertion or a native paint error.
+  if (!size.width.isFinite ||
+      !size.height.isFinite ||
+      size.width <= 0 ||
+      size.height <= 0) {
+    return Path()..addRect(const Rect.fromLTWH(0, 0, 1, 1));
+  }
+  final double safeRadius =
+      radius.isFinite ? radius.clamp(0.0, 1000.0).toDouble() : 0.0;
   final double w = size.width;
   final double h = size.height;
   final Rect rect = Offset.zero & size;
   switch (normalizePosterShape(shape)) {
     case 'arch':
-      final double bottom = math.min(radius, w * 0.18);
+      final double bottom = math.min(safeRadius, w * 0.18);
       return Path()
         ..addRRect(RRect.fromRectAndCorners(
           rect,
@@ -202,7 +214,7 @@ Path posterShapePath(String shape, Size size, double radius) {
     case 'rounded':
     case 'list':
     default:
-      final double r = radius.clamp(0.0, math.min(w, h) / 2).toDouble();
+      final double r = safeRadius.clamp(0.0, math.min(w, h) / 2).toDouble();
       return Path()
         ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(r)));
   }
@@ -234,10 +246,15 @@ class _PosterShapeShadowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // NaN depth slips past a plain `depth <= 0` check and would
+    // reach drawShadow as a native paint error; clamp finite.
+    final double safeDepth =
+        depth.isFinite ? depth.clamp(0.0, 32.0).toDouble() : 0.0;
+    if (safeDepth <= 0) return;
     canvas.drawShadow(
       posterShapePath(shape, size, radius),
       Colors.black.withAlpha(120),
-      depth,
+      safeDepth,
       false,
     );
   }
@@ -278,7 +295,7 @@ class PosterShapeClip extends StatelessWidget {
       clipper: _PosterShapeClipper(normalized, radius),
       child: child,
     );
-    if (shadowDepth <= 0) return clipped;
+    if (!shadowDepth.isFinite || shadowDepth <= 0) return clipped;
     return Stack(
       fit: StackFit.passthrough,
       children: <Widget>[
@@ -327,7 +344,11 @@ class PosterShapePreview extends StatelessWidget {
     final String normalized = normalizePosterShape(shape);
     final double heightRatio =
         posterShapeHeightRatio(shape: normalized, ratio: ratio);
-    final double width = math.min(maxWidth, maxHeight / heightRatio);
+    final double safeMaxWidth =
+        maxWidth.isFinite && maxWidth > 0 ? maxWidth : 56;
+    final double safeMaxHeight =
+        maxHeight.isFinite && maxHeight > 0 ? maxHeight : 54;
+    final double width = math.min(safeMaxWidth, safeMaxHeight / heightRatio);
     final double height = width * heightRatio;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final List<Color> colors = gradientColors ??

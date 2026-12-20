@@ -298,6 +298,9 @@ class _B8CategoryListViewState extends State<_B8CategoryListView>
       extend[group.key] = value.value;
     }
     _extendJson = jsonEncode(extend);
+    // A new result set starts at the top; keeping the old offset
+    // landed the user mid-list (or past the end of a shorter one).
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
     _loadPage(1);
   }
 
@@ -532,7 +535,7 @@ class _B8CategoryListViewState extends State<_B8CategoryListView>
 /// 40% of the screen height with its own scroll (the native home filter
 /// dialog caps its sections the same way). Hidden when the Class has no
 /// filters — folder entries (Result.folder) have none.
-class _FilterSection extends StatelessWidget {
+class _FilterSection extends StatefulWidget {
   const _FilterSection({
     required this.filters,
     required this.busy,
@@ -544,8 +547,54 @@ class _FilterSection extends StatelessWidget {
   final void Function(B8FilterGroup, B8FilterValue) onTap;
 
   @override
+  State<_FilterSection> createState() => _FilterSectionState();
+}
+
+class _FilterSectionState extends State<_FilterSection> {
+  final ScrollController _panelController = ScrollController();
+
+  /// Anchors the first selected chip (only that one: duplicate
+  /// host values must never key two chips with one GlobalKey).
+  final GlobalKey _firstSelectedKey = GlobalKey();
+  bool _located = false;
+
+  @override
+  void dispose() {
+    _panelController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final List<B8FilterGroup> filters = widget.filters;
+    // On first show, reveal the first selected chip: with many
+    // groups the panel caps at 40% height and the current
+    // selection could sit below its fold, invisible. Once only —
+    // later snapshots follow the user's own taps/scrolling.
+    String? firstSelectedId;
+    for (final B8FilterGroup group in filters) {
+      for (final B8FilterValue value in group.values) {
+        if (value.selected) {
+          firstSelectedId = '${group.key}:${value.value}';
+          break;
+        }
+      }
+      if (firstSelectedId != null) break;
+    }
+    if (!_located) {
+      _located = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final BuildContext? chipContext = _firstSelectedKey.currentContext;
+        if (chipContext != null) {
+          Scrollable.ensureVisible(
+            chipContext,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
+        }
+      });
+    }
     // The filter area is a panel with its own themed face, not bare
     // chips on whatever the page background happens to be: solid
     // surfaceContainerLow with glass off; with global glass on, the
@@ -563,6 +612,7 @@ class _FilterSection extends StatelessWidget {
         minTintAlpha: 0.92,
         showRim: false,
         child: SingleChildScrollView(
+          controller: _panelController,
           child: Column(
             children: [
               Padding(
@@ -587,11 +637,16 @@ class _FilterSection extends StatelessWidget {
                         children: [
                           for (final B8FilterValue value in group.values)
                             CategoryPillChip(
+                              key: value.selected &&
+                                      '${group.key}:${value.value}' ==
+                                          firstSelectedId
+                                  ? _firstSelectedKey
+                                  : null,
                               label: value.label,
                               selected: value.selected,
-                              onTap: busy
+                              onTap: widget.busy
                                   ? null
-                                  : () => onTap(group, value),
+                                  : () => widget.onTap(group, value),
                             ),
                         ],
                       ),
@@ -625,7 +680,10 @@ class _EmptyView extends StatelessWidget {
         children: [
           Text(
             screen.emptyTitle,
-            style: const TextStyle(fontSize: 18),
+            style: TextStyle(
+              fontSize: 18,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
             textAlign: TextAlign.center,
           ),
           if (screen.emptyDescription.isNotEmpty) ...[
@@ -662,7 +720,10 @@ class _LoadErrorView extends StatelessWidget {
         children: [
           Text(
             screen.errorTitle,
-            style: const TextStyle(fontSize: 18),
+            style: TextStyle(
+              fontSize: 18,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
             textAlign: TextAlign.center,
           ),
           if (screen.errorMessage.isNotEmpty) ...[
@@ -676,16 +737,30 @@ class _LoadErrorView extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 24),
-          FilledButton(
-            onPressed: onRetry,
-            style: FilledButton.styleFrom(
-              side: glassFrameSide(context),
-              backgroundColor: glassButtonColor(
-                context,
-                Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            child: Text(screen.retryLabel),
+          // Face and label as a pair, like the theme library's
+          // confirm button: glassButtonColor washes the primary
+          // fill toward the page at high translucency, so the
+          // default onPrimary label would vanish on a light page
+          // (and the reverse in a dark custom palette).
+          ListenableBuilder(
+            listenable: uiConfig,
+            builder: (BuildContext context, Widget? _) {
+              final ColorScheme scheme = Theme.of(context).colorScheme;
+              return FilledButton(
+                onPressed: onRetry,
+                style: FilledButton.styleFrom(
+                  side: glassFrameSide(context),
+                  backgroundColor:
+                      glassButtonColor(context, scheme.primary),
+                  foregroundColor: glassButtonForeground(
+                    context,
+                    scheme.primary,
+                    scheme.onPrimary,
+                  ),
+                ),
+                child: Text(screen.retryLabel),
+              );
+            },
           ),
         ],
       ),
@@ -709,10 +784,11 @@ class _B8ListRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.all(8),
       child: GlassSurface(
-        solidColor: Theme.of(context).colorScheme.surfaceContainer,
+        solidColor: scheme.surfaceContainer,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
         onTap: onTap,
@@ -748,7 +824,11 @@ class _B8ListRow extends StatelessWidget {
                   children: [
                     Text(
                       item.nameVisible ? item.name : '',
-                      style: const TextStyle(fontSize: 14),
+                      // Paired with the row's surfaceContainer face
+                      // explicitly, not inherited: a custom palette
+                      // opposite the system appearance must not
+                      // leave the label on the wrong side.
+                      style: TextStyle(fontSize: 14, color: scheme.onSurface),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -756,7 +836,10 @@ class _B8ListRow extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         item.remarks,
-                        style: const TextStyle(fontSize: 12),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onSurfaceVariant,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -819,7 +902,10 @@ class _B8OvalCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             item.nameVisible ? item.name : '',
-            style: const TextStyle(fontSize: 14),
+            style: TextStyle(
+              fontSize: 14,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

@@ -14,8 +14,15 @@ import 'ui_glass.dart';
 /// Widget-row thumbs follow its poster shape/ratio like every
 /// other home poster surface; 列表 keeps the stock rounded thumb
 /// because it is a wall layout, not a shape.
-CustomHomeDefinition? _customHomeDefinition() =>
-    homeThemeId.value.isEmpty ? activeCustomHomeDefinition() : null;
+CustomHomeDefinition? _customHomeDefinition() {
+  // Stored-definition resolution must never throw into a home
+  // block's build: any failure renders the stock block.
+  try {
+    return homeThemeId.value.isEmpty ? activeCustomHomeDefinition() : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 /// B8 B13: the mobile home blocks B (JS widget sections) as a widget
 /// inside the /home family (B11 page), not a page.
@@ -86,6 +93,17 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
 
   @override
   Widget build(BuildContext context) {
+    // A home block must never take the home down with it: a
+    // construction failure (custom-structure geometry, stored
+    // values) hides this block, the rest of the home renders.
+    try {
+      return _buildContent(context);
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+  }
+
+  Widget _buildContent(BuildContext context) {
     final B13WidgetScreen? screen = _screen;
     if (screen == null) {
       return const _B13BlockPlaceholder(
@@ -157,7 +175,17 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
           ),
           const SizedBox(height: 8),
           SizedBox(
-            height: imageHeight + 44,
+            // Caption lines scale with the text scale (home
+            // 首页字号 fine-tune over system); stock 44 at 1.0.
+            height: imageHeight +
+                14 +
+                30 *
+                    (MediaQuery.textScalerOf(context).scale(1.0).isFinite
+                        ? MediaQuery.textScalerOf(context)
+                            .scale(1.0)
+                            .clamp(1.0, 2.0)
+                            .toDouble()
+                        : 1.0),
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -246,6 +274,17 @@ class _B13BlockPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A home block must never take the home down with it: a
+    // construction failure (custom-structure geometry, stored
+    // values) hides this block, the rest of the home renders.
+    try {
+      return _buildContent(context);
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+  }
+
+  Widget _buildContent(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: GlassSurface(

@@ -109,6 +109,219 @@ Future<Color?> showColorPickerDialog(
   );
 }
 
+/// A full component theme derived from [scheme] — the palette
+/// being edited — for every dialog the theme editors open.
+///
+/// Swapping only `colorScheme` (the old approach) left the
+/// baked-in component themes of the applied theme in place:
+/// textTheme / dialogTheme title+content styles, input label
+/// and hint styles, button foregrounds and icon colours all
+/// kept the applied theme's colours, so under a non-native
+/// interface style (whose component themes pin their own text
+/// colours) editing a palette of the opposite lightness gave
+/// dialogs whose title and body text vanished into the face.
+/// Here every colour-bearing component theme is re-derived
+/// from [scheme] while shapes/radii from [base] (the interface
+/// style) survive.
+ThemeData derivedDialogTheme(ThemeData base, ColorScheme scheme) {
+  InputBorder? recolorBorder(InputBorder? border, Color color) {
+    if (border is OutlineInputBorder) {
+      return border.copyWith(borderSide: BorderSide(color: color));
+    }
+    if (border is UnderlineInputBorder) {
+      return border.copyWith(borderSide: BorderSide(color: color));
+    }
+    return border;
+  }
+
+  final InputDecorationThemeData input = base.inputDecorationTheme;
+  ButtonStyle buttonStyle(Color foreground, {Color? background, Color? side}) {
+    return ButtonStyle(
+      foregroundColor: WidgetStatePropertyAll<Color>(foreground),
+      backgroundColor: background == null
+          ? null
+          : WidgetStatePropertyAll<Color>(background),
+      side: side == null
+          ? null
+          : WidgetStatePropertyAll<BorderSide>(BorderSide(color: side)),
+    );
+  }
+
+  return base.copyWith(
+    colorScheme: scheme,
+    brightness: scheme.brightness,
+    scaffoldBackgroundColor: scheme.surface,
+    textTheme: base.textTheme.apply(
+      bodyColor: scheme.onSurface,
+      displayColor: scheme.onSurface,
+      decorationColor: scheme.onSurface,
+    ),
+    primaryTextTheme: base.primaryTextTheme.apply(
+      bodyColor: scheme.onSurface,
+      displayColor: scheme.onSurface,
+      decorationColor: scheme.onSurface,
+    ),
+    iconTheme: base.iconTheme.copyWith(color: scheme.onSurfaceVariant),
+    primaryIconTheme:
+        base.primaryIconTheme.copyWith(color: scheme.onSurface),
+    dialogTheme: base.dialogTheme.copyWith(
+      backgroundColor: scheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle:
+          (base.dialogTheme.titleTextStyle ?? base.textTheme.titleLarge)
+              ?.copyWith(color: scheme.onSurface),
+      contentTextStyle:
+          (base.dialogTheme.contentTextStyle ?? base.textTheme.bodyMedium)
+              ?.copyWith(color: scheme.onSurface),
+    ),
+    inputDecorationTheme: input.copyWith(
+      labelStyle: TextStyle(color: scheme.onSurfaceVariant),
+      floatingLabelStyle: TextStyle(color: scheme.primary),
+      hintStyle: TextStyle(color: scheme.onSurfaceVariant),
+      helperStyle: TextStyle(color: scheme.onSurfaceVariant),
+      errorStyle: TextStyle(color: scheme.error),
+      prefixIconColor: scheme.onSurfaceVariant,
+      suffixIconColor: scheme.onSurfaceVariant,
+      fillColor: scheme.surfaceContainerLow,
+      enabledBorder: recolorBorder(input.enabledBorder, scheme.outline),
+      focusedBorder: recolorBorder(input.focusedBorder, scheme.primary),
+      border: recolorBorder(input.border, scheme.outline),
+      errorBorder: recolorBorder(input.errorBorder, scheme.error),
+      focusedErrorBorder:
+          recolorBorder(input.focusedErrorBorder, scheme.error),
+    ),
+    textButtonTheme: TextButtonThemeData(
+        style: buttonStyle(scheme.primary)),
+    filledButtonTheme: FilledButtonThemeData(
+        style: buttonStyle(scheme.onPrimary, background: scheme.primary)),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+        style: buttonStyle(scheme.primary, side: scheme.outline)),
+    iconButtonTheme: IconButtonThemeData(
+        style: buttonStyle(scheme.onSurfaceVariant)),
+    listTileTheme: base.listTileTheme.copyWith(
+      textColor: scheme.onSurface,
+      iconColor: scheme.onSurfaceVariant,
+      tileColor: Colors.transparent,
+      selectedTileColor: scheme.primaryContainer,
+      selectedColor: scheme.onPrimaryContainer,
+      subtitleTextStyle: TextStyle(color: scheme.onSurfaceVariant),
+    ),
+    dividerTheme: base.dividerTheme.copyWith(color: scheme.outlineVariant),
+    chipTheme: base.chipTheme.copyWith(
+      backgroundColor: scheme.surfaceContainer,
+      disabledColor: scheme.surfaceContainerLow,
+      selectedColor: scheme.primaryContainer,
+      secondarySelectedColor: scheme.primaryContainer,
+      labelStyle: TextStyle(color: scheme.onSurface),
+      secondaryLabelStyle: TextStyle(color: scheme.onPrimaryContainer),
+      side: BorderSide(color: scheme.outlineVariant),
+      iconTheme: IconThemeData(color: scheme.onSurfaceVariant),
+      checkmarkColor: scheme.onPrimaryContainer,
+    ),
+    sliderTheme: base.sliderTheme.copyWith(
+      activeTrackColor: scheme.primary,
+      inactiveTrackColor: scheme.surfaceContainerHighest,
+      thumbColor: scheme.primary,
+      overlayColor: scheme.primary.withAlpha(32),
+      valueIndicatorColor: scheme.primary,
+      valueIndicatorTextStyle: TextStyle(color: scheme.onPrimary),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith<Color?>(
+          (Set<WidgetState> states) => states.contains(WidgetState.selected)
+              ? scheme.onPrimary
+              : scheme.onSurfaceVariant),
+      trackColor: WidgetStateProperty.resolveWith<Color?>(
+          (Set<WidgetState> states) => states.contains(WidgetState.selected)
+              ? scheme.primary
+              : scheme.surfaceContainerHighest),
+      trackOutlineColor:
+          WidgetStatePropertyAll<Color>(scheme.outlineVariant),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith<Color?>(
+          (Set<WidgetState> states) => states.contains(WidgetState.selected)
+              ? scheme.primary
+              : Colors.transparent),
+      checkColor: WidgetStatePropertyAll<Color>(scheme.onPrimary),
+      side: BorderSide(color: scheme.onSurfaceVariant),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: WidgetStateProperty.resolveWith<Color?>(
+          (Set<WidgetState> states) => states.contains(WidgetState.selected)
+              ? scheme.primary
+              : scheme.onSurfaceVariant),
+    ),
+    progressIndicatorTheme: base.progressIndicatorTheme.copyWith(
+      color: scheme.primary,
+      linearTrackColor: scheme.surfaceContainerHighest,
+      circularTrackColor: scheme.surfaceContainerHighest,
+    ),
+    scrollbarTheme: base.scrollbarTheme.copyWith(
+      thumbColor:
+          WidgetStatePropertyAll<Color>(scheme.onSurfaceVariant.withAlpha(160)),
+    ),
+    popupMenuTheme: base.popupMenuTheme.copyWith(
+      color: scheme.surfaceContainerHigh,
+      surfaceTintColor: Colors.transparent,
+      textStyle: TextStyle(color: scheme.onSurface),
+      iconColor: scheme.onSurfaceVariant,
+    ),
+    bottomSheetTheme: base.bottomSheetTheme.copyWith(
+      backgroundColor: scheme.surfaceContainerLow,
+      modalBackgroundColor: scheme.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+    ),
+    cardTheme: base.cardTheme.copyWith(
+      color: scheme.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+    ),
+    snackBarTheme: base.snackBarTheme.copyWith(
+      backgroundColor: scheme.inverseSurface,
+      contentTextStyle: TextStyle(color: scheme.onInverseSurface),
+      actionTextColor: scheme.inversePrimary,
+    ),
+    tooltipTheme: base.tooltipTheme.copyWith(
+      decoration: BoxDecoration(
+        color: scheme.inverseSurface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      textStyle: TextStyle(color: scheme.onInverseSurface),
+    ),
+    tabBarTheme: base.tabBarTheme.copyWith(
+      labelColor: scheme.primary,
+      unselectedLabelColor: scheme.onSurfaceVariant,
+      indicatorColor: scheme.primary,
+      dividerColor: scheme.outlineVariant,
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        foregroundColor: WidgetStateProperty.resolveWith<Color?>(
+            (Set<WidgetState> states) =>
+                states.contains(WidgetState.selected)
+                    ? scheme.onPrimaryContainer
+                    : scheme.onSurface),
+        backgroundColor: WidgetStateProperty.resolveWith<Color?>(
+            (Set<WidgetState> states) =>
+                states.contains(WidgetState.selected)
+                    ? scheme.primaryContainer
+                    : Colors.transparent),
+        side: WidgetStatePropertyAll<BorderSide>(
+            BorderSide(color: scheme.outlineVariant)),
+      ),
+    ),
+    dropdownMenuTheme: base.dropdownMenuTheme.copyWith(
+      textStyle: TextStyle(color: scheme.onSurface),
+      menuStyle: MenuStyle(
+        backgroundColor:
+            WidgetStatePropertyAll<Color>(scheme.surfaceContainerHigh),
+        surfaceTintColor:
+            const WidgetStatePropertyAll<Color>(Colors.transparent),
+      ),
+    ),
+  );
+}
+
 class _ColorPickerDialog extends StatefulWidget {
   const _ColorPickerDialog(
       {required this.title, required this.initialColor, this.scheme});
@@ -170,8 +383,7 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
     _setHsv(hsv.$1, hsv.$2, hsv.$3, fromHex: true);
   }
 
-  Widget _presetSwatch(Color preset, Color current) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
+  Widget _presetSwatch(ColorScheme scheme, Color preset, Color current) {
     final bool selected = colorPickerHex(preset) == colorPickerHex(current);
     return InkWell(
       onTap: () {
@@ -204,6 +416,7 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
   }
 
   Widget _sliderRow({
+    required ColorScheme scheme,
     required String label,
     required String readout,
     required double fraction,
@@ -211,7 +424,6 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
     required Color thumbColor,
     required ValueChanged<double> onChanged,
   }) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -219,7 +431,8 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Text(label, style: const TextStyle(fontSize: 13)),
+              Text(label,
+                  style: TextStyle(fontSize: 13, color: scheme.onSurface)),
               const Spacer(),
               Text(
                 readout,
@@ -250,116 +463,137 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
     final String currentHex = colorPickerHex(color, upperCase: true);
     final Color onColor =
         color.computeLuminance() > 0.18 ? Colors.black : Colors.white;
-    final Widget dialog = glassDialog(
-      context: context,
-      solidColor: scheme.surfaceContainerHigh,
-      child: AlertDialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        insetPadding: EdgeInsets.zero,
-        title: Text(widget.title),
-        content: SizedBox(
-          width: 300,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
+    // The whole dialog builds under the derived editing-palette
+    // theme (see derivedDialogTheme): title, body, input labels
+    // and buttons pair with the face in every interface style,
+    // not just the colour scheme. Builder so glassDialog and
+    // every child read that theme, not the applied one above it.
+    return Theme(
+      data: derivedDialogTheme(Theme.of(context), scheme),
+      child: Builder(
+        builder: (BuildContext context) => glassDialog(
+          context: context,
+          solidColor: scheme.surfaceContainerHigh,
+          child: AlertDialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            insetPadding: EdgeInsets.zero,
+            title: Text(widget.title,
+                style: TextStyle(color: scheme.onSurface)),
+            content: SizedBox(
+              width: 300,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    for (final String hex in colorPickerPresets)
-                      _presetSwatch(_parseHex(hex)!, color),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: color,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: scheme.outlineVariant),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    currentHex,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: onColor,
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: <Widget>[
+                        for (final String hex in colorPickerPresets)
+                          _presetSwatch(scheme, _parseHex(hex)!, color),
+                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _hexController,
-                  onChanged: _onHexChanged,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                  decoration: const InputDecoration(
-                    labelText: '十六进制',
-                    hintText: '#RRGGBB',
-                    isDense: true,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                _sliderRow(
-                  label: '色相',
-                  readout: '${_h.round()}°',
-                  fraction: _h / 360,
-                  gradient: <Color>[
-                    for (final double stop in <double>[
-                      0, 60, 120, 180, 240, 300, 360,
-                    ])
-                      _colorOfHsv(stop, 1, 1),
+                    const SizedBox(height: 16),
+                    Container(
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: scheme.outlineVariant),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        currentHex,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: onColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _hexController,
+                      onChanged: _onHexChanged,
+                      style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          color: scheme.onSurface),
+                      cursorColor: scheme.primary,
+                      decoration: InputDecoration(
+                        labelText: '十六进制',
+                        labelStyle: TextStyle(color: scheme.onSurfaceVariant),
+                        floatingLabelStyle: TextStyle(color: scheme.primary),
+                        hintText: '#RRGGBB',
+                        hintStyle: TextStyle(color: scheme.onSurfaceVariant),
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderSide: BorderSide(color: scheme.outline)),
+                        enabledBorder: OutlineInputBorder(
+                            borderSide: BorderSide(color: scheme.outline)),
+                        focusedBorder: OutlineInputBorder(
+                            borderSide: BorderSide(color: scheme.primary)),
+                      ),
+                    ),
+                    _sliderRow(
+                      scheme: scheme,
+                      label: '色相',
+                      readout: '${_h.round()}°',
+                      fraction: _h / 360,
+                      gradient: <Color>[
+                        for (final double stop in <double>[
+                          0, 60, 120, 180, 240, 300, 360,
+                        ])
+                          _colorOfHsv(stop, 1, 1),
+                      ],
+                      thumbColor: _colorOfHsv(_h, 1, 1),
+                      onChanged: (double f) => _setHsv(f * 360, _s, _v),
+                    ),
+                    _sliderRow(
+                      scheme: scheme,
+                      label: '饱和度',
+                      readout: '${(_s * 100).round()}%',
+                      fraction: _s,
+                      gradient: <Color>[
+                        _colorOfHsv(_h, 0, _v),
+                        _colorOfHsv(_h, 1, _v),
+                      ],
+                      thumbColor: color,
+                      onChanged: (double f) => _setHsv(_h, f, _v),
+                    ),
+                    _sliderRow(
+                      scheme: scheme,
+                      label: '明度',
+                      readout: '${(_v * 100).round()}%',
+                      fraction: _v,
+                      gradient: <Color>[
+                        Colors.black,
+                        _colorOfHsv(_h, _s, 1),
+                      ],
+                      thumbColor: color,
+                      onChanged: (double f) => _setHsv(_h, _s, f),
+                    ),
                   ],
-                  thumbColor: _colorOfHsv(_h, 1, 1),
-                  onChanged: (double f) => _setHsv(f * 360, _s, _v),
                 ),
-                _sliderRow(
-                  label: '饱和度',
-                  readout: '${(_s * 100).round()}%',
-                  fraction: _s,
-                  gradient: <Color>[
-                    _colorOfHsv(_h, 0, _v),
-                    _colorOfHsv(_h, 1, _v),
-                  ],
-                  thumbColor: color,
-                  onChanged: (double f) => _setHsv(_h, f, _v),
-                ),
-                _sliderRow(
-                  label: '明度',
-                  readout: '${(_v * 100).round()}%',
-                  fraction: _v,
-                  gradient: <Color>[
-                    Colors.black,
-                    _colorOfHsv(_h, _s, 1),
-                  ],
-                  thumbColor: color,
-                  onChanged: (double f) => _setHsv(_h, _s, f),
-                ),
-              ],
+              ),
             ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(_color),
+                child: const Text('确定'),
+              ),
+            ],
           ),
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(_color),
-            child: const Text('确定'),
-          ),
-        ],
       ),
-    );
-    if (widget.scheme == null) return dialog;
-    return Theme(
-      data: Theme.of(context).copyWith(colorScheme: widget.scheme),
-      child: dialog,
     );
   }
 }

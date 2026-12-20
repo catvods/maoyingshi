@@ -302,7 +302,13 @@ class ThemeDesignParams {
 
   static Color? _hex(Object? value) {
     if (value is! String) return null;
-    String h = value.replaceAll('#', '');
+    String h = value.trim().replaceAll('#', '');
+    // Hand-edited metas (the source editor invites editing this
+    // header) may use the CSS shorthand; expand it instead of
+    // silently dropping the colour from preview and home alike.
+    if (h.length == 3) {
+      h = h.split('').map((String c) => '$c$c').join();
+    }
     if (h.length == 6) h = 'FF$h';
     if (h.length != 8) return null;
     final int? v = int.tryParse(h, radix: 16);
@@ -337,6 +343,16 @@ class ThemeDesignParams {
       return v is num ? v.toDouble() : null;
     }
 
+    // A hand-edited header must not take the home down with it:
+    // opacities outside 0..1, a negative radius/height or a
+    // zero column count assert deep inside layout/paint. Clamp
+    // to the ranges the editor itself writes (cardRadius keeps
+    // headroom: a built-in theme legitimately uses 120).
+    double? clamped(String key, double min, double max) {
+      final double? v = number(key);
+      return v?.clamp(min, max).toDouble();
+    }
+
     bool? flag(String key) {
       final Object? v = meta[key];
       return v is bool ? v : null;
@@ -350,7 +366,7 @@ class ThemeDesignParams {
         if (color != null) backgrounds.add(color);
       }
     }
-    final double? columns = number('gridColumns');
+    final double? columns = clamped('gridColumns', 1, 10);
     ({Color accent, List<Color> backgroundColors, Color? surfaceColor})?
         dualSet(String key) {
       final Object? dual = meta['dual'];
@@ -377,14 +393,14 @@ class ThemeDesignParams {
       accent: _hex(meta['accent']),
       backgroundColors: backgrounds,
       surfaceColor: _hex(meta['surfaceColor']),
-      cardRadius: number('cardRadius'),
+      cardRadius: clamped('cardRadius', 0, 200),
       layout: string('layout'),
       hero: flag('hero'),
       designStyle: string('designStyle'),
       titleFont: string('titleFont'),
-      backgroundOpacity: number('backgroundOpacity'),
-      panelOpacity: number('panelOpacity'),
-      navigationOpacity: number('navigationOpacity'),
+      backgroundOpacity: clamped('backgroundOpacity', 0, 1),
+      panelOpacity: clamped('panelOpacity', 0, 1),
+      navigationOpacity: clamped('navigationOpacity', 0, 1),
       floatingNavigation: flag('floatingNavigation'),
       glassNavigation: flag('glassNavigation'),
       navigationStyle: string('navigationStyle'),
@@ -392,7 +408,7 @@ class ThemeDesignParams {
       cinema: flag('cinema') ?? false,
       nativeDesign: flag('nativeDesign') ?? false,
       parametric: flag('parametric') ?? false,
-      heroHeight: number('heroHeight'),
+      heroHeight: clamped('heroHeight', 0, 2000),
       gridColumns: columns?.round(),
       dualLight: dualSet('light'),
       dualDark: dualSet('dark'),

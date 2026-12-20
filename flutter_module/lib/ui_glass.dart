@@ -89,6 +89,45 @@ class UiConfig {
   final Color onWallpaper;
   final Color onWallpaperVariant;
 
+  /// Value equality so [loadUiConfig] can drop a re-delivered
+  /// identical config instead of notifying every listener (the
+  /// shell app rebuilds MaterialApp on each notification, and the
+  /// lifecycle + platform-brightness triggers can both fire for
+  /// one resume — an unconditional assignment turned that into a
+  /// whole-app rebuild storm, and any host-side mode flip on the
+  /// channel call could feed it back into itself).
+  @override
+  bool operator ==(Object other) =>
+      other is UiConfig &&
+      other.glassEnabled == glassEnabled &&
+      other.globalGlassEnabled == globalGlassEnabled &&
+      other.globalBlur == globalBlur &&
+      other.globalTranslucency == globalTranslucency &&
+      other.glassBlur == glassBlur &&
+      other.glassDistortion == glassDistortion &&
+      other.glassTranslucency == glassTranslucency &&
+      other.glassDispersion == glassDispersion &&
+      other.darkMode == darkMode &&
+      other.scheme == scheme &&
+      other.onWallpaper == onWallpaper &&
+      other.onWallpaperVariant == onWallpaperVariant;
+
+  @override
+  int get hashCode => Object.hash(
+        glassEnabled,
+        globalGlassEnabled,
+        globalBlur,
+        globalTranslucency,
+        glassBlur,
+        glassDistortion,
+        glassTranslucency,
+        glassDispersion,
+        darkMode,
+        scheme,
+        onWallpaper,
+        onWallpaperVariant,
+      );
+
   /// Defaults matching the host's own defaults, used before the first
   /// channel answer (and if the channel is unavailable).
   factory UiConfig.fallback() => const UiConfig(
@@ -115,8 +154,20 @@ class UiConfig {
   /// The tint alpha for the global surfaces: the same formula as
   /// [tintAlpha], fed with the global translucency instead of the
   /// bar's, so the two chains never influence each other.
+  ///
+  /// The floor is a readability floor, not a look choice: at
+  /// translucency 100% the raw formula lands on 0.05, and every
+  /// text-bearing glass face (buttons via [glassButtonColor],
+  /// card info strips, badges, rows) becomes a near-clear plate
+  /// whose paired foreground sits straight on whatever is behind
+  /// it — white card names over a light wallpaper measured a
+  /// 1.12:1 contrast, i.e. gone. 0.45 keeps the plate clearly
+  /// translucent (blur, rim and shadow still read as glass) while
+  /// the worst pairing (white on a black scrim over white) holds
+  /// ~3.4:1; surfaces that need more pass their own higher floor
+  /// (dialogs/sheets 0.92, chips 0.88, card info strips 0.55).
   double get globalTintAlpha =>
-      (0.4 * (2 - 2 * globalTranslucency)).clamp(0.05, 0.8);
+      (0.4 * (2 - 2 * globalTranslucency)).clamp(0.45, 0.8);
 
   /// True when the all-components glass treatment is on: the global
   /// switch alone decides, exactly like the liquid-glass switch on
@@ -183,15 +234,50 @@ const MethodChannel _uiConfigChannel =
 Color _argb(Object? value) =>
     Color(((value as num?)?.toInt() ?? 0) & 0xFFFFFFFF);
 
+bool _uiConfigLoadInFlight = false;
+bool _uiConfigLoadPending = false;
+
 /// Fetches the current configuration from the host and publishes it.
 /// Never throws: on any failure the previous config stays in place.
+///
+/// Concurrent calls coalesce: the lifecycle-resumed and
+/// platform-brightness triggers (main.dart) plus route assertions
+/// can all fire for one return to the foreground, and each used to
+/// run its own channel round-trip and republish. One load runs at
+/// a time; a call that arrives mid-flight schedules exactly one
+/// follow-up so the last trigger still wins.
 Future<void> loadUiConfig() async {
+  if (_uiConfigLoadInFlight) {
+    _uiConfigLoadPending = true;
+    return;
+  }
+  _uiConfigLoadInFlight = true;
+  try {
+    await _loadUiConfigOnce();
+  } finally {
+    _uiConfigLoadInFlight = false;
+    if (_uiConfigLoadPending) {
+      _uiConfigLoadPending = false;
+      await loadUiConfig();
+    }
+  }
+}
+
+Future<void> _loadUiConfigOnce() async {
   try {
     final Map<Object?, Object?>? map =
         await _uiConfigChannel.invokeMapMethod<Object?, Object?>(
       'getUiConfig',
     );
     if (map == null) return;
+    // Finite-and-clamped numeric field: NaN slips through
+    // double.clamp untouched, so finiteness is checked first.
+    double field(String key, double fallback, double lo, double hi) {
+      final double? value = (map[key] as num?)?.toDouble();
+      if (value == null || !value.isFinite) return fallback;
+      return value.clamp(lo, hi).toDouble();
+    }
+
     final bool dark = map['darkMode'] == true;
     final ColorScheme scheme = ColorScheme(
       brightness: dark ? Brightness.dark : Brightness.light,
@@ -227,19 +313,19 @@ Future<void> loadUiConfig() async {
       scrim: _argb(map['scrim']),
       shadow: _argb(map['shadow']),
     );
-    uiConfig.value = UiConfig(
+    final UiConfig next = UiConfig(
       glassEnabled: map['glassEnabled'] == true,
       globalGlassEnabled: map['glassGlobalEnabled'] == true,
-      globalBlur: ((map['glassGlobalBlurDp'] as num?)?.toDouble() ?? 10),
-      globalTranslucency:
-          (((map['glassGlobalTranslucency'] as num?)?.toDouble() ?? 50) /
-                  100)
-              .clamp(0.0, 1.0),
-      glassBlur: ((map['glassBlurDp'] as num?)?.toDouble() ?? 10),
-      glassDistortion: ((map['glassDistortionDp'] as num?)?.toDouble() ?? 30),
-      glassTranslucency:
-          (((map['glassTranslucency'] as num?)?.toDouble() ?? 50) / 100)
-              .clamp(0.0, 1.0),
+      // Blur/distortion are clamped to their setting ranges here,
+      // at the boundary: consumers feed them into backdrop-filter
+      // sigmas and lens scales, where a corrupt host value
+      // (negative, huge, NaN via a hand-edited store) is a paint
+      // error or a native raster blow-up, not a look.
+      globalBlur: field('glassGlobalBlurDp', 10, 0, 40),
+      globalTranslucency: field('glassGlobalTranslucency', 50, 0, 100) / 100,
+      glassBlur: field('glassBlurDp', 10, 0, 40),
+      glassDistortion: field('glassDistortionDp', 30, 0, 30),
+      glassTranslucency: field('glassTranslucency', 50, 0, 100) / 100,
       glassDispersion: map['glassDispersion'] == true,
       darkMode: dark,
       scheme: scheme,
@@ -250,6 +336,10 @@ Future<void> loadUiConfig() async {
           ? const Color(0xCCFFFFFF)
           : _argb(map['onWallpaperVariant']),
     );
+    // Identical re-delivery (resume + brightness + route triggers
+    // for one foreground return) must not notify: every listener
+    // rebuilds, the shell app included.
+    if (next != uiConfig.value) uiConfig.value = next;
   } catch (_) {
     // Keep the previous config; a later route assertion retries.
   }
@@ -497,9 +587,11 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // default (content under an iOS nav bar is a wash, not a
         // readable ghost) and no brightness lift.
         final double rawTintAlpha = iosFrost ? 0.72 : cfg.globalTintAlpha;
-        final double tintAlpha = rawTintAlpha < widget.minTintAlpha
-            ? widget.minTintAlpha
-            : rawTintAlpha;
+        final double floor = widget.minTintAlpha.isFinite
+            ? widget.minTintAlpha.clamp(0.0, 1.0).toDouble()
+            : 0.0;
+        final double tintAlpha =
+            rawTintAlpha < floor ? floor : rawTintAlpha;
         final double brightness = iosFrost
             ? 0.0
             : (0.5 - cfg.globalTranslucency).clamp(0.0, 0.5) * 0.12;
@@ -612,6 +704,10 @@ class _GlassSurfaceState extends State<GlassSurface> {
 /// The background color for a Material-style button or chip whose
 /// style only takes a color: the translucent glass tint while the
 /// global glass switch is on, the plain color while it is off.
+/// The tint carries the readability floor from
+/// [UiConfig.globalTintAlpha], so a button label paired through
+/// [glassButtonForeground] (or a plain on-color) stays legible
+/// at translucency 100% instead of floating on a clear plate.
 /// Large surfaces should use [GlassSurface] so they get the real
 /// backdrop blur.
 Color glassButtonColor(BuildContext context, Color base) {
@@ -620,17 +716,34 @@ Color glassButtonColor(BuildContext context, Color base) {
   return base.withAlpha((cfg.globalTintAlpha * 255).round());
 }
 
-/// The foreground paired with a [glassButtonColor] fill: [onBase]
-/// while the fill is solid enough to carry it, and [base] itself
-/// once global-glass translucency washes the fill toward the page
-/// surface (a white onPrimary label on a near-transparent primary
-/// plate over a light surface simply disappears). [base] is the
-/// accent, which the theme resolver already keeps readable on the
-/// surface, so it stays legible at every translucency.
+/// The foreground paired with a [glassButtonColor] fill, chosen
+/// by measured contrast instead of a translucency threshold:
+/// the fill's effective colour is estimated by blending the
+/// tinted [base] over the page surface, and whichever of
+/// [onBase] / [base] reads better on that estimate wins. The
+/// old threshold returned [base] unconditionally once the tint
+/// thinned — right for an accent fill with a white label, wrong
+/// for a surface-container fill whose [base] is near the page
+/// colour itself (the label vanished into its own plate), and
+/// wrong the other way for a bright accent whose white label
+/// still beat the accent on the washed fill. With the tint
+/// floor in [UiConfig.globalTintAlpha] the estimate is bounded,
+/// so the winner stays legible at translucency 100%.
 Color glassButtonForeground(BuildContext context, Color base, Color onBase) {
   final UiConfig cfg = uiConfig.value;
-  if (!cfg.globalGlassActive || cfg.globalTintAlpha >= 0.55) return onBase;
-  return base;
+  if (!cfg.globalGlassActive) return onBase;
+  final Color fill = base.withAlpha((cfg.globalTintAlpha * 255).round());
+  final Color effective =
+      Color.alphaBlend(fill, Theme.of(context).colorScheme.surface);
+  double contrast(Color foreground) {
+    final double a = foreground.computeLuminance();
+    final double b = effective.computeLuminance();
+    final double hi = a > b ? a : b;
+    final double lo = a > b ? b : a;
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  return contrast(onBase) >= contrast(base) ? onBase : base;
 }
 
 /// The one frame color shared by [GlassSurface]'s rim and every
@@ -894,12 +1007,18 @@ _FloatingChromeFace _navPresetFace(
   final BottomNavStyle preset = bottomNavStyleController.effective.value;
   final bool glassOn = cfg.glassEnabled || preset == BottomNavStyle.liquid;
   final double t = cfg.glassTranslucency;
+  // Readability floor like UiConfig.globalTintAlpha: in dark
+  // mode the formula reaches 0 at translucency 100%, leaving the
+  // accent icon/label floating on arbitrary content. The bar
+  // itself keeps its own thinner formula (the user's chosen
+  // translucency for the bar); this small floating button is a
+  // text/icon carrier, so its face stops at 0.32.
   double alpha = (dark
           ? 0.27 * (2 - 2 * t)
           : (t <= 0.5 ? 0.88 - 0.16 * t : 0.80 - 0.90 * (t - 0.5)))
-      .clamp(0.05, 0.92)
+      .clamp(0.32, 0.92)
       .toDouble();
-  if (preset == BottomNavStyle.liquid) alpha *= 0.75;
+  if (preset == BottomNavStyle.liquid) alpha *= 0.85;
   final Color tintBase = dark
       ? scheme.surface
       : Color.lerp(scheme.surface, Colors.white, 0.78)!;

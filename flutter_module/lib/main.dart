@@ -1,3 +1,5 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -162,6 +164,26 @@ WidgetBuilder? _generatedBuilder(RouteSettings settings) {
 /// unreachable placeholder below); the host re-asserts the real route.
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Crash containment. A single failing subtree (a custom home
+  // structure section, a shaped poster card) must degrade to an
+  // empty spot, not the framework's full-bleed grey/red error
+  // box that reads as a crash page; and an unhandled async Dart
+  // error must not take the process down to the native crash
+  // page — it is reported and swallowed, the current screen
+  // stays up, and the next load/rebuild retries. The home page
+  // additionally falls back to the stock structure on its own
+  // (see b11_home_page.dart), so this is the last line, not the
+  // only one.
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    return const SizedBox.shrink();
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    FlutterError.presentError(
+      FlutterErrorDetails(exception: error, stack: stack),
+    );
+    return true;
+  };
   // B8 relaunch: register before anything awaits, so the handler exists
   // as early as possible in the isolate's life.
   _relaunchChannel.setMethodCallHandler((MethodCall call) async {

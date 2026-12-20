@@ -58,6 +58,35 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
   static const MethodChannel _channel =
       MethodChannel('com.github.maoyingshi.osc.tv/ui_config');
   late int _filter;
+  final ScrollController _scrollController = ScrollController();
+
+  /// Anchors the active card inside the grid so a filter switch can
+  /// scroll it into view (the grid is shrink-wrapped inside the
+  /// page ListView, so every card is built and keyed).
+  final GlobalKey _activeCardKey = GlobalKey();
+  bool _locateActivePending = false;
+  bool _resetTopPending = false;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  /// Switches the filter and settles the scroll position for the
+  /// new list: a chip tap locates the active theme inside the
+  /// category just opened (or returns to the top when it is not
+  /// in it); a programmatic switch after saving/importing returns
+  /// to the top, where the just-saved cards land. Without this
+  /// the old offset carried over and the new list opened mid-way.
+  void _setFilter(int filter, {bool locateActive = false}) {
+    if (!mounted) return;
+    setState(() {
+      _filter = filter;
+      _locateActivePending = locateActive;
+      _resetTopPending = !locateActive;
+    });
+  }
 
   @override
   void initState() {
@@ -96,7 +125,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       ),
     );
     if (saved != null) {
-      setState(() => _filter = 2);
+      _setFilter(2);
       _toast('已保存，点选即可应用');
     }
   }
@@ -111,7 +140,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       ),
     );
     if (saved != null) {
-      setState(() => _filter = 2);
+      _setFilter(2);
       _toast('已保存，点选即可应用');
     }
   }
@@ -132,7 +161,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       ),
     );
     if (saved != null) {
-      setState(() => _filter = 2);
+      _setFilter(2);
       _toast('已保存副本，点选即可应用');
     }
   }
@@ -152,7 +181,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       ),
     );
     if (saved != null) {
-      setState(() => _filter = 2);
+      _setFilter(2);
       _toast('已保存「${saved.name}」，点选即可应用');
     }
   }
@@ -191,7 +220,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
           _toast('源码第 ${error.line} 行有误，未导入：${error.message}');
           return;
         }
-        setState(() => _filter = 2);
+        _setFilter(2);
         _toast('已导入「${entry.name}」，点选即可应用');
       }
     } on PlatformException catch (e) {
@@ -212,7 +241,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       ),
     );
     if (entry != null) {
-      setState(() => _filter = 2);
+      _setFilter(2);
       _toast('已保存「${entry.name}」，点选即可应用');
     }
   }
@@ -502,7 +531,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
         failures.add('${zipEntry.name}：导入失败');
       }
     }
-    if (mounted) setState(() => _filter = 2);
+    _setFilter(2);
     final int totalImported = imported.length + importedGlobal.length;
     final int totalExisted = existed.length + existedGlobal.length;
     final String globalNote =
@@ -1125,7 +1154,30 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     ]) {
       if (e.id == activeMergedId) active = e;
     }
+    // First index only: the same id must never key two cards.
+    final int activeIndex =
+        shown.indexWhere((MergedThemeEntry e) => e.id == activeMergedId);
+    if (_locateActivePending || _resetTopPending) {
+      final bool locate = _locateActivePending;
+      _locateActivePending = false;
+      _resetTopPending = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final BuildContext? cardContext = _activeCardKey.currentContext;
+        if (locate && cardContext != null) {
+          unawaited(Scrollable.ensureVisible(
+            cardContext,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOut,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          ));
+        } else if (_scrollController.hasClients) {
+          _scrollController.jumpTo(0);
+        }
+      });
+    }
     return ListView(
+      controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: <Widget>[
         Text(
@@ -1186,48 +1238,31 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
           ],
         ),
         const SizedBox(height: 16),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            side: glassFrameSide(context),
-            backgroundColor: glassButtonColor(context, scheme.primaryContainer),
-            foregroundColor: scheme.onPrimaryContainer,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-          ),
-          onPressed: () => unawaited(_create()),
-          child: const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Icon(Icons.add, size: 18),
-              SizedBox(width: 6),
-              Text('新建我的主题'),
-            ],
-          ),
-        ),
+        _CreateThemeButton(onPressed: () => unawaited(_create())),
         const SizedBox(height: 16),
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: <Widget>[
             _FilterChip(
               label: '全部 ${mine.length + catalog.length}',
               selected: _filter == 0,
-              onTap: () => setState(() => _filter = 0),
+              onTap: () => _setFilter(0, locateActive: true),
             ),
-            const SizedBox(width: 8),
             _FilterChip(
               label: '内置 ${structures.length}',
               selected: _filter == 1,
-              onTap: () => setState(() => _filter = 1),
+              onTap: () => _setFilter(1, locateActive: true),
             ),
-            const SizedBox(width: 8),
             _FilterChip(
               label: '我的 ${mine.length}',
               selected: _filter == 2,
-              onTap: () => setState(() => _filter = 2),
+              onTap: () => _setFilter(2, locateActive: true),
             ),
-            const SizedBox(width: 8),
             _FilterChip(
               label: '仅配色 ${palettesOnly.length}',
               selected: _filter == 3,
-              onTap: () => setState(() => _filter = 3),
+              onTap: () => _setFilter(3, locateActive: true),
             ),
           ],
         ),
@@ -1251,13 +1286,15 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             children: <Widget>[
-              for (final MergedThemeEntry entry in shown)
+              for (int i = 0; i < shown.length; i++)
                 _MergedCard(
-                  entry: entry,
-                  active: entry.id == activeMergedId,
-                  onTap: () => unawaited(_apply(entry)),
-                  menuItems: _menuItems(entry),
-                  onMenu: (String action) => _onCardMenu(entry, action),
+                  key: i == activeIndex ? _activeCardKey : null,
+                  entry: shown[i],
+                  active: shown[i].id == activeMergedId,
+                  onTap: () => unawaited(_apply(shown[i])),
+                  menuItems: _menuItems(shown[i]),
+                  onMenu: (String action) =>
+                      _onCardMenu(shown[i], action),
                 ),
             ],
           ),
@@ -1382,6 +1419,57 @@ class _CurrentSummaryCard extends StatelessWidget {
   }
 }
 
+/// The face colour for a container-paired chip/button under
+/// global glass: the tint alpha is floored at 0.88, exactly like
+/// CategoryPillChip's unselected face. glassButtonColor alone
+/// washes primaryContainer / surfaceContainerHighest to the page
+/// surface at high translucency, so the selected chip lost its
+/// face (only border + bold remained) and its onPrimaryContainer
+/// label floated on the page; flooring keeps face and label a
+/// pair at every translucency. Glass off: the plain colour.
+Color _flooredGlassColor(Color base) {
+  final UiConfig cfg = uiConfig.value;
+  if (!cfg.globalGlassActive) return base;
+  final double alpha = cfg.globalTintAlpha < 0.88 ? 0.88 : cfg.globalTintAlpha;
+  return base.withAlpha((alpha * 255).round());
+}
+
+/// 新建我的主题： listens to uiConfig itself so flipping global
+/// glass repaints its face even while this page stays alive
+/// underneath, like CategoryPillChip does.
+class _CreateThemeButton extends StatelessWidget {
+  const _CreateThemeButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: uiConfig,
+      builder: (BuildContext context, Widget? _) {
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        return FilledButton(
+          style: FilledButton.styleFrom(
+            side: glassFrameSide(context),
+            backgroundColor: _flooredGlassColor(scheme.primaryContainer),
+            foregroundColor: scheme.onPrimaryContainer,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+          ),
+          onPressed: onPressed,
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Icon(Icons.add, size: 18),
+              SizedBox(width: 6),
+              Text('新建我的主题'),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
     required this.label,
@@ -1395,37 +1483,45 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: glassButtonColor(
-            context,
-            selected ? scheme.primaryContainer : scheme.surfaceContainerHighest,
-          ),
+    return ListenableBuilder(
+      listenable: uiConfig,
+      builder: (BuildContext context, Widget? _) {
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        return InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected ? scheme.primary : scheme.outlineVariant,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: _flooredGlassColor(
+                selected
+                    ? scheme.primaryContainer
+                    : scheme.surfaceContainerHighest,
+              ),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected ? scheme.primary : scheme.outlineVariant,
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color:
+                    selected ? scheme.onPrimaryContainer : scheme.onSurface,
+              ),
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? scheme.onPrimaryContainer : scheme.onSurface,
-          ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
 class _MergedCard extends StatelessWidget {
   const _MergedCard({
+    super.key,
     required this.entry,
     required this.active,
     required this.onTap,
@@ -1442,7 +1538,27 @@ class _MergedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Color bandText = entry.dark ? Colors.white : const Color(0xFF1B1B1F);
+    // The band gradient runs background -> gradient -> accent
+    // (top-left to bottom-right), so the name at the bottom and
+    // the menu at the top-right sit over the gradient/accent
+    // end, not over the background the entry.dark flag describes.
+    // Pair each label with the colour actually under it: a dark
+    // background with a light accent used to get white-on-light
+    // name text (and the reverse for a light background).
+    final List<Color> bandColors = entry.colors.isEmpty
+        ? <Color>[
+            scheme.surfaceContainerHighest,
+            scheme.surfaceContainerHighest,
+          ]
+        : entry.colors;
+    Color onBand(Color color) => color.computeLuminance() > 0.18
+        ? const Color(0xFF1B1B1F)
+        : Colors.white;
+    final Color nameBand = bandColors.length >= 3
+        ? Color.lerp(bandColors[1], bandColors[2], 0.35)!
+        : bandColors.last;
+    final Color nameText = onBand(nameBand);
+    final Color menuText = onBand(bandColors.last);
     return Card(
       clipBehavior: Clip.antiAlias,
       elevation: 0,
@@ -1465,7 +1581,7 @@ class _MergedCard extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: entry.colors,
+                  colors: bandColors,
                 ),
               ),
               padding: const EdgeInsets.all(12),
@@ -1475,8 +1591,10 @@ class _MergedCard extends StatelessWidget {
                     alignment: Alignment.bottomLeft,
                     child: Text(
                       entry.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: bandText,
+                        color: nameText,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1505,7 +1623,7 @@ class _MergedCard extends StatelessWidget {
                     Align(
                       alignment: Alignment.topRight,
                       child: PopupMenuButton<String>(
-                        icon: Icon(Icons.more_vert, color: bandText, size: 20),
+                        icon: Icon(Icons.more_vert, color: menuText, size: 20),
                         padding: EdgeInsets.zero,
                         onSelected: onMenu,
                         itemBuilder: (BuildContext context) => menuItems!,

@@ -19,8 +19,24 @@ import 'ui_glass.dart';
 /// keep their stock rounded thumb; and a 圆角矩形 banner stays
 /// the wide hero (title/scrim/dots geometry), whatever ratio the
 /// wall uses.
-CustomHomeDefinition? _customHomeDefinition() =>
-    homeThemeId.value.isEmpty ? activeCustomHomeDefinition() : null;
+CustomHomeDefinition? _customHomeDefinition() {
+  // Stored-definition resolution must never throw into a home
+  // block's build: any failure renders the stock block.
+  try {
+    return homeThemeId.value.isEmpty ? activeCustomHomeDefinition() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Effective text scale for caption geometry, floored at stock:
+/// the home's 首页字号 fine-tune multiplies the system scale, and
+/// the fixed row heights below overflowed (RenderFlex error on
+/// home entry) once the combined scale grew past ~1.2.
+double _captionTextScale(BuildContext context) {
+  final double scale = MediaQuery.textScalerOf(context).scale(1.0);
+  return scale.isFinite ? scale.clamp(1.0, 2.0).toDouble() : 1.0;
+}
 
 /// True when the banner should render as a centred shaped poster
 /// instead of the wide hero.
@@ -170,6 +186,17 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
 
   @override
   Widget build(BuildContext context) {
+    // A home block must never take the home down with it: a
+    // construction failure (custom-structure geometry, stored
+    // values) hides this block, the rest of the home renders.
+    try {
+      return _buildContent(context);
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+  }
+
+  Widget _buildContent(BuildContext context) {
     final List<B12BannerItem>? items = _items;
     if (items == null) {
       // Still loading: same placeholder, no spinner (native hides the
@@ -361,6 +388,13 @@ extension _ShapedBanner on _B12BannerWidgetState {
       shape: custom.posterShape,
       ratio: custom.posterRatio,
     );
+    // The caption under the poster scales with the text scale;
+    // the poster gives the height back so the fixed 236 box
+    // never overflows (stock 180 at scale 1.0).
+    final double posterHeight =
+        (180 - 40 * (_captionTextScale(context) - 1))
+            .clamp(110.0, 180.0)
+            .toDouble();
     return SizedBox(
       height: 236,
       child: NotificationListener<ScrollNotification>(
@@ -390,11 +424,11 @@ extension _ShapedBanner on _B12BannerWidgetState {
                   child: Column(
                     children: [
                       SizedBox(
-                        height: 188,
+                        height: posterHeight + 8,
                         child: Center(
                           child: SizedBox(
-                            width: 180 / ratio,
-                            height: 180,
+                            width: posterHeight / ratio,
+                            height: posterHeight,
                             child: PosterShapeClip(
                               shape: custom.posterShape,
                               radius:
@@ -411,7 +445,7 @@ extension _ShapedBanner on _B12BannerWidgetState {
                                 fallbackPicUrl: item.fallbackPicUrl,
                                 placeholderText: item.placeholderText,
                                 placeholderColor: item.placeholderColor,
-                                height: 180,
+                                height: posterHeight,
                               ),
                             ),
                           ),
@@ -525,6 +559,17 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
 
   @override
   Widget build(BuildContext context) {
+    // A home block must never take the home down with it: a
+    // construction failure (custom-structure geometry, stored
+    // values) hides this block, the rest of the home renders.
+    try {
+      return _buildContent(context);
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+  }
+
+  Widget _buildContent(BuildContext context) {
     final B12ContinueScreen? screen = _screen;
     if (screen == null) {
       return const _B12BlockPlaceholder(
@@ -562,7 +607,12 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
           ),
           const SizedBox(height: 8),
           SizedBox(
-            height: imageHeight + (shaped ? 54 : 44),
+            // Caption lines scale with the text scale; the stock
+            // constants are the scale-1.0 case of this formula.
+            height: imageHeight +
+                (shaped ? 14 : 4) +
+                30 * _captionTextScale(context) +
+                10,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -749,6 +799,17 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
 
   @override
   Widget build(BuildContext context) {
+    // A home block must never take the home down with it: a
+    // construction failure (custom-structure geometry, stored
+    // values) hides this block, the rest of the home renders.
+    try {
+      return _buildContent(context);
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+  }
+
+  Widget _buildContent(BuildContext context) {
     final B12AiRecommendScreen? screen = _screen;
     if (screen == null) {
       return const _B12BlockPlaceholder(
@@ -781,7 +842,7 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
           ),
           const SizedBox(height: 8),
           SizedBox(
-            height: imageHeight + 64,
+            height: imageHeight + 19 + 45 * _captionTextScale(context),
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -865,6 +926,17 @@ class _B12BlockPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A home block must never take the home down with it: a
+    // construction failure (custom-structure geometry, stored
+    // values) hides this block, the rest of the home renders.
+    try {
+      return _buildContent(context);
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+  }
+
+  Widget _buildContent(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: GlassSurface(

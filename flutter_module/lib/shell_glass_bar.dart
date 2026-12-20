@@ -194,6 +194,17 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         (B11NavItem item) => item.token == _effectiveToken,
       );
 
+  /// The theme-declared bar opacity, clamped to a paintable
+  /// alpha: it comes from stored/imported theme records
+  /// unclamped, and an out-of-range or NaN value fed to
+  /// Color.withValues is an assertion/paint error in the bar
+  /// that sits over every screen.
+  double _safeOpacity(double fallback) {
+    final double? value = widget.opacityOverride;
+    if (value == null || !value.isFinite) return fallback;
+    return value.clamp(0.05, 1.0).toDouble();
+  }
+
   // Shared bar-drag input for every 界面风格 skin and every
   // bottom-nav preset with a movable selection (sliding pill,
   // 简洁通栏 underline, 标签展开 expanded pill, 分离按钮 circle
@@ -734,9 +745,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       // 50% the historical near-white, 100% clearly see-through.
       final double lightTint =
           t <= 0.5 ? 0.88 - 0.16 * t : 0.80 - 0.90 * (t - 0.5);
-      final double tintAlpha = (widget.opacityOverride ??
-              (dark ? 0.27 * (2 - 2 * t) : lightTint))
-          .clamp(0.05, 0.92);
+      final double tintAlpha =
+          _safeOpacity(dark ? 0.27 * (2 - 2 * t) : lightTint)
+              .clamp(0.05, 0.92)
+              .toDouble();
       // 液态玻璃 reads more transparent than the classic frost.
       final double effTintAlpha =
           spec.forceGlass ? tintAlpha * 0.75 : tintAlpha;
@@ -971,8 +983,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         ? Color.lerp(
                             glassOn
                                 ? surface.withValues(
-                                    alpha: widget.opacityOverride ??
-                                        sepAlpha)
+                                    alpha: _safeOpacity(sepAlpha))
                                 : surface,
                             accent,
                             switch (uiStyle.value) {
@@ -984,8 +995,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           )
                         : (glassOn
                             ? surface.withValues(
-                                alpha:
-                                    widget.opacityOverride ?? sepAlpha)
+                                alpha: _safeOpacity(sepAlpha))
                             : surface),
                     shape: BoxShape.circle,
                     border: Border.all(
@@ -1095,7 +1105,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         decoration: BoxDecoration(
           color: cfg.glassEnabled
               ? surface.withValues(
-                  alpha: widget.opacityOverride ?? alpha)
+                  alpha: _safeOpacity(alpha))
               : surface,
           shape: BoxShape.circle,
           border: Border.all(
@@ -1320,12 +1330,15 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     // though homeThemeId stays ''.
     mergedThemeId.addListener(_onThemeChanged);
     mergedUserThemes.addListener(_onThemeChanged);
-    bottomNavStyleController.effective.addListener(_onStyleChanged);
-    uiConfig.addListener(_onStyleChanged);
     // The theme active at startup may already declare a navigation
     // style; apply it before the first bar paints (main() awaited
     // loadBottomNavStyle, so the manual pick is loaded too).
+    // Before the effective/uiConfig listeners below: applyTheme
+    // notifies effective, and _onStyleChanged setStates — that
+    // must not fire synchronously inside initState.
     _applyBarStyle();
+    bottomNavStyleController.effective.addListener(_onStyleChanged);
+    uiConfig.addListener(_onStyleChanged);
     _load();
   }
 
@@ -1403,8 +1416,19 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
   /// The entry the bar styles itself from: the active home
   /// structure's, or — on the built-in home under a
   /// default-structure merged record — the record's own palette
-  /// and bar component settings.
+  /// and bar component settings. Resolution reads stored theme
+  /// records (dual palettes included); any failure there must
+  /// degrade to the plain catalog entry, never throw inside the
+  /// shell's build and take every screen's bar down with it.
   HomeThemeEntry _barEntry() {
+    try {
+      return _barEntryResolved();
+    } catch (_) {
+      return homeThemeEntry(_themeId);
+    }
+  }
+
+  HomeThemeEntry _barEntryResolved() {
     if (_themeId.isEmpty) {
       final HomeThemeEntry? recordEntry = activeDefaultStructureEntry();
       if (recordEntry != null) return recordEntry;

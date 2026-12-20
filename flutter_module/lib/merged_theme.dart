@@ -357,6 +357,7 @@ class MergedThemeParams {
     this.fineJson = '',
     this.fontName = '',
     this.codeSourceId = '',
+    this.codeDraftSourceId = '',
   });
 
   String name;
@@ -412,6 +413,17 @@ class MergedThemeParams {
   /// record's structureSourceId is the persisted form; this is
   /// never sent host-side. '' when not a code structure.
   String codeSourceId;
+
+  /// Materialized source holding the held code draft while a
+  /// non-code structure is selected, so switching structure and
+  /// saving never deletes the code: the editor materializes the
+  /// draft like a structure source and this id rides inside the
+  /// record's custom JSON (the host stores that string opaquely;
+  /// [_recordFromHost] lifts the id back out and strips the key,
+  /// so the拼版 definition itself stays clean). '' = no draft.
+  /// When the code structure itself is selected the code lives
+  /// in the record's structureSourceId instead and this is ''.
+  String codeDraftSourceId;
 }
 
 /// Parses a fine-tune JSON string; malformed pieces fall back to
@@ -800,6 +812,11 @@ List<MergedThemeEntry> mergedUserSourceEntries(
     List<MergedThemeRecord> records, List<HomeThemeEntry> sources) {
   final Set<String> owned = <String>{
     for (final MergedThemeRecord record in records) record.structureSourceId,
+    // A held code draft's materialized source is the record's
+    // private storage, not a standalone 我的源码 theme.
+    for (final MergedThemeRecord record in records)
+      if (record.params.codeDraftSourceId.isNotEmpty)
+        record.params.codeDraftSourceId,
   };
   return <MergedThemeEntry>[
     for (final HomeThemeEntry entry in sources)
@@ -888,6 +905,27 @@ MergedThemeRecord _recordFromHost(Map<dynamic, dynamic> map) {
     gradient: text('gradient'),
     surface: text('surface'),
   );
+  // The code-draft pointer rides inside the custom JSON (see
+  // MergedThemeParams.codeDraftSourceId); lift it out and hand
+  // the editor a clean拼版 definition.
+  String customJson = text('custom');
+  String codeDraftSourceId = '';
+  if (customJson.trim().isNotEmpty) {
+    try {
+      final Object? decoded = jsonDecode(customJson);
+      if (decoded is Map && decoded['codeDraftSourceId'] is String) {
+        codeDraftSourceId = decoded['codeDraftSourceId'] as String;
+        final Map<String, Object?> rest = <String, Object?>{
+          for (final MapEntry<dynamic, dynamic> entry in decoded.entries)
+            if (entry.key != 'codeDraftSourceId') '${entry.key}': entry.value,
+        };
+        customJson = rest.isEmpty ? '' : jsonEncode(rest);
+      }
+    } catch (_) {
+      // A malformed custom string stays as stored; the拼版
+      // parser falls back to defaults piece by piece.
+    }
+  }
   return MergedThemeRecord(
     id: text('id'),
     structureSourceId: text('structureSourceId'),
@@ -908,10 +946,11 @@ MergedThemeRecord _recordFromHost(Map<dynamic, dynamic> map) {
       navigationOpacity: number('navigationOpacity', 0.28),
       navigationStyle:
           text('navigationStyle').isEmpty ? null : text('navigationStyle'),
-      customJson: text('custom'),
+      customJson: customJson,
       dualJson: text('dual'),
       fineJson: text('fine'),
       fontName: text('fontName'),
+      codeDraftSourceId: codeDraftSourceId,
     ),
   );
 }
@@ -978,6 +1017,31 @@ Future<String> saveMergedTheme({
   required MergedThemeParams params,
   required String structureSourceId,
 }) async {
+  // Pack the code-draft pointer into the custom JSON the host
+  // stores opaquely; _recordFromHost lifts it back out. Without
+  // this, switching away from 代码结构 and saving deleted the
+  // materialized code source and the code was gone on re-edit.
+  String? customArg =
+      params.customJson.isEmpty ? null : params.customJson;
+  if (params.codeDraftSourceId.isNotEmpty) {
+    Map<String, Object?> customMap = <String, Object?>{};
+    if (params.customJson.trim().isNotEmpty) {
+      try {
+        final Object? decoded = jsonDecode(params.customJson);
+        if (decoded is Map) {
+          customMap = <String, Object?>{
+            for (final MapEntry<dynamic, dynamic> entry in decoded.entries)
+              '${entry.key}': entry.value,
+          };
+        }
+      } catch (_) {
+        // Keep only the draft pointer; a malformed拼版 string
+        // already renders as defaults.
+      }
+    }
+    customMap['codeDraftSourceId'] = params.codeDraftSourceId;
+    customArg = jsonEncode(customMap);
+  }
   final Map<dynamic, dynamic>? result =
       await _mergedChannel.invokeMethod<Map<dynamic, dynamic>>(
     'saveMergedTheme',
@@ -1001,7 +1065,7 @@ Future<String> saveMergedTheme({
       'navigationOpacity': params.navigationOpacity,
       'navigationStyle': params.navigationStyle,
       'titleFont': params.titleFont,
-      'custom': params.customJson.isEmpty ? null : params.customJson,
+      'custom': customArg,
       'dual': params.dualJson.isEmpty ? null : params.dualJson,
       'fine': params.fineJson.isEmpty ? null : params.fineJson,
       'fontName': params.fontName.isEmpty ? null : params.fontName,
@@ -1117,4 +1181,672 @@ Future<String> deleteMergedThemeRecord(String id) async {
   await loadMergedUserThemes();
   await loadMergedThemeId();
   return '${result?['structureId'] ?? ''}';
+}
+
+// ---------------------------------------------------------------------------
+// Whole-theme code document （代码编辑 = 整个主题定义）
+// ---------------------------------------------------------------------------
+
+/// The marker line between the JSON definition and the raw RFW
+/// source segment in a whole-theme code document. The JSON's
+/// `structure.source` field carries [themeCodeSourceRef] when the
+/// segment below the marker is the source, null when there is no
+/// source, or — for a pasted plain-JSON export — the source text
+/// itself as an escaped string.
+const String themeCodeSourceMarker = '// ===== RFW 源码段 structure.source =====';
+const String themeCodeSourceRef = '@rfw';
+
+const String _themeCodeNoSourcePlaceholder =
+    '// （无源码：默认 / 自定义结构没有 RFW 源码。需要代码结构时在此粘贴源码，'
+    '并把 structure.type 改为 "code"；或回编辑器点「从模板复制源码」。）';
+
+/// A decoded whole-theme code document: every visual-editor
+/// field as [params] + [custom], plus the RFW [source] segment
+/// (null = no source held). Applying it to the editor replaces
+/// the whole form, so code and visual editing stay in sync in
+/// both directions.
+class ThemeCodeDefinition {
+  const ThemeCodeDefinition({
+    required this.params,
+    required this.custom,
+    required this.source,
+  });
+
+  final MergedThemeParams params;
+  final CustomHomeDefinition custom;
+  final String? source;
+}
+
+/// One validation failure in a code document, with the 1-based
+/// document [line] it points at (RFW-segment errors are offset
+/// by the caller in theme_code_editor_page.dart).
+class ThemeCodeError {
+  const ThemeCodeError(this.message, this.line);
+
+  final String message;
+  final int line;
+}
+
+class ThemeCodeDecodeResult {
+  const ThemeCodeDecodeResult({this.definition, this.error});
+
+  final ThemeCodeDefinition? definition;
+  final ThemeCodeError? error;
+}
+
+String _structureTypeOf(String structureId) => switch (structureId) {
+      '' => 'default',
+      'custom' => 'custom',
+      'code' => 'code',
+      _ => 'template',
+    };
+
+/// Serializes the complete theme definition the visual editor
+/// holds — name, palette (single + dual), components （底栏
+/// 样式/悬浮/玻璃/透明度、布局/轮播/列数）, card radius/shadow,
+/// chip shape, title font, fine-tune （字号/间距） and structure
+/// （默认/自定义拼版/模板 id/源码段） — as structured JSON plus
+/// the raw RFW segment under [themeCodeSourceMarker], so the
+/// source stays readable instead of an escaped JSON string.
+/// [decodeThemeCodeDocument] is its exact inverse.
+String encodeThemeCodeDocument(
+  MergedThemeParams params, {
+  required CustomHomeDefinition custom,
+  required String? source,
+}) {
+  final ({MergedPalette light, MergedPalette dark})? dual =
+      dualPalettesOf(params);
+  final ThemeFineTune fine = fineTuneFromJson(params.fineJson);
+  final String type = _structureTypeOf(params.structureId);
+  final Map<String, Object?> document = <String, Object?>{
+    'version': 1,
+    'name': params.name,
+    'description': params.description,
+    'palette': params.palette.toMap(),
+    'dual': dual == null
+        ? null
+        : <String, Object?>{
+            'light': dual.light.toMap(),
+            'dark': dual.dark.toMap(),
+          },
+    'components': <String, Object?>{
+      'navigationStyle': params.navigationStyle,
+      'floatingNavigation': params.floatingNavigation,
+      'glassNavigation': params.glassNavigation,
+      'navigationOpacity': params.navigationOpacity,
+      'layout': params.layout,
+      'hero': params.hero,
+      'heroHeight': params.heroHeight,
+      'gridColumns': params.gridColumns,
+    },
+    'card': <String, Object?>{
+      'cardRadius': params.cardRadius,
+      'cardShadow': fine.cardShadow,
+    },
+    'chip': <String, Object?>{'chipShape': fine.chipShape},
+    'font': <String, Object?>{
+      'titleFont': params.titleFont,
+      'fontName': params.fontName,
+    },
+    'fineTune': <String, Object?>{
+      'fontScale': fine.fontScale,
+      'spacingScale': fine.spacingScale,
+    },
+    'structure': <String, Object?>{
+      'type': type,
+      'templateId': type == 'template' ? params.structureId : null,
+      'custom': <String, Object?>{
+        'sections': <Map<String, Object?>>[
+          for (final CustomHomeSection section in custom.sections)
+            <String, Object?>{'id': section.id, 'on': section.on},
+        ],
+        'posterShape': custom.posterShape,
+        'posterColumns': custom.posterColumns,
+        'posterRatio': custom.posterRatio,
+      },
+      'source': source == null ? null : themeCodeSourceRef,
+    },
+  };
+  final String json =
+      const JsonEncoder.withIndent('  ').convert(document);
+  final String segment = source ?? _themeCodeNoSourcePlaceholder;
+  final String tail = segment.endsWith('\n') ? segment : '$segment\n';
+  return '$json\n$themeCodeSourceMarker\n$tail';
+}
+
+class _ThemeCodeFailure implements Exception {
+  const _ThemeCodeFailure(this.error);
+
+  final ThemeCodeError error;
+}
+
+/// Parses and validates a whole-theme code document. Every
+/// failure — JSON syntax, unknown/missing field, wrong type,
+/// bad colour, out-of-range number, unknown enum/template/
+/// section/shape — comes back as a [ThemeCodeError] located at
+/// its document line; nothing is applied on error. RFW syntax
+/// itself is validated by the caller (validateThemeSource),
+/// which knows the bridge's widget registry.
+/// [knownTemplateIds], when given, is the set of structure ids
+/// a `template` type may name (catalog + 我的源码）.
+ThemeCodeDecodeResult decodeThemeCodeDocument(
+  String text, {
+  Set<String>? knownTemplateIds,
+}) {
+  try {
+    return ThemeCodeDecodeResult(
+        definition: _ThemeCodeParser(text, knownTemplateIds).parse());
+  } on _ThemeCodeFailure catch (failure) {
+    return ThemeCodeDecodeResult(error: failure.error);
+  }
+}
+
+class _ThemeCodeParser {
+  _ThemeCodeParser(this.text, this.knownTemplateIds) {
+    final List<String> lines = text.split('\n');
+    int marker = -1;
+    for (int i = 0; i < lines.length; i++) {
+      if (lines[i].trim() == themeCodeSourceMarker) {
+        marker = i;
+        break;
+      }
+    }
+    if (marker < 0) {
+      jsonText = text;
+      segmentText = null;
+      segmentStartLine = 0;
+    } else {
+      jsonText = lines.sublist(0, marker).join('\n');
+      segmentText = lines.sublist(marker + 1).join('\n');
+      segmentStartLine = marker + 2;
+    }
+  }
+
+  final String text;
+  final Set<String>? knownTemplateIds;
+  late final String jsonText;
+
+  /// Raw RFW segment under the marker; null when the document
+  /// has no marker line at all.
+  late final String? segmentText;
+
+  /// 1-based document line of the segment's first line.
+  late final int segmentStartLine;
+
+  Never _fail(String message, int line) =>
+      throw _ThemeCodeFailure(ThemeCodeError(message, line));
+
+  int _lineAtOffset(int offset) {
+    int line = 1;
+    final int end = offset.clamp(0, jsonText.length).toInt();
+    for (int i = 0; i < end; i++) {
+      if (jsonText[i] == '\n') line++;
+    }
+    return line;
+  }
+
+  /// Line of the `"key"` at the end of [path], searching each
+  /// path element after the previous one so nested same-name
+  /// keys (palette.accent vs dual.light.accent) locate right.
+  int _lineForPath(List<String> path) {
+    int from = 0;
+    int at = 0;
+    for (final String key in path) {
+      final int found = jsonText.indexOf('"$key"', from);
+      if (found < 0) break;
+      at = found;
+      from = found + key.length + 2;
+    }
+    return _lineAtOffset(at);
+  }
+
+  Never _failAt(String message, List<String> path) =>
+      _fail(message, _lineForPath(path));
+
+  Map<dynamic, dynamic> _map(Object? value, List<String> path, String what) {
+    if (value is Map) return value;
+    _failAt('$what 必须是对象 { … }', path);
+  }
+
+  void _onlyKeys(
+      Map<dynamic, dynamic> map, Set<String> allowed, List<String> path) {
+    for (final Object? key in map.keys) {
+      if (!allowed.contains(key)) {
+        _failAt(
+            '未知字段「$key」（${path.isEmpty ? '顶层' : path.join('.')} 只支持：'
+            '${allowed.join('、')}）',
+            <String>[...path, '$key']);
+      }
+    }
+    for (final String key in allowed) {
+      if (!map.containsKey(key)) {
+        _failAt('缺少字段「$key」', path.isEmpty ? <String>[key] : path);
+      }
+    }
+  }
+
+  String _string(Object? value, List<String> path, String what) {
+    if (value is String) return value;
+    _failAt('$what 必须是字符串', path);
+  }
+
+  bool _bool(Object? value, List<String> path, String what) {
+    if (value is bool) return value;
+    _failAt('$what 必须是 true 或 false', path);
+  }
+
+  double _number(
+      Object? value, List<String> path, String what, double min, double max) {
+    if (value is! num) _failAt('$what 必须是数字', path);
+    final double number = value.toDouble();
+    if (number < min || number > max) {
+      _failAt('$what 要在 $min 到 $max 之间（现在是 $number）', path);
+    }
+    return number;
+  }
+
+  int _integer(
+      Object? value, List<String> path, String what, int min, int max) {
+    final double number =
+        _number(value, path, what, min.toDouble(), max.toDouble());
+    if (number != number.roundToDouble()) {
+      _failAt('$what 必须是整数（现在是 $number）', path);
+    }
+    return number.round();
+  }
+
+  String _enum(Object? value, List<String> path, String what,
+      List<String> allowed) {
+    final String text = _string(value, path, what);
+    if (!allowed.contains(text)) {
+      _failAt('$what 只能是 ${allowed.join(' / ')}（现在是「$text」）', path);
+    }
+    return text;
+  }
+
+  MergedPalette _palette(Object? value, List<String> path, String what) {
+    final Map<dynamic, dynamic> map = _map(value, path, what);
+    _onlyKeys(map, const <String>{'accent', 'background', 'gradient', 'surface'},
+        path);
+    String colour(String key, String label) {
+      final String hex = _string(map[key], <String>[...path, key], label);
+      if (!RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex)) {
+        _failAt('$label 要用 6 位十六进制色值，如 #c3d7b5（现在是「$hex」）',
+            <String>[...path, key]);
+      }
+      return hex.toLowerCase();
+    }
+
+    return MergedPalette(
+      accent: colour('accent', '$what 主色 accent'),
+      background: colour('background', '$what 背景色 background'),
+      gradient: colour('gradient', '$what 渐变色 gradient'),
+      surface: colour('surface', '$what 面板色 surface'),
+    );
+  }
+
+  ThemeCodeDefinition parse() {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(jsonText);
+    } on FormatException catch (e) {
+      final int line =
+          e.offset == null ? 1 : _lineAtOffset(e.offset!);
+      _fail('JSON 语法错误：${e.message}', line);
+    }
+    final Map<dynamic, dynamic> root =
+        _map(decoded, const <String>[], '主题定义');
+    _onlyKeys(
+        root,
+        const <String>{
+          'version',
+          'name',
+          'description',
+          'palette',
+          'dual',
+          'components',
+          'card',
+          'chip',
+          'font',
+          'fineTune',
+          'structure',
+        },
+        const <String>[]);
+    if (root['version'] != 1) {
+      _failAt('version 只能是 1（现在是 ${root['version']}）',
+          const <String>['version']);
+    }
+    final String name =
+        _string(root['name'], const <String>['name'], '主题名称 name').trim();
+    if (name.isEmpty) {
+      _failAt('主题名称 name 不能为空', const <String>['name']);
+    }
+    if (name.length > 30) {
+      _failAt('主题名称 name 最多 30 字（现在 ${name.length} 字）',
+          const <String>['name']);
+    }
+    final String description = _string(
+            root['description'], const <String>['description'], '描述 description')
+        .trim();
+    if (description.length > 100) {
+      _failAt('描述 description 最多 100 字（现在 ${description.length} 字）',
+          const <String>['description']);
+    }
+    final MergedPalette palette =
+        _palette(root['palette'], const <String>['palette'], '配色 palette');
+    ({MergedPalette light, MergedPalette dark})? dual;
+    if (root['dual'] != null) {
+      final Map<dynamic, dynamic> dualMap =
+          _map(root['dual'], const <String>['dual'], '双套 dual');
+      _onlyKeys(dualMap, const <String>{'light', 'dark'},
+          const <String>['dual']);
+      dual = (
+        light: _palette(
+            dualMap['light'], const <String>['dual', 'light'], '浅色套'),
+        dark: _palette(
+            dualMap['dark'], const <String>['dual', 'dark'], '深色套'),
+      );
+    }
+
+    final Map<dynamic, dynamic> components = _map(
+        root['components'], const <String>['components'], '组件 components');
+    _onlyKeys(
+        components,
+        const <String>{
+          'navigationStyle',
+          'floatingNavigation',
+          'glassNavigation',
+          'navigationOpacity',
+          'layout',
+          'hero',
+          'heroHeight',
+          'gridColumns',
+        },
+        const <String>['components']);
+    String? navigationStyle;
+    if (components['navigationStyle'] != null) {
+      final String style = _string(components['navigationStyle'],
+          const <String>['components', 'navigationStyle'], '底栏样式');
+      if (BottomNavStyle.fromId(style) == null) {
+        _failAt(
+            '底栏样式 navigationStyle 只能是 null（不声明）或 '
+            '${BottomNavStyle.values.map((BottomNavStyle s) => s.id).join(' / ')}'
+            '（现在是「$style」）',
+            const <String>['components', 'navigationStyle']);
+      }
+      navigationStyle = style;
+    }
+    final bool floatingNavigation = _bool(components['floatingNavigation'],
+        const <String>['components', 'floatingNavigation'], '悬浮导航');
+    final bool glassNavigation = _bool(components['glassNavigation'],
+        const <String>['components', 'glassNavigation'], '玻璃导航');
+    final double navigationOpacity = _number(
+        components['navigationOpacity'],
+        const <String>['components', 'navigationOpacity'],
+        '底栏透明度 navigationOpacity',
+        0,
+        1);
+    final String layout = _enum(
+        components['layout'],
+        const <String>['components', 'layout'],
+        '布局 layout',
+        const <String>['posters', 'landscape', 'compact']);
+    final bool hero = _bool(
+        components['hero'], const <String>['components', 'hero'], '轮播 hero');
+    final double heroHeight = _number(components['heroHeight'],
+        const <String>['components', 'heroHeight'], '主视觉高度 heroHeight', 80, 480);
+    final int gridColumns = _integer(components['gridColumns'],
+        const <String>['components', 'gridColumns'], '网格列数 gridColumns', 2, 4);
+
+    final Map<dynamic, dynamic> card =
+        _map(root['card'], const <String>['card'], '卡片 card');
+    _onlyKeys(card, const <String>{'cardRadius', 'cardShadow'},
+        const <String>['card']);
+    final double cardRadius = _number(card['cardRadius'],
+        const <String>['card', 'cardRadius'], '卡片圆角 cardRadius', 0, 120);
+    final double cardShadow = _number(card['cardShadow'],
+        const <String>['card', 'cardShadow'], '卡片阴影 cardShadow', 0, 24);
+
+    final Map<dynamic, dynamic> chip =
+        _map(root['chip'], const <String>['chip'], 'chip');
+    _onlyKeys(chip, const <String>{'chipShape'}, const <String>['chip']);
+    final String chipShape = _enum(
+        chip['chipShape'],
+        const <String>['chip', 'chipShape'],
+        'chip 形状 chipShape',
+        const <String>['auto', 'pill', 'rounded', 'square']);
+
+    final Map<dynamic, dynamic> font =
+        _map(root['font'], const <String>['font'], '字体 font');
+    _onlyKeys(font, const <String>{'titleFont', 'fontName'},
+        const <String>['font']);
+    final String titleFont = _string(
+        font['titleFont'], const <String>['font', 'titleFont'], '标题字体');
+    final bool userFont = titleFont.startsWith('userfont-') &&
+        RegExp(r'^userfont-[A-Za-z0-9_-]+$').hasMatch(titleFont);
+    if (!userFont &&
+        !const <String>['sans', 'serif', 'wenkai', 'mono']
+            .contains(titleFont)) {
+      _failAt(
+          '标题字体 titleFont 只能是 sans / serif / wenkai / mono，'
+          '或导入字体的 userfont-…（现在是「$titleFont」）',
+          const <String>['font', 'titleFont']);
+    }
+    final String fontName = _string(
+        font['fontName'], const <String>['font', 'fontName'], '字体名 fontName');
+    if (!userFont && fontName.isNotEmpty) {
+      _failAt('fontName 只对导入字体（userfont-…）有效，内置字体请留空',
+          const <String>['font', 'fontName']);
+    }
+
+    final Map<dynamic, dynamic> fineTune =
+        _map(root['fineTune'], const <String>['fineTune'], '细调 fineTune');
+    _onlyKeys(fineTune, const <String>{'fontScale', 'spacingScale'},
+        const <String>['fineTune']);
+    final double fontScale = _number(fineTune['fontScale'],
+        const <String>['fineTune', 'fontScale'], '字号 fontScale', 0.85, 1.3);
+    final double spacingScale = _number(
+        fineTune['spacingScale'],
+        const <String>['fineTune', 'spacingScale'],
+        '间距 spacingScale',
+        0.6,
+        1.8);
+
+    final Map<dynamic, dynamic> structure = _map(
+        root['structure'], const <String>['structure'], '结构 structure');
+    _onlyKeys(
+        structure,
+        const <String>{'type', 'templateId', 'custom', 'source'},
+        const <String>['structure']);
+    final String type = _enum(
+        structure['type'],
+        const <String>['structure', 'type'],
+        '结构类型 type',
+        const <String>['default', 'custom', 'template', 'code']);
+    String? templateId;
+    if (structure['templateId'] != null) {
+      templateId = _string(structure['templateId'],
+          const <String>['structure', 'templateId'], '模板 id templateId');
+    }
+    if (type == 'template') {
+      if (templateId == null || templateId.isEmpty) {
+        _failAt('type 为 template 时 templateId 必须填模板 id',
+            const <String>['structure', 'templateId']);
+      }
+      if (knownTemplateIds != null &&
+          !knownTemplateIds!.contains(templateId)) {
+        _failAt('模板「$templateId」不存在（templateId 要填主题结构里的 id）',
+            const <String>['structure', 'templateId']);
+      }
+    } else if (templateId != null) {
+      _failAt('type 不是 template 时 templateId 要填 null',
+          const <String>['structure', 'templateId']);
+    }
+
+    final CustomHomeDefinition custom = _custom(structure['custom']);
+    final String? source = _source(structure['source'], type);
+
+    return ThemeCodeDefinition(
+      custom: custom,
+      source: source,
+      params: MergedThemeParams(
+        name: name,
+        description: description,
+        structureId: switch (type) {
+          'default' => '',
+          'custom' => 'custom',
+          'code' => 'code',
+          _ => templateId!,
+        },
+        // Headline palette is the light set when dual, matching
+        // what the visual editor saves.
+        palette: dual?.light ?? palette,
+        titleFont: titleFont,
+        layout: layout,
+        hero: hero,
+        heroHeight: heroHeight,
+        gridColumns: gridColumns,
+        cardRadius: cardRadius,
+        floatingNavigation: floatingNavigation,
+        glassNavigation: glassNavigation,
+        navigationOpacity: navigationOpacity,
+        navigationStyle: navigationStyle,
+        customJson: custom.encode(),
+        dualJson:
+            dual == null ? '' : dualPalettesToJson(dual.light, dual.dark),
+        fineJson: fineTuneToJson(ThemeFineTune(
+          cardShadow: cardShadow,
+          fontScale: fontScale,
+          spacingScale: spacingScale,
+          chipShape: chipShape,
+        )),
+        fontName: userFont ? fontName : '',
+      ),
+    );
+  }
+
+  CustomHomeDefinition _custom(Object? value) {
+    const List<String> path = <String>['structure', 'custom'];
+    final Map<dynamic, dynamic> map = _map(value, path, '自定义拼版 custom');
+    _onlyKeys(
+        map,
+        const <String>{
+          'sections',
+          'posterShape',
+          'posterColumns',
+          'posterRatio',
+        },
+        path);
+    final Object? rawSections = map['sections'];
+    if (rawSections is! List) {
+      _failAt('拼版区块 sections 必须是数组', const <String>[...path, 'sections']);
+    }
+    final List<CustomHomeSection> sections = <CustomHomeSection>[];
+    final Set<String> seen = <String>{};
+    for (final Object? item in rawSections) {
+      final Map<dynamic, dynamic> section =
+          _map(item, const <String>[...path, 'sections'], '拼版区块');
+      _onlyKeys(section, const <String>{'id', 'on'},
+          const <String>[...path, 'sections']);
+      final String id = _string(section['id'],
+          const <String>[...path, 'sections'], '区块 id');
+      if (!CustomHomeDefinition.sectionCatalog
+          .any(((String, String) e) => e.$1 == id)) {
+        _failAt(
+            '未知区块「$id」（只能是 '
+            '${CustomHomeDefinition.sectionCatalog.map(((String, String) e) => e.$1).join(' / ')}）',
+            const <String>[...path, 'sections']);
+      }
+      if (!seen.add(id)) {
+        _failAt('区块「$id」重复了', const <String>[...path, 'sections']);
+      }
+      sections.add(CustomHomeSection(
+          id,
+          _bool(section['on'], const <String>[...path, 'sections'],
+              '区块开关 on')));
+    }
+    final List<String> missing = <String>[
+      for (final (String id, String _) in CustomHomeDefinition.sectionCatalog)
+        if (!seen.contains(id)) id,
+    ];
+    if (missing.isNotEmpty) {
+      _failAt('拼版区块不完整，缺少 ${missing.join('、')}（8 个区块都要列，关掉的填 "on": false）',
+          const <String>[...path, 'sections']);
+    }
+    final String posterShape = _enum(
+        map['posterShape'],
+        const <String>[...path, 'posterShape'],
+        '海报形状 posterShape',
+        <String>[
+          for (final (String id, String _) in CustomHomeDefinition.shapeCatalog)
+            id,
+        ]);
+    final int posterColumns = _integer(map['posterColumns'],
+        const <String>[...path, 'posterColumns'], '海报列数 posterColumns', 0, 5);
+    final String posterRatio = _enum(
+        map['posterRatio'],
+        const <String>[...path, 'posterRatio'],
+        '海报比例 posterRatio',
+        <String>[
+          for (final (String id, String _) in CustomHomeDefinition.ratioCatalog)
+            id,
+        ]);
+    return CustomHomeDefinition(
+      sections: sections,
+      posterShape: posterShape,
+      posterColumns: posterColumns,
+      posterRatio: posterRatio,
+    );
+  }
+
+  String? _source(Object? value, String type) {
+    const List<String> path = <String>['structure', 'source'];
+    String? segment = segmentText;
+    if (segment != null) {
+      // Drop the no-source placeholder and the one trailing
+      // newline the encoder adds, so an untouched document
+      // round-trips byte-identical.
+      if (segment.trim() == _themeCodeNoSourcePlaceholder) {
+        segment = '';
+      } else if (segment.endsWith('\n')) {
+        segment = segment.substring(0, segment.length - 1);
+      }
+      if (segment.trim().isEmpty) segment = null;
+    }
+    final String? source;
+    if (value == null) {
+      // Code written under the marker is the source even when
+      // the field still says null.
+      source = segment;
+    } else if (value == themeCodeSourceRef) {
+      if (segmentText == null) {
+        _failAt('source 是 "@rfw" 但文档里没有「$themeCodeSourceMarker」源码段',
+            path);
+      }
+      source = segment;
+    } else if (value is String) {
+      if (segment != null) {
+        _failAt('源码只能放一处：source 字段已是源码文本，源码段里就不要再写', path);
+      }
+      source = value.trim().isEmpty ? null : value;
+    } else {
+      _failAt('source 必须是 null、"@rfw" 或源码字符串', path);
+    }
+    if (type == 'code' && source == null) {
+      _failAt('type 为 code 时源码段不能为空（在标记行下面写 RFW 源码）', path);
+    }
+    return source;
+  }
+}
+
+/// 1-based document line where the RFW segment of a code
+/// document starts (the line under [themeCodeSourceMarker]),
+/// or 0 when the document has no segment. Lets the code editor
+/// report RFW errors at their document line.
+int themeCodeSegmentStartLine(String text) {
+  final List<String> lines = text.split('\n');
+  for (int i = 0; i < lines.length; i++) {
+    if (lines[i].trim() == themeCodeSourceMarker) return i + 2;
+  }
+  return 0;
 }

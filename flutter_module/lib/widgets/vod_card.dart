@@ -44,6 +44,7 @@ class VodCard extends StatelessWidget {
     required this.onLongPress,
     this.cornerRadius = 8,
     this.shadowDepth = 0,
+    this.textScale = 1.0,
   });
 
   /// Fixed info-area height: two single lines (14sp name + 2dp gap + 12sp
@@ -59,8 +60,12 @@ class VodCard extends StatelessWidget {
     required double imageHeight,
     required bool hasProgress,
     required bool twoLines,
+    double textScale = 1.0,
   }) =>
-      imageHeight + (hasProgress ? 2 : 0) + infoHeight(twoLines: twoLines);
+      (imageHeight.isFinite && imageHeight > 0 ? imageHeight : 0) +
+      (hasProgress ? 2 : 0) +
+      infoHeight(twoLines: twoLines) *
+          (textScale.isFinite ? textScale.clamp(1.0, 2.0).toDouble() : 1.0);
 
   final String picUrl;
   final String picReferer;
@@ -91,22 +96,40 @@ class VodCard extends StatelessWidget {
   /// Added card shadow depth （组件细调）; 0 = stock flat card.
   final double shadowDepth;
 
+  /// Effective text scale the info area must fit (the home's
+  /// 首页字号 fine-tune over the system scale). 1.0 = stock fixed
+  /// geometry; callers that scale text pass the same value to
+  /// [totalHeight] so the grid extent and the card agree, instead
+  /// of the name/remarks column overflowing its fixed strip.
+  final double textScale;
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool twoLines = remarks != null;
+    // Stored theme values reach here unclamped (card radius,
+    // shadow depth, host image height): a negative/NaN radius is
+    // a BorderRadius assertion, a NaN shadow blur a paint error.
+    // Degrade to the stock geometry instead of throwing on the
+    // home grid.
+    final double safeRadius =
+        cornerRadius.isFinite ? cornerRadius.clamp(0.0, 200.0).toDouble() : 8;
+    final double safeImageHeight =
+        imageHeight.isFinite && imageHeight > 0 ? imageHeight : 0;
+    final double safeTextScale =
+        textScale.isFinite ? textScale.clamp(1.0, 2.0).toDouble() : 1.0;
     final Widget card = ClipRRect(
-      borderRadius: BorderRadius.circular(cornerRadius),
+      borderRadius: BorderRadius.circular(safeRadius),
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(cornerRadius),
+        borderRadius: BorderRadius.circular(safeRadius),
         child: Stack(
           children: [
             Column(
               children: [
                 SizedBox(
-                  height: imageHeight,
+                  height: safeImageHeight,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -119,7 +142,7 @@ class VodCard extends StatelessWidget {
                         fallbackPicUrl: fallbackPicUrl,
                         placeholderText: placeholderText,
                         placeholderColor: placeholderColor,
-                        height: imageHeight,
+                        height: safeImageHeight,
                       ),
                       if (siteVisible)
                         Positioned(
@@ -129,10 +152,15 @@ class VodCard extends StatelessWidget {
                             constraints: const BoxConstraints(maxWidth: 92),
                             child: GlassSurface(
                               solidColor: scheme.surfaceContainer,
+                              // Badge text floats over the poster:
+                              // the tint must cover the art behind
+                              // it at any translucency, like the
+                              // chip/dialog floors in ui_glass.
+                              minTintAlpha: 0.75,
                               borderRadius: BorderRadius.only(
-                                topLeft: Radius.circular(cornerRadius),
-                                topRight: Radius.circular(cornerRadius),
-                                bottomRight: Radius.circular(cornerRadius),
+                                topLeft: Radius.circular(safeRadius),
+                                topRight: Radius.circular(safeRadius),
+                                bottomRight: Radius.circular(safeRadius),
                               ),
                               padding: const EdgeInsets.all(4),
                               child: Text(
@@ -155,6 +183,7 @@ class VodCard extends StatelessWidget {
                             constraints: const BoxConstraints(maxWidth: 100),
                             child: GlassSurface(
                               solidColor: scheme.surfaceContainer,
+                              minTintAlpha: 0.75,
                               borderRadius: const BorderRadius.only(
                                 topRight: Radius.circular(4),
                                 bottomRight: Radius.circular(4),
@@ -179,16 +208,24 @@ class VodCard extends StatelessWidget {
                   SizedBox(
                     height: 2,
                     child: LinearProgressIndicator(
-                      value: progress!.clamp(0.0, 1.0),
+                      value: progress!.isFinite
+                          ? progress!.clamp(0.0, 1.0).toDouble()
+                          : 0.0,
                       backgroundColor: scheme.surfaceContainer,
                       color: scheme.primary,
                     ),
                   ),
                 SizedBox(
-                  height: infoHeight(twoLines: twoLines),
+                  height: infoHeight(twoLines: twoLines) * safeTextScale,
                   width: double.infinity,
                   child: GlassSurface(
                     solidColor: const Color(0x66000000),
+                    // White name/remarks on a black scrim over the
+                    // wallpaper: at translucency 100% the global
+                    // tint floor (0.45) alone gives ~3.4:1 over a
+                    // white wall; 0.55 holds ~4.8:1, so the name
+                    // never disappears into a light background.
+                    minTintAlpha: 0.55,
                     padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -239,15 +276,17 @@ class VodCard extends StatelessWidget {
         ),
       ),
     );
-    if (shadowDepth <= 0) return card;
+    final double safeShadow =
+        shadowDepth.isFinite ? shadowDepth.clamp(0.0, 32.0).toDouble() : 0;
+    if (safeShadow <= 0) return card;
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(cornerRadius),
+        borderRadius: BorderRadius.circular(safeRadius),
         boxShadow: <BoxShadow>[
           BoxShadow(
             color: Colors.black.withAlpha(90),
-            offset: Offset(0, shadowDepth / 3),
-            blurRadius: shadowDepth,
+            offset: Offset(0, safeShadow / 3),
+            blurRadius: safeShadow,
           ),
         ],
       ),

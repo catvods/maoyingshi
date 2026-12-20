@@ -81,6 +81,13 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
 
   bool _themeReady = false;
   bool _themeFailed = false;
+
+  /// True once the bridge data has been pushed at least once.
+  /// The template must not render before that: reading unfed
+  /// data fields throws inside the RFW subtree, which the guard
+  /// used to surface as a 主题加载失败 flash on every switch.
+  bool _dataReady = false;
+  bool _dataPushedOnce = false;
   List<B11FilterGroup> _filterGroups = <B11FilterGroup>[];
   bool _showFilters = true;
   List<B12BannerItem> _recommend = <B12BannerItem>[];
@@ -193,23 +200,50 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     super.dispose();
   }
 
-  Future<void> _loadThemeLibrary() async {
-    try {
-      final String text = await loadThemeText(homeThemeId.value);
-      _readDesignParams(text);
-      // 标题字体是模块资产：主题要衬线/文楷时先注册再首绘，
-      // 未安装模块时直接回落系统字体（ensureTitleFontLoaded 返回 false）。
-      final String? family = _designParams?.titleFontFamily;
-      if (family != null &&
-          (isModuleTitleFontFamily(family) ||
-              family.startsWith('userfont-'))) {
-        await ensureTitleFontLoaded(family);
-      }
-      _runtime.update(_themeName, parseLibraryFile(text));
-      if (mounted) setState(() => _themeReady = true);
-    } catch (_) {
-      if (mounted) setState(() => _themeFailed = true);
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Feed the bridge data before the template's first frame
+    // (MediaQuery is readable here, unlike initState), so the
+    // RFW subtree never renders against an empty data map.
+    if (!_dataPushedOnce) {
+      _dataPushedOnce = true;
+      _pushData();
     }
+  }
+
+  Future<void> _loadThemeLibrary() async {
+    // One retry before declaring failure: a transient host/asset
+    // hiccup during a theme switch must not flash 主题加载失败;
+    // only a theme that fails twice earns the recovery entry.
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        final String text = await loadThemeText(homeThemeId.value);
+        _readDesignParams(text);
+        // 标题字体是模块资产：主题要衬线/文楷时先注册再首绘，
+        // 未安装模块时直接回落系统字体（ensureTitleFontLoaded 返回 false）。
+        final String? family = _designParams?.titleFontFamily;
+        if (family != null &&
+            (isModuleTitleFontFamily(family) ||
+                family.startsWith('userfont-'))) {
+          await ensureTitleFontLoaded(family);
+        }
+        _runtime.update(_themeName, parseLibraryFile(text));
+        if (mounted) {
+          setState(() {
+            _themeReady = true;
+            _themeFailed = false;
+          });
+        }
+        return;
+      } catch (_) {
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          if (!mounted) return;
+        }
+      }
+    }
+    if (mounted) setState(() => _themeFailed = true);
   }
 
   /// Reads the theme's design-layer parameters out of its leecat
@@ -778,6 +812,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       'errorMessage': _errorMessage,
       'isLandscape': landscape,
     });
+    _dataReady = true;
   }
 
   int _eventIndex(Map<String, Object?> arguments) {
@@ -981,7 +1016,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
         ),
       );
     }
-    if (!_themeReady) {
+    if (!_themeReady || !_dataReady) {
+      // Normal loading placeholder while the theme source and
+      // the first data push land — never the failure page.
       return const Center(child: CircularProgressIndicator());
     }
     Widget view = RemoteWidget(
@@ -1027,7 +1064,13 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     // independent of the theme subtree. resetKey re-arms when
     // the theme changes.
     return GuardedScope(
-      resetKey: widget.epoch,
+      // Re-arm on a new epoch or a new theme, so a latched
+      // failure never outlives the switch that caused it.
+      resetKey: (widget.epoch, homeThemeId.value),
+      // A template throw during the switch (data still landing)
+      // must not flash 主题加载失败; only a subtree that still
+      // throws after the grace retry shows the recovery entry.
+      failureDelay: const Duration(milliseconds: 900),
       fallback: (BuildContext context) => Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

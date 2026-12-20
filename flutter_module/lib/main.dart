@@ -176,6 +176,16 @@ void main() async {
   // only one.
   ErrorWidget.builder = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
+    // RFW builds its own ErrorWidget for a template spot that
+    // cannot resolve yet (e.g. a boolean switch reading data the
+    // bridge has not pushed on the first frame after a theme
+    // switch). That is local degradation by design and heals on
+    // the next data push; feeding it to the guard probe latched
+    // the whole themed home onto 主题加载失败 until the next
+    // epoch — the flash (or stuck failure page) on every switch.
+    if (details.library == 'Remote Flutter Widgets') {
+      return const SizedBox.shrink();
+    }
     // Invisible probe: inside a GuardedScope it swaps that
     // scope to its fallback (grid / shell bar / themed home
     // recovery) instead of leaving a blank area.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -1719,17 +1720,29 @@ class GuardErrorProbe extends StatelessWidget {
 /// changing re-arms the guard (e.g. a new theme id), so a
 /// recovered subtree is tried again instead of staying on the
 /// fallback forever.
+///
+/// With a non-zero [failureDelay] the first throw does not swap
+/// at once: theme switches rebuild the RFW home before its data
+/// lands, and a template reading not-yet-fed fields throws for
+/// a frame or two, then renders fine — swapping immediately
+/// flashed 主题加载失败 on every switch. During the delay the
+/// child stays mounted (the failing spot is the probe's shrink
+/// box, the rest renders); a new child instance or [resetKey]
+/// cancels the pending failure, and only a subtree that still
+/// throws on a forced retry after the delay earns the fallback.
 class GuardedScope extends StatefulWidget {
   const GuardedScope({
     super.key,
     required this.child,
     required this.fallback,
     this.resetKey,
+    this.failureDelay = Duration.zero,
   });
 
   final Widget child;
   final Widget Function(BuildContext context) fallback;
   final Object? resetKey;
+  final Duration failureDelay;
 
   @override
   State<GuardedScope> createState() => _GuardedScopeState();
@@ -1737,21 +1750,79 @@ class GuardedScope extends StatefulWidget {
 
 class _GuardedScopeState extends State<GuardedScope> {
   bool _failed = false;
+  bool _pending = false;
+  bool _awaitingRetry = false;
+  int _generation = 0;
+  int _retry = 0;
 
   @override
   void didUpdateWidget(GuardedScope oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.resetKey != widget.resetKey) _failed = false;
+    if (oldWidget.resetKey != widget.resetKey) {
+      _failed = false;
+      _cancelPending();
+    } else if (_pending && !identical(oldWidget.child, widget.child)) {
+      // Fresh content (e.g. the themed home's data landed and it
+      // rebuilt): the throw belonged to the previous content.
+      _cancelPending();
+    }
+  }
+
+  void _cancelPending() {
+    _pending = false;
+    _awaitingRetry = false;
+    _generation++;
   }
 
   void _report() {
-    if (mounted && !_failed) setState(() => _failed = true);
+    if (!mounted || _failed) return;
+    if (_awaitingRetry) {
+      // Still throwing on the forced retry: a real failure.
+      setState(() {
+        _failed = true;
+        _pending = false;
+        _awaitingRetry = false;
+      });
+      return;
+    }
+    if (_pending) return;
+    if (widget.failureDelay == Duration.zero) {
+      setState(() => _failed = true);
+      return;
+    }
+    _pending = true;
+    final int generation = ++_generation;
+    unawaited(Future<void>.delayed(widget.failureDelay, () {
+      if (!mounted || generation != _generation || _failed) return;
+      // No fresh content arrived during the delay: remount the
+      // subtree once. If it throws again the probe reports while
+      // _awaitingRetry and the fallback shows; if it builds, the
+      // pending failure clears below.
+      setState(() {
+        _awaitingRetry = true;
+        _retry++;
+      });
+      unawaited(Future<void>.delayed(
+          const Duration(milliseconds: 400), () {
+        if (!mounted || generation != _generation || _failed) return;
+        setState(() {
+          _pending = false;
+          _awaitingRetry = false;
+        });
+      }));
+    }));
   }
 
   @override
   Widget build(BuildContext context) {
     if (_failed) return widget.fallback(context);
-    return _GuardScopeData(report: _report, child: widget.child);
+    return _GuardScopeData(
+      report: _report,
+      child: KeyedSubtree(
+        key: ValueKey<int>(_retry),
+        child: widget.child,
+      ),
+    );
   }
 }
 

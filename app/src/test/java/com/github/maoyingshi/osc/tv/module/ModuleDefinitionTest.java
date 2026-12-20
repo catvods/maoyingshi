@@ -13,8 +13,8 @@ import static org.junit.Assert.assertTrue;
 public class ModuleDefinitionTest {
 
     @Test
-    public void allEightModulesDefined() {
-        assertEquals(8, ModuleDefinition.ALL.size());
+    public void allNineModulesDefined() {
+        assertEquals(9, ModuleDefinition.ALL.size());
         Set<String> ids = new HashSet<>();
         for (ModuleDefinition definition : ModuleDefinition.ALL) {
             assertTrue("duplicate id: " + definition.id, ids.add(definition.id));
@@ -69,6 +69,15 @@ public class ModuleDefinitionTest {
         assertEquals("libc++_shared.so", ModuleDefinition.VLC.loadOrder.get(0));
         assertEquals("libvlc.so", ModuleDefinition.VLC.loadOrder.get(1));
         assertEquals("libvlcjni.so", ModuleDefinition.VLC.loadOrder.get(2));
+    }
+
+    @Test
+    public void pythonExtPreloadsNativeDeps() {
+        assertEquals("python_ext", ModuleDefinition.PYTHON_EXT.id);
+        assertEquals("module-python_ext-arm64-v8a-560.zip",
+                ModuleDefinition.PYTHON_EXT.zipName("arm64-v8a", 560));
+        assertEquals(4, ModuleDefinition.PYTHON_EXT.loadOrder.size());
+        assertTrue(ModuleDefinition.PYTHON_EXT.loadOrder.get(3).endsWith("libopenblas.so"));
     }
 
     @Test

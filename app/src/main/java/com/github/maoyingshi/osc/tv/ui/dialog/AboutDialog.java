@@ -94,7 +94,9 @@ public final class AboutDialog {
         GithubProxyAdapter adapter = new GithubProxyAdapter(new GithubProxyAdapter.OnClickListener() {
             @Override
             public void onActive(String item) {
+                // 手动点选源即切手动模式：之后按该源优先，不再测速排名。
                 Setting.putGithubProxy(GithubProxy.setActive(item));
+                Setting.putGithubProxyAuto(false);
                 refreshGithubProxy(binding);
             }
 
@@ -118,6 +120,9 @@ public final class AboutDialog {
         binding.enabledRow.setOnClickListener(v -> binding.enabled.performClick());
         binding.enabled.setChecked(Setting.isGithubProxyEnabled());
         binding.enabled.setOnCheckedChangeListener((buttonView, isChecked) -> Setting.putGithubProxyEnabled(isChecked));
+        binding.autoRow.setOnClickListener(v -> binding.auto.performClick());
+        binding.auto.setChecked(Setting.isGithubProxyAuto());
+        binding.auto.setOnCheckedChangeListener((buttonView, isChecked) -> Setting.putGithubProxyAuto(isChecked));
         refreshGithubProxy(binding);
 
         binding.add.setOnClickListener(v -> {
@@ -132,6 +137,7 @@ public final class AboutDialog {
         });
         binding.reset.setOnClickListener(v -> {
             Setting.putGithubProxy(GithubProxy.defaultSources());
+            Setting.putGithubProxyAuto(true);
             refreshGithubProxy(binding);
         });
         binding.probe.setOnClickListener(v -> probeLatency(binding));
@@ -230,6 +236,7 @@ public final class AboutDialog {
 
     private static void refreshGithubProxy(DialogGithubProxyBinding binding) {
         ((GithubProxyAdapter) binding.list.getAdapter()).setItems(GithubProxy.getSources(), GithubProxy.getActive());
+        binding.auto.setChecked(Setting.isGithubProxyAuto());
     }
 
     /**

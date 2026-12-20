@@ -21,15 +21,17 @@ public class Download {
     private Callback callback;
     private Future<?> future;
     private String tag;
+    private volatile String currentUrl;
     private volatile boolean canceled;
 
     public static Download create(String url, File file) {
-        return new Download(GithubProxy.apply(url), file);
+        return new Download(url, file);
     }
 
     public Download(String url, File file) {
         this.tag = url;
         this.url = url;
+        this.currentUrl = url;
         this.file = file;
     }
 
@@ -53,29 +55,41 @@ public class Download {
         canceled = true;
         if (future != null) future.cancel(true);
         OkHttp.cancel(tag);
+        if (currentUrl != null) OkHttp.cancel(currentUrl);
         Path.clear(file);
         future = null;
         return this;
     }
 
     private void doInBackground() {
-        try (Response res = OkHttp.newCall(url, tag).execute()) {
-            if (!res.isSuccessful()) throw new IOException("Download failed: HTTP " + res.code());
-            if (res.body() == null) throw new IOException("Download failed: empty response");
-            boolean completed = download(res.body().byteStream(), getLength(res));
-            if (!completed || canceled) {
-                Path.clear(file);
+        // GitHub release/raw 下载：自动模式先测速排名镜像（含直连），失败逐个
+        // 切换下一个镜像重下；非 GitHub 地址只有一个候选，行为不变。
+        Exception lastError = null;
+        for (String candidate : GithubProxy.rankedCandidates(url, () -> canceled)) {
+            if (canceled) break;
+            currentUrl = candidate;
+            try (Response res = OkHttp.newCall(candidate, candidate).execute()) {
+                if (!res.isSuccessful()) throw new IOException("Download failed: HTTP " + res.code());
+                if (res.body() == null) throw new IOException("Download failed: empty response");
+                boolean completed = download(res.body().byteStream(), getLength(res));
+                if (!completed || canceled) {
+                    Path.clear(file);
+                    return;
+                }
+                if (callback != null) App.post(() -> {
+                    if (!canceled) callback.success(file);
+                });
                 return;
+            } catch (Exception e) {
+                Path.clear(file);
+                if (canceled || isCanceled(e)) return;
+                lastError = e;
             }
-            if (callback != null) App.post(() -> {
-                if (!canceled) callback.success(file);
-            });
-        } catch (Exception e) {
-            Path.clear(file);
-            if (canceled || isCanceled(e)) return;
-            if (callback != null) App.post(() -> callback.error(e.getMessage()));
-            else throw new RuntimeException(e.getMessage(), e);
         }
+        if (canceled) return;
+        String message = lastError == null ? "Download failed" : lastError.getMessage();
+        if (callback != null) App.post(() -> callback.error(message));
+        else throw new RuntimeException(message, lastError);
     }
 
     private boolean download(InputStream is, long length) throws IOException {

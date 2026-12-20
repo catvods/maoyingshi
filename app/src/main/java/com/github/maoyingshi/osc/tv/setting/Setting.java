@@ -952,7 +952,21 @@ public class Setting {
 
     public static String getGithubProxy() {
         migrateLegacyGithubProxy();
+        mergeBuiltInGithubProxy();
         return Prefers.getString("github_proxy", com.github.maoyingshi.osc.tv.utils.GithubProxy.defaultSources());
+    }
+
+    /**
+     * 内置镜像清单升级时一次性并入存量列表（新镜像追加在后，当前生效源不变）；
+     * 合并后记版本，之后用户手动删掉的内置镜像不会再被加回来。
+     */
+    private static synchronized void mergeBuiltInGithubProxy() {
+        if (Prefers.getInt("github_proxy_builtin_v", 0) >= 2) return;
+        String stored = Prefers.getString("github_proxy");
+        if (!stored.isEmpty()) {
+            putGithubProxy(GithubProxy.addSources(stored, GithubProxy.defaultSources()));
+        }
+        Prefers.put("github_proxy_builtin_v", 2);
     }
 
     public static void putGithubProxy(String value) {
@@ -974,6 +988,15 @@ public class Setting {
 
     public static void putGithubProxyEnabled(boolean enabled) {
         Prefers.put("github_proxy_enabled", enabled);
+    }
+
+    /** 下载前自动测速选最快镜像（默认开）；关掉则按列表顺序手动选源。 */
+    public static boolean isGithubProxyAuto() {
+        return Prefers.getBoolean("github_proxy_auto", true);
+    }
+
+    public static void putGithubProxyAuto(boolean auto) {
+        Prefers.put("github_proxy_auto", auto);
     }
 
     /**

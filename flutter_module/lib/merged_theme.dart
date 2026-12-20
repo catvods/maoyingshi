@@ -1,4 +1,4 @@
-import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:convert' show JsonEncoder, jsonDecode, jsonEncode;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';

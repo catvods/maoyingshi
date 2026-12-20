@@ -1,11 +1,23 @@
 package com.github.maoyingshi.osc.tv.utils;
 
+import com.github.catvod.net.OkHttp;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.net.URI;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+
+import okhttp3.Call;
+import okhttp3.Request;
+import okhttp3.Response;
 
 public final class GithubProxy {
 
@@ -14,13 +26,23 @@ public final class GithubProxy {
     public static final String MODE_FULL_URL = "full_url";
     public static final String MODE_STRIP_SCHEME = "strip_scheme";
 
+    /**
+     * 内置加速镜像（2026-12-20 逐个实测 release 文件 200 存活）。
+     * 旧清单 ghfast.top / 99z.top / proxy.api.030101.xyz 实测已死，换成
+     * gh.llkk.cc / gh-proxy.org / gh.dpik.top；proxy.v2gh.com 仍活保留。
+     * 存量用户靠 Setting 的内置源版本合并拿到新镜像，之后手动删除仍生效。
+     */
     private static final String[] BUILT_IN = {
             DEFAULT,
-            "https://ghfast.top/",
-            "https://99z.top/",
+            "https://gh.llkk.cc/",
+            "https://gh-proxy.org/",
             "https://proxy.v2gh.com/",
-            "https://proxy.api.030101.xyz/"
+            "https://gh.dpik.top/"
     };
+
+    /** 自动测速：每个候选并行拉前 128KB，按吞吐排名；整体最多等 8 秒。 */
+    private static final int PROBE_BYTES = 128 * 1024;
+    private static final long PROBE_TIMEOUT_MS = 8 * 1000L;
 
     private GithubProxy() {
     }
@@ -58,6 +80,81 @@ public final class GithubProxy {
         if (result.isEmpty()) result.add(url);
         result.add(url);
         return result;
+    }
+
+    /** 本次下载是否会走自动测速（供界面先显示“测速选镜像”阶段）。 */
+    public static boolean willRank(String url) {
+        return Setting.isGithubProxyAuto() && candidates(url).size() > 1;
+    }
+
+    /**
+     * 候选地址按实测速度排名：自动模式下并行对每个候选（各镜像 + 直连）拉
+     * 前 {@link #PROBE_BYTES} 字节，按吞吐从快到慢排；探测失败/超时的排在
+     * 成功者之后（保持原顺序），下载时仍会逐个试到、断点续传切换。
+     * 手动模式或只有一个候选时原样返回 {@link #candidates(String)}。
+     * 调用方保证在工作线程执行。
+     */
+    public static List<String> rankedCandidates(String url, BooleanSupplier cancelled) {
+        List<String> candidates = candidates(url);
+        if (candidates.size() <= 1 || !Setting.isGithubProxyAuto()) return candidates;
+        int count = candidates.size();
+        double[] score = new double[count];
+        java.util.Arrays.fill(score, -1d);
+        ConcurrentLinkedQueue<Call> calls = new ConcurrentLinkedQueue<>();
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(count, 6));
+        List<Future<?>> futures = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            final int index = i;
+            futures.add(pool.submit(() -> score[index] = probeThroughput(candidates.get(index), calls)));
+        }
+        long deadline = System.currentTimeMillis() + PROBE_TIMEOUT_MS;
+        for (Future<?> future : futures) {
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0 || (cancelled != null && cancelled.getAsBoolean())) break;
+            try {
+                future.get(remaining, TimeUnit.MILLISECONDS);
+            } catch (Exception ignored) {
+                break;
+            }
+        }
+        for (Call call : calls) call.cancel();
+        pool.shutdownNow();
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < count; i++) order.add(i);
+        order.sort((a, b) -> {
+            boolean okA = score[a] > 0, okB = score[b] > 0;
+            if (okA != okB) return okA ? -1 : 1;
+            if (okA && score[a] != score[b]) return Double.compare(score[b], score[a]);
+            return Integer.compare(a, b);
+        });
+        List<String> ranked = new ArrayList<>();
+        for (int index : order) ranked.add(candidates.get(index));
+        return ranked;
+    }
+
+    /** 探测单个候选吞吐（字节/毫秒）；失败返回 -1。只读不落盘。 */
+    private static double probeThroughput(String url, ConcurrentLinkedQueue<Call> calls) {
+        long start = System.nanoTime();
+        Request request = new Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-" + (PROBE_BYTES - 1))
+                .build();
+        Call call = OkHttp.client(PROBE_TIMEOUT_MS).newCall(request);
+        calls.add(call);
+        try (Response response = call.execute()) {
+            if (!response.isSuccessful() || response.body() == null) return -1d;
+            long read = 0;
+            byte[] buffer = new byte[16 * 1024];
+            try (InputStream in = response.body().byteStream()) {
+                int length;
+                while (read < PROBE_BYTES && (length = in.read(buffer)) != -1) read += length;
+            }
+            if (read <= 0) return -1d;
+            double elapsedMs = Math.max(1d, (System.nanoTime() - start) / 1_000_000d);
+            return read / elapsedMs;
+        } catch (Exception e) {
+            return -1d;
+        }
     }
 
     public static Config config() {

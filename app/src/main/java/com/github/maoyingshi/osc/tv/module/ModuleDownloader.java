@@ -57,7 +57,16 @@ public final class ModuleDownloader {
                                   ModuleProgress.CancellationToken cancel) {
         if (originUrl == null || originUrl.isEmpty()) return "下载地址为空";
         if (target == null) return "下载目标不可用";
-        return downloadFromCandidates(GithubProxy.candidates(originUrl), target, progress, cancel);
+        // 自动模式：先并行测速把候选镜像（含直连）按吞吐排名，再按排名逐个
+        // 断点续传下载，失败自动切下一个镜像续传；手动模式按配置顺序。
+        if (progress != null && GithubProxy.willRank(originUrl)) {
+            progress.onStage(new ModuleProgress.Stage(
+                    ModuleProgress.Stage.Kind.PROBING, null, 1, 1));
+        }
+        List<String> ranked = GithubProxy.rankedCandidates(originUrl,
+                () -> cancel != null && cancel.isCancelled());
+        if (cancel != null && cancel.isCancelled()) return "已取消下载";
+        return downloadFromCandidates(ranked, target, progress, cancel);
     }
 
     /** 代理优先、失败回退直连（包内可见，供 MockWebServer 单元测试）。 */

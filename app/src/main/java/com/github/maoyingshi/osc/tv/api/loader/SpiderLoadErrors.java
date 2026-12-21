@@ -198,10 +198,24 @@ public final class SpiderLoadErrors {
         while (root.getCause() != null && root.getCause() != root) root = root.getCause();
         String message = root.getMessage();
         if (message == null || message.isBlank()) message = String.valueOf(error.getMessage());
-        message = sanitize(firstLine(message));
+        // Python traceback 首行只是 "Traceback (most recent call last):"，
+        // 异常类型+消息在最后一行（上游 PyLoader.brief 同口径）；其余取首行。
+        message = sanitize(isTraceback(message) ? lastLine(message) : firstLine(message));
         String name = root.getClass().getSimpleName();
         String text = message.isEmpty() || "null".equals(message) ? name : name + ": " + message;
         return truncate(text);
+    }
+
+    private static boolean isTraceback(String message) {
+        return message != null && message.stripLeading().startsWith("Traceback");
+    }
+
+    private static String lastLine(String message) {
+        String[] lines = message.strip().split("\\R");
+        for (int i = lines.length - 1; i >= 0; i--) {
+            if (!lines[i].isBlank()) return lines[i].strip();
+        }
+        return "";
     }
 
     private static Throwable next(Throwable error) {

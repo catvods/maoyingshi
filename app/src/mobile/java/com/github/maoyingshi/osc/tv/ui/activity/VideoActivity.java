@@ -66,6 +66,7 @@ import com.github.maoyingshi.osc.tv.Constant;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.DanmakuApi;
 import com.github.maoyingshi.osc.tv.api.SiteApi;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
 import com.github.maoyingshi.osc.tv.api.config.AdBlockStatsStore;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.AdDetectionRequest;
@@ -478,6 +479,8 @@ private int mAudioBackgroundRandomNonce;
     private androidx.appcompat.app.AlertDialog mIntroSkipConfirmDialog;
     private ValueAnimator mAnimator;
     private CustomKeyDown mKeyDown;
+    private PlayerManager mTemporarySpeedManager;
+    private long mTemporarySpeedToken;
     private VerticalPageSwitcher mPageSwitcher;
     private View mNightModeOverlay;
     private int mNightModeLevel = PlayerSetting.NIGHT_MODE_OFF;
@@ -648,6 +651,8 @@ private int mAudioBackgroundRandomNonce;
     private String mContextWallLockedUrl;
     private String playHealthKey;
     private long detailStartTime;
+    /** 详情失败原因暂存：自动换源期间不报，换源也失败才在空态显示。 */
+    private String pendingDetailError;
     private int followingUiGeneration;
     private boolean followingActionPending;
     private long playerStartTime;
@@ -2745,7 +2750,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void checkId() {
         if (getId().startsWith("push://")) getIntent().putExtra("key", SiteApi.PUSH).putExtra("id", getId().substring(7));
-        if (getId().isEmpty() || getId().startsWith("msearch:")) setEmpty(false);
+        if (getId().isEmpty() || getId().startsWith("msearch:")) setEmpty(false, false);
         else if (!setCachedTmdbDetail()) getDetail();
     }
 
@@ -3072,7 +3077,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void setDetail(Result result) {
         long cost = System.currentTimeMillis() - detailStartTime;
-        SpiderDebug.log("video-flow", "detail finish cost=%dms empty=%s msg=%s", cost, result.getList().isEmpty(), result.getMsg());
+        SpiderDebug.log("video-flow", "detail finish cost=%dms empty=%s msg=%s", cost, result.getList().isEmpty(), SpiderLoadErrors.sanitize(result.getMsg()));
         recordDetailHealth(result, cost);
         mBinding.swipeLayout.setRefreshing(false);
         // 猫源设置项：点击的本意是开网页，detail 只是副产物。留在这儿会让内嵌页背后压着空白播放页，
@@ -3082,17 +3087,37 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             finish();
             return;
         }
-        if (result.getList().isEmpty()) setEmpty(result.hasMsg());
-        else setDetail(result.getVod());
-        Notify.show(result.getMsg());
+        String msg = SpiderLoadErrors.userText(result.getMsg());
+        if (result.getList().isEmpty()) {
+            if (canAutoChangeSource()) {
+                // 详情失败（init 失败/超时等异常带原因）先恢复原有自动
+                // 换源搜索，不 toast 不退出；此前错误文案让 hasMsg 为真，
+                // setEmpty(true) 直接 finish，历史/收藏/搜索点进坏源就
+                // 被短路。换源也失败时 showEmpty 显示暂存的原因。
+                if (!msg.isEmpty()) pendingDetailError = msg;
+                setEmpty(false, true);
+                return;
+            }
+            setEmpty(result.hasMsg(), false);
+        } else {
+            pendingDetailError = null;
+            setDetail(result.getVod());
+        }
+        Notify.show(msg);
     }
 
-    private void setEmpty(boolean finish) {
+    /** 能否自动换源：有片名可搜、自动换源开、且不是指定集直达。 */
+    private boolean canAutoChangeSource() {
+        return getPlayId().isEmpty() && !getName().isEmpty()
+                && PlayerSetting.isAutoChange();
+    }
+
+    private void setEmpty(boolean finish, boolean autoChange) {
         if (!getPlayId().isEmpty()) {
             showMissingEpisodeError(R.string.error_episode_not_found);
             return;
         }
-        if (isFromCollect() || finish) {
+        if (finish || (isFromCollect() && !autoChange)) {
             finish();
         } else if (getName().isEmpty()) {
             showEmpty();
@@ -3123,7 +3148,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void showEmpty() {
-        showError(getString(R.string.error_detail));
+        String reason = pendingDetailError;
+        pendingDetailError = null;
+        showError(reason == null || reason.isEmpty()
+                ? getString(R.string.error_detail)
+                : getString(R.string.error_detail) + "\n" + reason);
         mBinding.swipeLayout.setEnabled(true);
         mBinding.progressLayout.showEmpty();
     }
@@ -9889,6 +9918,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void onPaused() {
+        onSpeedEnd();
         controller().pause();
     }
 
@@ -11340,16 +11370,32 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     public void onSpeedUp() {
-        if (!player().isPlaying()) return;
+        onSpeedEnd();
+        if (!isServiceReady() || !isOwner() || isPlaybackExiting() || isFinishing() || isDestroyed()
+                || player().isReleased() || player().isEmpty() || !player().isPlaying()) return;
+        PlayerManager manager = player();
+        long token = manager.beginTemporarySpeed(PlayerSetting.getSpeed());
+        if (token == 0) return;
+        mTemporarySpeedManager = manager;
+        mTemporarySpeedToken = token;
         mBinding.widget.speed.setVisibility(View.VISIBLE);
         mBinding.widget.speed.startAnimation(ResUtil.getAnim(R.anim.forward));
-        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getSpeed()));
+        mBinding.control.action.speed.setText(manager.getSpeedText());
     }
 
     @Override
     public void onSpeedEnd() {
+        PlayerManager manager = mTemporarySpeedManager;
+        long token = mTemporarySpeedToken;
+        mTemporarySpeedManager = null;
+        mTemporarySpeedToken = 0;
+        if (manager != null) manager.endTemporarySpeed(token);
+        if (mBinding == null) return;
         mBinding.widget.speed.clearAnimation();
-        mBinding.control.action.speed.setText(player().setSpeed(getPlaybackSpeed()));
+        mBinding.widget.speed.setVisibility(View.GONE);
+        if (manager != null && service() != null && player() == manager && isOwner()) {
+            mBinding.control.action.speed.setText(manager.getSpeedText());
+        }
     }
 
     @Override
@@ -11417,6 +11463,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     public void onTouchEnd() {
+        onSpeedEnd();
         mBinding.widget.seek.setVisibility(View.GONE);
         mBinding.widget.speed.setVisibility(View.GONE);
         mBinding.widget.bright.setVisibility(View.GONE);
@@ -11582,6 +11629,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) onSpeedEnd();
         if (isFullscreen() && hasFocus) Util.hideSystemUI(this);
         updateDiscMenuTools();
     }
@@ -11603,6 +11651,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     @Override
     protected void onStop() {
+        onSpeedEnd();
         mNextEpisodePreloadForeground = false;
         resetNextEpisodePreload();
         if (mAudioMiniMode) setAudioOnly(true);
@@ -11649,12 +11698,14 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
     @Override
     protected void onPause() {
+        onSpeedEnd();
         if (isFinishing() && !isChangingConfigurations()) persistOriginProgress(true);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        onSpeedEnd();
         if (mMetadataContentHeader != null) mMetadataContentHeader.onDestroy();
         if (mMetadataSession != null) mMetadataSession.close();
         resetNextEpisodePreload();
@@ -12083,6 +12134,7 @@ private void applyAudioBackgroundActionInsets() {
 
 @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) onSpeedEnd();
         if (mAudioStageVisible && isSystemNavigationTouch(event)) return false;
         if (dispatchAudioStageTouch(event)) return true;
         return super.dispatchTouchEvent(event);

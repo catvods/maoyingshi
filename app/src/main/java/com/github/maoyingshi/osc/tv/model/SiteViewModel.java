@@ -51,6 +51,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 public class SiteViewModel extends ViewModel {
@@ -59,6 +60,8 @@ public class SiteViewModel extends ViewModel {
     private final MutableLiveData<Result> player;
     private final MutableLiveData<Result> search;
     private final MutableLiveData<SearchProgress> searchProgress;
+    /** 聚合搜索全军覆没（零结果且有站源失败）时的汇总原因；有结果时为空。 */
+    private final MutableLiveData<String> searchFailure;
     private final MutableLiveData<Result> action;
 
     private final Map<TaskType, ListenableFuture<?>> futures;
@@ -102,6 +105,7 @@ public class SiteViewModel extends ViewModel {
         player = new MutableLiveData<>();
         search = new MutableLiveData<>();
         searchProgress = new MutableLiveData<>();
+        searchFailure = new MutableLiveData<>();
         action = new MutableLiveData<>();
         searchEpoch = new AtomicInteger(0);
         searchFuture = new CopyOnWriteArrayList<>();
@@ -136,6 +140,11 @@ public class SiteViewModel extends ViewModel {
 
     public LiveData<SearchProgress> getSearchProgress() {
         return searchProgress;
+    }
+
+    /** 聚合搜索零结果且有失败时的汇总原因（B10 空态/TV 提示用）。 */
+    public LiveData<String> getSearchFailure() {
+        return searchFailure;
     }
 
     public LiveData<Result> getAction() {
@@ -214,11 +223,20 @@ public class SiteViewModel extends ViewModel {
      * （ModuleNotInstalledException，如没装 Python 模块开 .py 源）原样显示；
      * 其余异常显示简明根因（类名+首行消息），不再吞成与「源返回空」无区别的
      * 空白——2026-12-21 真机 Python 源全空且无一字提示，就是吞在这里。
+     * 短剧等直连 SiteApi 的面共用同一口径。
      */
-    private static String userMessage(Throwable error) {
-        if (error instanceof ExtractException) return error.getMessage();
+    public static String userMessage(Throwable error) {
+        // 所有分支统一脱敏+截断：带 token 的 api 不原样进 toast/空态，
+        // 长原因不溢出。四态指引文案本身无凭据，脱敏不伤它。
+        if (error instanceof ExtractException) {
+            return com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors
+                    .userText(error.getMessage());
+        }
         ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
-        if (missing != null) return missing.getMessage();
+        if (missing != null) {
+            return com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors
+                    .userText(missing.getMessage());
+        }
         // Python 扩展懒 import 缺失（点播 playerContent/searchContent 等方法里
         // 才 import numpy 等）：chaquo 转的是带四态文案的 IllegalStateException，
         // 此前不在放行名单里被吞成空白。识别后浮提示并弹直达模块页对话框。
@@ -226,8 +244,13 @@ public class SiteViewModel extends ViewModel {
                 ModulePrompt.pythonExtError(error);
         if (ext != null) {
             ModulePrompt.showUnavailableFromForeground(ext);
-            return ext.getMessage();
+            return com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors
+                    .userText(ext.getMessage());
         }
+        if (error instanceof java.util.concurrent.TimeoutException) return "加载超时，站源无响应";
+        String message = error.getMessage();
+        if (message != null && (message.startsWith("站源加载失败")
+                || message.startsWith("该站源") || message.startsWith("站源返回为空"))) return message;
         return "加载失败: " + com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors.describe(error);
     }
 
@@ -235,8 +258,10 @@ public class SiteViewModel extends ViewModel {
         boolean publish = loadingHome;
         loadingHome = false;
         String message = userMessage(error);
+        // 首页只报一处：已发布空态（B11 显示原因）就不再 toast 同文；
+        // 未发布（非首页加载期）才 toast，避免双报刷屏。
         if (publish) result.setValue(message != null ? Result.error(message) : Result.empty());
-        if (message != null) errorNotifier.accept(message);
+        else if (message != null) errorNotifier.accept(message);
         error.printStackTrace();
     }
 
@@ -506,6 +531,21 @@ public class SiteViewModel extends ViewModel {
             }
             int total = tasks.size();
             AtomicInteger completed = new AtomicInteger();
+            searchFailure.postValue("");
+            // 单站搜索是显式手动提交，清退避立即重试；聚合多站不逐站
+            // 强刷（坏源整排重 init 会把超时叠回来），靠负缓存快速失败
+            // 并在零结果时汇总原因，手动下拉/重试由 B10 宿主 force。
+            if (total == 1) {
+                Site only = tasks.get(0);
+                com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors.forceRetry(
+                        com.github.maoyingshi.osc.tv.api.loader.BaseLoader.slot(only.getNamespace(), only.getKey()));
+            }
+            // 聚合失败汇总：逐站吞错继续出结果是设计，但零结果时必须
+            // 区分「源返回空」与「站源失败」并给出具体原因，不能只剩
+            // 「这里什么都没有」。有任一站出结果则不打扰。
+            AtomicInteger failures = new AtomicInteger();
+            AtomicInteger itemsFound = new AtomicInteger();
+            AtomicReference<String> firstFailure = new AtomicReference<>("");
             searchProgress.postValue(SearchProgress.start(total));
             // A site spider may ignore interruption after its timeout. Isolate every
             // generation so an uncooperative old worker cannot starve the next search;
@@ -522,8 +562,17 @@ public class SiteViewModel extends ViewModel {
                         result -> {
                             if (searchEpoch.get() != epoch) return;
                             SiteHealthStore.recordSearch(site, true, result.getList().size(), System.currentTimeMillis() - start, "");
+                            if (!result.getList().isEmpty()) {
+                                itemsFound.addAndGet(result.getList().size());
+                            } else if (result.hasMsg()) {
+                                // 空结果带原因（spider 吞错/返回为空提示）：
+                                // 按失败计入汇总，不当正常无结果。
+                                failures.incrementAndGet();
+                                firstFailure.compareAndSet("",
+                                        site.getDisplayName() + ": " + result.getMsg());
+                            }
                             postSearchResult(epoch, result);
-                            postSearchProgress(epoch, completed, total);
+                            finishSearchSite(epoch, completed, total, failures, itemsFound, firstFailure, modulePromptShown);
                         },
                         error -> {
                             if (searchEpoch.get() != epoch) return;
@@ -543,7 +592,19 @@ public class SiteViewModel extends ViewModel {
                                 ModuleNotInstalledException prompt = missing;
                                 App.post(() -> errorNotifier.accept(prompt.getMessage()));
                             }
-                            postSearchProgress(epoch, completed, total);
+                            failures.incrementAndGet();
+                            // 不再调 userMessage：模块提示已在上面弹过，
+                            // 二次调用会重复弹对话框。
+                            String reason = missing != null ? missing.getMessage()
+                                    : error instanceof java.util.concurrent.TimeoutException
+                                            ? "加载超时，站源无响应"
+                                            : error.getMessage() != null
+                                                    && error.getMessage().startsWith("站源")
+                                                    ? error.getMessage()
+                                                    : "加载失败: " + com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors.describe(error);
+                            firstFailure.compareAndSet("",
+                                    site.getDisplayName() + ": " + reason);
+                            finishSearchSite(epoch, completed, total, failures, itemsFound, firstFailure, modulePromptShown);
                             error.printStackTrace();
                         }
                 ), MoreExecutors.directExecutor());
@@ -560,6 +621,29 @@ public class SiteViewModel extends ViewModel {
     private void postSearchProgress(int epoch, AtomicInteger completed, int total) {
         if (searchEpoch.get() != epoch) return;
         searchProgress.postValue(SearchProgress.of(completed.incrementAndGet(), total));
+    }
+
+    /**
+     * 一站搜索结束：推进度；全部结束且零结果、有失败时发汇总原因
+     * （searchFailure 给 B10 空态，errorNotifier 给 TV/原生 toast，
+     * 模块提示已弹过则不重复 toast）。有结果时保持沉默，逐站失败
+     * 不刷屏——那是聚合搜索的既有设计。
+     */
+    private void finishSearchSite(int epoch, AtomicInteger completed, int total,
+                                  AtomicInteger failures, AtomicInteger itemsFound,
+                                  AtomicReference<String> firstFailure,
+                                  AtomicBoolean modulePromptShown) {
+        if (searchEpoch.get() != epoch) return;
+        int done = completed.incrementAndGet();
+        searchProgress.postValue(SearchProgress.of(done, total));
+        if (done < total || itemsFound.get() > 0 || failures.get() == 0) return;
+        String summary = total == 1
+                ? firstFailure.get()
+                : failures.get() + " 个站源搜索失败（其余站源无结果），首个原因：" + firstFailure.get();
+        searchFailure.postValue(summary);
+        if (!modulePromptShown.get()) App.post(() -> {
+            if (searchEpoch.get() == epoch) errorNotifier.accept(summary);
+        });
     }
 
     private void execute(TaskType type, MutableLiveData<Result> liveData, Callable<Result> callable) {

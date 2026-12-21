@@ -102,6 +102,9 @@ public class BaseLoader {
             }
         }
         catSpiders.clear();
+        // 换配置清场：旧配置的 init 失败原因不许串到新配置同名槽位
+        // （登记表按槽位键，clear 前不清理时新源会报旧源的原因）。
+        SpiderLoadErrors.clearAll();
         if (dispatchNow) Task.execute(future);
         return future;
     }
@@ -190,12 +193,20 @@ public class BaseLoader {
     public Spider getSpider(String namespace, String key, String api, String ext, String jar) {
         String slot = slot(namespace, key);
         // 猫源站点 type 也是 3，但 api 指向本机 bundle 的 HTTP 路由，得走协议适配而非本地引擎
-        if (CatSpider.matches(api)) return catSpiders.computeIfAbsent(slot, k -> new CatSpider(api));
+        if (CatSpider.matches(api)) {
+            SpiderLoadErrors.clear(slot);
+            return catSpiders.computeIfAbsent(slot, k -> new CatSpider(api));
+        }
         OwnerSet current = owners;
         if (isPy(api)) return current.py().getSpider(namespace, key, api, ext);
         else if (isJs(api)) return current.js().getSpider(namespace, key, api, ext, jar);
         else if (isCsp(api)) return current.jarLoader.getSpider(namespace, key, api, ext, jar);
-        else return new SpiderNull();
+        else {
+            // 未知 api 类型没有 init 失败可言：清掉同槽位旧登记，
+            // 免得内容入口拿旧原因冒充这个源的失败。
+            SpiderLoadErrors.clear(slot);
+            return new SpiderNull();
+        }
     }
 
     public Spider getSpider(String key) {

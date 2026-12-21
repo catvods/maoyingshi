@@ -33,10 +33,16 @@ public class Spider extends com.github.catvod.crawler.Spider {
     private final String api;
     private final Gson gson;
     private final Set<DanmakuSubscription> danmakuSubscriptions = ConcurrentHashMap.newKeySet();
+    /** app 层注入的镜像链拉取器（见 Loader.setScriptFetcher）；null 时直连。 */
+    private volatile java.util.function.Function<String, String> scriptFetcher;
     private final AtomicBoolean destroyed = new AtomicBoolean();
 
     public Spider(PyObject app, PyObject obj, String api) {
         this(app, obj, api, null);
+    }
+
+    void setScriptFetcher(java.util.function.Function<String, String> fetcher) {
+        this.scriptFetcher = fetcher;
     }
 
     Spider(PyObject app, PyObject obj, String api, PyObject entryOwner) {
@@ -282,8 +288,42 @@ public class Spider extends com.github.catvod.crawler.Spider {
 
     private void download(String name) {
         String path = Path.py(name).getAbsolutePath();
-        String url = UriUtil.resolve(api, name);
+        String url = resolveDependenceUrl(name);
+        java.util.function.Function<String, String> fetcher = scriptFetcher;
+        if (fetcher != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+            // 与主脚本同链：镜像测速+轮询+内容校验都在 fetcher 里
+            // （app 层 GithubProxy）。拉不到/校验不过就抛错，init 逐个
+            // 依赖捕获并继续，已有好缓存不被错误页覆盖。
+            String content = fetcher.apply(url);
+            if (content == null || content.isEmpty()) {
+                throw new IllegalStateException("dependence download failed: " + name);
+            }
+            app.callAttr("writeFile", path, content);
+            return;
+        }
         app.callAttr("download", path, url);
+    }
+
+    /**
+     * 依赖地址按 api 相对解析；api 带查询串（常见 token 鉴权）且解析结果
+     * 同 host 无查询串时把查询串带上，否则依赖请求丢鉴权必 401。带
+     * token 的地址在镜像链里会被判敏感、只直连，不经公共镜像。
+     */
+    private String resolveDependenceUrl(String name) {
+        String url = UriUtil.resolve(api, name);
+        if (api == null || url == null) return url;
+        int query = api.indexOf('?');
+        if (query < 0 || url.contains("?")) return url;
+        try {
+            java.net.URI base = java.net.URI.create(api);
+            java.net.URI resolved = java.net.URI.create(url);
+            if (base.getHost() != null && base.getHost().equals(resolved.getHost())) {
+                return url + api.substring(query);
+            }
+        } catch (Exception ignored) {
+            // 解析不了就按原解析结果走，不因拼查询串把依赖下载弄挂。
+        }
+        return url;
     }
 
     private static String toStr(PyObject o) {

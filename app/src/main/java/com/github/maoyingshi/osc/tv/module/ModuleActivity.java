@@ -162,7 +162,7 @@ public class ModuleActivity extends AppCompatActivity {
         return -1;
     }
 
-    /** 页面实际列出的模块：全部 9 个（含 VLC 与 Python 扩展）。 */
+    /** 页面实际列出的模块：全部 10 个（含 VLC、Python 与 Python 扩展）。 */
     private static List<ModuleDefinition> visibleDefinitions() {
         return new ArrayList<>(ModuleDefinition.ALL);
     }
@@ -255,8 +255,11 @@ public class ModuleActivity extends AppCompatActivity {
 
     private void onRowClick(Row row) {
         // 未安装时开关显示关且禁用（见 onBindViewHolder），但行本身要能点开下载，
-        // 不能被启用偏好挡住；已安装被关掉的才提示先打开开关。
-        if (!row.enabled && row.status != ModuleStatus.NOT_INSTALLED) {
+        // 不能被启用偏好挡住。损坏/过期同理：getStatus 不看开关、入口弹窗
+        // （ModulePrompt）也按损坏/过期优先于开关引导「去重新下载」直达此行，
+        // 若这里再以开关关着拦下，用户不自己先拨开关就走不通重新下载。
+        // 只有完好安装（INSTALLED）被关掉的才提示先打开开关，行为不变。
+        if (!row.enabled && row.status == ModuleStatus.INSTALLED) {
             Notify.show(R.string.module_disabled_hint);
             return;
         }
@@ -266,10 +269,19 @@ public class ModuleActivity extends AppCompatActivity {
             actions.add(getString(android.R.string.cancel));
             handlers.add(() -> cancelDownload(row.definition));
         } else {
-            boolean installed = row.status == ModuleStatus.INSTALLED;
-            actions.add(getString(installed
+            // 损坏/过期与完好安装一样是「重新下载」，与入口弹窗文案一致；
+            // 只有未安装是「下载」。
+            boolean hasExisting = row.status != ModuleStatus.NOT_INSTALLED;
+            actions.add(getString(hasExisting
                     ? R.string.module_redownload : R.string.module_download));
-            handlers.add(() -> startOnlineDownload(row.definition));
+            // 关着的损坏/过期模块点重新下载即修复意图：下载真正开始时
+            // 自动打开开关，装好直接可用，不用再回来拨一次（见
+            // startOnlineDownload）。导入是通用选包（未必含本模块），
+            // 不自动开启，装好后拨开关即可；删除更不动开关。
+            boolean enableForRepair = !row.enabled
+                    && (row.status == ModuleStatus.CORRUPT
+                    || row.status == ModuleStatus.OUTDATED);
+            handlers.add(() -> startOnlineDownload(row.definition, enableForRepair));
             actions.add(getString(R.string.module_import));
             handlers.add(this::startLocalImport);
             if (row.status != ModuleStatus.NOT_INSTALLED) {
@@ -386,13 +398,18 @@ public class ModuleActivity extends AppCompatActivity {
         }));
     }
 
-    private void startOnlineDownload(ModuleDefinition definition) {
+    private void startOnlineDownload(ModuleDefinition definition,
+                                     boolean enableForRepair) {
         if (!downloadState.isEmpty()) {
             Notify.show(R.string.module_busy);
             return;
         }
-        confirmMobile(modules.downloadSizeBytes(definition),
-                () -> startOnlineDownloadInternal(definition));
+        confirmMobile(modules.downloadSizeBytes(definition), () -> {
+            // 移动网络确认通过、下载真正开始才自动开启：忙碌被拦或
+            // 用户在确认框取消时都不动开关偏好。
+            if (enableForRepair) onToggleEnabled(definition, true);
+            startOnlineDownloadInternal(definition);
+        });
     }
 
     private void startOnlineDownloadInternal(ModuleDefinition definition) {
@@ -573,9 +590,17 @@ public class ModuleActivity extends AppCompatActivity {
             holder.binding.subtitle.setText(subtitle);
             holder.binding.status.setText(statusText(row.status));
             boolean notInstalled = row.status == ModuleStatus.NOT_INSTALLED;
+            boolean needsRepair = row.status == ModuleStatus.CORRUPT
+                    || row.status == ModuleStatus.OUTDATED;
             // 关了只留名字和开关：下载箭头、大小/版本、状态都藏起来，行点开也不再给下载/导入。
             // 未安装例外：大小和“未安装”状态要留着，行点开给下载。
-            int restVisibility = row.enabled || notInstalled ? View.VISIBLE : View.GONE;
+            // 损坏/过期例外：开关关着也要显示“已损坏/已过期”状态与大小/版本，
+            // 行点开给重新下载——入口弹窗正是引导用户来这里重新下载，
+            // 藏掉状态就是“不显示损坏”、再拦行点击就是死路（旧 SONAME
+            // 缺失的 Python/杜比模块关着时即此情形）。开关本身仍显示关、
+            // 可拨，图形样式不变；完好安装被关掉的显示不变。
+            int restVisibility = row.enabled || notInstalled || needsRepair
+                    ? View.VISIBLE : View.GONE;
             holder.binding.icon.setVisibility(restVisibility);
             holder.binding.subtitle.setVisibility(restVisibility);
             holder.binding.status.setVisibility(restVisibility);

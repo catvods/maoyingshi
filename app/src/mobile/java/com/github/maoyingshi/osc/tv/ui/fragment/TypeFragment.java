@@ -13,6 +13,10 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.Product;
+import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
+import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.Filter;
 import com.github.maoyingshi.osc.tv.bean.Result;
@@ -189,9 +193,22 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     private void setAdapter(Result result) {
         boolean first = mScroller.first();
         int size = result.getList().size();
-        mBinding.progressLayout.showContent(first, size);
         mBinding.swipeLayout.setRefreshing(false);
         mScroller.endLoading(result);
+        if (size == 0 && result.hasMsg()) {
+            // spider init/加载失败：错误态显示具体原因+重试，与源返回
+            // 空的通用空态区分（此前 msg 被吞、只剩「这里什么都没有」）。
+            // 翻页失败保留已有列表，只 toast 原因。
+            if (first) {
+                mBinding.progressLayout.showError(R.string.error_config_load,
+                        result.getMsg(), R.string.error_retry, view -> onRefresh());
+            } else {
+                mBinding.progressLayout.showContent();
+                Notify.show(result.getMsg());
+            }
+            return;
+        }
+        mBinding.progressLayout.showContent(first, size);
         if (size > 0) addVideo(result);
     }
 
@@ -235,6 +252,10 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
 
     @Override
     public void onRefresh() {
+        // 下拉刷新/错误态重试是手动重新加载：清失败负缓存立即重试。
+        Site site = getSite();
+        if (site != null) SpiderLoadErrors.forceRetry(
+                BaseLoader.slot(site.getNamespace(), site.getKey()));
         if (isHome()) getHome();
         else getVideo();
     }

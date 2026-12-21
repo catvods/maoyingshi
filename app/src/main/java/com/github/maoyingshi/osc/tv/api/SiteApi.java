@@ -338,6 +338,14 @@ public class SiteApi {
             }
             if (!list.isEmpty()) result.setList(list);
             setTypes(site, result);
+            // 诊断（上游 2026-12-21）：Python 源解析后计数写进 python-spider
+            // 日志，与脚本抛错/超时/解析失败区分；空结果提示走下方
+            // emptySpiderHint（fork 已有登记/自报/连续空口径，不在此直接抛，
+            // 避免合法空与自动换源被短路）。
+            if (spider.getClass().getName().contains(".chaquo.")) {
+                SpiderDebug.log("python-spider", "home parsed key=%s types=%d list=%d",
+                        site.getKey(), result.getTypes().size(), result.getList().size());
+            }
             // spider 吞错返回空：已登记失败/自报 msg 在 emptySpiderHint
             // 里抛明错；空白/连续空挂 msg，B11 空态描述与短剧空态显示
             // 具体提示，与合法空结果的「暂时没有内容」区分。

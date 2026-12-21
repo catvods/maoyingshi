@@ -31,12 +31,16 @@ abstract class B8HostApi {
   /// Dart can render the error state and retry the same call. Dart
   /// re-fetches page 1 on resume.
   @async
+  /// forceRetry: true only for explicit manual reload (retry button /
+  /// pull-to-refresh) — host clears the spider failure negative-cache
+  /// backoff; initial/resumed/filter loads pass false.
   B8CategoryScreen getCategoryPage(
     String key,
     String typeJson,
     String typeId,
     String extendJson,
     int page,
+    bool forceRetry,
   );
 
   /// Opens one card: the host follows the native

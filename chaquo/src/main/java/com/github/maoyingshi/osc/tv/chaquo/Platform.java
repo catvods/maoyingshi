@@ -217,8 +217,8 @@ public class Platform extends Python.Platform {
             // Chaquopy 的 libpython 原生没有 DT_SONAME：模块目录不在 linker
             // 搜索路径里，预载后 libchaquopy_java.so 按 DT_NEEDED 名字查
             // 已载入库匹配不上，真机报 dlopen failed: library
-            // "libpython3.10.so" not found。打包时已由
-            // scripts/patch_elf_soname.py 补 SONAME；旧模块在这里明确提示
+            // "libpython3.10.so" not found。打包时已由 app/build.gradle
+            // 的 patchelf 步补 SONAME；旧模块在这里明确提示
             // 重新下载，不把 UnsatisfiedLinkError 原样抛给用户。
             if (!moduleLibs[3].equals(ElfSoname.read(libpython))) {
                 throw new IllegalStateException(

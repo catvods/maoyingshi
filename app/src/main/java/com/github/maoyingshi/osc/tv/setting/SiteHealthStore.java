@@ -5,6 +5,7 @@ import android.text.TextUtils;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.api.SiteApi;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
 import com.github.maoyingshi.osc.tv.api.config.AdBlockStatsStore;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.Site;
@@ -362,7 +363,10 @@ public class SiteHealthStore {
 
     private static String trim(String text) {
         if (TextUtils.isEmpty(text)) return "";
-        return text.length() <= 120 ? text : text.substring(0, 120);
+        // 落库前脱敏：健康记录会持久化并展示，带 token 的 api/错误文案
+        // 不许原样存进去。先脱敏再截断，免得截断把打码切一半。
+        String clean = SpiderLoadErrors.sanitize(text);
+        return clean.length() <= 120 ? clean : clean.substring(0, 120);
     }
 
     private static String reason(String stage, String error) {

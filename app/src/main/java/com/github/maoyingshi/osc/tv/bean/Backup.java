@@ -373,7 +373,7 @@ public class Backup {
      * 设备本地、永不进任何同步桶/备份文件的偏好键。ai_relay_token 此前不在
      * APP_PREFS 里，落进默认 SPIDER 桶被默认 WebDAV/局域网同步上云广播：
      * 它是 Keystore 绑定的设备 token 密文，别的设备解不开，应用远端值还会
-     * 覆盖本机 token 把中转打坏。webdav_*/设备 id 同理只属于本机。
+     * 覆盖本机 token 把中转打坏。webdav_ 前缀键与设备 id 同理只属于本机。
      */
     static boolean isDeviceLocalPref(String key) {
         return key != null && (key.equals("ai_relay_token")

@@ -11,11 +11,13 @@ import com.github.maoyingshi.osc.tv.bean.ClearKey;
 import com.github.maoyingshi.osc.tv.bean.Drm;
 import com.github.maoyingshi.osc.tv.bean.Group;
 import com.github.maoyingshi.osc.tv.bean.Live;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.maoyingshi.osc.tv.utils.UrlUtil;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Json;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -68,16 +70,71 @@ public class LiveParser {
 
     private static String getText(Live live) throws Exception {
         if (!live.getApi().isEmpty()) return live.spider().liveContent(live.getUrl());
-        String url = UrlUtil.convert(live.getUrl());
+        String raw = live.getUrl();
+        String scheme = UrlUtil.scheme(raw);
         var headers = live.getHeaders();
-        try (Response response = OkHttp.newCall(url, headers).execute()) {
-            live.setAuth(Auth.Context.capture(HttpUrl.parse(url), headers, response));
-            return response.body().string();
-        } catch (Exception e) {
-            live.setAuth(Auth.Context.NONE);
-            e.printStackTrace();
-            return "";
+        // 本地/assets/proxy 地址走本地服务，单候选直连（不经公共镜像）。
+        if ("assets".equals(scheme) || "file".equals(scheme) || "proxy".equals(scheme)) {
+            String url = UrlUtil.convert(raw);
+            try (Response response = OkHttp.newCall(url, headers).execute()) {
+                live.setAuth(Auth.Context.capture(HttpUrl.parse(url), headers, response));
+                return response.body() == null ? "" : response.body().string();
+            } catch (Exception e) {
+                live.setAuth(Auth.Context.NONE);
+                e.printStackTrace();
+                return "";
+            }
         }
+        String origin = GithubProxy.unwrap(raw);
+        // 带 Cookie/Authorization 等敏感头、或地址带敏感参数：只直连源站，
+        // 凭据绝不发给公共镜像。无敏感头才走镜像回退链（测速排名、失败
+        // 逐个切换、最后直连），不再是单镜像一挂全挂。
+        boolean sensitive = GithubProxy.hasSensitiveHeaders(headers)
+                || GithubProxy.hasSensitiveParams(origin);
+        List<String> candidates = sensitive
+                ? List.of(origin)
+                : GithubProxy.rankedCandidates(origin, null);
+        for (String candidate : candidates) {
+            boolean direct = candidate.equals(origin);
+            try (Response response = OkHttp.newCall(candidate,
+                    direct ? headers : mirrorHeaders(headers)).execute()) {
+                if (!response.isSuccessful() || response.body() == null) {
+                    GithubProxy.markCandidateFailed(candidate, response.code());
+                    continue;
+                }
+                String text = response.body().string();
+                if (text.isEmpty() || GithubProxy.looksLikeHtmlError(text)) {
+                    GithubProxy.markCandidateFailed(candidate);
+                    continue;
+                }
+                // auth 只从直连源站的响应捕获；镜像响应的头/cookie 不是
+                // 源站凭据，拿它当播放 auth 只会把作用域绑到镜像 host。
+                live.setAuth(direct
+                        ? Auth.Context.capture(HttpUrl.parse(origin), headers, response)
+                        : Auth.Context.NONE);
+                return text;
+            } catch (Exception e) {
+                GithubProxy.markCandidateFailed(candidate);
+                e.printStackTrace();
+            }
+        }
+        live.setAuth(Auth.Context.NONE);
+        return "";
+    }
+
+    /** 发给镜像的头：去掉凭据与来源信息，只留 UA 等无害头（双保险）。 */
+    private static Map<String, String> mirrorHeaders(Map<String, String> headers) {
+        Map<String, String> filtered = new HashMap<>();
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            String name = entry.getKey() == null ? ""
+                    : entry.getKey().trim().toLowerCase(Locale.ROOT);
+            if (name.equals("cookie") || name.equals("authorization")
+                    || name.equals("proxy-authorization") || name.equals("referer")
+                    || name.equals("origin") || name.contains("token")
+                    || name.contains("secret") || name.contains("auth")) continue;
+            filtered.put(entry.getKey(), entry.getValue());
+        }
+        return filtered;
     }
 
     public static void text(Live live, String text) {

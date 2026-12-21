@@ -46,6 +46,7 @@ import com.github.maoyingshi.osc.tv.bean.Track;
 import com.github.maoyingshi.osc.tv.impl.ParseCallback;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModuleNotInstalledException;
 import com.github.maoyingshi.osc.tv.module.ModulePrompt;
 import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.node.NodeRuntime;
@@ -2411,7 +2412,7 @@ public class PlayerManager implements ParseCallback {
             @Override
             public void onLoadError(Uri uri, IOException error) {
                 logDanmakuLoad("error", uri, -1, error);
-                if (tryNextDanmakuMirror(uri)) return;
+                if (tryNextDanmakuMirror(uri, error)) return;
                 finishDanmakuLoad(uri);
             }
         });
@@ -3474,7 +3475,33 @@ public void resetTrack(int type) {
     private void rebuildPlayer(boolean resetVideoSurface) {
         stopSubtitleTranslation();
         stopNativeAudioSession();
-        player = engine.rebuild(listener);
+        try {
+            player = engine.rebuild(listener);
+        } catch (Throwable error) {
+            // 播放中关/删 IJK/VLC/MPV 模块后切硬软解（或其它 rebuild 入口）：
+            // 旧引擎已 release、新引擎构造抛模块四态异常，此前无人接、主线程崩。
+            // 回落 EXO 继续播并弹四态提示直达模块页；非模块异常原样抛，不掩盖真 bug。
+            ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
+            if (missing == null) {
+                if (error instanceof RuntimeException runtime) throw runtime;
+                if (error instanceof Error fatal) throw fatal;
+                throw new IllegalStateException(error);
+            }
+            int decode = engine == null ? PlayerEngine.HARD : engine.getDecode();
+            PlaybackTrace.log("player-engine", playbackTrace.current(),
+                    "rebuild failed type=%d errorType=%s action=fallback-exo",
+                    playerType, error.getClass().getSimpleName());
+            if (missing instanceof ModuleUnavailableException unavailable) {
+                ModulePrompt.showUnavailableFromForeground(unavailable);
+            } else {
+                Notify.show(missing.getMessage());
+            }
+            playerType = PlayerSetting.EXO;
+            PlayerSetting.putActivePlayer(PlayerSetting.EXO);
+            engine = buildEngine(PlayerSetting.EXO, sanitizeDecode(decode));
+            player = engine.getPlayer();
+            resetVideoSurface = true;
+        }
         restoreIjkStagedBufferConfig();
         videoEffectsActive = false;
         videoEffectsDirty = false;
@@ -8574,11 +8601,13 @@ public void resetTrack(int type) {
     }
 
     /** 当前镜像加载失败时切下一个候选；切成功返回 true（不结束加载态）。 */
-    private boolean tryNextDanmakuMirror(Uri uri) {
+    private boolean tryNextDanmakuMirror(Uri uri, IOException error) {
         if (danmakuController == null || uri == null) return false;
         if (!TextUtils.equals(currentDanmakuUrl, uri.toString())) return false;
         if (danmakuMirrorIndex + 1 >= danmakuMirrorCandidates.size()) return false;
-        GithubProxy.markCandidateFailed(currentDanmakuUrl);
+        // 404 等源站问题不冷却镜像，免得死弹幕链接把全部镜像一起冷却。
+        GithubProxy.markCandidateFailed(currentDanmakuUrl,
+                GithubProxy.httpCodeFromMessage(error == null ? null : error.getMessage()));
         danmakuMirrorIndex++;
         currentDanmakuUrl = danmakuMirrorCandidates.get(danmakuMirrorIndex);
         danmakuLoadStartedAtMs = SystemClock.elapsedRealtime();
@@ -8591,8 +8620,16 @@ public void resetTrack(int type) {
     }
 
     private void finishDanmakuLoad(Uri uri) {
-        String key = normalizeDanmakuKey(uri == null ? "" : uri.toString());
-        if (!TextUtils.isEmpty(loadingDanmakuKey) && !TextUtils.equals(loadingDanmakuKey, key)) return;
+        String url = uri == null ? "" : uri.toString();
+        String key = normalizeDanmakuKey(url);
+        // 回退到镜像候选后 currentDanmakuUrl 已换成候选地址，而
+        // loadingDanmakuKey 仍是最初源的 key：只按 key 对照会把回退
+        // 候选的完成/失败回调误判为过期，加载态永远不收尾。当前候选
+        // 的回调（url == currentDanmakuUrl）同样算本次加载的收尾；
+        // 两者都不沾的才是旧源的过期回调，忽略。
+        boolean current = TextUtils.equals(currentDanmakuUrl, url);
+        if (!current && !TextUtils.isEmpty(loadingDanmakuKey)
+                && !TextUtils.equals(loadingDanmakuKey, key)) return;
         danmakuLoadInProgress = false;
         loadingDanmakuKey = null;
     }
@@ -10579,7 +10616,13 @@ public void resetTrack(int type) {
             if (retryLutFailure(e)) return;
             if (retryLutWarmupByRefresh(action, e)) return;
             if (retryMpvGpuCopyFailure(e)) return;
-            boolean decoderRuntimeObserved = action == PlayerEngine.ErrorAction.DECODE
+            // DV7 P8.1 转换在提取器里抛错时是解析类错误、不是 DECODE，此前不走
+            // HDR10 回落、直接播放失败（旧版 DOVI 模块没重下时尤其如此：此前能播
+            // 的片子变失败）。转换失败同样观察并走一发 HDR10 重试。
+            boolean p81ConversionError = engine instanceof ExoPlayerEngine exo
+                    && exo.isP81ConversionError(e);
+            boolean decoderRuntimeObserved = (action == PlayerEngine.ErrorAction.DECODE
+                    || p81ConversionError)
                     && engine instanceof ExoPlayerEngine exo
                     && exo.observeDecoderRuntimeFailure(e);
             if (action == PlayerEngine.ErrorAction.DECODE && retryExoTunnelingFailure(e)) return;
@@ -11209,6 +11252,8 @@ public void resetTrack(int type) {
         String from = getPlayerText(playerType);
         String to = getPlayerText(next);
         SpiderDebug.log("player", "fallback player from=%s to=%s spec=%s cause=%s", from, to, debugSpec(), causeChain(e));
+        // 内核自动回落此前静默：用户只看到画面/内核变了，不知道为什么。弹一句原因。
+        Notify.show(ResUtil.getString(R.string.error_play_fallback, from, to));
         App.removeCallbacks(runnable);
         localProxyRetry = 0;
         switchEngine(next, false, true, true, fallbackDecode(PlayerSetting.getFailureFallback(), playerType, next, engine.getDecode()), "fallback-kernel:" + fallbackTrigger(e));
@@ -11245,6 +11290,7 @@ public void resetTrack(int type) {
             return false;
         }
         logUnavailablePlayer(from, next);
+        notifyKernelUnavailableFallback(from, next);
         switchEngine(next, false, false, true, engine == null ? PlayerEngine.HARD : engine.getDecode(), "kernel-unavailable");
         return false;
     }
@@ -11290,6 +11336,7 @@ public void resetTrack(int type) {
         while (next != type) {
             if (PlayerSetting.isPlayerAvailable(next)) {
                 logUnavailablePlayer(type, next);
+                notifyKernelUnavailableFallback(type, next);
                 return next;
             }
             next = PlayerSetting.nextPlayer(next);
@@ -11302,6 +11349,35 @@ public void resetTrack(int type) {
         SpiderDebug.log("player", "manual player unavailable type=%s package=%s", getPlayerText(type), App.get().getPackageName());
         Notify.show(ResUtil.getString(R.string.error_play_ijk_unavailable));
         return playerType;
+    }
+
+    private String lastKernelFallbackToastKey;
+    private long lastKernelFallbackToastAt;
+
+    /**
+     * 内核因模块不可用（未安装/已关闭/已损坏/已过期）被自动回落时弹一句原因，
+     * 不再静默换核；同内核同状态 60 秒内只弹一次（切集/连播会反复触发判定）。
+     */
+    private void notifyKernelUnavailableFallback(int from, int to) {
+        ModuleDefinition kernelModule = PlayerSetting.moduleForPlayer(from);
+        String reason = null;
+        if (kernelModule != null && App.get() != null) {
+            ModuleUnavailableException.State state =
+                    ModuleManager.getInstance(App.get()).unavailableState(kernelModule);
+            if (state != null) reason = ModuleUnavailableException.message(kernelModule, state);
+        }
+        if (reason == null) {
+            reason = ResUtil.getString(R.string.error_play_ijk_unavailable);
+        }
+        String key = from + "->" + to + ":" + reason;
+        long now = System.currentTimeMillis();
+        if (key.equals(lastKernelFallbackToastKey)
+                && now - lastKernelFallbackToastAt < 60_000L) return;
+        lastKernelFallbackToastKey = key;
+        lastKernelFallbackToastAt = now;
+        String message = ResUtil.getString(
+                R.string.player_kernel_fallback_unavailable, reason, getPlayerText(to));
+        App.post(() -> Notify.show(message));
     }
 
     private void logUnavailablePlayer(int from, int to) {

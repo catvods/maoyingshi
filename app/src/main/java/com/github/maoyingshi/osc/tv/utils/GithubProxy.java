@@ -59,22 +59,28 @@ public final class GithubProxy {
     private static final int PROBE_MAX_PARALLEL = 24;
 
     /**
-     * 测速排名短时缓存：同一源地址 5 分钟内重复下载（配置重载、逐个下模块、
-     * 插件逐个拉取）不再每次并行拉 128KB×候选数。键含配置列表与模式，改设置
-     * 即失效；全部探测失败不缓存，下次重试重新测。镜像在缓存期内死掉也只是
-     * 顺序不最优，下载仍逐个候选轮询到直连，不会因此失败。
+     * 测速排名短时缓存：5 分钟内重复下载（配置重载、逐个下模块、插件逐个
+     * 拉取）不再每次并行拉 128KB×候选数。键只到源站 host 级（配置列表 +
+     * 模式 + 源 host），不含完整 URL：同一源站的每个包/文件共用一份镜像
+     * host 排名，逐包下载不再逐包重测。缓存存的是镜像 host 顺序（直连用
+     * DIRECT 标记），套用到当前候选时按 host 对号。改设置即失效；全部
+     * 探测失败不缓存，下次重试重新测。镜像在缓存期内死掉也只是顺序不
+     * 最优，下载仍逐个候选轮询到直连，不会因此失败。
      */
     private static final long RANK_CACHE_TTL_MS = 5 * 60 * 1000L;
     private static final int RANK_CACHE_MAX = 32;
     private static final Map<String, RankEntry> RANK_CACHE = new ConcurrentHashMap<>();
 
-    private record RankEntry(List<String> ranked, long atMs) {
+    private record RankEntry(List<String> rankedHosts, long atMs) {
     }
 
     /**
      * 近期失败的镜像 host 冷却：90 秒内在候选排序里沉到直连之后。单 URL 表面
      * （图片、海报、字幕、外挂 ext 的首选拼址）没有轮询机会，靠这个避开刚
-     * 失败过的镜像；冷却到期自动恢复，不永久拉黑。
+     * 失败过的镜像；冷却到期自动恢复，不永久拉黑。冷却按失败类型区分：
+     * 源站问题（404/410 死链接、401/403 鉴权）不记冷却——一个死链接逐个
+     * 候选试过去不能把全部镜像一起冷却 90 秒；只有镜像自身问题（5xx、
+     * 429、网络错误、200 错误页内容校验失败）才记。
      */
     private static final long FAILED_COOLDOWN_MS = 90 * 1000L;
     private static final Map<String, Long> FAILED_HOSTS = new ConcurrentHashMap<>();
@@ -111,13 +117,39 @@ public final class GithubProxy {
         return isEmpty(proxy) ? url : rewriteWith(proxy, url, mode);
     }
 
-    /** 按模式拼镜像地址：full_url 拼完整源 URL，strip_scheme 去掉 https://。 */
+    /**
+     * 按模式拼镜像地址：full_url 拼完整源 URL，strip_scheme 去掉 https://。
+     * strip_scheme 是全局模式，但内置镜像都是 full_url 形态的服务，套上
+     * strip 会拼出它们不认的地址（镜像/raw.githubusercontent.com/...）；
+     * 故 strip 只对用户自定义源生效，内置镜像恒按 full_url 拼。
+     */
     private static String rewriteWith(String source, String origin, String mode) {
         String prefix = normalize(source);
-        if (MODE_STRIP_SCHEME.equals(normalizeMode(mode)) && origin.startsWith("https://")) {
+        if (MODE_STRIP_SCHEME.equals(normalizeMode(mode)) && !isBuiltIn(source)
+                && origin.startsWith("https://")) {
             return prefix + origin.substring("https://".length());
         }
         return prefix + origin;
+    }
+
+    /**
+     * 请求头是否带凭据：Cookie/Authorization/Proxy-Authorization，或名字
+     * 含 token/secret/api-key/auth 的自定义头。这类请求只许直连源站，
+     * 绝不发给公共镜像（镜像是第三方，头会进它的访问日志）。
+     */
+    public static boolean hasSensitiveHeaders(Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) return false;
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null
+                    || entry.getValue().isEmpty()) continue;
+            String name = entry.getKey().trim().toLowerCase(Locale.ROOT);
+            if (name.equals("cookie") || name.equals("authorization")
+                    || name.equals("proxy-authorization")
+                    || name.contains("token") || name.contains("secret")
+                    || name.contains("api-key") || name.contains("apikey")
+                    || name.contains("auth")) return true;
+        }
+        return false;
     }
 
     /**
@@ -211,15 +243,37 @@ public final class GithubProxy {
         return result;
     }
 
-    /** 记录某候选镜像刚失败（网络/HTTP/内容校验），冷却期内排序沉底。直连不记。 */
+    /**
+     * 记录某候选镜像刚失败（网络/内容校验等镜像自身问题），冷却期内排序
+     * 沉底。直连不记。已知 HTTP 状态码时改用带码重载，源站问题不冷却。
+     */
     public static void markCandidateFailed(String candidate) {
+        markCandidateFailed(candidate, 0);
+    }
+
+    /**
+     * 带 HTTP 状态码记录失败：404/410（死链接）、401/403（鉴权/源站拒绝）
+     * 是源站问题，换哪个镜像都一样，不冷却镜像——否则一个死链接逐个候选
+     * 试过去会把全部镜像一起冷却。5xx/429/其余状态码与未知失败（0）按
+     * 镜像自身问题记冷却。
+     */
+    public static void markCandidateFailed(String candidate, int httpCode) {
+        if (httpCode == 404 || httpCode == 410 || httpCode == 401 || httpCode == 403) return;
         String host = hostOf(candidate);
         if (isEmpty(host) || isGithubDownloadHost(host)) return;
         FAILED_HOSTS.put(host, System.currentTimeMillis());
         // 排名缓存里含该镜像的条目作废，下次重新测速（不牵连无关条目，
         // 免得一张海报失败就让所有下载重测）。
-        RANK_CACHE.entrySet().removeIf(entry -> entry.getValue().ranked().stream()
-                .anyMatch(ranked -> host.equals(hostOf(ranked))));
+        RANK_CACHE.entrySet().removeIf(entry -> entry.getValue().rankedHosts().contains(host));
+    }
+
+    /** 从异常消息里抠 HTTP 状态码（"HTTP 404"、"status code: 404" 等），抠不到返回 0。 */
+    public static int httpCodeFromMessage(String message) {
+        if (isEmpty(message)) return 0;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?i)(?:http|status(?: code)?)\\D{0,4}([1-5]\\d\\d)\\b")
+                .matcher(message);
+        return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
     }
 
     private static boolean isRecentlyFailed(String source) {
@@ -295,16 +349,16 @@ public final class GithubProxy {
         List<String> candidates = candidates(url, configured,
                 Setting.isGithubProxyEnabled(), mode);
         if (candidates.size() <= 1 || !Setting.isGithubProxyAuto()) return candidates;
-        String originForCache = unwrap(url);
-        String cacheKey = originForCache + "|" + configured + "|" + mode;
+        String origin = unwrap(url);
+        // 缓存键只到源站 host 级：同源站不同包/文件共用镜像 host 排名，
+        // 不再每包重测。直连速度随源站走，故源 host 入键、路径不入键。
+        String cacheKey = hostOf(origin) + "|" + configured + "|" + mode;
         RankEntry cached = RANK_CACHE.get(cacheKey);
-        if (cached != null && System.currentTimeMillis() - cached.atMs() <= RANK_CACHE_TTL_MS
-                && cached.ranked().size() == candidates.size()
-                && cached.ranked().containsAll(candidates)) {
-            return new ArrayList<>(cached.ranked());
+        if (cached != null && System.currentTimeMillis() - cached.atMs() <= RANK_CACHE_TTL_MS) {
+            List<String> applied = applyRank(candidates, origin, cached.rankedHosts());
+            if (applied != null) return applied;
         }
         int count = candidates.size();
-        String origin = unwrap(url);
         double[] score = new double[count];
         java.util.Arrays.fill(score, -1d);
         List<Integer> submitOrder = new ArrayList<>();
@@ -369,10 +423,38 @@ public final class GithubProxy {
                         e -> now - e.getValue().atMs() > RANK_CACHE_TTL_MS);
                 if (RANK_CACHE.size() >= RANK_CACHE_MAX) RANK_CACHE.clear();
             }
-            RANK_CACHE.put(cacheKey, new RankEntry(new ArrayList<>(ranked),
-                    System.currentTimeMillis()));
+            List<String> rankedHosts = new ArrayList<>();
+            for (String candidate : ranked) rankedHosts.add(rankKey(candidate, origin));
+            RANK_CACHE.put(cacheKey, new RankEntry(rankedHosts, System.currentTimeMillis()));
         }
         return ranked;
+    }
+
+    /** 候选在排名缓存里的键：直连用 DIRECT 标记，镜像用 host。 */
+    private static String rankKey(String candidate, String origin) {
+        return candidate.equals(origin) ? DIRECT : hostOf(candidate);
+    }
+
+    /**
+     * 把缓存的镜像 host 排名套到当前候选：按排名顺序取候选，排名里没有的
+     * 候选（新加的源）保持原相对顺序排在后面。排名一个都对不上（配置已
+     * 大改）返回 null，调用方重新测速。
+     */
+    private static List<String> applyRank(List<String> candidates, String origin,
+                                          List<String> rankedHosts) {
+        List<String> result = new ArrayList<>();
+        for (String host : rankedHosts) {
+            for (String candidate : candidates) {
+                if (!result.contains(candidate) && host.equals(rankKey(candidate, origin))) {
+                    result.add(candidate);
+                }
+            }
+        }
+        if (result.isEmpty()) return null;
+        for (String candidate : candidates) {
+            if (!result.contains(candidate)) result.add(candidate);
+        }
+        return result;
     }
 
     /** 测速提交优先级：内置镜像与直连先占线程，配置里的旧/自定义源靠后。 */
@@ -404,13 +486,35 @@ public final class GithubProxy {
         return fetchText(url, 15 * 1000L);
     }
 
+    /**
+     * @param timeoutMs 总超时预算（含测速排名）：逐个候选串行尝试时按剩余
+     *                  预算均分给剩余候选作单候选上限（callTimeout 硬顶，
+     *                  慢滴水也截得住），最坏总耗时不超过预算量级，不再是
+     *                  候选数 × 单候选超时挂几十秒。单候选时即原超时语义。
+     */
     public static String fetchText(String url, long timeoutMs) {
+        long budget = timeoutMs > 0 ? timeoutMs : 15 * 1000L;
+        long deadline = System.currentTimeMillis() + budget;
         String origin = unwrap(url);
-        for (String candidate : rankedCandidates(url, null)) {
-            try (Response response = OkHttp.client(timeoutMs).newCall(
-                    new Request.Builder().url(candidate).build()).execute()) {
+        List<String> candidates = rankedCandidates(url, null);
+        for (int i = 0; i < candidates.size(); i++) {
+            String candidate = candidates.get(i);
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0) break;
+            // 单候选超时：剩余预算均分给剩余候选，单个候选至多借到双份
+            // 均分（慢但能用的镜像有机会），同时给后面每个候选留至少
+            // 500ms，保证直连总有机会试到；总耗时不超预算。
+            int left = candidates.size() - i;
+            long share = remaining / left;
+            long perCandidate = left == 1 ? remaining
+                    : Math.min(remaining, Math.max(share,
+                            Math.min(share * 2, remaining - 500L * (left - 1))));
+            try (Response response = OkHttp.client(perCandidate).newBuilder()
+                    .callTimeout(perCandidate, TimeUnit.MILLISECONDS)
+                    .build()
+                    .newCall(new Request.Builder().url(candidate).build()).execute()) {
                 if (!response.isSuccessful() || response.body() == null) {
-                    markCandidateFailed(candidate);
+                    markCandidateFailed(candidate, response.code());
                     continue;
                 }
                 String text = response.body().string();
@@ -435,22 +539,39 @@ public final class GithubProxy {
     }
 
     /**
-     * 内容嗅探：按源地址扩展名判断响应头字节是否像该文件，而不是镜像的
-     * 200 错误页。zip/jar/apk 须 PK 头，gz 须 gzip 魔数，so 须 ELF，图片须
-     * 对应魔数；文本类（json/js/xml/m3u/srt 等）与未知类型拒绝 HTML 错误页
-     * （源本身是 .html 时放行）。Content-Type 为 text/html 且正文以 {@code <}
-     * 开头又不是 XML 时同样拒绝。空内容一律不可信。
+     * 内容嗅探：按源地址扩展名 + 魔数 + Content-Type 判断响应头字节是否像
+     * 该文件，而不是镜像的 200 错误页。空内容一律不可信。
+     *
+     * <p>合法形态不能误杀：spider 的 jar 实为 dex 字节码（dex 魔数放行，
+     * 不只认 PK）；xml.gz 经 OkHttp 透明解压后正文是 XML 文本而非 gzip
+     * 魔数（解压后的 XML/文本放行）；EPG 的 XML 根（{@code <?xml}、
+     * {@code <tv} 等）即使镜像误标 Content-Type: text/html 也放行；
+     * 未知扩展名但 Content-Type 是二进制类型且带已知魔数时放行。
+     *
+     * <p>错误页不能漏放：无 doctype 的 HTML 错误页（div/h1/center/pre/
+     * script/meta 等开头、注释或 xml 声明后跟 html）、S3 式 {@code <Error>}
+     * XML、纯文本 "404: Not Found" 短响应都拒绝，免得毒化缓存落盘。
+     * 源本身是 .html 时放行。
      */
     public static boolean isPlausibleContent(String originUrl, byte[] head, int length,
                                              String contentType) {
         if (head == null || length <= 0) return false;
         String ext = extensionOf(originUrl);
+        String type = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT);
         switch (ext) {
             case "zip", "jar", "apk" -> {
-                return startsWith(head, length, 'P', 'K');
+                // jar 可能是 PK 容器，也可能是裸 dex（spider jar 即 dex）。
+                return startsWith(head, length, 'P', 'K') || isDex(head, length);
+            }
+            case "dex" -> {
+                return isDex(head, length) || startsWith(head, length, 'P', 'K');
             }
             case "gz", "gzip" -> {
-                return length >= 2 && (head[0] & 0xff) == 0x1f && (head[1] & 0xff) == 0x8b;
+                if (isGzip(head, length)) return true;
+                // 透明解压：Content-Encoding: gzip 时 OkHttp 已解压，正文是
+                // XML/文本（EPG xml.gz 常见）。解压文本须像文本且非错误页；
+                // 乱码二进制（含控制字符）不放行。
+                return isPlainText(head, length) && !looksLikeHtmlError(head, length);
             }
             case "so" -> {
                 return length >= 4 && head[0] == 0x7f && head[1] == 'E'
@@ -478,31 +599,135 @@ public final class GithubProxy {
             case "html", "htm" -> {
                 return true;
             }
+            case "xml" -> {
+                // EPG/RSS/TTML 等 XML：根元素像 XML 就放行（镜像误标
+                // text/html 也不误杀），HTML 错误页与 <Error> 拒绝。
+                if (looksLikeHtmlError(head, length)) return false;
+                String text = headText(head, length);
+                return text.startsWith("<") && isPlainText(head, length);
+            }
             default -> {
                 if (looksLikeHtmlError(head, length)) return false;
-                String type = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT);
+                // 未知扩展名：已知二进制魔数直接放行（合法二进制不按
+                // 文本规则误杀）；其余只拦错误页与误标的 HTML 正文。
+                if (hasBinaryMagic(head, length)) return true;
                 if (type.contains("text/html")) {
                     String text = headText(head, length);
-                    if (text.startsWith("<") && !text.startsWith("<?xml")) return false;
+                    if (text.startsWith("<") && !text.startsWith("<?xml")
+                            && !isXmlRoot(text)) return false;
                 }
                 return true;
             }
         }
     }
 
-    /** 正文是否像 HTML 错误页（跳过 BOM/空白后以 doctype/html/head/body/title 开头）。 */
+    private static boolean isDex(byte[] head, int length) {
+        return startsWith(head, length, 'd', 'e', 'x', '\n');
+    }
+
+    private static boolean isGzip(byte[] head, int length) {
+        return length >= 2 && (head[0] & 0xff) == 0x1f && (head[1] & 0xff) == 0x8b;
+    }
+
+    /** 已知二进制魔数：zip/dex/gzip/ELF/图片/7z/rar/xz/zstd。 */
+    private static boolean hasBinaryMagic(byte[] head, int length) {
+        if (startsWith(head, length, 'P', 'K') || isDex(head, length)
+                || isGzip(head, length)) return true;
+        if (length >= 4 && head[0] == 0x7f && head[1] == 'E'
+                && head[2] == 'L' && head[3] == 'F') return true;
+        if (length >= 4 && (head[0] & 0xff) == 0x89 && head[1] == 'P') return true;
+        if (length >= 3 && (head[0] & 0xff) == 0xff && (head[1] & 0xff) == 0xd8) return true;
+        if (startsWith(head, length, 'G', 'I', 'F', '8')) return true;
+        if (length >= 6 && (head[0] & 0xff) == 0x37 && (head[1] & 0xff) == 0x7a
+                && (head[2] & 0xff) == 0xbc && (head[3] & 0xff) == 0xaf) return true;
+        if (startsWith(head, length, 'R', 'a', 'r', '!')) return true;
+        if (length >= 6 && (head[0] & 0xff) == 0xfd && head[1] == '7'
+                && head[2] == 'z' && head[3] == 'X' && head[4] == 'Z') return true;
+        return length >= 4 && (head[0] & 0xff) == 0x28 && (head[1] & 0xff) == 0xb5
+                && (head[2] & 0xff) == 0x2f && (head[3] & 0xff) == 0xfd;
+    }
+
+    /** 头部是否像纯文本（无 NUL 与非常规控制字符）。 */
+    private static boolean isPlainText(byte[] head, int length) {
+        int limit = Math.min(length, 512);
+        for (int i = 0; i < limit; i++) {
+            int b = head[i] & 0xff;
+            if (b == 0 || (b < 0x20 && b != '\t' && b != '\n' && b != '\r')) return false;
+        }
+        return true;
+    }
+
+    /** XML 根元素（EPG 的 tv、RSS、TTML、弹幕 i 等），不是 HTML 标签。 */
+    private static boolean isXmlRoot(String text) {
+        return text.startsWith("<?xml") || text.startsWith("<tv")
+                || text.startsWith("<rss") || text.startsWith("<feed")
+                || text.startsWith("<tt") || text.startsWith("<i>")
+                || text.startsWith("<programme") || text.startsWith("<channel");
+    }
+
+    /**
+     * 正文是否像错误页：HTML 文档头（含无 doctype 的 div/h1/center/pre/
+     * script/meta 等开头、注释/xml 声明后跟 HTML）、S3 式 {@code <Error>}
+     * XML、或纯文本短错误（"404: Not Found" 等整段即错误语）。
+     */
     public static boolean looksLikeHtmlError(String text) {
         if (isEmpty(text)) return false;
         byte[] bytes = text.substring(0, Math.min(text.length(), 512))
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        // 纯文本短错误要看全文长度：长正文以错误语开头（如频道名）不算。
+        if (text.length() <= 64 && isPlainErrorText(text.strip().toLowerCase(Locale.ROOT))) {
+            return true;
+        }
         return looksLikeHtmlError(bytes, bytes.length);
     }
 
     private static boolean looksLikeHtmlError(byte[] head, int length) {
         String text = headText(head, length);
-        return text.startsWith("<!doctype html") || text.startsWith("<html")
-                || text.startsWith("<head") || text.startsWith("<body")
-                || text.startsWith("<title");
+        // 跳过前导注释与 xml 声明，再看真正的根标签。
+        while (true) {
+            if (text.startsWith("<!--")) {
+                int end = text.indexOf("-->");
+                if (end < 0) return true;
+                text = text.substring(end + 3).stripLeading();
+            } else if (text.startsWith("<?xml")) {
+                int end = text.indexOf("?>");
+                if (end < 0) return false;
+                String rest = text.substring(end + 2).stripLeading();
+                // xml 声明后是合法 XML 根（EPG 等）即放行；其余根标签
+                // 继续走下面的错误页标签判定（html/div/error 等都拦，
+                // svg/configuration 等未知 XML 根不在标签表里、放行）。
+                if (isXmlRoot(rest)) return false;
+                text = rest;
+            } else {
+                break;
+            }
+        }
+        if (length <= 64 && isPlainErrorText(text.strip())) return true;
+        String[] tags = {"<!doctype", "<html", "<head", "<body", "<title",
+                "<meta", "<link", "<script", "<style", "<div", "<span",
+                "<center", "<h1", "<h2", "<h3", "<h4", "<h5", "<h6",
+                "<pre", "<form", "<table", "<iframe", "<noscript",
+                "<main", "<section", "<article", "<header", "<footer",
+                "<nav", "<button", "<input", "<font", "<error", "<errors"};
+        for (String tag : tags) {
+            if (text.startsWith(tag)) return true;
+        }
+        // <p>/<a>/<br>/<hr>/<img>/<ul>/<li> 等短标签须带边界，避免误伤
+        // <programme>/<audio> 之类 XML/文本根。
+        return text.matches("(?s)<(p|a|b|i|br|hr|img|ul|ol|li|em|strong|small)[\\s>/].*")
+                && !text.startsWith("<i>");
+    }
+
+    /** 纯文本短错误语（整段即此语时才算，调用方已限长度）。 */
+    private static boolean isPlainErrorText(String text) {
+        return text.matches("(404|410|403|401|500|502|503|504)([:\\s-].*)?")
+                && (text.contains("not found") || text.contains("gone")
+                || text.contains("forbidden") || text.contains("unauthorized")
+                || text.contains("bad gateway") || text.contains("service unavailable")
+                || text.contains("gateway time") || text.contains("internal server")
+                || text.length() <= 20)
+                || text.equals("not found") || text.equals("error")
+                || text.startsWith("cannot get ") || text.startsWith("cannot post ");
     }
 
     private static String headText(byte[] head, int length) {
@@ -558,7 +783,8 @@ public final class GithubProxy {
         calls.add(call);
         try (Response response = call.execute()) {
             if (!response.isSuccessful() || response.body() == null) {
-                markCandidateFailed(url);
+                // 404 等源站问题不冷却镜像（见 markCandidateFailed 带码重载）。
+                markCandidateFailed(url, response.code());
                 return -1d;
             }
             long read = 0;
@@ -721,7 +947,10 @@ public final class GithubProxy {
                 return target;
             }
             String prefix = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
-            if (MODE_STRIP_SCHEME.equals(mode)) return prefix + target.substring("https://".length());
+            // strip_scheme 只对自定义源生效，内置镜像恒 full_url（见 rewriteWith）。
+            if (MODE_STRIP_SCHEME.equals(mode) && !isBuiltIn(baseUrl)) {
+                return prefix + target.substring("https://".length());
+            }
             return prefix + target;
         }
     }

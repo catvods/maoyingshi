@@ -660,9 +660,18 @@ public class MediaSourceFactory implements MediaSource.Factory {
     }
 
     private DataSource.Factory getDataSourceFactory(Map<String, String> headers) {
-        OkHttpDataSource.Factory httpFactory = createHttpDataSourceFactory(OkHttp.player(), headers);
+        // 带 auth 的直播（杜比 HLS 工厂、字体/诊断 item 工厂走这里）必须
+        // 经 LiveSession 的 auth 注入：原先裸用 OkHttp.player() 且 headers
+        // 里的 Authorization 已被 PlaySpec.forExo 剥掉，分片/密钥请求不带
+        // 凭据直接 401。live 时走 live.http（注入 auth 头/auth 参数并剥
+        // headers 里的 Authorization 防串作用域），缓存键同样不含凭据。
+        Map<String, String> effective = live == null ? headers
+                : Auth.withoutAuthorization(headers);
+        OkHttpDataSource.Factory httpFactory = live == null
+                ? createHttpDataSourceFactory(OkHttp.player(), headers)
+                : live.http(OkHttp.player(), headers);
         DataSource.Factory upstreamFactory = new DefaultDataSource.Factory(App.get(), httpFactory);
-        DataSource.Factory cacheDataSource = getCacheDataSource(upstreamFactory, headers);
+        DataSource.Factory cacheDataSource = getCacheDataSource(upstreamFactory, effective);
         DataSource.Factory adblockDataSource = new ExoHlsAdblockDataSource.Factory(cacheDataSource);
         DataSource.Factory trackedDataSource = new PlaybackBytePositionDataSource.Factory(adblockDataSource);
         return new PriorityTaskDataSource.Factory(

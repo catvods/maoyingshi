@@ -37,8 +37,19 @@ public class TimerDialog extends BaseBottomSheetDialog implements Timer.Callback
     }
 
     public void show(FragmentActivity activity) {
-        for (Fragment f : activity.getSupportFragmentManager().getFragments()) if (f instanceof TimerDialog) return;
-        show(activity.getSupportFragmentManager(), null);
+        // activity 为空/正在结束、或 FragmentManager 已保存状态时 show 会抛
+        // IllegalStateException（Can not perform this action after
+        // onSaveInstanceState），此前无防护直接崩；与其它面板同款先检查。
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        androidx.fragment.app.FragmentManager manager =
+                activity.getSupportFragmentManager();
+        if (manager == null || manager.isStateSaved()) return;
+        for (Fragment f : manager.getFragments()) if (f instanceof TimerDialog) return;
+        try {
+            show(manager, null);
+        } catch (IllegalStateException ignored) {
+            // 检查与 show 之间状态刚保存：放弃本次弹出，不崩。
+        }
     }
 
     @Override

@@ -159,6 +159,32 @@ public class BackupPreferenceFilterTest {
     }
 
     @Test
+    public void aiConfigApiKeyNeverSyncsAndRestoreKeepsLocalKey() {
+        String local = "{\"mode\":\"byok\",\"endpoint\":\"https://example.com\",\"apiKey\":\"enc-v1:LOCAL\",\"model\":\"m1\"}";
+        // 出站剥离：只清 apiKey，其余字段照常同步/备份。
+        String sanitized = (String) Backup.sanitizePrefValueForSync("ai_config", local);
+        assertFalse(sanitized.contains("enc-v1:LOCAL"));
+        assertTrue(sanitized.contains("\"apiKey\":\"\""));
+        assertTrue(sanitized.contains("https://example.com"));
+        assertTrue(sanitized.contains("\"model\":\"m1\""));
+        // 损坏 JSON 无法安全剥离时整键不捕获，疑似含 key 的原文不外发。
+        assertNull(Backup.sanitizePrefValueForSync("ai_config", "{broken enc-v1:LOCAL"));
+        // 入站旧条目带别台设备密文：不采信，保留本机 key，其余字段应用。
+        String incoming = "{\"mode\":\"byok\",\"endpoint\":\"https://other.example\",\"apiKey\":\"enc-v1:OTHER\",\"model\":\"m2\"}";
+        String merged = (String) Backup.mergePrefValuePreservingDeviceLocal("ai_config", incoming, local);
+        assertTrue(merged.contains("enc-v1:LOCAL"));
+        assertFalse(merged.contains("enc-v1:OTHER"));
+        assertTrue(merged.contains("https://other.example"));
+        // 远端删除/备份未包含：只保留本机 key 的最小配置；本机无 key 则整键删除。
+        String kept = (String) Backup.mergePrefValuePreservingDeviceLocal("ai_config", null, local);
+        assertTrue(kept.contains("enc-v1:LOCAL"));
+        assertNull(Backup.mergePrefValuePreservingDeviceLocal("ai_config", null, "{\"apiKey\":\"\"}"));
+        // 非 ai_config 键不受影响。
+        assertEquals("v", Backup.sanitizePrefValueForSync("other", "v"));
+        assertEquals("v", Backup.mergePrefValuePreservingDeviceLocal("other", "v", "local"));
+    }
+
+    @Test
     public void smallLongPreferencesRestoreAsLong() {
         // 新备份记录了原始类型：小值 long 不能恢复成 int。
         Backup backup = new Backup();

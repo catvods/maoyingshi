@@ -76,6 +76,34 @@ public class AppDatabaseBackupTest {
     }
 
     @Test
+    public void trimBackupsEnforcesTotalSizeCapKeepingNewest() throws Exception {
+        Path directory = Files.createTempDirectory("webhtv-backup-cap-");
+        try {
+            java.util.List<File> items = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                File file = directory.resolve(String.format("bak-20260720-12%02d.zip", i)).toFile();
+                Files.write(file.toPath(), new byte[100]);
+                assertTrue(file.setLastModified(i + 1L));
+                items.add(file);
+            }
+            // 份数上限 7 之内，但总体积上限 250 只容得下最新两份（200）。
+            AppDatabase.trimBackups(items, 7, 250);
+            assertTrue(items.get(3).exists());
+            assertTrue(items.get(2).exists());
+            assertFalse(items.get(1).exists());
+            assertFalse(items.get(0).exists());
+            // 单份超过上限也保留最新一份，不能把唯一备份删掉。
+            java.util.List<File> single = new java.util.ArrayList<>(java.util.List.of(items.get(3)));
+            AppDatabase.trimBackups(single, 7, 10);
+            assertTrue(items.get(3).exists());
+        } finally {
+            File[] files = directory.toFile().listFiles();
+            if (files != null) for (File file : files) Files.deleteIfExists(file.toPath());
+            Files.deleteIfExists(directory);
+        }
+    }
+
+    @Test
     public void autoBackupGateCoalescesPendingRequests() {
         assertTrue(AppDatabase.beginAutoBackup());
         try {

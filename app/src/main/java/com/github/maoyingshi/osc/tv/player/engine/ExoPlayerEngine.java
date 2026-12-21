@@ -23,6 +23,10 @@ import androidx.media3.exoplayer.source.MediaSource;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.Track;
+import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
+import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.player.AudioPlaybackDiagnostics;
 import com.github.maoyingshi.osc.tv.player.PlaybackTrace;
 import com.github.maoyingshi.osc.tv.player.PlaybackResourceClassifier;
@@ -1479,6 +1483,41 @@ public class ExoPlayerEngine implements PlayerEngine {
                 || error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
                 || error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED
                 || error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED;
+    }
+
+    /**
+     * DV7 P8.1 转换在提取器层抛错（旧版/损坏 DOVI 模块、转换产出无效 AU 等）：
+     * 这类错误是解析类而非解码类，此前不触发 HDR10 回落、直接播放失败。
+     * 识别后由 PlayerManager 走与解码失败相同的一发 HDR10 重试；DOVI 模块
+     * 不可用/过期时同时弹四态提示让用户去重新下载（60 秒去重在 ModulePrompt）。
+     */
+    public boolean isP81ConversionError(PlaybackException error) {
+        if (error == null || dolbyVisionPlaybackState.isHdr10FallbackRequested()) return false;
+        boolean attempted = dolbyVisionPlaybackState.snapshot().p81ConversionActive()
+                || dolbyVisionPlaybackState.isP81ConversionAttempted();
+        if (!attempted) return false;
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            String message = cause.getMessage();
+            if (message != null && (message.contains("P8.1 conversion")
+                    || message.contains("P8.1 converter unavailable")
+                    || message.contains("DTDL P8.1"))) {
+                promptDoviUpdateIfUnavailable();
+                return true;
+            }
+            if (cause.getCause() == cause) break;
+        }
+        return false;
+    }
+
+    private void promptDoviUpdateIfUnavailable() {
+        App app = App.get();
+        if (app == null) return;
+        ModuleUnavailableException.State state = ModuleManager.getInstance(app)
+                .unavailableState(ModuleDefinition.DOVI);
+        if (state != null) {
+            ModulePrompt.showUnavailableFromForeground(
+                    new ModuleUnavailableException(ModuleDefinition.DOVI, state));
+        }
     }
 
     public boolean observeDecoderRuntimeFailure(PlaybackException error) {

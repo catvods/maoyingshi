@@ -30,6 +30,8 @@ import androidx.media3.extractor.text.DefaultSubtitleParserFactory;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.player.exo.ass.AssFontMatroskaExtractor;
 import com.github.maoyingshi.osc.tv.player.exo.ass.AssFontSet;
 import com.github.maoyingshi.osc.tv.setting.PlaybackPerformanceSetting;
@@ -166,11 +168,24 @@ final class DolbyVisionP81ExtractorsFactory implements ExtractorsFactory {
         Format p81 = asProfile81(source);
         Format hdr10 = asHdr10Fallback(source);
         boolean sourceSupported = hasHardwareDecoder(source);
-        boolean p81Supported = backwardCompatible
+        // DOVI 模块不可用/版本旧（未安装/已关闭/已损坏/已过期）时不选 P8.1：
+        // 旧版 .so 没重下时转换会在提取器里抛错，此前能播的 DV7 变播放失败。
+        // 降级 HDR10 基础层继续播，并弹四态提示去重新下载/开启（60 秒去重）。
+        ModuleUnavailableException.State doviState = doviUnavailableState();
+        boolean p81Supported = backwardCompatible && doviState == null
                 && isConverterAvailable() && hasHardwareDecoder(p81);
         boolean hdr10Supported = backwardCompatible && hasHardwareDecoder(hdr10);
         PlaybackPath path = resolvePlaybackPath(
                 sourceSupported, p81Supported, hdr10Supported);
+        if (path == PlaybackPath.UNSUPPORTED && backwardCompatible) {
+            // 基础层是向后兼容 HEVC 就先按 HDR10 试播（渲染器回落/软解兜底），
+            // 不因转换器不可用直接抛错判死。
+            path = PlaybackPath.HDR10;
+        }
+        if (!sourceSupported && path == PlaybackPath.HDR10 && doviState != null) {
+            ModulePrompt.showUnavailableFromForeground(
+                    new ModuleUnavailableException(ModuleDefinition.DOVI, doviState));
+        }
         if (SpiderDebug.isEnabled()) {
             SpiderDebug.log("exo-dv", "DV7 decision path=%s source=%s p81=%s backwardCompatible=%s sourceHw=%s p81Hw=%s hdr10Hw=%s size=%dx%d nativeRpu=%s",
                     path, source.codecs, p81.codecs, backwardCompatible,
@@ -333,6 +348,13 @@ final class DolbyVisionP81ExtractorsFactory implements ExtractorsFactory {
         } catch (Throwable ignored) {
         }
         return false;
+    }
+
+    @Nullable
+    private static ModuleUnavailableException.State doviUnavailableState() {
+        App app = App.get();
+        return app == null ? ModuleUnavailableException.State.NOT_INSTALLED
+                : ModuleManager.getInstance(app).unavailableState(ModuleDefinition.DOVI);
     }
 
     private static boolean isConverterAvailable() {

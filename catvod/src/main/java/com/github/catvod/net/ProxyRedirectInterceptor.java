@@ -90,7 +90,18 @@ final class ProxyRedirectInterceptor implements Interceptor {
         if (target == null) return null;
         Request.Builder builder = response.request().newBuilder();
         redirectMethod(builder, response.request(), response.code());
-        if (!sameOrigin(response.request().url(), target)) builder.removeHeader("Authorization");
+        HttpUrl source = response.request().url();
+        // 跨源（换 host/端口/协议）或 https->http 降级：剥全部敏感头。
+        // 原先只剥 Authorization，Cookie 会跟着重定向发给新 host、或在
+        // 降级后明文发出。降级本身不拦截（直播源常见 https 跳 http），
+        // 但凭据不许跟着降。auth 上下文的注入由 prepare 按作用域决定，
+        // 跨源/降级后不会再注入。
+        boolean downgrade = "https".equals(source.scheme()) && "http".equals(target.scheme());
+        if (!sameOrigin(source, target) || downgrade) {
+            builder.removeHeader("Authorization");
+            builder.removeHeader("Cookie");
+            builder.removeHeader("Cookie2");
+        }
         return builder.removeHeader("Proxy-Authorization").url(target).build();
     }
 

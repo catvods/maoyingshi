@@ -238,4 +238,96 @@ public class GithubProxyTest {
         assertEquals("https://gh-proxy.com/https://github.com/a/b/archive/refs/heads/main.zip",
                 GithubProxy.apply("https://github.com/a/b/archive/refs/heads/main.zip", "https://gh-proxy.com/"));
     }
+
+    @Test
+    public void stripSchemeDoesNotBreakBuiltInMirrors() {
+        String url = "https://raw.githubusercontent.com/a/b/main/config.json";
+        // 内置镜像是 full_url 服务：全局 strip 模式也不能拼坏它们。
+        assertEquals("https://gh-proxy.com/" + url,
+                GithubProxy.apply(url, "https://gh-proxy.com/", true,
+                        GithubProxy.MODE_STRIP_SCHEME));
+        assertEquals("https://gh-proxy.com/" + url,
+                GithubProxy.config("https://gh-proxy.com", GithubProxy.MODE_STRIP_SCHEME, true)
+                        .rewrite(url));
+        // 自定义源仍按 strip 拼。
+        assertEquals("https://github.chenc.dev/raw.githubusercontent.com/a/b/main/config.json",
+                GithubProxy.apply(url, "https://github.chenc.dev/", true,
+                        GithubProxy.MODE_STRIP_SCHEME));
+    }
+
+    @Test
+    public void sensitiveHeadersDetected() {
+        org.junit.Assert.assertTrue(GithubProxy.hasSensitiveHeaders(
+                java.util.Map.of("Cookie", "session=abc")));
+        org.junit.Assert.assertTrue(GithubProxy.hasSensitiveHeaders(
+                java.util.Map.of("authorization", "Bearer abc")));
+        org.junit.Assert.assertTrue(GithubProxy.hasSensitiveHeaders(
+                java.util.Map.of("X-Api-Key", "abc")));
+        org.junit.Assert.assertFalse(GithubProxy.hasSensitiveHeaders(
+                java.util.Map.of("User-Agent", "okhttp", "Referer", "https://example.com/")));
+        org.junit.Assert.assertFalse(GithubProxy.hasSensitiveHeaders(java.util.Map.of()));
+        org.junit.Assert.assertFalse(GithubProxy.hasSensitiveHeaders(null));
+    }
+
+    @Test
+    public void plausibleContentAcceptsDexAndTransparentGzipAndEpg() {
+        java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
+        byte[] dex = "dex\n035\0".getBytes(utf8);
+        // spider jar 是裸 dex，不能只认 PK。
+        org.junit.Assert.assertTrue(GithubProxy.isPlausibleContent(
+                "https://raw.githubusercontent.com/a/b/main/spider.jar", dex, dex.length, ""));
+        org.junit.Assert.assertTrue(GithubProxy.isPlausibleContent(
+                "https://raw.githubusercontent.com/a/b/main/classes.dex", dex, dex.length, ""));
+        // xml.gz 透明解压后是 XML 文本；镜像误标 text/html 也不误杀 EPG。
+        byte[] epg = "<?xml version=\"1.0\"?><tv><channel id=\"c\"/></tv>".getBytes(utf8);
+        org.junit.Assert.assertTrue(GithubProxy.isPlausibleContent(
+                "https://raw.githubusercontent.com/a/b/main/epg.xml.gz", epg, epg.length,
+                "text/html"));
+        org.junit.Assert.assertTrue(GithubProxy.isPlausibleContent(
+                "https://raw.githubusercontent.com/a/b/main/epg.xml", epg, epg.length,
+                "text/html"));
+        byte[] tv = "<tv generator-info-name=\"x\"></tv>".getBytes(utf8);
+        org.junit.Assert.assertTrue(GithubProxy.isPlausibleContent(
+                "https://example.com/epg.xml", tv, tv.length, "text/html"));
+        byte[] gzip = {0x1f, (byte) 0x8b, 8, 0};
+        org.junit.Assert.assertTrue(GithubProxy.isPlausibleContent(
+                "https://example.com/epg.xml.gz", gzip, gzip.length, ""));
+    }
+
+    @Test
+    public void plausibleContentRejectsNonDoctypeErrorPages() {
+        java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
+        String[] errors = {
+                "<div class=\"error\">502 Bad Gateway</div>",
+                "<h1>404 Not Found</h1>",
+                "<center><h1>503</h1></center>",
+                "<pre>Cannot GET /a/b/config.json</pre>",
+                "<script>location.href='/login'</script>",
+                "<meta http-equiv=\"refresh\" content=\"0;url=/\">",
+                "<!-- mirror --><div>error</div>",
+                "<?xml version=\"1.0\"?><html><body>error</body></html>",
+                "<Error><Code>NoSuchKey</Code></Error>",
+                "404: Not Found",
+        };
+        for (String error : errors) {
+            byte[] bytes = error.getBytes(utf8);
+            org.junit.Assert.assertTrue(error, GithubProxy.looksLikeHtmlError(error));
+            org.junit.Assert.assertFalse(error, GithubProxy.isPlausibleContent(
+                    "https://raw.githubusercontent.com/a/b/main/config.json",
+                    bytes, bytes.length, "text/html"));
+        }
+        // 合法直播/配置文本不误杀。
+        org.junit.Assert.assertFalse(GithubProxy.looksLikeHtmlError(
+                "#EXTM3U\n#EXTINF:-1,CCTV-1\nhttp://example.com/live.m3u8"));
+        org.junit.Assert.assertFalse(GithubProxy.looksLikeHtmlError(
+                "央视,#genre#\nCCTV-1,http://example.com/live.m3u8"));
+    }
+
+    @Test
+    public void httpCodeFromMessageParsesStatus() {
+        assertEquals(404, GithubProxy.httpCodeFromMessage("HTTP 404"));
+        assertEquals(502, GithubProxy.httpCodeFromMessage("Failed with status code: 502"));
+        assertEquals(0, GithubProxy.httpCodeFromMessage("timeout"));
+        assertEquals(0, GithubProxy.httpCodeFromMessage(null));
+    }
 }

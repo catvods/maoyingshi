@@ -94,7 +94,11 @@ final class WebDavDataAndroidStore implements WebDavDataStore {
         String primary = Arrays.asList(COLUMNS.get(table)).contains("id") ? "id" : table.equals("Live") ? "name" : "key";
         db().delete(table, "[" + primary + "] = ?", new Object[]{row.get(primary).getAsString()});
     }
-    @Override public Map<String, ?> preferences() { return prefs().getAll(); }
+    @Override public Map<String, ?> preferences() {
+        // 出站捕获剥离 ai_config 的 BYOK key（设备绑定密文，见 Backup）：
+        // WebDAV 与局域网同步共用这条捕获路径，密钥永不上云/广播。
+        return Backup.sanitizePrefersForSync(prefs().getAll());
+    }
     @Override public void preference(String key, Object value) {
         SharedPreferences target = prefs();
         synchronized (target) { preference(key, value, target.getAll().get(key), () -> {}); }
@@ -103,6 +107,16 @@ final class WebDavDataAndroidStore implements WebDavDataStore {
         SharedPreferences target = prefs();
         synchronized (target) {
         Object current = target.getAll().get(key);
+        if (Backup.PREF_AI_CONFIG.equals(key)) {
+            // 入站 ai_config 的 apiKey 不采信（新条目已剥离、旧条目是别台
+            // 设备的密文）：合并时保留本机 key，远端删除也只清其余字段。
+            // expected 来自出站捕获的剥离形态，与本机原文比对前先对齐。
+            if (!Objects.equals(expected, current)
+                    && Objects.equals(expected, Backup.sanitizePrefValueForSync(key, current))) {
+                expected = current;
+            }
+            value = Backup.mergePrefValuePreservingDeviceLocal(key, value, current);
+        }
         if (Objects.equals(current, value) && Objects.equals(current, expected)) { guard.run(); return; }
         SharedPreferences.Editor edit = target.edit();
         if (value == null) edit.remove(key);

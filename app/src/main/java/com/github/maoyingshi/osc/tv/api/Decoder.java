@@ -37,7 +37,7 @@ public class Decoder {
             try (Response res = OkHttp.newCall(candidate, tag).execute()) {
                 return text(origin, candidate, res);
             } catch (Exception e) {
-                GithubProxy.markCandidateFailed(candidate);
+                GithubProxy.markCandidateFailed(candidate, httpCode(e));
                 last = e;
             }
         }
@@ -49,10 +49,14 @@ public class Decoder {
         Exception last = null;
         for (String candidate : GithubProxy.rankedCandidates(origin, null)) {
             try (Response response = OkHttp.newCall(candidate, tag).execute()) {
+                // auth 只从直连源站捕获：镜像响应捕获会把凭据作用域绑到
+                // 镜像 host，播放时对源站分片不注入、反而可能发给镜像。
                 return new LiveContent(text(origin, candidate, response),
-                        Auth.Context.capture(HttpUrl.parse(candidate), null, response));
+                        candidate.equals(origin)
+                                ? Auth.Context.capture(HttpUrl.parse(origin), null, response)
+                                : Auth.Context.NONE);
             } catch (Exception e) {
-                GithubProxy.markCandidateFailed(candidate);
+                GithubProxy.markCandidateFailed(candidate, httpCode(e));
                 last = e;
             }
         }
@@ -62,7 +66,7 @@ public class Decoder {
     private static String text(String origin, String candidate, Response response) throws Exception {
         // 镜像 404/502 的错误页不能当配置内容放行，否则轮询不到下一个候选。
         if (!response.isSuccessful() || response.body() == null) {
-            throw new Exception("HTTP " + response.code());
+            throw new HttpException(response.code());
         }
         HttpUrl resolved = response.request().url();
         String url = origin;
@@ -73,6 +77,20 @@ public class Decoder {
     }
 
     public record LiveContent(String text, Auth.Context auth) {}
+
+    /** 带状态码的 HTTP 失败：404 等源站问题不冷却镜像（见 GithubProxy）。 */
+    private static final class HttpException extends Exception {
+        private final int code;
+
+        private HttpException(int code) {
+            super("HTTP " + code);
+            this.code = code;
+        }
+    }
+
+    private static int httpCode(Exception e) {
+        return e instanceof HttpException http ? http.code : 0;
+    }
 
     private static String verify(String url, String data) throws Exception {
         if (data.isEmpty()) throw new Exception();

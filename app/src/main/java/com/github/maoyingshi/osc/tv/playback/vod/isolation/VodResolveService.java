@@ -119,6 +119,9 @@ public final class VodResolveService extends Service {
                 progress(remote, lease, 3);
             });
             progress(remote, lease, 4);
+            // init 期间用户关/删 Python：执行取流前再把关一次（开关读真实
+            // prefs，见 ModuleManager.modulePrefs），关掉就不预载执行。
+            ModuleManager.requireInstalled(this, ModuleDefinition.PYTHON);
             String raw = spider.playerContentForPreload(flag, episode, flags, bypassLocalProxyRewrite);
             if (raw == null || raw.length() > MAX_RESULT) throw new IllegalStateException("invalid result");
             result = new Bundle();

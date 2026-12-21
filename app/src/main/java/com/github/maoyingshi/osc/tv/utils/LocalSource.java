@@ -1,10 +1,10 @@
 package com.github.maoyingshi.osc.tv.utils;
 
-import android.os.Build;
 import android.text.TextUtils;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.bean.Site;
+import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.catvod.utils.Json;
 import com.github.catvod.utils.Path;
 import com.google.gson.JsonArray;
@@ -810,25 +810,58 @@ public class LocalSource {
         }
     }
 
-    /** 把 WvSpider.jar 里的 libjsc.so 解到缓存目录的 jar/ 下（魔影 sv4.a 同款）。 */
+    /**
+     * 把 WvSpider.jar 里的 libjsc.so 解到缓存目录的 jar/ 下（魔影 sv4.a 同款）。
+     * ABI 按安装包/进程选（ModuleManager.abi，与模块下载同口径），不是设备
+     * 首选 ABI：arm64 设备装 32 位包时进程是 armeabi-v7a，解 arm64 的 .so
+     * 必加载失败。已缓存文件校验 ELF 机器类型与 jar 内对应条目大小，错 ABI
+     * 的旧缓存清除重解，不再永久命中坏文件。
+     */
     private static void extractLibJsc(File jar) {
         try {
             File target = new File(Path.jar(), "libjsc.so");
-            if (target.exists() && target.length() > 0) return;
-            String[] abis = Build.SUPPORTED_ABIS;
-            String abi = (abis == null || abis.length <= 0) ? "armeabi-v7a" : abis[0];
+            String abi = ModuleManager.getInstance(App.get()).abi();
             try (ZipFile zip = new ZipFile(jar)) {
                 ZipEntry entry = zip.getEntry("lib/" + abi + "/libjsc.so");
-                if (entry == null) entry = zip.getEntry("lib/armeabi-v7a/libjsc.so");
-                if (entry == null) return;
+                if (entry == null) {
+                    // jar 里没有本进程 ABI 的库：不拿其它 ABI 凑数（必坏），
+                    // 并清掉可能存在的错 ABI 缓存，免得加载方一直命中坏文件。
+                    if (target.exists() && !isLibJscForAbi(target, abi)) target.delete();
+                    return;
+                }
+                if (target.exists() && (entry.getSize() < 0 || target.length() == entry.getSize())
+                        && isLibJscForAbi(target, abi)) return;
+                File tmp = new File(target.getParentFile(), "libjsc.so.tmp");
                 try (InputStream in = zip.getInputStream(entry);
-                     FileOutputStream out = new FileOutputStream(target)) {
+                     FileOutputStream out = new FileOutputStream(tmp)) {
                     byte[] buf = new byte[8192];
                     int read;
                     while ((read = in.read(buf)) > 0) out.write(buf, 0, read);
                 }
+                if (target.exists()) target.delete();
+                if (!tmp.renameTo(target)) tmp.delete();
             }
         } catch (Exception ignored) {
+        }
+    }
+
+    /** ELF 头 e_machine 与目标 ABI 是否一致（AArch64=183，ARM=40）。 */
+    private static boolean isLibJscForAbi(File file, String abi) {
+        try (InputStream in = new java.io.FileInputStream(file)) {
+            byte[] header = new byte[20];
+            int read = 0;
+            while (read < header.length) {
+                int count = in.read(header, read, header.length - read);
+                if (count < 0) break;
+                read += count;
+            }
+            if (read < header.length
+                    || header[0] != 0x7F || header[1] != 'E'
+                    || header[2] != 'L' || header[3] != 'F') return false;
+            int machine = (header[18] & 0xFF) | ((header[19] & 0xFF) << 8);
+            return "arm64-v8a".equals(abi) ? machine == 183 : machine == 40;
+        } catch (Exception e) {
+            return false;
         }
     }
 

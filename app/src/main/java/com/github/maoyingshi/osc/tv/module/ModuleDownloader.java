@@ -195,7 +195,8 @@ public final class ModuleDownloader {
                 return downloadWithResume(url, target, progress, cancel, true);
             }
             if (!response.isSuccessful() || response.body() == null) {
-                GithubProxy.markCandidateFailed(url);
+                // 404 等源站问题不冷却镜像（死链接不能连累全部镜像）。
+                GithubProxy.markCandidateFailed(url, response.code());
                 return HTTP_ERROR_PREFIX + response.code();
             }
             boolean resume = response.code() == 206;

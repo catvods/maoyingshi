@@ -67,6 +67,19 @@ public class ModuleActivity extends AppCompatActivity {
     private ModuleManager modules;
     private ModuleAdapter adapter;
 
+    /**
+     * 全量判定缓存（状态/清单/占用/开关）：getStatus 对 python_ext 要快检
+     * 上千文件、installedSizeBytes 递归整棵目录，此前 refresh() 在主线程
+     * 全量跑、下载进度回调还反复触发，进页与下载中都卡。现判定移后台线程
+     * 填缓存，UI 先渲染（空列表/旧缓存），进度刷新只拼缓存行不重判定。
+     */
+    private volatile List<BaseRow> baseRows;
+    private volatile int refreshSeq;
+
+    private record BaseRow(ModuleDefinition definition, ModuleStatus status,
+                           ModuleManifest manifest, long sizeBytes, boolean enabled) {
+    }
+
     /** 进行中的下载状态：应用级单例（见 ModuleDownloadState），Activity 重建不丢进度。 */
     private final ModuleDownloadState downloadState = ModuleDownloadState.get();
 
@@ -97,10 +110,10 @@ public class ModuleActivity extends AppCompatActivity {
         binding.list.setLayoutManager(new LinearLayoutManager(this));
         binding.list.setAdapter(adapter);
         binding.downloadAll.setOnClickListener(v -> onDownloadAll());
-        refresh();
+        refreshFull();
         // 向当前 release 核对各分包 asset 实际大小，回来刷新（离线保留实测兜底值）。
         Task.execute(() -> {
-            if (modules.refreshRemoteSizes()) App.post(this::refresh);
+            if (modules.refreshRemoteSizes()) App.post(this::refreshFull);
         });
         String targetId = getIntent().getStringExtra(EXTRA_MODULE_ID);
         if (targetId != null) {
@@ -121,7 +134,7 @@ public class ModuleActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        refresh();
+        refreshFull();
     }
 
     @Override
@@ -154,13 +167,38 @@ public class ModuleActivity extends AppCompatActivity {
         return new ArrayList<>(ModuleDefinition.ALL);
     }
 
+    /** 只拼缓存行 + 下载进度（主线程零 IO）：进度/阶段回调走这里。 */
     private void refresh() {
         binding.downloadAll.setEnabled(downloadState.isEmpty());
-        adapter.setRows(buildRows());
+        List<BaseRow> base = baseRows;
+        if (base == null) return;
+        List<Row> rows = new ArrayList<>(base.size());
+        for (BaseRow row : base) {
+            ModuleDownloadState.State state = downloadState.snapshot(row.definition().id);
+            // 总包下载时进度记在 "all" 键上，各行都显示同一进度。
+            if (state == null) state = downloadState.snapshot("all");
+            rows.add(new Row(row.definition(), row.status(), row.manifest(),
+                    row.sizeBytes(), state, row.enabled()));
+        }
+        adapter.setRows(rows);
     }
 
-    private List<Row> buildRows() {
-        List<Row> rows = new ArrayList<>();
+    /** 全量判定移后台线程，结果回来填缓存再渲染；旧一轮结果作废。 */
+    private void refreshFull() {
+        int seq = ++refreshSeq;
+        refresh();
+        Task.execute(() -> {
+            List<BaseRow> base = buildBaseRows();
+            App.post(() -> {
+                if (seq != refreshSeq || isFinishing() || isDestroyed()) return;
+                baseRows = base;
+                refresh();
+            });
+        });
+    }
+
+    private List<BaseRow> buildBaseRows() {
+        List<BaseRow> rows = new ArrayList<>();
         for (ModuleDefinition definition : visibleDefinitions()) {
             ModuleStatus status = modules.getStatus(definition.id);
             ModuleManifest manifest = status == ModuleStatus.NOT_INSTALLED
@@ -169,10 +207,7 @@ public class ModuleActivity extends AppCompatActivity {
             long size = status == ModuleStatus.NOT_INSTALLED
                     ? modules.downloadSizeBytes(definition)
                     : modules.installedSizeBytes(definition.id);
-            ModuleDownloadState.State state = downloadState.snapshot(definition.id);
-            // 总包下载时进度记在 "all" 键上，各行都显示同一进度。
-            if (state == null) state = downloadState.snapshot("all");
-            rows.add(new Row(definition, status, manifest, size, state,
+            rows.add(new BaseRow(definition, status, manifest, size,
                     modules.isEnabled(definition.id)));
         }
         return rows;
@@ -259,8 +294,20 @@ public class ModuleActivity extends AppCompatActivity {
      */
     private void onToggleEnabled(ModuleDefinition definition, boolean enabled) {
         modules.setEnabled(definition.id, enabled);
+        // 先更新缓存里的开关态，免得后台判定回来前开关被旧缓存弹回去。
+        List<BaseRow> base = baseRows;
+        if (base != null) {
+            List<BaseRow> updated = new ArrayList<>(base.size());
+            for (BaseRow row : base) {
+                updated.add(row.definition().id.equals(definition.id)
+                        ? new BaseRow(row.definition(), row.status(), row.manifest(),
+                                row.sizeBytes(), enabled)
+                        : row);
+            }
+            baseRows = updated;
+        }
         if (!enabled) afterModuleDisabledOrDeleted(definition);
-        refresh();
+        refreshFull();
     }
 
     /** 关/删模块的即时副作用 + 无法即时卸载时的如实提示。 */
@@ -286,12 +333,16 @@ public class ModuleActivity extends AppCompatActivity {
     private void confirmDelete(ModuleDefinition definition) {
         new WebHtvAlertDialogBuilder(this)
                 .setMessage(getString(R.string.module_delete) + " " + definition.displayName + "?")
-                .setPositiveButton(R.string.module_delete, (dialog, which) -> {
-                    if (modules.deleteModule(definition.id)) {
-                        afterModuleDisabledOrDeleted(definition);
-                        refresh();
-                    }
-                })
+                .setPositiveButton(R.string.module_delete, (dialog, which) ->
+                        Task.execute(() -> {
+                            // 递归删整棵目录（python_ext 上千文件）不在主线程做。
+                            if (modules.deleteModule(definition.id)) {
+                                App.post(() -> {
+                                    afterModuleDisabledOrDeleted(definition);
+                                    refreshFull();
+                                });
+                            }
+                        }))
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
@@ -419,7 +470,7 @@ public class ModuleActivity extends AppCompatActivity {
                                     String downloadError) {
         if (downloadError != null) {
             Notify.show(getString(R.string.module_download_failed, downloadError));
-            refresh();
+            refreshFull();
             return;
         }
         int ok = 0;
@@ -437,7 +488,7 @@ public class ModuleActivity extends AppCompatActivity {
         } else if (firstError != null) {
             Notify.show(getString(R.string.module_install_failed, firstError));
         }
-        refresh();
+        refreshFull();
     }
 
     // ---------- 本地导入 ----------

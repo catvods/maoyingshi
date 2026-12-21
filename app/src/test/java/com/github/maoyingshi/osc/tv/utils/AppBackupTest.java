@@ -3,6 +3,7 @@ package com.github.maoyingshi.osc.tv.utils;
 import org.junit.Test;
 
 import java.io.File;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -72,6 +73,33 @@ public class AppBackupTest {
             assertTrue(path, AppBackup.skipAppFileRelative(path, false));
         }
         assertTrue(AppBackup.skipAppFileRelative("lab/bin/proot/loader", true));
+    }
+
+    @Test
+    public void automaticBackupExcludesLabButManualKeepsIt() {
+        // 自动备份排除整个 lab 树（含链接），手动完整备份保留；
+        // lab_local_config.json 是独立文件，两种备份都保留。
+        assertTrue(AppBackup.skipAppFileRelative("lab/pkg/rootfs/usr/bin/tool", false, true));
+        assertTrue(AppBackup.skipAppFileRelative("lab/bin/cmd", true, true));
+        assertFalse(AppBackup.skipAppFileRelative("lab/pkg/rootfs/usr/bin/tool", false, false));
+        assertFalse(AppBackup.skipAppFileRelative("lab_local_config.json", false, true));
+        assertFalse(AppBackup.skipAppFileRelative("plugins/pkg/script.js", false, true));
+    }
+
+    @Test
+    public void inferCompleteFamiliesOnlyFromIncludedData() {
+        // 备份包含的族才整族替换；lab 只有 bin 链接时不算完整族，
+        // 不能把现有实验室包清掉；未知族不推断。
+        assertEquals(Set.of("plugins", "home_themes"),
+                AppBackup.inferCompleteFamilies(
+                        Set.of("plugins/a.js", "home_themes/t.rfwtxt", "unknown/x"),
+                        Set.of("lab/bin/cmd")));
+        assertEquals(Set.of("lab"),
+                AppBackup.inferCompleteFamilies(Set.of("lab/pkg/rootfs/bin/tool"), Set.of("lab/bin/cmd")));
+        assertTrue(AppBackup.inferCompleteFamilies(Set.of(), Set.of()).isEmpty());
+        assertTrue(AppBackup.isKnownAppFamily("wallpaper_custom"));
+        assertFalse(AppBackup.isKnownAppFamily("wallpaper_cache"));
+        assertFalse(AppBackup.isKnownAppFamily("plugins/sub"));
     }
 
     @Test

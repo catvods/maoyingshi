@@ -14,6 +14,8 @@ import com.github.maoyingshi.osc.tv.bean.Site;
 import com.github.maoyingshi.osc.tv.event.RefreshEvent;
 import com.github.maoyingshi.osc.tv.exception.ExtractException;
 import com.github.maoyingshi.osc.tv.module.ModuleNotInstalledException;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.playback.PlaybackResult;
 import com.github.maoyingshi.osc.tv.playback.vod.VodEpisodeQueue;
 import com.github.maoyingshi.osc.tv.playback.vod.VodPlayRequest;
@@ -215,7 +217,17 @@ public class SiteViewModel extends ViewModel {
     private static String userMessage(Throwable error) {
         if (error instanceof ExtractException) return error.getMessage();
         ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
-        return missing != null ? missing.getMessage() : null;
+        if (missing != null) return missing.getMessage();
+        // Python 扩展懒 import 缺失（点播 playerContent/searchContent 等方法里
+        // 才 import numpy 等）：chaquo 转的是带四态文案的 IllegalStateException，
+        // 此前不在放行名单里被吞成空白。识别后浮提示并弹直达模块页对话框。
+        ModuleUnavailableException ext =
+                ModulePrompt.pythonExtError(error);
+        if (ext != null) {
+            ModulePrompt.showUnavailableFromForeground(ext);
+            return ext.getMessage();
+        }
+        return null;
     }
 
     private void handleHomeError(Throwable error) {
@@ -517,9 +529,18 @@ public class SiteViewModel extends ViewModel {
                             if (error instanceof CancellationException) return;
                             SiteHealthStore.recordSearch(site, false, 0, System.currentTimeMillis() - start, error.getMessage());
                             ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
+                            if (missing == null) {
+                                // 聚合搜索里扩展懒 import 缺失同样只提示一次，不逐站空白。
+                                missing = ModulePrompt.pythonExtError(error);
+                                if (missing != null) {
+                                    ModulePrompt.showUnavailableFromForeground(
+                                            (ModuleUnavailableException) missing);
+                                }
+                            }
                             if (missing != null && modulePromptShown.compareAndSet(false, true)) {
                                 // 回调在搜索执行器线程，Toast 必须切回主线程。
-                                App.post(() -> errorNotifier.accept(missing.getMessage()));
+                                ModuleNotInstalledException prompt = missing;
+                                App.post(() -> errorNotifier.accept(prompt.getMessage()));
                             }
                             postSearchProgress(epoch, completed, total);
                             error.printStackTrace();

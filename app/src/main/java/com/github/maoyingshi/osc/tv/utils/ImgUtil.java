@@ -220,7 +220,7 @@ public class ImgUtil {
         return new RequestListener<>() {
             @Override
             public boolean onLoadFailed(@Nullable GlideException e, Object model, @NonNull Target<Drawable> target, boolean isFirstResource) {
-                GithubProxy.markCandidateFailed(failedCandidate(url, mirrorAttempt, mirrorCandidates));
+                GithubProxy.markCandidateFailed(failedCandidate(url, mirrorAttempt, mirrorCandidates), httpCode(e));
                 if (hasNextMirror(mirrorAttempt, mirrorCandidates)) {
                     load(text, url, fallback, view, vod, width, height, mirrorAttempt + 1, mirrorCandidates);
                     return true;
@@ -246,7 +246,7 @@ public class ImgUtil {
         return new RequestListener<>() {
             @Override
             public boolean onLoadFailed(@Nullable GlideException e, Object model, @NonNull Target<Drawable> target, boolean isFirstResource) {
-                GithubProxy.markCandidateFailed(failedCandidate(url, mirrorAttempt, mirrorCandidates));
+                GithubProxy.markCandidateFailed(failedCandidate(url, mirrorAttempt, mirrorCandidates), httpCode(e));
                 if (hasNextMirror(mirrorAttempt, mirrorCandidates)) {
                     load(text, url, "", view, vod, width, height, mirrorAttempt + 1, mirrorCandidates);
                     return true;
@@ -268,5 +268,15 @@ public class ImgUtil {
                 return false;
             }
         };
+    }
+
+    /** 从 Glide 失败根因里抠 HTTP 状态码：404 死图不冷却镜像。 */
+    private static int httpCode(GlideException e) {
+        if (e == null) return 0;
+        for (Throwable cause : e.getRootCauses()) {
+            int code = GithubProxy.httpCodeFromMessage(cause.getMessage());
+            if (code != 0) return code;
+        }
+        return GithubProxy.httpCodeFromMessage(e.getMessage());
     }
 }

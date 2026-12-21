@@ -73,7 +73,9 @@ public class Download {
         for (String candidate : GithubProxy.rankedCandidates(url, () -> canceled)) {
             if (canceled) break;
             currentUrl = candidate;
+            int httpCode = 0;
             try (Response res = OkHttp.newCall(candidate, candidate).execute()) {
+                httpCode = res.code();
                 if (!res.isSuccessful()) throw new IOException("Download failed: HTTP " + res.code());
                 if (res.body() == null) throw new IOException("Download failed: empty response");
                 String contentType = res.header(HttpHeaders.CONTENT_TYPE, "");
@@ -91,7 +93,10 @@ public class Download {
             } catch (Exception e) {
                 Path.clear(temp);
                 if (canceled || isCanceled(e)) return;
-                GithubProxy.markCandidateFailed(candidate);
+                // 404 等源站问题不冷却镜像；内容校验失败（200 错误页）
+                // 时 httpCode 是 200，按镜像问题记冷却。
+                GithubProxy.markCandidateFailed(candidate,
+                        httpCode == 200 ? 0 : httpCode);
                 lastError = e;
             }
         }
@@ -123,27 +128,35 @@ public class Download {
         try (BufferedInputStream input = new BufferedInputStream(is); FileOutputStream os = new FileOutputStream(Path.create(temp))) {
             byte[] buffer = new byte[16384];
             int readBytes;
-            boolean headChecked = false;
             int lastProgress = -1;
             long totalBytes = 0;
             long startTime = System.currentTimeMillis();
             long lastNotifyTime = startTime;
             long lastNotifyBytes = 0;
             if (callback != null) App.post(() -> callback.progress(length > 0 ? 0 : -1, 0, length, 0, 0));
+            // 先攒头部（最多 512 字节）嗅探再落盘：按源地址扩展名嗅探
+            // （zip/jar PK 或 dex、so ELF、图片魔数、xml.gz 透明解压文本、
+            // 文本拒绝 HTML 错误页），不可信抛错切下一个候选、毒化内容不
+            // 进缓存。攒满再判，网络小分片（首读几字节）不误杀合法文件。
+            byte[] head = new byte[512];
+            int headLength = 0;
+            while (headLength < head.length
+                    && (readBytes = input.read(head, headLength, head.length - headLength)) != -1) {
+                if (canceled || Thread.currentThread().isInterrupted()) return false;
+                headLength += readBytes;
+            }
+            if (headLength > 0
+                    && !GithubProxy.isPlausibleContent(url, head, headLength, contentType)
+                    && !GithubProxy.isPlausibleContent(file.getName(), head, headLength,
+                            contentType)) {
+                throw new IOException("Download failed: unexpected content");
+            }
+            if (headLength > 0) {
+                totalBytes += headLength;
+                os.write(head, 0, headLength);
+            }
             while ((readBytes = input.read(buffer)) != -1) {
                 if (canceled || Thread.currentThread().isInterrupted()) return false;
-                if (!headChecked) {
-                    headChecked = true;
-                    // 按源地址扩展名嗅探（zip/jar PK、so ELF、图片魔数、文本
-                    // 拒绝 HTML 错误页）：不可信抛错切下一个候选，不落缓存。
-                    String sniffUrl = url;
-                    if (!GithubProxy.isPlausibleContent(sniffUrl, buffer, readBytes,
-                            contentType)
-                            && !GithubProxy.isPlausibleContent(file.getName(), buffer,
-                                    readBytes, contentType)) {
-                        throw new IOException("Download failed: unexpected content");
-                    }
-                }
                 totalBytes += readBytes;
                 os.write(buffer, 0, readBytes);
                 if (callback == null) continue;

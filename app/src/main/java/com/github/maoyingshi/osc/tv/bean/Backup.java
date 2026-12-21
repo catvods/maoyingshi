@@ -28,6 +28,7 @@ import com.github.catvod.utils.Prefers;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.ToNumberPolicy;
 import com.google.gson.annotations.SerializedName;
@@ -100,7 +101,9 @@ public class Backup {
         Backup backup = new Backup();
         // 设备本地凭据不进备份文件：ai_relay_token 是 Keystore 绑定的密文，
         // 换机解不开、留在备份里只有泄漏面；恢复时保留本机现值（见 restorePrefers）。
-        Map<String, Object> prefers = new LinkedHashMap<>(Prefers.getPrefers().getAll());
+        // ai_config 里的 BYOK apiKey 同理是设备绑定密文，只剥离该字段，
+        // 其余 AI 设置（模式/端点/模型/提示词）照常进备份。
+        Map<String, Object> prefers = sanitizePrefersForSync(Prefers.getPrefers().getAll());
         prefers.keySet().removeIf(Backup::isDeviceLocalPref);
         backup.setPrefers(prefers);
         backup.setC1Prefs(captureC1Prefs());
@@ -364,9 +367,87 @@ public class Backup {
     private static Map<String, ?> filter(Map<String, ?> source, SyncOptions options) {
         Map<String, Object> result = new HashMap<>();
         for (Map.Entry<String, ?> entry : source.entrySet()) {
-            if (entry.getValue() != null && include(entry.getKey(), options)) result.put(entry.getKey(), entry.getValue());
+            if (entry.getValue() == null || !include(entry.getKey(), options)) continue;
+            Object value = sanitizePrefValueForSync(entry.getKey(), entry.getValue());
+            if (value != null) result.put(entry.getKey(), value);
         }
         return result;
+    }
+
+    public static final String PREF_AI_CONFIG = "ai_config";
+
+    /**
+     * 出站（备份/WebDAV/局域网同步捕获）时剥离设备本地密钥字段：
+     * ai_config 的 apiKey 是本机 Keystore（或本地文件密钥）绑定的密文，
+     * 同步到别的设备解不开，应用远端值还会覆盖本机 key 静默失效，
+     * 与 ai_relay_token 同待遇——只不过 ai_config 其余字段仍可同步。
+     * 返回 null 表示该值无法安全剥离（JSON 损坏），调用方应整键不捕获，
+     * 宁可不同步也不能把疑似含 key 的原文发出去。
+     */
+    public static Object sanitizePrefValueForSync(String key, Object value) {
+        if (!PREF_AI_CONFIG.equals(key) || value == null) return value;
+        if (!(value instanceof String)) return null;
+        String text = (String) value;
+        if (text.isEmpty()) return text;
+        try {
+            JsonElement element = JsonParser.parseString(text);
+            if (!element.isJsonObject()) return null;
+            JsonObject object = element.getAsJsonObject();
+            object.addProperty("apiKey", "");
+            return object.toString();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** 捕获一份偏好快照的出站形态：设备本地键原样保留与否由调用方决定，这里只剥密钥字段。 */
+    public static Map<String, Object> sanitizePrefersForSync(Map<String, ?> source) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (source == null) return result;
+        for (Map.Entry<String, ?> entry : source.entrySet()) {
+            Object value = sanitizePrefValueForSync(entry.getKey(), entry.getValue());
+            if (value != null) result.put(entry.getKey(), value);
+        }
+        return result;
+    }
+
+    /** 取 ai_config JSON 里的 apiKey 原文（密文形态）；无此字段/解析失败返回空串。 */
+    static String aiConfigApiKey(Object value) {
+        if (!(value instanceof String) || ((String) value).isEmpty()) return "";
+        try {
+            JsonElement element = JsonParser.parseString((String) value);
+            if (!element.isJsonObject()) return "";
+            JsonElement key = element.getAsJsonObject().get("apiKey");
+            return key != null && key.isJsonPrimitive() ? key.getAsString() : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /**
+     * 入站（恢复/同步应用）合并：入站 ai_config 的 apiKey 一律不采信
+     * （新数据已被剥离为空，旧同步条目/旧备份里是别台设备的密文），
+     * 永远保留本机现值；入站为 null（远端删除/备份未包含）时只保留
+     * 本机 key 的最小配置，本机也没有 key 则返回 null 表示整键删除/不写。
+     */
+    public static Object mergePrefValuePreservingDeviceLocal(String key, Object incoming, Object local) {
+        if (!PREF_AI_CONFIG.equals(key)) return incoming;
+        String localKey = aiConfigApiKey(local);
+        JsonObject object = null;
+        if (incoming instanceof String && !((String) incoming).isEmpty()) {
+            try {
+                JsonElement element = JsonParser.parseString((String) incoming);
+                if (element.isJsonObject()) object = element.getAsJsonObject();
+            } catch (Throwable ignored) {
+                object = null;
+            }
+        }
+        if (object == null) {
+            if (localKey.isEmpty()) return incoming instanceof String ? incoming : null;
+            object = new JsonObject();
+        }
+        object.addProperty("apiKey", localKey);
+        return object.toString();
     }
 
     /**
@@ -452,6 +533,19 @@ public class Backup {
         Map<String, Object> restored = new LinkedHashMap<>();
         for (Map.Entry<String, ?> entry : values.entrySet()) {
             if (!isDeviceLocalPref(entry.getKey())) restored.put(entry.getKey(), entry.getValue());
+        }
+        // ai_config 的 BYOK key 是设备本地密文：备份里已被剥离（旧备份里是
+        // 别台设备的密文），恢复只能保留本机现值，绝不能覆盖。整表替换且
+        // 备份未包含 ai_config 时也不能把本机 key 清掉。
+        Object localAiConfig = Prefers.getPrefers().getAll().get(PREF_AI_CONFIG);
+        if (restored.containsKey(PREF_AI_CONFIG)) {
+            Object merged = mergePrefValuePreservingDeviceLocal(
+                    PREF_AI_CONFIG, restored.get(PREF_AI_CONFIG), localAiConfig);
+            if (merged == null) restored.remove(PREF_AI_CONFIG);
+            else restored.put(PREF_AI_CONFIG, merged);
+        } else if (clear && !aiConfigApiKey(localAiConfig).isEmpty()) {
+            restored.put(PREF_AI_CONFIG,
+                    mergePrefValuePreservingDeviceLocal(PREF_AI_CONFIG, null, localAiConfig));
         }
         SharedPreferences.Editor editor = Prefers.getPrefers().edit();
         if (clear) editor.clear();

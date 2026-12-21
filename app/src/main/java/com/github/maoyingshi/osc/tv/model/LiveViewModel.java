@@ -13,6 +13,8 @@ import com.github.maoyingshi.osc.tv.bean.Live;
 import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.exception.ExtractException;
 import com.github.maoyingshi.osc.tv.module.ModuleNotInstalledException;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.utils.Task;
 import com.google.common.util.concurrent.FluentFuture;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -107,7 +109,17 @@ public class LiveViewModel extends ViewModel {
     private static String userMessage(Throwable error) {
         if (error instanceof ExtractException) return error.getMessage();
         ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
-        return missing != null ? missing.getMessage() : null;
+        if (missing != null) return missing.getMessage();
+        // Python 扩展懒 import 缺失（直播 liveContent 等方法里
+        // 才 import numpy 等）：chaquo 转的是带四态文案的 IllegalStateException，
+        // 此前不在放行名单里被吞成空白。识别后浮提示并弹直达模块页对话框。
+        ModuleUnavailableException ext =
+                ModulePrompt.pythonExtError(error);
+        if (ext != null) {
+            ModulePrompt.showUnavailableFromForeground(ext);
+            return ext.getMessage();
+        }
+        return null;
     }
 
     private void setTimeZone(Live live) {

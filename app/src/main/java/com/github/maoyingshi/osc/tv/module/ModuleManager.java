@@ -11,7 +11,6 @@ import android.os.Build;
 import android.text.TextUtils;
 
 import com.github.catvod.net.OkHttp;
-import com.github.catvod.utils.Prefers;
 import com.github.maoyingshi.osc.tv.BuildConfig;
 import com.google.gson.Gson;
 import com.google.gson.annotations.SerializedName;
@@ -277,12 +276,23 @@ public final class ModuleManager {
      */
     public boolean isEnabled(String moduleId) {
         if (ModuleDefinition.byId(moduleId) == null) return true;
-        return Prefers.getBoolean("module_enabled_" + moduleId, true);
+        return modulePrefs().getBoolean("module_enabled_" + moduleId, true);
     }
 
     public void setEnabled(String moduleId, boolean enabled) {
         if (ModuleDefinition.byId(moduleId) == null) return;
-        Prefers.put("module_enabled_" + moduleId, enabled);
+        modulePrefs().edit().putBoolean("module_enabled_" + moduleId, enabled).apply();
+    }
+
+    /**
+     * 开关读真实默认 SharedPreferences，不走 Prefers：Prefers 读 Init.context()，
+     * 隔离预载进程里那是租约目录的空表，关掉的 Python 会被读成默认开、预载
+     * 照样执行。appContext 已在 getInstance 时解开 wrapper 取真实 Application，
+     * 与 PythonExt.isEnabled 同口径（默认 prefs 名 = 包名 + _preferences）。
+     */
+    private SharedPreferences modulePrefs() {
+        return appContext.getSharedPreferences(
+                appContext.getPackageName() + "_preferences", Context.MODE_PRIVATE);
     }
 
     /** 已安装模块占用的字节数（未安装返回 0；递归统计，Python 扩展是整棵目录树）。 */

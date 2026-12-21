@@ -63,6 +63,9 @@ public abstract class AppDatabase extends RoomDatabase {
     public static final String SYMBOL = "@@@";
     private static final int BACKUP_KEEP_COUNT = 7;
     private static final int PARTIAL_BACKUP_KEEP_COUNT = 1;
+    // 保留份数之外再加体积上限：完整备份含 lab/插件/字体时单份可达数百 MB，
+    // 只按份数保留 7 份会无上限吃存储。超限从最旧删起，至少保留最新一份。
+    private static final long BACKUP_KEEP_MAX_BYTES = 512L * 1024 * 1024;
     private static final String BACKUP_TEMP_FILE = ".backup.tmp";
     private static final String QUARANTINE_SUFFIX = ".incompatible-";
     private static final int QUARANTINE_KEEP_COUNT = 2;
@@ -112,7 +115,7 @@ public abstract class AppDatabase extends RoomDatabase {
                 synchronized (BACKUP_LOCK) {
                     File temporary = new File(Path.tv(), BACKUP_TEMP_FILE);
                     try {
-                        AppBackup.CreateResult result = AppBackup.create(temporary, progress);
+                        AppBackup.CreateResult result = AppBackup.create(temporary, progress, automatic);
                         File target = new File(Path.tv(), AppBackup.fileName(result.hasWarning()));
                         publishBackup(temporary, target);
                         App.post(() -> {
@@ -181,13 +184,19 @@ public abstract class AppDatabase extends RoomDatabase {
             if (AppBackup.isPartialBackupName(file.getName())) partial.add(file);
             else complete.add(file);
         }
-        trimBackups(complete, BACKUP_KEEP_COUNT);
-        trimBackups(partial, PARTIAL_BACKUP_KEEP_COUNT);
+        trimBackups(complete, BACKUP_KEEP_COUNT, BACKUP_KEEP_MAX_BYTES);
+        trimBackups(partial, PARTIAL_BACKUP_KEEP_COUNT, BACKUP_KEEP_MAX_BYTES);
     }
 
-    private static void trimBackups(List<File> items, int keepCount) {
+    static void trimBackups(List<File> items, int keepCount, long maxBytes) {
         items.sort((f1, f2) -> Long.compare(f2.lastModified(), f1.lastModified()));
-        for (int i = keepCount; i < items.size(); i++) Path.clear(items.get(i));
+        long keptBytes = 0;
+        for (int i = 0; i < items.size(); i++) {
+            long size = Math.max(0, items.get(i).length());
+            boolean keep = i < keepCount && (i == 0 || keptBytes + size <= maxBytes);
+            if (keep) keptBytes += size;
+            else Path.clear(items.get(i));
+        }
     }
 
     private static AppDatabase create(Context context) {

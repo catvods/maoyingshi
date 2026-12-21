@@ -98,18 +98,33 @@ public final class ModulePrompt {
      * 源 init/懒 import 失败时调用，文案不含扩展状态则不弹。
      */
     public static void showPythonExtIfNeeded(Throwable error) {
-        String message = error == null ? null : error.getMessage();
-        if (message == null || !message.contains("Python 扩展")) return;
-        ModuleUnavailableException.State state =
-                message.contains("已关闭") ? ModuleUnavailableException.State.DISABLED
-                : message.contains("已损坏") ? ModuleUnavailableException.State.CORRUPT
-                : message.contains("已过期") ? ModuleUnavailableException.State.OUTDATED
-                : message.contains("未安装") ? ModuleUnavailableException.State.NOT_INSTALLED
-                : null;
-        if (state != null) {
-            showUnavailableFromForeground(
-                    new ModuleUnavailableException(ModuleDefinition.PYTHON_EXT, state));
+        ModuleUnavailableException unavailable = pythonExtError(error);
+        if (unavailable != null) showUnavailableFromForeground(unavailable);
+    }
+
+    /**
+     * chaquo 侧扩展缺失提示（IllegalStateException，状态编码在文案里）转
+     * 四态异常：沿 cause 链找（懒 import 在 home/player/search/live 方法里
+     * 抛出后常被上层包装一层，只看顶层 message 会漏）。找不到返回 null。
+     * 点播/直播/搜索的错误处理凭此把提示浮到界面，不再吞成空白。
+     */
+    public static ModuleUnavailableException pythonExtError(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            String message = current.getMessage();
+            if (message != null && message.contains("Python 扩展")) {
+                ModuleUnavailableException.State state =
+                        message.contains("已关闭") ? ModuleUnavailableException.State.DISABLED
+                        : message.contains("已损坏") ? ModuleUnavailableException.State.CORRUPT
+                        : message.contains("已过期") ? ModuleUnavailableException.State.OUTDATED
+                        : message.contains("未安装") ? ModuleUnavailableException.State.NOT_INSTALLED
+                        : null;
+                if (state != null) {
+                    return new ModuleUnavailableException(ModuleDefinition.PYTHON_EXT, state);
+                }
+            }
+            if (current.getCause() == current) break;
         }
+        return null;
     }
 
     private static void show(Activity activity, ModuleDefinition definition,

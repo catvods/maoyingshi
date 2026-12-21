@@ -240,7 +240,9 @@ public class WebHomeExtension {
         String cached = Path.read(file);
         try {
             String text = GithubProxy.fetchText(url);
-            if (!TextUtils.isEmpty(text)) {
+            // 错误页不落盘毒化缓存：fetchText 已嗅探，这里再兜一层，
+            // 命中就当拉取失败、继续用旧缓存。
+            if (!TextUtils.isEmpty(text) && !GithubProxy.looksLikeHtmlError(text)) {
                 Path.write(file, text.getBytes(StandardCharsets.UTF_8));
                 SpiderDebug.log("webhome-ext", "fetch ok url=%s bytes=%s", url, text.length());
                 return text;

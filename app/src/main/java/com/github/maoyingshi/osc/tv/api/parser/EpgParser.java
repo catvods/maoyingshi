@@ -10,6 +10,7 @@ import com.github.maoyingshi.osc.tv.bean.Tv;
 import com.github.maoyingshi.osc.tv.utils.Download;
 import com.github.maoyingshi.osc.tv.utils.FileUtil;
 import com.github.maoyingshi.osc.tv.utils.Formatters;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.maoyingshi.osc.tv.utils.UrlUtil;
 import com.github.catvod.utils.Path;
 
@@ -100,9 +101,28 @@ public class EpgParser {
 
     private static String refreshReason(File file) {
         if (!Path.exists(file)) return "file-missing";
+        // 已毒化的缓存（旧版把镜像错误页写了进来）不等 6 小时到期，
+        // 头部像错误页就立即刷新；新下载经 Download 嗅探不会再毒化。
+        if (isPoisoned(file)) return "poisoned-cache";
         if (!isToday(file.lastModified())) return "not-today";
         if (System.currentTimeMillis() - file.lastModified() > TimeUnit.HOURS.toMillis(6)) return "older-than-6h";
         return null;
+    }
+
+    private static boolean isPoisoned(File file) {
+        try (FileInputStream fis = new FileInputStream(file)) {
+            byte[] head = new byte[512];
+            int length = 0;
+            int read;
+            while (length < head.length
+                    && (read = fis.read(head, length, head.length - length)) != -1) {
+                length += read;
+            }
+            return length > 0 && GithubProxy.looksLikeHtmlError(new String(
+                    head, 0, length, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static boolean isGzip(File file) {

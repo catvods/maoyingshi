@@ -290,7 +290,7 @@ public class JarLoader {
         String spKey = jaKey + BaseLoader.slot(namespace, key);
         long start = System.currentTimeMillis();
         String slot = BaseLoader.slot(namespace, key);
-        Spider spider = spiders.get(spKey, () -> {
+        Spider result = spiders.get(spKey, () -> {
             SpiderDebug.log("jar-loader", "spider init start site=%s api=%s jar=%s ext=%s", key, api, jaKey, ext == null ? 0 : ext.length());
             parseJar(jaKey, jar);
             DexClassLoader loader = loaders.get(jaKey);
@@ -306,8 +306,8 @@ public class JarLoader {
             e.printStackTrace();
             SpiderLoadErrors.record(slot, e);
         });
-        if (!(spider instanceof com.github.catvod.crawler.SpiderNull)) SpiderLoadErrors.clear(slot);
-        return spider;
+        if (!(result instanceof com.github.catvod.crawler.SpiderNull)) SpiderLoadErrors.clear(slot);
+        return result;
     }
 
     private String source(String jar) {

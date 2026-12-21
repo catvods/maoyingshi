@@ -16,10 +16,13 @@ import java.util.Map;
  * {@code System.load(绝对路径)} 预载后依赖方（libchaquopy_java.so、
  * bootstrap/stdlib 扩展）按 DT_NEEDED 名字查已载入库时因无 SONAME
  * 匹配不上，真机报 {@code dlopen failed: library "libpython3.10.so"
- * not found ... in namespace clns-*}。打包时由
- * {@code scripts/patch_elf_soname.py} 给模块 zip 里的 libpython 补
- * SONAME；本类供运行时识别旧模块（无 SONAME）并提示重新下载，
- * 不让用户面对看不懂的 UnsatisfiedLinkError。
+ * not found ... in namespace clns-*}。打包时由 app/build.gradle 的
+ * patchelf 步给确认缺 SONAME 的模块库补 SONAME=文件名（已有不动，
+ * 读失败中止打包；{@code scripts/patch_elf_soname.py} 已废弃、仅作
+ * 无 patchelf 环境的手工工具，不再被构建调用）；本类供运行时识别
+ * 旧模块（python 的 libpython、dovi 的 libdovi_android、python_ext
+ * 四件预载库无 SONAME）并判损坏提示重新下载，不让用户面对看不懂的
+ * UnsatisfiedLinkError 或静默降级。
  */
 public final class ElfSoname {
 
@@ -30,7 +33,7 @@ public final class ElfSoname {
     private static final long DT_STRTAB = 5;
     private static final long DT_SONAME = 14;
 
-    /** path -> [length, lastModified, sonameHash]；soname 本体另存。 */
+    /** path -> [length, lastModified]；soname 本体另存 CACHE_VALUE。 */
     private static final Map<String, long[]> CACHE_META = new HashMap<>();
     private static final Map<String, String> CACHE_VALUE = new HashMap<>();
 

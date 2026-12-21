@@ -40,6 +40,12 @@ import java.util.regex.Pattern;
  * 同序，改一处改另一处），再把 site-packages 插到 sys.path 头部。
  * 未安装/已关/损坏/过期时什么都不挂：普通 Python 源照常，需要扩展的源在
  * 加载失败时由 {@link #missingModuleError(Throwable)} 按状态转明确提示。
+ * 四件预载库被 numpy/cffi/openblas 按 DT_NEEDED 名字找，旧包若缺
+ * DT_SONAME（打包时未补），预载后按名字匹配不上、import 静默失败，
+ * 故 {@link #state()} 把任一预载库无 SONAME 判 CORRUPT 引导重新下载
+ * （只要求 SONAME 非空，不要求等于文件名：已有 SONAME 原样保留，
+ * 如 libffi 的 SONAME 可能带版本号；site-packages 扩展 .so 按路径
+ * import，不查）。
  * 运行中关/删扩展：下一次 {@link #ensureLoaded()} 摘掉 sys.path 并清
  * loaded 标志，新 import 立即回到提示态（已 import 进 sys.modules 的包
  * 无法卸载，重启进程才彻底消失——状态提示与此一致，不假装已关还能新装）。
@@ -153,6 +159,14 @@ final class PythonExt {
                 }
                 File actual = new File(dir, name);
                 if (!actual.isFile() || actual.length() != size) return State.CORRUPT;
+            }
+            // 旧包四件预载库可能缺 DT_SONAME（与 python/dovi 同族）：
+            // 文件齐全、大小也对，但预载后依赖方按名字找不到。判损坏
+            // 走重新下载，新包打包时已补 SONAME（app/build.gradle）。
+            File sitePackages = new File(dir, "site-packages");
+            for (String lib : NATIVE_LIBS) {
+                String soname = ElfSoname.read(new File(sitePackages, lib));
+                if (soname == null || soname.isEmpty()) return State.CORRUPT;
             }
         } catch (Exception e) {
             return State.CORRUPT;

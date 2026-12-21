@@ -238,6 +238,15 @@ public final class ModuleManager {
                 return ModuleStatus.CORRUPT;
             }
         }
+        // 同理旧杜比视界模块的 libdovi_android.so 无 SONAME：LibDovi 按名字
+        // loadLibrary 命中不了，失败被 RPU 回落 catch 吞掉静默降级（上游
+        // 2026-12-21 审计）。判损坏走重新下载，新包打包时已补 SONAME。
+        if (ModuleDefinition.DOVI.id.equals(moduleId)) {
+            File libdovi = new File(moduleDir(moduleId), "libdovi_android.so");
+            if (!"libdovi_android.so".equals(ElfSoname.read(libdovi))) {
+                return ModuleStatus.CORRUPT;
+            }
+        }
         return ModuleStatus.INSTALLED;
     }
 

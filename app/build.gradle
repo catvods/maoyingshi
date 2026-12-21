@@ -568,7 +568,11 @@ def stagePythonExt = { String abi, File stageRoot ->
 //（MPV 的 libmv*/libmw* 命名空间分离靠原 SONAME，改名会破 DT_NEEDED 链）。
 // patchelf 固定版本+哈希下载，本机 PATH 有则直接用；补完校验不对 loud 失败不发坏包。
 // 例外：python_ext 的 site-packages 扩展 .so 由 import 按路径加载、不按名字找，
-// 不做检查，避免批量改写上千文件（上游无此模块，此为 fork 适配）。
+// 不做检查，避免批量改写上千文件（上游无此模块，此为 fork 适配）；但其四件
+// 预载原生依赖（libgfortran.so.3/libc++_shared/libffi/libopenblas）是被
+// numpy/cffi/openblas 按 DT_NEEDED 名字找的，与 libpython/libdovi 同理，
+// 必须纳入检查（只这四件，清单与 ModuleDefinition.PYTHON_EXT.files /
+// chaquo PythonExt.NATIVE_LIBS 同步）。
 def ensurePatchelf = { File buildDir ->
     def onPath = ["bash", "-c", "command -v patchelf"].execute()
     onPath.waitFor()
@@ -601,33 +605,213 @@ def ensurePatchelf = { File buildDir ->
     return exe
 }
 
-// 检查收割副本的 SONAME：已有则原样返回（不改）；缺失则补 SONAME=文件名并校验，
-// 返回补后的 SONAME。patchelf 对无 SONAME 的库 --print-soname 输出为空（可能非零退出）。
+// 严格解析 ELF 的 DT_SONAME（ELF32/64 小端，与 chaquo ElfSoname 同口径但
+// 失败语义相反）：返回 SONAME 字符串 = 确认已有；返回 null = 确认 dynamic
+// 段里没有 DT_SONAME 条目；其余一切情况（非 ELF、截断、段表/dynamic/strtab
+// 指向文件外、空 SONAME、重复且不一致的 DT_SONAME 等）一律抛
+// GradleException 中止打包。绝不能把「读失败」当「无 SONAME」：此前只看
+// patchelf --print-soname 的 stdout，工具出错/读失败时 stdout 同样为空，
+// 会误判缺失并 --set-soname 改掉已有 SONAME（MPV libmv*/libmw* 靠原
+// SONAME 做命名空间分离，改掉即破 DT_NEEDED 链）。
+def readElfSonameStrict = { File lib ->
+    def fail = { String why ->
+        throw new GradleException(
+                "SONAME 检查无法确认（${lib}）：${why}；为免误改已有 SONAME，中止打包")
+    }
+    java.io.RandomAccessFile raf = null
+    try {
+        raf = new java.io.RandomAccessFile(lib, "r")
+        long fileLen = raf.length()
+        def readBytes = { long pos, int len ->
+            if (pos < 0 || len < 0 || pos > fileLen - len) {
+                fail("读取越界 pos=${pos} len=${len} fileLen=${fileLen}")
+            }
+            byte[] buf = new byte[len]
+            raf.seek(pos)
+            raf.readFully(buf)
+            return buf
+        }
+        def u16 = { long pos ->
+            byte[] b = readBytes(pos, 2)
+            return (b[0] & 0xFF) | ((b[1] & 0xFF) << 8)
+        }
+        def u32 = { long pos ->
+            byte[] b = readBytes(pos, 4)
+            return ((b[0] & 0xFFL) | ((b[1] & 0xFFL) << 8)
+                    | ((b[2] & 0xFFL) << 16) | ((b[3] & 0xFFL) << 24))
+        }
+        def u64 = { long pos ->
+            byte[] b = readBytes(pos, 8)
+            long v = 0
+            for (int i = 7; i >= 0; i--) v = (v << 8) | (b[i] & 0xFFL)
+            return v
+        }
+        byte[] ident = readBytes(0, 16)
+        if (ident[0] != (byte) 0x7F || ident[1] != (byte) 'E'
+                || ident[2] != (byte) 'L' || ident[3] != (byte) 'F') {
+            fail("不是 ELF 文件")
+        }
+        boolean is64
+        if (ident[4] == 2) is64 = true
+        else if (ident[4] == 1) is64 = false
+        else fail("未知 ELF class=${ident[4]}")
+        if (ident[5] != 1) fail("不是小端 ELF（data=${ident[5]}）")
+        long phoff = is64 ? u64(32) : u32(28)
+        int phentsize = u16(is64 ? 54 : 42)
+        int phnum = u16(is64 ? 56 : 44)
+        int minPhentsize = is64 ? 56 : 32
+        if (phoff <= 0 || phentsize < minPhentsize || phnum <= 0 || phnum >= 0xFFFF) {
+            fail("程序头表异常 phoff=${phoff} phentsize=${phentsize} phnum=${phnum}")
+        }
+        long dynOffset = -1
+        long dynSize = 0
+        def loads = [] // [offset, vaddr, filesz]
+        for (int i = 0; i < phnum; i++) {
+            long off = phoff + (long) i * phentsize
+            long type = u32(off)
+            long pOffset
+            long pVaddr
+            long pFilesz
+            if (is64) {
+                pOffset = u64(off + 8)
+                pVaddr = u64(off + 16)
+                pFilesz = u64(off + 32)
+            } else {
+                pOffset = u32(off + 4)
+                pVaddr = u32(off + 8)
+                pFilesz = u32(off + 16)
+            }
+            if (type == 1) { // PT_LOAD
+                loads << [pOffset, pVaddr, pFilesz]
+            } else if (type == 2) { // PT_DYNAMIC
+                if (dynOffset >= 0) fail("多个 PT_DYNAMIC 段")
+                dynOffset = pOffset
+                dynSize = pFilesz
+            }
+        }
+        if (dynOffset < 0) fail("没有 PT_DYNAMIC 段")
+        int entsz = is64 ? 16 : 8
+        if (dynSize <= 0 || dynSize % entsz != 0) {
+            fail("PT_DYNAMIC 大小异常 size=${dynSize}")
+        }
+        Long strtabVaddr = null
+        Long strsz = null
+        def sonameIndexes = []
+        boolean sawNull = false
+        for (long pos = dynOffset; pos + entsz <= dynOffset + dynSize; pos += entsz) {
+            long tag = is64 ? u64(pos) : (long) (int) u32(pos)
+            long val = is64 ? u64(pos + 8) : u32(pos + 4)
+            if (tag == 0) { // DT_NULL
+                sawNull = true
+                break
+            } else if (tag == 5) { // DT_STRTAB
+                strtabVaddr = val
+            } else if (tag == 10) { // DT_STRSZ
+                strsz = val
+            } else if (tag == 14) { // DT_SONAME
+                sonameIndexes << val
+            }
+        }
+        if (!sawNull) fail("dynamic 段没有 DT_NULL 结尾（可能截断）")
+        if (sonameIndexes.isEmpty()) return null // 确认无 DT_SONAME
+        if (strtabVaddr == null || strsz == null || strsz <= 0) {
+            fail("有 DT_SONAME 但缺 DT_STRTAB/DT_STRSZ")
+        }
+        long strtabOffset = -1
+        for (def load : loads) {
+            long loadOffset = load[0]
+            long loadVaddr = load[1]
+            long loadFilesz = load[2]
+            if (strtabVaddr >= loadVaddr && strtabVaddr < loadVaddr + loadFilesz) {
+                strtabOffset = loadOffset + (strtabVaddr - loadVaddr)
+                break
+            }
+        }
+        if (strtabOffset < 0) fail("DT_STRTAB 不在任何 PT_LOAD 文件范围内")
+        def sonames = [] as Set
+        for (long index : sonameIndexes) {
+            if (index < 0 || index >= strsz) {
+                fail("DT_SONAME 索引越界 index=${index} strsz=${strsz}")
+            }
+            long maxLen = Math.min(strsz - index, 1024L)
+            byte[] buf = readBytes(strtabOffset + index, (int) maxLen)
+            int end = 0
+            while (end < buf.length && buf[end] != 0) end++
+            if (end == buf.length) fail("SONAME 字符串在 strtab 内没有结尾")
+            if (end == 0) fail("DT_SONAME 是空字符串")
+            sonames << new String(buf, 0, end, java.nio.charset.StandardCharsets.UTF_8)
+        }
+        if (sonames.size() != 1) fail("多个不一致的 DT_SONAME：${sonames}")
+        return sonames.first()
+    } catch (GradleException e) {
+        throw e
+    } catch (Exception e) {
+        fail("解析异常 ${e.class.simpleName}: ${e.message}")
+        return null // fail() 必抛，走到这里只是满足闭包返回类型
+    } finally {
+        if (raf != null) raf.close()
+    }
+}
+
+// 检查收割副本的 SONAME：已有则原样返回（不改，并校验文件字节未变）；
+// 确认缺失才补 SONAME=文件名并校验，返回补后的 SONAME。判定以
+// readElfSonameStrict 的 ELF 解析为准，不以 patchelf --print-soname 的
+// 空输出为准（工具出错与真缺失在 stdout 上分不开）；patchelf 只做
+// 已有/补后 SONAME 的交叉校验，其非零退出、stderr 输出或与 ELF 解析
+// 不一致都 loud 失败中止打包，绝不带着疑问改写。
 def ensureModuleLibSoname = { File buildDir, File stagedLib ->
     def patchelf = ensurePatchelf(buildDir)
-    def printSoname = {
-        def print = [patchelf.absolutePath, "--print-soname", stagedLib.absolutePath].execute()
+    def runPatchelf = { List<String> args ->
+        Process process
+        try {
+            process = ([patchelf.absolutePath] + args).execute()
+        } catch (IOException e) {
+            throw new GradleException(
+                    "patchelf 无法执行（${patchelf}，处理 ${stagedLib}）：${e.message}；中止打包", e)
+        }
         def out = new StringBuffer()
         def err = new StringBuffer()
-        print.consumeProcessOutput(out, err)
-        print.waitFor()
-        return out.toString().trim()
+        process.consumeProcessOutput(out, err)
+        process.waitFor()
+        return [exit: process.exitValue(), out: out.toString(), err: err.toString()]
     }
-    def existing = printSoname()
-    if (!existing.isEmpty()) return existing
+    def checkPatchelfSoname = { String expected ->
+        def result = runPatchelf(["--print-soname", stagedLib.absolutePath])
+        if (result.exit != 0 || !result.err.trim().isEmpty()) {
+            throw new GradleException(
+                    "patchelf --print-soname 失败（${stagedLib}）：exit=${result.exit} " +
+                    "stderr=${result.err.trim()}；无法确认 SONAME，中止打包（不改写）")
+        }
+        if (result.out.trim() != expected) {
+            throw new GradleException(
+                    "SONAME 交叉校验不一致（${stagedLib}）：ELF 解析=${expected}，" +
+                    "patchelf --print-soname=${result.out.trim()}；中止打包（不改写）")
+        }
+    }
+    def existing = readElfSonameStrict(stagedLib)
+    if (existing != null) {
+        def hashBefore = sha256Hex(stagedLib)
+        checkPatchelfSoname(existing)
+        if (sha256Hex(stagedLib) != hashBefore) {
+            throw new GradleException(
+                    "已有 SONAME 的库被意外改写（${stagedLib}，SONAME=${existing}）；中止打包")
+        }
+        return existing
+    }
+    // 走到这里是 ELF 解析确认 dynamic 段无 DT_SONAME，不是读失败。
     def name = stagedLib.name
-    def set = [patchelf.absolutePath, "--set-soname", name, stagedLib.absolutePath].execute()
-    def setOut = new StringBuffer()
-    def setErr = new StringBuffer()
-    set.consumeProcessOutput(setOut, setErr)
-    set.waitFor()
-    if (set.exitValue() != 0) {
-        throw new GradleException("patchelf --set-soname 失败（${stagedLib}）：${setErr}")
+    def set = runPatchelf(["--set-soname", name, stagedLib.absolutePath])
+    if (set.exit != 0 || !set.err.trim().isEmpty()) {
+        throw new GradleException(
+                "patchelf --set-soname 失败（${stagedLib}）：exit=${set.exit} " +
+                "stderr=${set.err.trim()}；中止打包")
     }
-    def soname = printSoname()
+    def soname = readElfSonameStrict(stagedLib)
     if (soname != name) {
-        throw new GradleException("${name} SONAME 校验失败（${stagedLib}）：print-soname=${soname}")
+        throw new GradleException(
+                "${name} SONAME 校验失败（${stagedLib}）：ELF 解析=${soname}，期望=${name}")
     }
+    checkPatchelfSoname(name)
     logger.lifecycle("${name} 已补 SONAME：${stagedLib} (${stagedLib.length()} 字节)")
     return soname
 }
@@ -805,13 +989,23 @@ def packageModulesAction = { String abi, String flavor ->
             target.parentFile.mkdirs()
             java.nio.file.Files.copy(source.toPath(), target.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            // 全部模块 .so 做 SONAME 检查（python_ext 的 site-packages 扩展除外，
-            // 见 ensurePatchelf 上方注释）：缺失的打包副本补 SONAME=文件名
-            //（libpython3.10.so / libdovi_android.so），已有 SONAME 不动；
-            // manifest 哈希按补后算。
-            if (moduleId != "python_ext" && name.endsWith(".so")) {
+            // 全部模块 .so 做 SONAME 检查（python_ext 只查四件预载原生依赖，
+            // site-packages 扩展 .so 除外，见 ensurePatchelf 上方注释；注意
+            // libgfortran.so.3 不以 .so 结尾，必须按清单匹配不能靠后缀）：
+            // 确认缺失的打包副本补 SONAME=文件名，已有 SONAME 不动，
+            // 读失败 loud 中止；manifest 哈希按补后算。
+            def pythonExtPreloadLibs = [
+                    "site-packages/chaquopy/lib/libgfortran.so.3",
+                    "site-packages/chaquopy/lib/libc++_shared.so",
+                    "site-packages/chaquopy/lib/libffi.so",
+                    "site-packages/chaquopy/lib/libopenblas.so",
+            ]
+            boolean checkSoname = moduleId == "python_ext"
+                    ? pythonExtPreloadLibs.contains(name)
+                    : name.endsWith(".so")
+            if (checkSoname) {
                 def soname = ensureModuleLibSoname(buildDir, target)
-                if (soname != name) {
+                if (soname != target.name) {
                     logger.lifecycle("模块库 SONAME 与文件名不同（保留原样）：${moduleId}/${name} soname=${soname}（ABI ${abi}）")
                 }
             }

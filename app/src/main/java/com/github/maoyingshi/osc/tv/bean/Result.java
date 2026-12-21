@@ -449,6 +449,10 @@ public class Result implements Parcelable {
         return code == null ? 0 : code;
     }
 
+    public void setCode(Integer code) {
+        this.code = code;
+    }
+
     public Integer getJx() {
         return jx == null ? 0 : jx;
     }

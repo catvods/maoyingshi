@@ -40,6 +40,10 @@ public final class AppBackup {
     private static final String SHARED = "shared-files.zip";
     private static final String LOGIN = "login-state.zip";
     private static final String APP_FILES = "app-files/";
+    // 符号链接单独存：条目名 app-links/<相对路径>，内容是链接目标原文。
+    // lab rootfs 里 /bin -> usr/bin 这类链接按普通文件/目录跟随复制会重复、
+    // 成环甚至把系统文件抄进备份，恢复出来也不是链接，rootfs 直接不可用。
+    private static final String APP_LINKS = "app-links/";
     private static final int BUFFER_SIZE = 128 * 1024;
 
     private AppBackup() {
@@ -200,9 +204,15 @@ public final class AppBackup {
                             File target = new File(Path.files(), relative).getCanonicalFile();
                             if (inside(Path.files().getCanonicalFile(), target)) {
                                 copyEntry(input, target, buffer);
+                                // zip 不存权限位：lab 包里的可执行文件恢复后没 +x 就跑不起来。
+                                if (relative.startsWith("lab/")) target.setExecutable(true, false);
                                 appFiles++;
                             }
                         }
+                    } else if (name.startsWith(APP_LINKS)) {
+                        String relative = safe(name.substring(APP_LINKS.length()));
+                        String linkTarget = new String(readEntry(input, buffer), StandardCharsets.UTF_8);
+                        if (!relative.isEmpty() && restoreLink(relative, linkTarget)) appFiles++;
                     }
                     input.closeEntry();
                 }
@@ -339,19 +349,38 @@ public final class AppBackup {
     }
 
     private static void addAppFiles(ZipOutputStream output, File root, File file, Counter counter) throws IOException {
-        if (file == null || !file.exists() || skipAppFile(root, file)) return;
+        if (file == null || skipAppFile(root, file)) return;
+        String relative = root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/');
+        if (java.nio.file.Files.isSymbolicLink(file.toPath())) {
+            // 链接本身入备份、绝不跟随：跟随会重复抄目标、成环，甚至抄到应用外。
+            try {
+                addBytes(output, APP_LINKS + relative,
+                        linkTargetForBackup(root, file).getBytes(StandardCharsets.UTF_8), counter);
+            } catch (IOException ignored) {
+                // 单条坏链接跳过，不能拖垮整份备份。
+            }
+            return;
+        }
+        if (!file.exists()) return;
         if (file.isDirectory()) {
             File[] children = file.listFiles();
             if (children != null) for (File child : children) addAppFiles(output, root, child, counter);
             return;
         }
         if (!file.isFile()) return;
-        String relative = root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/');
         addFile(output, APP_FILES + relative, file, counter);
     }
 
     private static long appFilesSize(File root, File file) {
-        if (file == null || !file.exists() || skipAppFile(root, file)) return 0;
+        if (file == null || skipAppFile(root, file)) return 0;
+        if (java.nio.file.Files.isSymbolicLink(file.toPath())) {
+            try {
+                return linkTargetForBackup(root, file).length();
+            } catch (IOException ignored) {
+                return 0;
+            }
+        }
+        if (!file.exists()) return 0;
         if (file.isFile()) return file.length();
         long size = 0;
         File[] children = file.listFiles();
@@ -359,17 +388,97 @@ public final class AppBackup {
         return size;
     }
 
+    /**
+     * 链接目标入备份的形态：指向 files/ 内部的绝对链接（如 lab/bin 里的包命令
+     * 链接）改写成相对链接，换机/换用户目录后仍指向恢复出的同一文件；
+     * rootfs 里的 guest 绝对链接（/usr/bin/...）与相对链接原样保留。
+     */
+    private static String linkTargetForBackup(File root, File file) throws IOException {
+        java.nio.file.Path target = java.nio.file.Files.readSymbolicLink(file.toPath());
+        if (target.isAbsolute()) {
+            java.nio.file.Path normalized = target.normalize();
+            for (java.nio.file.Path base : new java.nio.file.Path[]{
+                    root.toPath().toAbsolutePath().normalize(),
+                    root.getCanonicalFile().toPath()}) {
+                if (normalized.startsWith(base)) {
+                    return file.getParentFile().toPath().toAbsolutePath().normalize()
+                            .relativize(normalized).toString();
+                }
+            }
+        }
+        return target.toString();
+    }
+
+    /** 恢复一条 app-links 链接；目标越界或建不了返回 false 跳过，不拖垮整份恢复。 */
+    private static boolean restoreLink(String relative, String linkTarget) {
+        try {
+            if (linkTarget == null || linkTarget.isEmpty() || linkTarget.indexOf(0) >= 0) return false;
+            File root = Path.files().getCanonicalFile();
+            File link = new File(root, relative);
+            File parent = link.getParentFile();
+            if (parent == null) return false;
+            if (!parent.exists() && !parent.mkdirs()) return false;
+            if (!inside(root, parent.getCanonicalFile())) return false;
+            String effective = linkTarget;
+            java.nio.file.Path target = java.nio.file.Paths.get(linkTarget);
+            if (target.isAbsolute()) {
+                java.nio.file.Path normalized = target.normalize();
+                if (normalized.startsWith(root.toPath())) {
+                    effective = parent.toPath().relativize(normalized).toString();
+                } else if (!isGuestRootfsLink(relative, linkTarget)) {
+                    return false;
+                }
+            } else {
+                java.nio.file.Path resolved = parent.toPath().resolve(target).normalize();
+                if (!resolved.startsWith(root.toPath())) return false;
+            }
+            if (java.nio.file.Files.isSymbolicLink(link.toPath()) || link.isFile()) {
+                if (!link.delete()) return false;
+            } else if (link.exists()) {
+                return false;
+            }
+            java.nio.file.Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get(effective));
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** lab rootfs 内的 guest 绝对链接（proot 里解析），不指向宿主敏感路径。 */
+    private static boolean isGuestRootfsLink(String relative, String linkTarget) {
+        String[] parts = relative.split("/");
+        if (parts.length < 4 || !"lab".equals(parts[0]) || !"rootfs".equals(parts[2])) return false;
+        return !linkTarget.startsWith("/data/") && !linkTarget.startsWith("/system/")
+                && !linkTarget.startsWith("/storage/") && !linkTarget.startsWith("/sdcard/");
+    }
+
     private static boolean skipAppFile(File root, File file) {
         String relative = root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/');
+        return skipAppFileRelative(relative, java.nio.file.Files.isSymbolicLink(file.toPath()));
+    }
+
+    static boolean skipAppFileRelative(String relative, boolean symlink) {
         if (relative.isEmpty()) return false;
         String first = relative.contains("/") ? relative.substring(0, relative.indexOf('/')) : relative;
         if ("mpv".equals(first)) return "mpv/subfont.ttf".equalsIgnoreCase(relative);
         if (first.startsWith("wallpaper_") && !"wallpaper_cache".equals(first)) return false;
-        // 导入的主题结构（home_themes/*.rfwtxt）与用户标题字体（theme_fonts/*.ttf）：
-        // 备份里有 theme_profile_v2_json 与 home/merged/global 主题 id，却没有这两个
-        // 目录时，恢复后主题指向不存在的文件、只能回落默认。它们是用户数据不是缓存，
-        // 跟壁纸一样随完整备份走；恢复侧是通用的 app-files 路径校验，无需改。
-        if ("home_themes".equals(first) || "theme_fonts".equals(first)) return false;
+        // 用户数据目录随完整备份走，漏掉任何一个恢复后都是“设置还在、文件没了”：
+        // home_themes/theme_fonts 主题结构与标题字体、plugins 导入的插件包、
+        // fonts 弹幕字体、localSource 本地源设置、cat_source_imports 导入的配置
+        // 文件（配置 url 直接指向它）、lab_local_config.json 实验室本地配置。
+        if ("home_themes".equals(first) || "theme_fonts".equals(first)
+                || "plugins".equals(first) || "fonts".equals(first)
+                || "localSource".equals(first) || "cat_source_imports".equals(first)
+                || "lab_local_config.json".equals(relative)) return false;
+        if ("lab".equals(first)) {
+            // 已安装的实验室包（lab/<包名>/，含 rootfs）是用户数据要备份；
+            // lab/bin 下的 7zz/proot 运行时可由 assets 再生，且普通文件恢复后
+            // 没 +x、版本标记又会让 ensure7z 误判已就绪，必须跳过。bin 里的
+            // 包命令符号链接不在再生之列，保留（走 app-links）。
+            if (relative.startsWith("lab/bin/proot/")) return true;
+            if (relative.startsWith("lab/bin/")) return !symlink;
+            return false;
+        }
         return true;
     }
 

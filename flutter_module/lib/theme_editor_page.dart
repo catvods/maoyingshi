@@ -414,15 +414,20 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
 
   /// 编辑器预览用的标题字体：选中衬线/文楷后按需从字体模块注册，
   /// 未安装模块时预览回落系统字体；注册完成后重绘一次。
-  void _ensurePreviewFont() {
+  void _ensurePreviewFont({bool promptIfUnavailable = false}) {
     final String? family = switch (_titleFont) {
       'serif' => 'NotoSerifSC',
       'wenkai' => 'LXGWWenKaiLite',
       _ => _titleFont.startsWith('userfont-') ? _titleFont : null,
     };
     if (family == null) return;
-    unawaited(ensureTitleFontLoaded(family).then((_) {
+    unawaited(ensureTitleFontLoaded(family).then((bool loaded) {
       if (mounted) setState(() {});
+      // 手动选衬线/文楷而字体模块不可用：弹四态提示直达模块页，
+      // 预览回落系统字体。进编辑器自动预览不弹（promptIfUnavailable=false）。
+      if (!loaded && promptIfUnavailable && isModuleTitleFontFamily(family)) {
+        unawaited(showFontsModulePrompt());
+      }
     }));
   }
 
@@ -2498,12 +2503,12 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     // Dialog faces are panel-derived (surfaceContainer*), so
     final Color onAccent =
         accent.computeLuminance() > 0.18 ? Colors.black : Colors.white;
-    final String? fontFamily = switch (_titleFont) {
+    final String? fontFamily = effectiveTitleFontFamily(switch (_titleFont) {
       'serif' => 'NotoSerifSC',
       'wenkai' => 'LXGWWenKaiLite',
       'mono' => 'monospace',
       _ => _titleFont.startsWith('userfont-') ? _titleFont : null,
-    };
+    });
     final double gap = 8 * _spacingScale;
     final double chipRadius = switch (_chipShape) {
       'rounded' => 10.0,
@@ -2974,7 +2979,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
                   _titleFont = value;
                   if (!value.startsWith('userfont-')) _fontName = '';
                 });
-                _ensurePreviewFont();
+                _ensurePreviewFont(promptIfUnavailable: true);
               },
             )),
           ),

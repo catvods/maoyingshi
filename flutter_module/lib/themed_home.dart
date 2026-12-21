@@ -227,6 +227,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
             (isModuleTitleFontFamily(family) ||
                 family.startsWith('userfont-'))) {
           await ensureTitleFontLoaded(family);
+          // 模块关/删后已注册字体无法注销：hook 改指实际可用 family，
+          // 不可用即 null 回落系统字体（见 effectiveTitleFontFamily）。
+          PeekHomeHooks.titleFontFamily = effectiveTitleFontFamily(family);
         }
         _runtime.update(_themeName, parseLibraryFile(text));
         if (mounted) {
@@ -1048,7 +1051,8 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       // template texts specify colour/size/weight but no family,
       // so they inherit this; the library's caption widgets set
       // the same family explicitly through the hook.
-      final String? fontFamily = params.titleFontFamily;
+      final String? fontFamily =
+          effectiveTitleFontFamily(params.titleFontFamily);
       if (fontFamily != null) {
         view = DefaultTextStyle(
           style: DefaultTextStyle.of(context)

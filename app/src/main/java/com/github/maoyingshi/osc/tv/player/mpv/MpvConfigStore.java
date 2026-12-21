@@ -8,7 +8,7 @@ import com.github.maoyingshi.osc.tv.setting.PlaybackPerformanceCatalog;
 import com.github.maoyingshi.osc.tv.setting.PlaybackPerformanceSetting;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
-import com.github.catvod.net.OkHttp;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.catvod.utils.Path;
 import com.github.catvod.utils.Prefers;
 import com.google.gson.JsonArray;
@@ -748,7 +748,8 @@ public final class MpvConfigStore {
     }
 
     private static String readUrl(String url) throws IOException {
-        String text = OkHttp.string(url, 15000);
+        // GitHub 上的 mpv 配置/脚本走镜像选择链（带敏感参数只直连）。
+        String text = GithubProxy.fetchText(url);
         if (TextUtils.isEmpty(text)) throw new IOException(App.get().getString(R.string.mpv_config_download_empty));
         return text;
     }

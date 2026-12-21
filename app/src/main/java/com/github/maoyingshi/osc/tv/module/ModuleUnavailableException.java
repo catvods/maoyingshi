@@ -9,7 +9,7 @@ package com.github.maoyingshi.osc.tv.module;
  * 直达模块页的对话框（去下载 / 去开启 / 去重新下载），异常 message 本身
  * 也是中文完整句，落到 toast/错误页时同样可读。
  */
-public final class ModuleUnavailableException extends IllegalStateException {
+public final class ModuleUnavailableException extends ModuleNotInstalledException {
 
     /** 不可用原因，与模块页状态一一对应。 */
     public enum State {
@@ -23,13 +23,13 @@ public final class ModuleUnavailableException extends IllegalStateException {
     public final State state;
 
     public ModuleUnavailableException(ModuleDefinition definition, State state) {
-        super(message(definition, state));
+        super(definition, message(definition, state), null);
         this.definition = definition;
         this.state = state;
     }
 
     public ModuleUnavailableException(ModuleDefinition definition, State state, Throwable cause) {
-        super(message(definition, state), cause);
+        super(definition, message(definition, state), cause);
         this.definition = definition;
         this.state = state;
     }

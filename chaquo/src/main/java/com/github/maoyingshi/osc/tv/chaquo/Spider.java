@@ -47,9 +47,24 @@ public class Spider extends com.github.catvod.crawler.Spider {
         this.entryOwner = entryOwner;
     }
 
+    /**
+     * 统一调用入口：源在方法里懒 import numpy/cryptography 等扩展包时，
+     * 扩展模块未安装/已关闭/已损坏/已过期要转明确四态提示，不裸抛
+     * ImportError（此前只有 Loader 加载源时转，init/home/category/
+     * player 等懒 import 全裸抛）。其余异常原样上抛。
+     */
+    private PyObject call(String name, Object... args) {
+        try {
+            return app.callAttr(name, args);
+        } catch (RuntimeException error) {
+            IllegalStateException missing = PythonExt.missingModuleError(error);
+            throw missing != null ? missing : error;
+        }
+    }
+
     @Override
     public void init(Context context, String extend) {
-        PyObject dependence = app.callAttr("getDependence", obj);
+        PyObject dependence = call("getDependence", obj);
         if (dependence != null) {
             for (PyObject item : dependence.asList()) {
                 // A dependency that cannot be fetched must not abort init(): that used
@@ -77,67 +92,67 @@ public class Spider extends com.github.catvod.crawler.Spider {
             close(dependence);
         }
         obj.put("siteKey", siteKey);
-        app.callAttr("init", obj, extend);
+        call("init", obj, extend);
     }
 
     @Override
     public String homeContent(boolean filter) {
-        return toStr(app.callAttr("homeContent", obj, filter));
+        return toStr(call("homeContent", obj, filter));
     }
 
     @Override
     public String homeVideoContent() {
-        return toStr(app.callAttr("homeVideoContent", obj));
+        return toStr(call("homeVideoContent", obj));
     }
 
     @Override
     public String categoryContent(String tid, String pg, boolean filter, HashMap<String, String> extend) {
-        return toStr(app.callAttr("categoryContent", obj, tid, pg, filter, gson.toJson(extend)));
+        return toStr(call("categoryContent", obj, tid, pg, filter, gson.toJson(extend)));
     }
 
     @Override
     public String detailContent(List<String> ids) {
-        return toStr(app.callAttr("detailContent", obj, gson.toJson(ids)));
+        return toStr(call("detailContent", obj, gson.toJson(ids)));
     }
 
     @Override
     public String searchContent(String key, boolean quick) {
-        return toStr(app.callAttr("searchContent", obj, key, quick));
+        return toStr(call("searchContent", obj, key, quick));
     }
 
     @Override
     public String searchContent(String key, boolean quick, String pg) {
-        return toStr(app.callAttr("searchContent", obj, key, quick, pg));
+        return toStr(call("searchContent", obj, key, quick, pg));
     }
 
     @Override
     public String playerContent(String flag, String id, List<String> vipFlags) {
-        return toStr(app.callAttr("playerContent", obj, flag, id, gson.toJson(vipFlags)));
+        return toStr(call("playerContent", obj, flag, id, gson.toJson(vipFlags)));
     }
 
     public String playerContentForPreload(String flag, String id, List<String> vipFlags, boolean bypassLocalProxyRewrite) {
         if (!bypassLocalProxyRewrite) return playerContent(flag, id, vipFlags);
-        return toStr(app.callAttr("playerContentForPreload", obj, flag, id, gson.toJson(vipFlags), true));
+        return toStr(call("playerContentForPreload", obj, flag, id, gson.toJson(vipFlags), true));
     }
 
     @Override
     public String liveContent(String url) {
-        return toStr(app.callAttr("liveContent", obj, url));
+        return toStr(call("liveContent", obj, url));
     }
 
     @Override
     public boolean manualVideoCheck() {
-        return toBool(app.callAttr("manualVideoCheck", obj));
+        return toBool(call("manualVideoCheck", obj));
     }
 
     @Override
     public boolean isVideoFormat(String url) {
-        return toBool(app.callAttr("isVideoFormat", obj, url));
+        return toBool(call("isVideoFormat", obj, url));
     }
 
     @Override
     public Object[] proxy(Map<String, String> params) throws Exception {
-        PyObject container = app.callAttr("localProxy", obj, gson.toJson(params));
+        PyObject container = call("localProxy", obj, gson.toJson(params));
         try {
             List<PyObject> list = container.asList();
             boolean base64 = list.size() > 4 && list.get(4).toInt() == 1;
@@ -156,19 +171,19 @@ public class Spider extends com.github.catvod.crawler.Spider {
 
     @Override
     public String action(String action) {
-        return toStr(app.callAttr("action", obj, action));
+        return toStr(call("action", obj, action));
     }
 
     public String subtitleInit(String config) {
-        return toStr(app.callAttr("subtitle_init", obj, config == null ? "" : config));
+        return toStr(call("subtitle_init", obj, config == null ? "" : config));
     }
 
     public String subtitleSearch(String request) {
-        return toStr(app.callAttr("subtitle_search", obj, request));
+        return toStr(call("subtitle_search", obj, request));
     }
 
     public String subtitleResolve(String request) {
-        return toStr(app.callAttr("subtitle_resolve", obj, request));
+        return toStr(call("subtitle_resolve", obj, request));
     }
 
     @Override
@@ -182,7 +197,7 @@ public class Spider extends com.github.catvod.crawler.Spider {
         if (destroyed.get()) { subscription.close(); throw new IllegalStateException("Spider is destroyed"); }
         PyObject stop;
         try {
-            stop = app.callAttr("danmaku", obj, id, emitter);
+            stop = call("danmaku", obj, id, emitter);
             if (stop == null) throw new IllegalStateException("Spider returned no stop function");
             subscription.install(stop);
             return subscription;

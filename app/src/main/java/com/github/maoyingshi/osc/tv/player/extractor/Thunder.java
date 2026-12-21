@@ -10,6 +10,8 @@ import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.exception.ExtractException;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.player.Source;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.TorrentUrl;
@@ -34,17 +36,19 @@ public class Thunder implements Source.Extractor {
     private Request current;
     private GetTaskId playing;
 
-    /** 迅雷模块是否已在本进程内预载成功（.so 一旦载入无法卸载，成功即永久有效）。 */
+    /** 迅雷 .so 是否已在本进程内预载成功（仅供释放路径判断能否触 XLTaskHelper；
+     *  .so 一旦载入无法卸载，但能不能新用由模块状态决定，见 ensureLoaded）。 */
     private static volatile boolean sLoaded;
 
     /**
-     * 确保迅雷模块已预载：未安装时返回 false，调用方走降级（Parser 直接跳过、
-     * fetch 抛模块缺失提示）。XLTaskHelper 首次触碰即加载 native 库，
-     * 所以任何 XLTaskHelper.get() 之前都必须先过这一关，否则抛 UnsatisfiedLinkError。
-     * 做文件 IO（读 manifest），调用方保证在工作线程执行（播放解析与剧集解析均在后台线程）。
+     * 确保迅雷模块可用且已预载：每次都重新判定模块状态——运行中关/删/损坏/
+     * 过期后立即返回 false，新解析回四态提示，不再凭 sLoaded 继续用已载入
+     * 的 .so（正在播放的任务不受影响）。XLTaskHelper 首次触碰即加载 native
+     * 库，所以任何 XLTaskHelper.get() 之前都必须先过这一关，否则抛
+     * UnsatisfiedLinkError。做文件 IO（读 manifest），调用方保证在工作线程
+     * 执行（播放解析与剧集解析均在后台线程）。
      */
     static boolean ensureLoaded() {
-        if (sLoaded) return true;
         boolean loaded = ModuleManager.getInstance(App.get())
                 .ensureLoaded(ModuleDefinition.THUNDER);
         if (loaded) sLoaded = true;
@@ -57,9 +61,15 @@ public class Thunder implements Source.Extractor {
     }
 
     private static void requireModule() throws ExtractException {
-        if (!ensureLoaded()) {
-            throw new ExtractException("磁力/电驴播放需要迅雷模块，请到 设置 → 特色功能 → 模块 下载「迅雷」");
-        }
+        if (ensureLoaded()) return;
+        // 四态文案 + 可点击直达模块页迅雷行（60 秒去重），异常文案同义兜底。
+        ModuleUnavailableException.State state = ModuleManager.getInstance(App.get())
+                .unavailableState(ModuleDefinition.THUNDER);
+        if (state == null) state = ModuleUnavailableException.State.CORRUPT;
+        ModuleUnavailableException unavailable =
+                new ModuleUnavailableException(ModuleDefinition.THUNDER, state);
+        ModulePrompt.showUnavailableFromForeground(unavailable);
+        throw new ExtractException("磁力/电驴播放需要迅雷模块，" + unavailable.getMessage());
     }
 
     @Override

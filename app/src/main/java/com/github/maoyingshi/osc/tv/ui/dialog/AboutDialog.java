@@ -200,6 +200,12 @@ public final class AboutDialog {
             Task.submitLarge(() -> {
                 long start = System.nanoTime();
                 try (var response = OkHttp.newCall(OkHttp.client(PROBE_TIMEOUT_MS), GithubProxy.probeUrl(source), source).execute()) {
+                    // 404/200 错误页不算测速成功，否则死镜像显示低延迟误导选源。
+                    String type = response.header("Content-Type", "");
+                    if (!response.isSuccessful()
+                            || (type != null && type.toLowerCase(Locale.ROOT).contains("text/html"))) {
+                        throw new java.io.IOException("HTTP " + response.code());
+                    }
                     long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
                     String value = App.get().getString(R.string.setting_github_proxy_latency, elapsed);
                     App.post(() -> adapter.setLatency(source, value));

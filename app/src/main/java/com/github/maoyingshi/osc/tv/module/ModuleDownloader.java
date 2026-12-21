@@ -180,6 +180,11 @@ public final class ModuleDownloader {
                                              ModuleProgress.Listener progress,
                                              ModuleProgress.CancellationToken cancel,
                                              boolean retried416) {
+        // 旧半截文件若不是 zip 头（此前镜像 200 错误页被当成功写下的毒化
+        // 残留），删掉重下，否则断点续传会把 zip 字节拼在错误页后面。
+        if (target.exists() && target.length() > 0 && !hasZipHeader(target)) {
+            if (!target.delete()) return "断点续传失败，无法清理旧文件";
+        }
         long done = target.exists() ? target.length() : 0L;
         Map<String, String> headers = new HashMap<>();
         if (done > 0) headers.put("Range", "bytes=" + done + "-");
@@ -190,6 +195,7 @@ public final class ModuleDownloader {
                 return downloadWithResume(url, target, progress, cancel, true);
             }
             if (!response.isSuccessful() || response.body() == null) {
+                GithubProxy.markCandidateFailed(url);
                 return HTTP_ERROR_PREFIX + response.code();
             }
             boolean resume = response.code() == 206;
@@ -201,10 +207,23 @@ public final class ModuleDownloader {
                  OutputStream out = new FileOutputStream(target, resume)) {
                 byte[] buffer = new byte[BUFFER_SIZE];
                 int length;
+                boolean headChecked = resume && done > 0;
                 long lastPostBytes = done;
                 long lastPostTime = System.currentTimeMillis();
                 while ((length = in.read(buffer)) != -1) {
                     if (cancel != null && cancel.isCancelled()) return "已取消下载";
+                    if (!headChecked) {
+                        headChecked = true;
+                        // 模块包必是 zip：镜像 200 错误页（HTML）在此拦截，
+                        // 不写盘、不当成功，删残留并按 HTTP 类错误切下一镜像。
+                        if (!GithubProxy.isPlausibleContent("module.zip", buffer, length,
+                                response.header("Content-Type", ""))) {
+                            out.close();
+                            target.delete();
+                            GithubProxy.markCandidateFailed(url);
+                            return HTTP_ERROR_PREFIX + "内容校验失败（非 zip）";
+                        }
+                    }
                     out.write(buffer, 0, length);
                     done += length;
                     if (progress != null) {
@@ -219,9 +238,29 @@ public final class ModuleDownloader {
                 }
             }
             if (progress != null) progress.onProgress(done, total);
+            if (done <= 0 || !hasZipHeader(target)) {
+                target.delete();
+                GithubProxy.markCandidateFailed(url);
+                return HTTP_ERROR_PREFIX + "内容校验失败（非 zip）";
+            }
             return null;
         } catch (IOException e) {
             return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
         }
+    }
+
+    private static boolean hasZipHeader(File file) {
+        byte[] head = new byte[4];
+        int read = 0;
+        try (InputStream in = new java.io.FileInputStream(file)) {
+            while (read < head.length) {
+                int step = in.read(head, read, head.length - read);
+                if (step == -1) break;
+                read += step;
+            }
+        } catch (IOException e) {
+            return false;
+        }
+        return GithubProxy.isPlausibleContent("module.zip", head, read, "");
     }
 }

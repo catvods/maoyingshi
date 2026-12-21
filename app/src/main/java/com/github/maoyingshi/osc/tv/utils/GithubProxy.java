@@ -8,6 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.net.URI;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
@@ -31,7 +34,8 @@ public final class GithubProxy {
      * 内置加速镜像（2026-12-20 逐个实测 release 文件 200 存活）。
      * 旧清单 ghfast.top / 99z.top / proxy.api.030101.xyz 实测已死，换成
      * gh.llkk.cc / gh-proxy.org / gh.dpik.top；proxy.v2gh.com 仍活保留。
-     * 存量用户靠 Setting 的内置源版本合并拿到新镜像，之后手动删除仍生效。
+     * 存量用户靠 Setting 的内置源版本合并拿到新镜像；手动删除记入
+     * github_proxy_removed，合并与候选展开都尊重删除，不再强制并回。
      */
     private static final String[] BUILT_IN = {
             DEFAULT,
@@ -54,11 +58,40 @@ public final class GithubProxy {
     /** 测速并发上限：须覆盖全部候选，旧死镜像不能把新镜像/直连挤出线程池排队。 */
     private static final int PROBE_MAX_PARALLEL = 24;
 
+    /**
+     * 测速排名短时缓存：同一源地址 5 分钟内重复下载（配置重载、逐个下模块、
+     * 插件逐个拉取）不再每次并行拉 128KB×候选数。键含配置列表与模式，改设置
+     * 即失效；全部探测失败不缓存，下次重试重新测。镜像在缓存期内死掉也只是
+     * 顺序不最优，下载仍逐个候选轮询到直连，不会因此失败。
+     */
+    private static final long RANK_CACHE_TTL_MS = 5 * 60 * 1000L;
+    private static final int RANK_CACHE_MAX = 32;
+    private static final Map<String, RankEntry> RANK_CACHE = new ConcurrentHashMap<>();
+
+    private record RankEntry(List<String> ranked, long atMs) {
+    }
+
+    /**
+     * 近期失败的镜像 host 冷却：90 秒内在候选排序里沉到直连之后。单 URL 表面
+     * （图片、海报、字幕、外挂 ext 的首选拼址）没有轮询机会，靠这个避开刚
+     * 失败过的镜像；冷却到期自动恢复，不永久拉黑。
+     */
+    private static final long FAILED_COOLDOWN_MS = 90 * 1000L;
+    private static final Map<String, Long> FAILED_HOSTS = new ConcurrentHashMap<>();
+
+    /** URL 查询/片段里出现即视为带凭据的参数名（精确或包含匹配见 hasSensitiveParams）。 */
+    private static final Set<String> SENSITIVE_PARAMS = Set.of(
+            "token", "key", "auth", "cookie", "secret", "password", "passwd", "pwd",
+            "signature", "sign", "session", "credential", "credentials", "private",
+            "access_token", "api_key", "apikey", "access_key", "secret_key",
+            "private_key", "session_id", "auth_token", "jwt");
+
     private GithubProxy() {
     }
 
     public static String apply(String url) {
-        return apply(url, Setting.getGithubProxy(), Setting.isGithubProxyEnabled());
+        return apply(url, Setting.getGithubProxy(), Setting.isGithubProxyEnabled(),
+                Setting.getGithubProxyMode());
     }
 
     static String apply(String url, String configured) {
@@ -66,49 +99,155 @@ public final class GithubProxy {
     }
 
     static String apply(String url, String configured, boolean enabled) {
+        return apply(url, configured, enabled, MODE_FULL_URL);
+    }
+
+    static String apply(String url, String configured, boolean enabled, String mode) {
         if (!enabled || !isGithubDownload(url) || isProxied(url)) return url;
-        String proxy = first(configured);
-        return isEmpty(proxy) ? url : normalize(proxy) + url;
+        // 带 token/key/auth/cookie 等敏感参数的地址绝不拼给公共镜像（单镜像
+        // 表面也一样），只直连：镜像是第三方，完整 URL 会进它的访问日志。
+        if (hasSensitiveParams(url)) return url;
+        String proxy = firstUsable(configured);
+        return isEmpty(proxy) ? url : rewriteWith(proxy, url, mode);
+    }
+
+    /** 按模式拼镜像地址：full_url 拼完整源 URL，strip_scheme 去掉 https://。 */
+    private static String rewriteWith(String source, String origin, String mode) {
+        String prefix = normalize(source);
+        if (MODE_STRIP_SCHEME.equals(normalizeMode(mode)) && origin.startsWith("https://")) {
+            return prefix + origin.substring("https://".length());
+        }
+        return prefix + origin;
     }
 
     /**
-     * 全部候选下载地址：配置列表逐个拼出的代理 URL、缺失的内置镜像、最后是
-     * 源 URL 直连（供下载失败时轮询切换）。代理关闭或非 GitHub 下载地址时
-     * 只含源 URL。
+     * 地址是否带敏感参数：userinfo、查询/片段里的 token/key/auth/cookie/
+     * secret/password/signature/session 等参数名、或图片指令式的
+     * {@code @Cookie=}/{@code @Headers=}/{@code @Authorization=}。
+     * 这类地址只许直连，禁止经公共镜像测速或下载。
+     */
+    public static boolean hasSensitiveParams(String url) {
+        if (isEmpty(url)) return false;
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.contains("@cookie=") || lower.contains("@headers=")
+                || lower.contains("@authorization=")) return true;
+        try {
+            URI uri = URI.create(url.trim());
+            if (uri.getUserInfo() != null && !uri.getUserInfo().isEmpty()) return true;
+        } catch (Exception ignored) {
+            // 解析不了就只按参数名扫，不因格式问题放行带参数的地址。
+        }
+        int start = url.indexOf('?');
+        int fragment = url.indexOf('#');
+        if (start < 0) start = fragment;
+        if (start < 0) return false;
+        String tail = url.substring(start + 1).toLowerCase(Locale.ROOT);
+        for (String pair : tail.split("[&#;]")) {
+            String name = pair;
+            int eq = name.indexOf('=');
+            if (eq >= 0) name = name.substring(0, eq);
+            name = name.trim();
+            if (name.endsWith("[]")) name = name.substring(0, name.length() - 2);
+            if (SENSITIVE_PARAMS.contains(name)) return true;
+            if (name.contains("token") || name.contains("secret")
+                    || name.contains("password") || name.contains("passwd")
+                    || name.contains("cookie") || name.contains("credential")
+                    || name.contains("signature") || name.contains("api_key")
+                    || name.contains("apikey") || name.endsWith("_key")
+                    || name.endsWith("-key") || name.startsWith("auth_")
+                    || name.startsWith("auth-") || name.endsWith("_auth")
+                    || name.endsWith("-auth")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 全部候选下载地址：配置列表逐个拼出的代理 URL、最后是源 URL 直连（供
+     * 下载失败时轮询切换）。代理关闭、非 GitHub 下载地址、或带敏感参数时
+     * 只含源 URL（直连）。模式 strip_scheme 时按去 https:// 的形态拼。
      *
-     * <p>存量用户修复：旧配置列表里全是已死镜像时，Setting 的一次性合并只是把
-     * 新内置镜像追加在旧列表后面，测速线程池又只有 6 个，旧死镜像占满线程、
-     * 新镜像与直连排队到超时都测不到。这里在候选集层面强制并入全部内置镜像
-     * 与直连（去重），与配置列表新旧无关；手动模式下配置顺序仍在前、首选
-     * 不变，内置镜像只作靠后回退。入参已是代理地址（上游 UrlUtil.convert
-     * 先拼过一层）时先 {@link #unwrap(String)} 还原源地址再展开，否则只会
-     * 剩单个候选、轮询与测速全部失效。
+     * <p>不再强制并入全部内置镜像：那会把用户手动删掉的内置镜像每次下载都
+     * 加回来，删除形同虚设。存量用户拿到新镜像靠 Setting 的一次性版本合并
+     * （mergeBuiltInGithubProxy 把新内置镜像并入存储列表，之后删除由
+     * github_proxy_removed 记录、合并时排除），getGithubProxy() 在读候选前
+     * 已执行合并，所以旧列表用户仍能测到新镜像与直连；测速提交优先级
+     * （probePriority）保证内置镜像与直连先占线程，不被旧死镜像挤出。
+     * 入参已是代理地址（上游 UrlUtil.convert 先拼过一层）时先
+     * {@link #unwrap(String)} 还原源地址再展开，否则只会剩单个候选。
+     * 近期失败过的镜像沉到直连之后（冷却见 FAILED_HOSTS）。
      */
     public static List<String> candidates(String url) {
-        return candidates(url, Setting.getGithubProxy(), Setting.isGithubProxyEnabled());
+        String origin = unwrap(url);
+        // 非 GitHub/带敏感参数直接单候选，不读设置（图片列表每张都走这里）。
+        if (!isGithubDownload(origin) || hasSensitiveParams(origin)) {
+            return List.of(origin);
+        }
+        return candidates(url, Setting.getGithubProxy(), Setting.isGithubProxyEnabled(),
+                Setting.getGithubProxyMode());
     }
 
     static List<String> candidates(String url, String configured, boolean enabled) {
+        return candidates(url, configured, enabled, MODE_FULL_URL);
+    }
+
+    static List<String> candidates(String url, String configured, boolean enabled, String mode) {
         String origin = unwrap(url);
         List<String> result = new ArrayList<>();
-        if (!enabled || !isGithubDownload(origin)) {
+        if (!enabled || !isGithubDownload(origin) || hasSensitiveParams(origin)) {
             result.add(origin);
             return result;
         }
-        List<String> merged = sources(configured);
-        for (String builtIn : BUILT_IN) {
-            boolean present = false;
-            for (String item : merged) {
-                if (item.equalsIgnoreCase(builtIn)) present = true;
-            }
-            if (!present) merged.add(builtIn);
-        }
-        for (String source : merged) {
-            String proxied = normalize(source) + origin;
-            if (!result.contains(proxied)) result.add(proxied);
+        List<String> demoted = new ArrayList<>();
+        for (String source : sources(configured)) {
+            String proxied = rewriteWith(source, origin, mode);
+            if (result.contains(proxied) || demoted.contains(proxied)) continue;
+            if (isRecentlyFailed(source)) demoted.add(proxied);
+            else result.add(proxied);
         }
         if (!result.contains(origin)) result.add(origin);
+        for (String proxied : demoted) {
+            if (!result.contains(proxied)) result.add(proxied);
+        }
         return result;
+    }
+
+    /** 记录某候选镜像刚失败（网络/HTTP/内容校验），冷却期内排序沉底。直连不记。 */
+    public static void markCandidateFailed(String candidate) {
+        String host = hostOf(candidate);
+        if (isEmpty(host) || isGithubDownloadHost(host)) return;
+        FAILED_HOSTS.put(host, System.currentTimeMillis());
+        // 排名缓存里含该镜像的条目作废，下次重新测速（不牵连无关条目，
+        // 免得一张海报失败就让所有下载重测）。
+        RANK_CACHE.entrySet().removeIf(entry -> entry.getValue().ranked().stream()
+                .anyMatch(candidate -> host.equals(hostOf(candidate))));
+    }
+
+    private static boolean isRecentlyFailed(String source) {
+        String host = hostOf(source);
+        Long at = isEmpty(host) ? null : FAILED_HOSTS.get(host);
+        if (at == null) return false;
+        if (System.currentTimeMillis() - at > FAILED_COOLDOWN_MS) {
+            FAILED_HOSTS.remove(host, at);
+            return false;
+        }
+        return true;
+    }
+
+    private static String hostOf(String url) {
+        if (isEmpty(url)) return "";
+        try {
+            String host = URI.create(url.trim()).getHost();
+            return host == null ? "" : host.toLowerCase(Locale.ROOT);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static boolean isGithubDownloadHost(String host) {
+        return "raw.githubusercontent.com".equals(host)
+                || "gist.githubusercontent.com".equals(host)
+                || "codeload.github.com".equals(host)
+                || "github.com".equals(host);
     }
 
     /**
@@ -151,8 +290,19 @@ public final class GithubProxy {
      * 开始下载。
      */
     public static List<String> rankedCandidates(String url, BooleanSupplier cancelled) {
-        List<String> candidates = candidates(url);
+        String configured = Setting.getGithubProxy();
+        String mode = Setting.getGithubProxyMode();
+        List<String> candidates = candidates(url, configured,
+                Setting.isGithubProxyEnabled(), mode);
         if (candidates.size() <= 1 || !Setting.isGithubProxyAuto()) return candidates;
+        String originForCache = unwrap(url);
+        String cacheKey = originForCache + "|" + configured + "|" + mode;
+        RankEntry cached = RANK_CACHE.get(cacheKey);
+        if (cached != null && System.currentTimeMillis() - cached.atMs() <= RANK_CACHE_TTL_MS
+                && cached.ranked().size() == candidates.size()
+                && cached.ranked().containsAll(candidates)) {
+            return new ArrayList<>(cached.ranked());
+        }
         int count = candidates.size();
         String origin = unwrap(url);
         double[] score = new double[count];
@@ -168,7 +318,8 @@ public final class GithubProxy {
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(count, PROBE_MAX_PARALLEL));
         ExecutorCompletionService<ProbeResult> completion = new ExecutorCompletionService<>(pool);
         for (int index : submitOrder) {
-            completion.submit(() -> new ProbeResult(index, probeThroughput(candidates.get(index), calls)));
+            completion.submit(() -> new ProbeResult(index,
+                    probeThroughput(candidates.get(index), origin, calls)));
         }
         long deadline = System.currentTimeMillis() + PROBE_TIMEOUT_MS;
         long graceDeadline = Long.MAX_VALUE;
@@ -205,7 +356,22 @@ public final class GithubProxy {
             return Integer.compare(a, b);
         });
         List<String> ranked = new ArrayList<>();
-        for (int index : order) ranked.add(candidates.get(index));
+        boolean anySuccess = false;
+        for (int index : order) {
+            ranked.add(candidates.get(index));
+            if (score[index] > 0) anySuccess = true;
+        }
+        boolean wasCancelled = cancelled != null && cancelled.getAsBoolean();
+        if (anySuccess && !wasCancelled) {
+            if (RANK_CACHE.size() >= RANK_CACHE_MAX) {
+                long now = System.currentTimeMillis();
+                RANK_CACHE.entrySet().removeIf(
+                        e -> now - e.getValue().atMs() > RANK_CACHE_TTL_MS);
+                if (RANK_CACHE.size() >= RANK_CACHE_MAX) RANK_CACHE.clear();
+            }
+            RANK_CACHE.put(cacheKey, new RankEntry(new ArrayList<>(ranked),
+                    System.currentTimeMillis()));
+        }
         return ranked;
     }
 
@@ -224,26 +390,160 @@ public final class GithubProxy {
 
     /**
      * 按镜像选择链拉取文本（配置 JSON、脚本、md5 等小文件）：自动模式先测速
-     * 排名，逐个候选尝试，首个成功且非空的响应即返回；全部失败返回空串
-     * （与 OkHttp.string 的失败语义一致）。非 GitHub 地址只有一个候选，
-     * 行为与直连拉取相同。调用方保证在工作线程执行。
+     * 排名，逐个候选尝试，首个成功、非空且内容可信的响应即返回；全部失败
+     * 返回空串（与 OkHttp.string 的失败语义一致）。非 GitHub 地址只有一个
+     * 候选，行为与直连拉取相同；带敏感参数的地址只直连（见 candidates）。
+     * 调用方保证在工作线程执行。
+     *
+     * <p>内容校验：镜像返回 200 错误页（HTML）不能当成功内容——否则调用方
+     * 把错误页写进缓存（WebHomeExtension）或当 md5/配置解析，毒化后续使用，
+     * 且轮询不到下一个候选。按源地址扩展名嗅探（见 isPlausibleContent），
+     * 不可信即换下一个候选并记该镜像失败。
      */
     public static String fetchText(String url) {
+        return fetchText(url, 15 * 1000L);
+    }
+
+    public static String fetchText(String url, long timeoutMs) {
+        String origin = unwrap(url);
         for (String candidate : rankedCandidates(url, null)) {
-            try (Response response = OkHttp.client(15 * 1000L).newCall(
+            try (Response response = OkHttp.client(timeoutMs).newCall(
                     new Request.Builder().url(candidate).build()).execute()) {
-                if (!response.isSuccessful() || response.body() == null) continue;
+                if (!response.isSuccessful() || response.body() == null) {
+                    markCandidateFailed(candidate);
+                    continue;
+                }
                 String text = response.body().string();
-                if (!text.isEmpty()) return text;
+                if (text.isEmpty()) {
+                    markCandidateFailed(candidate);
+                    continue;
+                }
+                byte[] head = text.substring(0, Math.min(text.length(), 512))
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                String contentType = response.header("Content-Type", "");
+                if (!isPlausibleContent(origin, head, head.length, contentType)) {
+                    markCandidateFailed(candidate);
+                    continue;
+                }
+                return text;
             } catch (Exception ignored) {
+                markCandidateFailed(candidate);
                 // 换下一个候选（镜像轮询、最后直连）。
             }
         }
         return "";
     }
 
-    /** 探测单个候选吞吐（字节/毫秒）；失败返回 -1。只读不落盘。 */
-    private static double probeThroughput(String url, ConcurrentLinkedQueue<Call> calls) {
+    /**
+     * 内容嗅探：按源地址扩展名判断响应头字节是否像该文件，而不是镜像的
+     * 200 错误页。zip/jar/apk 须 PK 头，gz 须 gzip 魔数，so 须 ELF，图片须
+     * 对应魔数；文本类（json/js/xml/m3u/srt 等）与未知类型拒绝 HTML 错误页
+     * （源本身是 .html 时放行）。Content-Type 为 text/html 且正文以 {@code <}
+     * 开头又不是 XML 时同样拒绝。空内容一律不可信。
+     */
+    public static boolean isPlausibleContent(String originUrl, byte[] head, int length,
+                                             String contentType) {
+        if (head == null || length <= 0) return false;
+        String ext = extensionOf(originUrl);
+        switch (ext) {
+            case "zip", "jar", "apk" -> {
+                return startsWith(head, length, 'P', 'K');
+            }
+            case "gz", "gzip" -> {
+                return length >= 2 && (head[0] & 0xff) == 0x1f && (head[1] & 0xff) == 0x8b;
+            }
+            case "so" -> {
+                return length >= 4 && head[0] == 0x7f && head[1] == 'E'
+                        && head[2] == 'L' && head[3] == 'F';
+            }
+            case "png" -> {
+                return length >= 4 && (head[0] & 0xff) == 0x89 && head[1] == 'P'
+                        && head[2] == 'N' && head[3] == 'G';
+            }
+            case "jpg", "jpeg" -> {
+                return length >= 3 && (head[0] & 0xff) == 0xff
+                        && (head[1] & 0xff) == 0xd8 && (head[2] & 0xff) == 0xff;
+            }
+            case "gif" -> {
+                return startsWith(head, length, 'G', 'I', 'F', '8');
+            }
+            case "webp" -> {
+                return length >= 12 && startsWith(head, length, 'R', 'I', 'F', 'F')
+                        && head[8] == 'W' && head[9] == 'E' && head[10] == 'B'
+                        && head[11] == 'P';
+            }
+            case "bmp" -> {
+                return startsWith(head, length, 'B', 'M');
+            }
+            case "html", "htm" -> {
+                return true;
+            }
+            default -> {
+                if (looksLikeHtmlError(head, length)) return false;
+                String type = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT);
+                if (type.contains("text/html")) {
+                    String text = headText(head, length);
+                    if (text.startsWith("<") && !text.startsWith("<?xml")) return false;
+                }
+                return true;
+            }
+        }
+    }
+
+    /** 正文是否像 HTML 错误页（跳过 BOM/空白后以 doctype/html/head/body/title 开头）。 */
+    public static boolean looksLikeHtmlError(String text) {
+        if (isEmpty(text)) return false;
+        byte[] bytes = text.substring(0, Math.min(text.length(), 512))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return looksLikeHtmlError(bytes, bytes.length);
+    }
+
+    private static boolean looksLikeHtmlError(byte[] head, int length) {
+        String text = headText(head, length);
+        return text.startsWith("<!doctype html") || text.startsWith("<html")
+                || text.startsWith("<head") || text.startsWith("<body")
+                || text.startsWith("<title");
+    }
+
+    private static String headText(byte[] head, int length) {
+        int offset = 0;
+        if (length >= 3 && (head[0] & 0xff) == 0xef && (head[1] & 0xff) == 0xbb
+                && (head[2] & 0xff) == 0xbf) offset = 3;
+        String text = new String(head, offset, Math.max(0, length - offset),
+                java.nio.charset.StandardCharsets.UTF_8);
+        return text.stripLeading().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean startsWith(byte[] head, int length, char... prefix) {
+        if (length < prefix.length) return false;
+        for (int i = 0; i < prefix.length; i++) {
+            if (head[i] != (byte) prefix[i]) return false;
+        }
+        return true;
+    }
+
+    private static String extensionOf(String url) {
+        if (isEmpty(url)) return "";
+        String path = url;
+        int cut = path.length();
+        int query = path.indexOf('?');
+        if (query >= 0) cut = Math.min(cut, query);
+        int fragment = path.indexOf('#');
+        if (fragment >= 0) cut = Math.min(cut, fragment);
+        path = path.substring(0, cut);
+        int slash = path.lastIndexOf('/');
+        int dot = path.lastIndexOf('.');
+        if (dot <= slash || dot == path.length() - 1) return "";
+        return path.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 探测单个候选吞吐（字节/毫秒）；失败返回 -1。只读不落盘。
+     * 200 错误页嗅探不过直接判失败并记冷却——否则错误页小而快，会被排到
+     * 第一，下载先撞它。超时/取消不记冷却（慢不等于死）。
+     */
+    private static double probeThroughput(String url, String origin,
+                                          ConcurrentLinkedQueue<Call> calls) {
         long start = System.nanoTime();
         Request request = new Request.Builder()
                 .url(url)
@@ -257,14 +557,31 @@ public final class GithubProxy {
                 .newCall(request);
         calls.add(call);
         try (Response response = call.execute()) {
-            if (!response.isSuccessful() || response.body() == null) return -1d;
+            if (!response.isSuccessful() || response.body() == null) {
+                markCandidateFailed(url);
+                return -1d;
+            }
             long read = 0;
             byte[] buffer = new byte[16 * 1024];
+            byte[] head = new byte[512];
+            int headLength = 0;
             try (InputStream in = response.body().byteStream()) {
                 int length;
-                while (read < PROBE_BYTES && (length = in.read(buffer)) != -1) read += length;
+                while (read < PROBE_BYTES && (length = in.read(buffer)) != -1) {
+                    if (headLength < head.length) {
+                        int copy = Math.min(length, head.length - headLength);
+                        System.arraycopy(buffer, 0, head, headLength, copy);
+                        headLength += copy;
+                    }
+                    read += length;
+                }
             }
             if (read <= 0) return -1d;
+            if (!isPlausibleContent(origin, head, headLength,
+                    response.header("Content-Type", ""))) {
+                markCandidateFailed(url);
+                return -1d;
+            }
             double elapsedMs = Math.max(1d, (System.nanoTime() - start) / 1_000_000d);
             return read / elapsedMs;
         } catch (Exception e) {
@@ -277,8 +594,9 @@ public final class GithubProxy {
     }
 
     public static Config config(String configured, String mode, boolean enabled) {
-        if (!enabled) return new Config(DIRECT, "", MODE_FULL_URL);
-        return new Config("proxy", normalize(first(configured)), normalizeMode(mode));
+        String proxy = firstUsable(configured);
+        if (!enabled || isEmpty(proxy)) return new Config(DIRECT, "", MODE_FULL_URL);
+        return new Config("proxy", normalize(proxy), normalizeMode(mode));
     }
 
     public static String normalizeMode(String mode) {
@@ -294,7 +612,8 @@ public final class GithubProxy {
     }
 
     public static String getActive() {
-        return first(Setting.getGithubProxy());
+        List<String> list = sources(Setting.getGithubProxy());
+        return list.isEmpty() ? "" : list.get(0);
     }
 
     public static boolean isBuiltIn(String source) {
@@ -343,17 +662,45 @@ public final class GithubProxy {
         String normalized = normalize(source);
         List<String> list = sources(Setting.getGithubProxy());
         list.remove(normalized);
-        return list.isEmpty() ? defaultSources() : String.join("\n", list);
+        // 删光就是删光（只直连）：回填默认清单等于删除不生效。恢复默认走
+        // 对话框的重置按钮（defaultSources）。
+        return String.join("\n", list);
     }
 
     public static String normalizeConfig(String value) {
-        List<String> sources = sources(value);
-        return sources.isEmpty() ? defaultSources() : String.join("\n", sources);
+        return String.join("\n", sources(value));
+    }
+
+    /** 解析配置列表（去重、补尾斜杠）；空值返回空列表，不回填默认。 */
+    public static List<String> parseSources(String value) {
+        return sources(value);
+    }
+
+    /** 从配置列表里剔除已删集合（合并内置镜像/读存储列表时尊重用户删除）。 */
+    public static String withoutRemoved(String configured, String removed) {
+        List<String> removedList = sources(removed);
+        if (removedList.isEmpty()) return String.join("\n", sources(configured));
+        List<String> kept = new ArrayList<>();
+        for (String source : sources(configured)) {
+            boolean drop = false;
+            for (String item : removedList) {
+                if (item.equalsIgnoreCase(source)) drop = true;
+            }
+            if (!drop) kept.add(source);
+        }
+        return String.join("\n", kept);
     }
 
     public static String probeUrl(String source) {
-        String proxy = normalize(isEmpty(source) ? first(Setting.getGithubProxy()) : source);
-        return proxy + "https://github.com/xinyonghuu/moyingshi/releases/download/update-channel/update.json";
+        String target = "https://github.com/xinyonghuu/moyingshi/releases/download/update-channel/update.json";
+        String proxy = isEmpty(source) ? firstUsable(Setting.getGithubProxy()) : source;
+        if (isEmpty(proxy)) return target;
+        return rewriteWith(proxy, target, Setting.getGithubProxyMode());
+    }
+
+    static String probeUrl(String source, String mode) {
+        String target = "https://github.com/xinyonghuu/moyingshi/releases/download/update-channel/update.json";
+        return isEmpty(source) ? target : rewriteWith(source, target, mode);
     }
 
     public static final class Config {
@@ -370,22 +717,27 @@ public final class GithubProxy {
 
         public String rewrite(String url) {
             String target = requireHttpsUrl(url);
-            if (DIRECT.equals(id) || baseUrl.isEmpty()) return target;
+            if (DIRECT.equals(id) || baseUrl.isEmpty() || hasSensitiveParams(target)) {
+                return target;
+            }
             String prefix = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
             if (MODE_STRIP_SCHEME.equals(mode)) return prefix + target.substring("https://".length());
             return prefix + target;
         }
     }
 
-    private static String first(String configured) {
-        List<String> sources = sources(configured);
-        return sources.isEmpty() ? DEFAULT : sources.get(0);
+    /** 首选可用源：跳过冷却中的镜像；全在冷却或列表为空返回空串（直连）。 */
+    private static String firstUsable(String configured) {
+        for (String source : sources(configured)) {
+            if (!isRecentlyFailed(source)) return source;
+        }
+        return "";
     }
 
     private static List<String> sources(String value) {
         List<String> list = new ArrayList<>();
-        String text = isEmpty(value) ? defaultSources() : value;
-        for (String item : text.split("[\\r\\n,;\\s]+")) {
+        if (isEmpty(value)) return list;
+        for (String item : value.split("[\\r\\n,;\\s]+")) {
             if (!item.startsWith("http://") && !item.startsWith("https://")) continue;
             String source = normalize(item);
             if (!list.contains(source)) list.add(source);
@@ -408,9 +760,12 @@ public final class GithubProxy {
     }
 
     private static boolean isProxied(String url) {
+        if (isEmpty(url)) return false;
         String lower = url.toLowerCase(Locale.ROOT);
         for (String source : BUILT_IN) if (lower.startsWith(source.toLowerCase(Locale.ROOT))) return true;
-        return lower.matches("https?://[^/]+/https?://.*");
+        if (lower.matches("https?://[^/]+/https?://.*")) return true;
+        // strip_scheme 形态（镜像/raw.githubusercontent.com/...）同样已代理。
+        return !unwrap(url).equals(url);
     }
 
     private static String requireHttpsUrl(String value) {

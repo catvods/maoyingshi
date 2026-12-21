@@ -46,6 +46,8 @@ import com.github.maoyingshi.osc.tv.bean.Track;
 import com.github.maoyingshi.osc.tv.impl.ParseCallback;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.node.NodeRuntime;
 import com.github.maoyingshi.osc.tv.player.codec.CodecCapabilityInspector;
 import com.github.maoyingshi.osc.tv.player.engine.ExoPlayerEngine;
@@ -151,6 +153,7 @@ import com.github.maoyingshi.osc.tv.utils.SubtitleArchive;
 import com.github.maoyingshi.osc.tv.utils.Task;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.github.maoyingshi.osc.tv.player.exo.ass.AssInput;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.maoyingshi.osc.tv.utils.UrlUtil;
 import com.github.catvod.crawler.SpiderDebug;
 import com.github.catvod.net.OkHttp;
@@ -311,6 +314,9 @@ public class PlayerManager implements ParseCallback {
     private TrackSelectionParameters realtimeSubtitleTrackSelection;
     private String currentDanmakuUrl;
     private String currentDanmakuKey;
+    /** 静态弹幕的镜像候选链与当前下标：首选镜像加载失败时依次换下一个/直连。 */
+    private java.util.List<String> danmakuMirrorCandidates = java.util.Collections.emptyList();
+    private int danmakuMirrorIndex;
     private String loadingDanmakuKey;
     private volatile long danmakuTimeOffsetMs;
     private long danmakuSourceOwnerSequence;
@@ -2405,6 +2411,7 @@ public class PlayerManager implements ParseCallback {
             @Override
             public void onLoadError(Uri uri, IOException error) {
                 logDanmakuLoad("error", uri, -1, error);
+                if (tryNextDanmakuMirror(uri)) return;
                 finishDanmakuLoad(uri);
             }
         });
@@ -7320,6 +7327,25 @@ public void resetTrack(int type) {
                 String detail = vlcBuildFailureDetail(error);
                 App.post(() -> Notify.show(ResUtil.getString(R.string.error_vlc_start_failed, detail)));
             }
+            // 内核模块四态提示：构造失败源于模块未安装/已关闭/已损坏/已过期
+            // 时弹可点击对话框直达模块页对应行（去下载/去开启/去重新下载），
+            // 不只回落 EXO 让用户猜。异常自带状态优先，否则现查模块状态。
+            ModuleDefinition kernelModule = PlayerSetting.moduleForPlayer(type);
+            if (kernelModule != null) {
+                ModuleUnavailableException unavailable =
+                        error instanceof ModuleUnavailableException moduleError
+                                ? moduleError : null;
+                if (unavailable == null && App.get() != null) {
+                    ModuleUnavailableException.State state = ModuleManager
+                            .getInstance(App.get()).unavailableState(kernelModule);
+                    if (state != null) {
+                        unavailable = new ModuleUnavailableException(kernelModule, state);
+                    }
+                }
+                if (unavailable != null) {
+                    ModulePrompt.showUnavailableFromForeground(unavailable);
+                }
+            }
             playerType = PlayerSetting.EXO;
             PlayerSetting.putActivePlayer(PlayerSetting.EXO);
             next = new ExoPlayerEngine(decode, listener, mediaSignals, mediaClock);
@@ -8525,6 +8551,17 @@ public void resetTrack(int type) {
         loadingDanmakuKey = key;
         danmakuLoadStartedAtMs = SystemClock.elapsedRealtime();
         danmakuLoadInProgress = true;
+        // GitHub 上的静态弹幕文件走镜像候选链：当前 URL（首选镜像）在前，
+        // 其余镜像与直连随后，加载失败时 onLoadError 依次切换。带敏感参数
+        // 的地址 candidates 只给直连，不经公共镜像。非 GitHub 只有一个候选。
+        danmakuMirrorCandidates = new java.util.ArrayList<>();
+        danmakuMirrorCandidates.add(url);
+        for (String candidate : GithubProxy.candidates(url)) {
+            if (!danmakuMirrorCandidates.contains(candidate)) {
+                danmakuMirrorCandidates.add(candidate);
+            }
+        }
+        danmakuMirrorIndex = 0;
         if (SpiderDebug.isEnabled()) SpiderDebug.log("danmaku", "%s name=%s %s key=%s", force ? "reload" : "load", item.getName(), DanmakuUrlPolicy.logSummary(url), summarizeUrl(key));
         danmakuController.setDataSource(Uri.parse(url));
     }
@@ -8534,6 +8571,23 @@ public void resetTrack(int type) {
         if (danmakuLoadInProgress && (TextUtils.isEmpty(loadingDanmakuKey) || TextUtils.equals(loadingDanmakuKey, key))) return true;
         long elapsed = SystemClock.elapsedRealtime() - danmakuLoadStartedAtMs;
         return elapsed >= 0 && elapsed < DANMAKU_FORCE_RELOAD_DEBOUNCE_MS;
+    }
+
+    /** 当前镜像加载失败时切下一个候选；切成功返回 true（不结束加载态）。 */
+    private boolean tryNextDanmakuMirror(Uri uri) {
+        if (danmakuController == null || uri == null) return false;
+        if (!TextUtils.equals(currentDanmakuUrl, uri.toString())) return false;
+        if (danmakuMirrorIndex + 1 >= danmakuMirrorCandidates.size()) return false;
+        GithubProxy.markCandidateFailed(currentDanmakuUrl);
+        danmakuMirrorIndex++;
+        currentDanmakuUrl = danmakuMirrorCandidates.get(danmakuMirrorIndex);
+        danmakuLoadStartedAtMs = SystemClock.elapsedRealtime();
+        danmakuLoadInProgress = true;
+        if (SpiderDebug.isEnabled()) SpiderDebug.log("danmaku", "mirror fallback %d/%d %s",
+                danmakuMirrorIndex + 1, danmakuMirrorCandidates.size(),
+                DanmakuUrlPolicy.logSummary(currentDanmakuUrl));
+        danmakuController.setDataSource(Uri.parse(currentDanmakuUrl));
+        return true;
     }
 
     private void finishDanmakuLoad(Uri uri) {
@@ -8546,6 +8600,8 @@ public void resetTrack(int type) {
     private void clearDanmakuState() {
         currentDanmakuUrl = null;
         currentDanmakuKey = null;
+        danmakuMirrorCandidates = java.util.Collections.emptyList();
+        danmakuMirrorIndex = 0;
         loadingDanmakuKey = null;
         danmakuLoadStartedAtMs = 0;
         danmakuLoadInProgress = false;

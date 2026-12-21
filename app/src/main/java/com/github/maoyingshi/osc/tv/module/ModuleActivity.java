@@ -25,6 +25,7 @@ import com.github.maoyingshi.osc.tv.databinding.ActivityModuleBinding;
 import com.github.maoyingshi.osc.tv.databinding.ItemModuleBinding;
 import com.github.maoyingshi.osc.tv.player.lut.LutStore;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.subtitle.RealtimeSubtitleController;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.Task;
@@ -253,10 +254,33 @@ public class ModuleActivity extends AppCompatActivity {
      * 回到 EXO（PlayerSetting.isPlayerAvailable），再打开直接恢复可用，不用重新下载。
      * Python/Python 扩展关掉后当前进程立即回到提示态：PyLoader 每次取源重新把关，
      * PythonExt 下次加载源时摘掉 sys.path，不用重启 App。
+     * 关掉时立即停能停的（实时字幕识别器、LUT 预设缓存）；已载入的原生库
+     * 无法卸载、正在播放的不打断，入口把关保证下次进入按新状态走，并如实提示。
      */
     private void onToggleEnabled(ModuleDefinition definition, boolean enabled) {
         modules.setEnabled(definition.id, enabled);
+        if (!enabled) afterModuleDisabledOrDeleted(definition);
         refresh();
+    }
+
+    /** 关/删模块的即时副作用 + 无法即时卸载时的如实提示。 */
+    private void afterModuleDisabledOrDeleted(ModuleDefinition definition) {
+        if (ModuleDefinition.SHERPA.id.equals(definition.id)) {
+            // 正在运行的实时字幕立即停，不等下次开启才发现关了还在识别。
+            RealtimeSubtitleController.get().disable();
+            return;
+        }
+        afterModuleChanged(definition.id);
+        boolean nativeLoaded = !definition.loadOrder.isEmpty()
+                && modules.wasLoadedInProcess(definition.id);
+        boolean fontsRegistered = ModuleDefinition.FONTS.id.equals(definition.id)
+                && modules.wasLoadedInProcess(definition.id);
+        if (nativeLoaded || fontsRegistered) {
+            // .so / 已注册字体无法从本进程卸载：当前画面/播放不打断，
+            // 下次进入（新播放/新页面）起按关/删后状态回落或提示。
+            Notify.show(getString(R.string.module_disable_next_entry,
+                    definition.displayName));
+        }
     }
 
     private void confirmDelete(ModuleDefinition definition) {
@@ -264,7 +288,7 @@ public class ModuleActivity extends AppCompatActivity {
                 .setMessage(getString(R.string.module_delete) + " " + definition.displayName + "?")
                 .setPositiveButton(R.string.module_delete, (dialog, which) -> {
                     if (modules.deleteModule(definition.id)) {
-                        afterModuleChanged(definition.id);
+                        afterModuleDisabledOrDeleted(definition);
                         refresh();
                     }
                 })
@@ -448,7 +472,7 @@ public class ModuleActivity extends AppCompatActivity {
         });
     }
 
-    /** LUT 模块装/删后清预设缓存，否则列表不更新（见 LutStore.clearCache）。 */
+    /** LUT 模块装/关/删后清预设缓存，否则列表不更新（见 LutStore.clearCache）。 */
     private void afterModuleChanged(String moduleId) {
         if (ModuleDefinition.LUT.id.equals(moduleId)) LutStore.clearCache();
     }

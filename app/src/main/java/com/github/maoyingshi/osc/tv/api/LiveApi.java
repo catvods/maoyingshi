@@ -17,7 +17,7 @@ import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.player.Source;
 import com.github.maoyingshi.osc.tv.setting.LiveEpgSetting;
 import com.github.maoyingshi.osc.tv.utils.Formatters;
-import com.github.catvod.net.OkHttp;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -84,6 +84,7 @@ public class LiveApi {
         String date = LocalDate.now(zoneId).plusDays(offset).format(Formatters.DATE);
         String url = item.getEpg().replace("{date}", date);
         boolean need = url.startsWith("http") && item.getDataList().stream().noneMatch(epg -> epg.equal(date));
-        if (need) item.setData(Epg.objectFrom(OkHttp.string(url), item.getTvgId(), zoneId));
+        // EPG 可能是 GitHub raw 地址：走镜像选择链，错误页不进解析。
+        if (need) item.setData(Epg.objectFrom(GithubProxy.fetchText(url), item.getTvgId(), zoneId));
     }
 }

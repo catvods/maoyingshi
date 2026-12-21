@@ -8,6 +8,7 @@ import androidx.annotation.Nullable;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 
 /** JNI boundary for the independent Exo DV5 renderer. */
 final class ExoDv5Native {
@@ -27,14 +28,35 @@ final class ExoDv5Native {
             | CAPABILITY_LIBPLACEBO_375
             | CAPABILITY_LIBDOVI;
 
+    static final int RPU_CONVERT_MODE_UNCHANGED = 0;
+    static final int RPU_CONVERT_MODE_MEL = 1;
+    static final int RPU_CONVERT_MODE_P81_NO_MAPPING = 2;
+    static final int RPU_CONVERT_MODE_P84 = 3;
+    static final int RPU_CONVERT_MODE_P81_PRESERVE_MAPPING = 4;
+    static final int RPU_EL_UNKNOWN = 0;
+    static final int RPU_EL_MEL = 1;
+    static final int RPU_EL_FEL = 2;
+    static final int MAX_RPU_NAL_BYTES = 256 * 1024;
+
     // 懒加载：类加载时不再一次定死（旧代码 static final LOAD_RESULT）。
     // 模块后装上时 probe()/create() 再次尝试即成功；已加载成功后走快路径不再重试。
     private static volatile LoadResult loadResult;
+    private static volatile Boolean rpuBridgeAvailable;
 
     private ExoDv5Native() {
     }
 
     private static LoadResult ensureLoaded() {
+        // 模块状态优先于已加载缓存：运行中关/删/损坏/过期后，即使渲染器
+        // .so 还在本进程内存里（无法卸载），新 probe/create 一律判不可用
+        // 回落普通渲染；正在播放的渲染器不受影响，下次播放按新状态走。
+        // reason 编码四态（module-DISABLED 等），供上层需要时转提示。
+        App app = App.get();
+        if (app != null) {
+            ModuleUnavailableException.State state = ModuleManager.getInstance(app)
+                    .unavailableState(ModuleDefinition.DOVI);
+            if (state != null) return new LoadResult(false, "module-" + state.name());
+        }
         LoadResult result = loadResult;
         if (result != null && result.loaded()) return result;
         synchronized (ExoDv5Native.class) {
@@ -43,6 +65,53 @@ final class ExoDv5Native {
             result = loadLibrary();
             loadResult = result;
             return result;
+        }
+    }
+
+    static boolean isRpuBridgeAvailable() {
+        Boolean cached = rpuBridgeAvailable;
+        if (cached != null) return cached;
+        boolean available = false;
+        boolean loaded = Build.VERSION.SDK_INT >= ExoDv5GpuMappingPolicy.MIN_GPU_MAPPING_API
+                && ensureLoaded().loaded();
+        if (loaded) {
+            try {
+                available = (nativeProbeCapabilities() & CAPABILITY_LIBDOVI) == CAPABILITY_LIBDOVI;
+            } catch (Throwable ignored) {
+                available = false;
+            }
+        }
+        // 模块未装时不缓存 false，装上后下次调用重试（与 ensureLoaded 懒加载一致）。
+        if (loaded) rpuBridgeAvailable = available;
+        return available;
+    }
+
+    @Nullable
+    static byte[] convertRpu(byte[] nalData, int offset, int length, int mode) {
+        if (!isRpuBridgeAvailable() || nalData == null || offset < 0 || length < 2
+                || length > MAX_RPU_NAL_BYTES
+                || offset > nalData.length || length > nalData.length - offset
+                || mode < 0 || mode > 4) {
+            return null;
+        }
+        try {
+            return nativeConvertRpu(nalData, offset, length, mode);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static RpuInfo inspectRpu(byte[] nalData, int offset, int length) {
+        if (!isRpuBridgeAvailable() || nalData == null || offset < 0 || length < 2
+                || length > MAX_RPU_NAL_BYTES
+                || offset > nalData.length || length > nalData.length - offset) {
+            return RpuInfo.UNKNOWN;
+        }
+        try {
+            int packed = nativeInspectRpu(nalData, offset, length);
+            return RpuInfo.fromPacked(packed);
+        } catch (Throwable ignored) {
+            return RpuInfo.UNKNOWN;
         }
     }
 
@@ -89,13 +158,14 @@ final class ExoDv5Native {
         try {
             // DV 渲染器随模块走：先预载模块目录的 libdovi_android.so 与
             // libexo_dovi_renderer.so（按 ModuleDefinition.DOVI.loadOrder），
-            // 再 loadLibrary——已预载的库会被跳过；模块未安装时这里抛
-            // UnsatisfiedLinkError，probe() 即 false，播 DV 片源降级不崩。
-            // 过渡期（P4 之前）模块未安装时预载直接返回 false，下面的
-            // loadLibrary 仍能从包内找到渲染器，老路不受影响。
+            // 再 loadLibrary——已预载的库会被跳过。模块不可用时 ensureLoaded
+            // 已在上层拦下；这里预载失败也不再 loadLibrary 兜底（包内无此库，
+            // 且已载入时 loadLibrary 成功会让关/删后继续用），直接判不可用，
+            // probe() 即 false，播 DV 片源降级不崩。
             App app = App.get();
-            if (app != null) {
-                ModuleManager.getInstance(app).ensureLoaded(ModuleDefinition.DOVI);
+            if (app == null
+                    || !ModuleManager.getInstance(app).ensureLoaded(ModuleDefinition.DOVI)) {
+                return new LoadResult(false, "module-load-failed");
             }
             System.loadLibrary("exo_dovi_renderer");
             return new LoadResult(true, "loaded");
@@ -193,6 +263,29 @@ final class ExoDv5Native {
         }
     }
 
+    record RpuInfo(int guessedProfile, int elType) {
+        static final RpuInfo UNKNOWN = new RpuInfo(0, RPU_EL_UNKNOWN);
+
+        static RpuInfo fromPacked(int packed) {
+            if (packed == 0) return UNKNOWN;
+            return new RpuInfo(packed & 0xFF, (packed >>> 8) & 0xFF);
+        }
+
+        boolean isFel() {
+            return elType == RPU_EL_FEL;
+        }
+
+        boolean isMel() {
+            return elType == RPU_EL_MEL;
+        }
+
+        String elLabel() {
+            if (elType == RPU_EL_FEL) return "FEL";
+            if (elType == RPU_EL_MEL) return "MEL";
+            return "";
+        }
+    }
+
     private record LoadResult(boolean loaded, String reason) {
     }
 
@@ -216,4 +309,10 @@ final class ExoDv5Native {
     @Nullable private static native long[] nativeGetStats(long handle);
 
     private static native void nativeRelease(long handle);
+
+    @Nullable private static native byte[] nativeConvertRpu(
+            byte[] nalData, int offset, int length, int mode);
+
+    private static native int nativeInspectRpu(
+            byte[] nalData, int offset, int length);
 }

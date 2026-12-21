@@ -33,6 +33,7 @@ import com.github.maoyingshi.osc.tv.impl.Callback;
 import com.github.maoyingshi.osc.tv.lab.LabFilePicker;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
 import com.github.maoyingshi.osc.tv.player.Source;
 import com.github.maoyingshi.osc.tv.server.Server;
 import com.github.maoyingshi.osc.tv.setting.AutoBackupPolicy;
@@ -2000,14 +2001,25 @@ public class C1ScreenActivity extends AppCompatActivity {
                     result.success(null);
                 } else {
                     ModuleManager manager = ModuleManager.getInstance(this);
-                    if (!manager.isInstalled(ModuleDefinition.FONTS.id)
-                            || !manager.isEnabled(ModuleDefinition.FONTS.id)) {
+                    // 四态判定：未安装/已关闭/已损坏/已过期都返回 null，
+                    // Dart 侧回落系统字体（已注册字体无法注销，靠 Dart 的
+                    // effectiveTitleFontFamily 不再引用该 family）。
+                    if (manager.unavailableState(ModuleDefinition.FONTS) != null) {
                         result.success(null);
                     } else {
+                        manager.markLoadedInProcess(ModuleDefinition.FONTS.id);
                         result.success(manager.moduleFile(ModuleDefinition.FONTS.id, fileName)
                                 .getAbsolutePath());
                     }
                 }
+            }
+            else if ("showModulePrompt".equals(call.method)) {
+                // Dart 侧手动选了模块功能（如编辑器选衬线/文楷）而模块不可用时，
+                // 弹四态可点击提示直达模块页对应行；自动路径（进首页）不走这里。
+                ModuleDefinition definition = ModuleDefinition.byId(
+                        call.arguments == null ? null : String.valueOf(call.arguments));
+                if (definition != null) ModulePrompt.showMissingModule(this, definition);
+                result.success(null);
             }
             else result.notImplemented();
         });

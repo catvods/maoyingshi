@@ -43,14 +43,36 @@ public class LutStore {
     public static List<LutPreset> getPresets() {
         synchronized (LOCK) {
             if (presets == null) presets = scanPresets();
-            return new ArrayList<>(presets);
+            return filterModulePresets(new ArrayList<>(presets));
         }
     }
 
     public static List<LutPreset> getCachedPresets() {
         synchronized (LOCK) {
-            return presets == null ? Collections.emptyList() : new ArrayList<>(presets);
+            return presets == null ? Collections.emptyList()
+                    : filterModulePresets(new ArrayList<>(presets));
         }
+    }
+
+    /**
+     * 缓存里可能留着模块预设：运行中关/删/损坏/过期 LUT 模块后，即使缓存
+     * 没清、.cube 文件还在（关开关不删文件），模块预设也立即从列表/选中
+     * 里消失，只剩包内默认项与用户目录预设；下次 applyLut 找不到选中预设
+     * 即回落中性效果。模块恢复可用后缓存里的预设自动回来（或重扫补齐）。
+     */
+    private static List<LutPreset> filterModulePresets(List<LutPreset> items) {
+        boolean hasModulePreset = false;
+        for (LutPreset preset : items) {
+            if (preset.getId() != null && preset.getId().startsWith("module:")) {
+                hasModulePreset = true;
+                break;
+            }
+        }
+        if (!hasModulePreset) return items;
+        if (ModuleManager.getInstance(App.get()).isUsable(ModuleDefinition.LUT)) return items;
+        items.removeIf(preset -> preset.getId() != null
+                && preset.getId().startsWith("module:"));
+        return items;
     }
 
     public static boolean hasCache() {
@@ -63,7 +85,7 @@ public class LutStore {
         synchronized (LOCK) {
             scanSeq++;
             presets = scanPresets();
-            return new ArrayList<>(presets);
+            return filterModulePresets(new ArrayList<>(presets));
         }
     }
 
@@ -78,7 +100,7 @@ public class LutStore {
             synchronized (LOCK) {
                 if (seq != scanSeq) return;
                 presets = scanned;
-                result = new ArrayList<>(presets);
+                result = filterModulePresets(new ArrayList<>(presets));
             }
             if (callback != null) App.post(() -> callback.onPresets(result));
         });
@@ -109,31 +131,6 @@ public class LutStore {
             scanSeq++;
             presets = null;
         }
-    }
-
-    private static Boolean bundledPresets;
-
-    /**
-     * 过渡期探测：assets 里除留基础包的默认项（乌托邦.cube）外是否还有随包 LUT 预设。
-     * LUT 入口的未安装提示用它判断：包内预设仍可用时不打扰用户（与 P2 各包内探测
-     * 同一策略）；P4 把 12 个 .cube 移出 assets 后恒为 false，回到纯模块判定。
-     */
-    public static boolean hasBundledPresets() {
-        if (bundledPresets != null) return bundledPresets;
-        boolean found = false;
-        try {
-            String[] children = App.get().getAssets().list(ASSET_DIR);
-            if (children != null) {
-                int count = 0;
-                for (String child : children) {
-                    if (LutPreset.formatOf(child) != null) count++;
-                }
-                found = count > 1;
-            }
-        } catch (IOException ignored) {
-        }
-        bundledPresets = found;
-        return found;
     }
 
     public static void resortCache() {
@@ -186,7 +183,7 @@ public class LutStore {
      */
     private static void scanModule(List<LutPreset> items) {
         ModuleManager modules = ModuleManager.getInstance(App.get());
-        if (!modules.isInstalled(ModuleDefinition.LUT.id) || !modules.isEnabled(ModuleDefinition.LUT.id)) return;
+        if (!modules.isUsable(ModuleDefinition.LUT)) return;
         File dir = modules.moduleDir(ModuleDefinition.LUT.id);
         File[] files = dir == null ? null : dir.listFiles(
                 file -> file.isFile() && LutPreset.formatOf(file.getName()) != null);

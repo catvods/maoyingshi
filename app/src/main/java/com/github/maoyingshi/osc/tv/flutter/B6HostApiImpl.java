@@ -14,7 +14,6 @@ import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.maoyingshi.osc.tv.module.ModulePrompt;
 import com.github.maoyingshi.osc.tv.player.lut.LutSetting;
-import com.github.maoyingshi.osc.tv.player.lut.LutStore;
 import com.github.maoyingshi.osc.tv.player.mpv.MpvConfigStore;
 import com.github.maoyingshi.osc.tv.setting.BackgroundPlaybackPolicy;
 import com.github.maoyingshi.osc.tv.setting.LiveSetting;
@@ -360,11 +359,11 @@ public class B6HostApiImpl implements B6Messages.B6HostApi {
     public void openLut(B6Messages.VoidResult result) {
         boolean[] completed = new boolean[1];
         try {
-            // LUT 模块未安装先弹提示（上游 SettingPlayerFragment.onLut 的接法）：
-            // 取消仍打开对话框，包内自带 1 个默认 LUT 可用。hasBundledPresets 是 fork
-            // 过渡期探测：.cube 还在 assets 时不弹提示，P4 移出后恒 false。
-            if (!ModuleManager.getInstance(activity).isInstalled(ModuleDefinition.LUT.id)
-                    && !LutStore.hasBundledPresets()) {
+            // LUT 模块不可用先弹四态提示（未安装/已关闭/已损坏/已过期各报各的，
+            // 按钮直达模块页 LUT 行）；取消仍打开对话框，包内自带 1 个默认
+            // LUT 可用。只查 isInstalled 会漏掉「装好但关了」。
+            if (ModuleManager.getInstance(activity)
+                    .unavailableState(ModuleDefinition.LUT) != null) {
                 ModulePrompt.showMissingModule(activity, ModuleDefinition.LUT,
                         () -> LutDialog.show(playerHostFragment(), () -> completeOnce(result, completed)));
                 return;

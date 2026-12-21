@@ -63,7 +63,7 @@ import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Task;
 import com.github.maoyingshi.osc.tv.utils.Util;
-import com.github.catvod.net.OkHttp;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.catvod.utils.Path;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -806,7 +806,8 @@ public class CustomCspDialog extends BaseAlertDialog {
             if (item == null || item.isLive() || item.isWebHome() || item.isOther()) continue;
             String api = item.getApi();
             if (!CustomCspSetting.isRemoteScript(api)) continue;
-            String script = OkHttp.string(api, 8000);
+            // 远程脚本多在 GitHub raw：走镜像选择链，首选镜像死了也能识别。
+            String script = GithubProxy.fetchText(api, 8000);
             if (!CustomCspSetting.hasLiveMethod(api, script)) continue;
             String ext = item.getExt();
             String jar = item.getJar();

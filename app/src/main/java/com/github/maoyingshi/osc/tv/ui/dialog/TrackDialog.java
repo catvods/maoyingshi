@@ -305,10 +305,10 @@ public final class TrackDialog extends BaseBottomSheetDialog implements TrackAda
             showAiMessage(R.string.subtitle_realtime_off);
             return;
         }
-        if (!ModuleManager.getInstance(requireActivity()).isInstalled(ModuleDefinition.SHERPA.id)
-                && !RealtimeSubtitleController.isBundledSherpaLoadable()) {
-            // fork 过渡期适配：libsherpa-onnx-jni.so 还在 jniLibs 时包内可用，不弹提示；
-            // P4 移出后探测恒 false，回到上游的纯模块判定。
+        // 四态门禁：已关闭（装好但开关关）也要弹「去开启」，不能只查 isInstalled
+        // 放行到控制器再报「未安装」；损坏/过期弹「去重新下载」。
+        if (ModuleManager.getInstance(requireActivity())
+                .unavailableState(ModuleDefinition.SHERPA) != null) {
             ModulePrompt.showMissingModule(this, ModuleDefinition.SHERPA);
             return;
         }

@@ -953,24 +953,53 @@ public class Setting {
     public static String getGithubProxy() {
         migrateLegacyGithubProxy();
         mergeBuiltInGithubProxy();
-        return Prefers.getString("github_proxy", com.github.maoyingshi.osc.tv.utils.GithubProxy.defaultSources());
+        String stored = Prefers.getString("github_proxy",
+                com.github.maoyingshi.osc.tv.utils.GithubProxy.defaultSources());
+        // 存储列表与已删集合不一致时（旧备份恢复等）以已删集合为准。
+        return GithubProxy.withoutRemoved(stored, getGithubProxyRemoved());
+    }
+
+    /** 用户手动删掉的镜像源集合（换行分隔）；合并内置镜像时排除，防删后复活。 */
+    public static String getGithubProxyRemoved() {
+        return Prefers.getString("github_proxy_removed");
     }
 
     /**
      * 内置镜像清单升级时一次性并入存量列表（新镜像追加在后，当前生效源不变）；
-     * 合并后记版本，之后用户手动删掉的内置镜像不会再被加回来。
+     * 合并后记版本。合并排除用户已删集合——删掉的内置镜像不会被加回来；
+     * 没删过的存量用户仍一次性拿到全部新镜像，之后候选展开不再强制并入。
      */
     private static synchronized void mergeBuiltInGithubProxy() {
         if (Prefers.getInt("github_proxy_builtin_v", 0) >= 2) return;
         String stored = Prefers.getString("github_proxy");
         if (!stored.isEmpty()) {
-            putGithubProxy(GithubProxy.addSources(stored, GithubProxy.defaultSources()));
+            String defaults = GithubProxy.withoutRemoved(
+                    GithubProxy.defaultSources(), getGithubProxyRemoved());
+            putGithubProxyInternal(GithubProxy.addSources(stored, defaults));
         }
         Prefers.put("github_proxy_builtin_v", 2);
     }
 
-    public static void putGithubProxy(String value) {
-        Prefers.put("github_proxy", com.github.maoyingshi.osc.tv.utils.GithubProxy.normalizeConfig(value));
+    /**
+     * 用户意图写入镜像列表（对话框选源/删除/添加/重置）：与旧列表的差集记入
+     * 已删集合，重新出现的源从已删集合移除。删光列表即只直连，不回填默认。
+     */
+    public static synchronized void putGithubProxy(String value) {
+        String normalized = GithubProxy.normalizeConfig(value);
+        java.util.List<String> next = GithubProxy.parseSources(normalized);
+        java.util.List<String> removed =
+                new java.util.ArrayList<>(GithubProxy.parseSources(getGithubProxyRemoved()));
+        for (String old : GithubProxy.parseSources(getGithubProxy())) {
+            if (!next.contains(old) && !removed.contains(old)) removed.add(old);
+        }
+        removed.removeAll(next);
+        Prefers.put("github_proxy_removed", String.join("\n", removed));
+        Prefers.put("github_proxy", normalized);
+    }
+
+    /** 系统合并/迁移写入：不按用户删除记账（合并加回的源不算用户重新添加）。 */
+    private static void putGithubProxyInternal(String value) {
+        Prefers.put("github_proxy", GithubProxy.normalizeConfig(value));
     }
 
     public static String getGithubProxyMode() {
@@ -1020,7 +1049,7 @@ public class Setting {
                 // 旧选择成为列表首位（即生效源），其余内置源保留在后面备用。
                 // 先前这里用 putGithubProxy(url) 覆盖，会把刚合并出来的整份列表抹成一条。
                 String merged = GithubProxy.addSources(Prefers.getString("github_proxy"), legacyGithubProxySources(url));
-                putGithubProxy(GithubProxy.addSources(url, merged));
+                putGithubProxyInternal(GithubProxy.addSources(url, merged));
                 putGithubProxyEnabled(true);
                 putGithubProxyMode(Prefers.getString("update_github_proxy_mode", GithubProxy.MODE_FULL_URL));
             }

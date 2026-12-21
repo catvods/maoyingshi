@@ -37,6 +37,7 @@ public class Decoder {
             try (Response res = OkHttp.newCall(candidate, tag).execute()) {
                 return text(origin, candidate, res);
             } catch (Exception e) {
+                GithubProxy.markCandidateFailed(candidate);
                 last = e;
             }
         }
@@ -51,6 +52,7 @@ public class Decoder {
                 return new LiveContent(text(origin, candidate, response),
                         Auth.Context.capture(HttpUrl.parse(candidate), null, response));
             } catch (Exception e) {
+                GithubProxy.markCandidateFailed(candidate);
                 last = e;
             }
         }
@@ -74,9 +76,18 @@ public class Decoder {
 
     private static String verify(String url, String data) throws Exception {
         if (data.isEmpty()) throw new Exception();
+        // 镜像 200 错误页（HTML）不能当配置放行：抛错让候选轮询切下一个镜像/
+        // 直连，而不是把错误页交给上层解析失败后整源报错。直播 txt/m3u 与
+        // 加密配置（** / 2423）都不会以 HTML 文档头开头。
+        if (GithubProxy.looksLikeHtmlError(data)) {
+            throw new Exception("mirror returned an HTML error page");
+        }
         if (Json.isObj(data)) return fix(url, data);
         if (data.contains("**")) data = base64(data);
         if (data.startsWith("2423")) data = cbc(data.replaceAll("\\s+", ""));
+        if (GithubProxy.looksLikeHtmlError(data)) {
+            throw new Exception("mirror returned an HTML error page");
+        }
         return fix(url, data);
     }
 

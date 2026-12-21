@@ -118,25 +118,8 @@ public class PyLoader {
             // the sibling JsLoader does for its own init failure.
             e.printStackTrace();
             // 需要 Python 扩展而扩展不可用：按扩展的实际状态弹可点击提示直达模块页。
-            promptPythonExtIfNeeded(e);
+            ModulePrompt.showPythonExtIfNeeded(e);
         });
-    }
-
-    /** chaquo 侧扩展缺失提示转 app 侧可点击对话框（状态已编码在提示文案里，
-     * 不重跑 python_ext 上千文件的 quickCheck）。 */
-    private static void promptPythonExtIfNeeded(Throwable error) {
-        String message = error == null ? null : error.getMessage();
-        if (message == null || !message.contains("Python 扩展")) return;
-        ModuleUnavailableException.State state =
-                message.contains("已关闭") ? ModuleUnavailableException.State.DISABLED
-                : message.contains("已损坏") ? ModuleUnavailableException.State.CORRUPT
-                : message.contains("已过期") ? ModuleUnavailableException.State.OUTDATED
-                : message.contains("未安装") ? ModuleUnavailableException.State.NOT_INSTALLED
-                : null;
-        if (state != null) {
-            ModulePrompt.showUnavailableFromForeground(
-                    new ModuleUnavailableException(ModuleDefinition.PYTHON_EXT, state));
-        }
     }
 
     byte[] verifiedPreloadScript(String key, String api) {

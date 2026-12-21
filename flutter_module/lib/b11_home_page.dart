@@ -1205,7 +1205,7 @@ class _B11HomePageState extends State<B11HomePage>
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.2,
                   color: uiConfig.value.onWallpaper,
-                  fontFamily: switch (
+                  fontFamily: effectiveTitleFontFamily(switch (
                       activeHomeRecordParams()?.titleFont) {
                     'serif' => 'NotoSerifSC',
                     'wenkai' => 'LXGWWenKaiLite',
@@ -1214,7 +1214,7 @@ class _B11HomePageState extends State<B11HomePage>
                         when font.startsWith('userfont-') =>
                       font,
                     _ => null,
-                  },
+                  }),
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

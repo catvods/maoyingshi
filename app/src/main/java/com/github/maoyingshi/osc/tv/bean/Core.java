@@ -5,9 +5,9 @@ import android.text.TextUtils;
 import androidx.annotation.Nullable;
 
 import com.github.maoyingshi.osc.tv.server.Server;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.maoyingshi.osc.tv.utils.UrlUtil;
 import com.fongmi.hook.Hook;
-import com.github.catvod.net.OkHttp;
 import com.google.gson.Gson;
 import com.google.gson.annotations.SerializedName;
 
@@ -44,7 +44,8 @@ public class Core {
     }
 
     public static String getString(String value) {
-        return (value = UrlUtil.convert(value)).startsWith("http") ? OkHttp.string(value) : value;
+        // GitHub 地址走镜像选择链（带敏感参数只直连），非 GitHub 行为不变。
+        return (value = UrlUtil.convert(value)).startsWith("http") ? GithubProxy.fetchText(value) : value;
     }
 
     public String getAuth() {

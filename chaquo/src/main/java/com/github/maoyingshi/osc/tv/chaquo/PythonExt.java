@@ -10,6 +10,7 @@ import com.chaquo.python.Python;
 import com.github.catvod.Init;
 import com.github.catvod.crawler.SpiderDebug;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -52,8 +53,15 @@ final class PythonExt {
             "chaquopy/lib/libffi.so",
             "chaquopy/lib/libopenblas.so",
     };
+    // 扩展包 import 名（chaquo/requirements-ext.txt）：顶层缺失与原生
+    // 扩展子模块加载失败（DLL load failed while importing numpy.xxx）
+    // 都算扩展不可用，转四态提示不裸抛 ImportError。
     private static final Pattern MISSING_EXT = Pattern.compile(
-            "No module named '(_cffi_backend|cffi|cryptography|numpy|pywasm)(\\.|')");
+            "No module named ['\"](_cffi_backend|cffi|cryptography|numpy|pycparser|pywasm)(\\.|['\"])"
+                    + "|DLL load failed while importing "
+                    + "(_cffi_backend|cffi|cryptography|numpy|pycparser|pywasm"
+                    + "|_multiarray_umath|_umath_linalg|_pocketfft_internal|_rust)"
+                    + "(\\.|\\s|:|$)");
 
     /** 扩展当前状态，与 app 侧 ModuleUnavailableException.State 同义。 */
     enum State {
@@ -108,36 +116,88 @@ final class PythonExt {
     }
 
     /**
-     * 扩展状态判定（与 app 侧 ModuleManager.unavailableState 同序）：
-     * 损坏/过期优先于开关，只有完好安装被关掉才报 DISABLED。
+     * 扩展状态判定：与 app 侧 ModuleManager.getStatus/unavailableState
+     * 逐项一致（chaquo 不能反向依赖 app）——目录不存在=未安装；manifest
+     * 缺失/解析失败/模块名或 ABI 不符/版本范围无效/文件清单不合法/任一
+     * 清单文件缺失或大小不符=已损坏；版本超出范围=已过期；完好被关
+     * =已关闭。损坏/过期优先于开关。全量快检存在+大小（不算 sha256，
+     * 与 app 侧同口径），调用方都在工作线程。
      */
     static State state() {
         File dir = moduleDir();
-        if (dir == null || !dir.isDirectory()) return State.NOT_INSTALLED;
+        if (dir == null || !dir.exists()) return State.NOT_INSTALLED;
         File manifestFile = new File(dir, "manifest.json");
         if (!manifestFile.isFile()) return State.CORRUPT;
         try {
             String json = new String(Files.readAllBytes(manifestFile.toPath()),
                     StandardCharsets.UTF_8);
             JSONObject manifest = new JSONObject(json);
-            if (!MODULE_ID.equals(manifest.optString("module"))) return State.CORRUPT;
-            String abi = Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0
-                    ? Build.SUPPORTED_ABIS[0] : "";
-            if (!abi.equals(manifest.optString("abi"))) return State.CORRUPT;
             int versionCode = appVersionCode(realContext());
             int min = manifest.optInt("appVersionCodeMin", 0);
             int max = manifest.optInt("appVersionCodeMax", 0);
             if (min <= 0 || max < min) return State.CORRUPT;
             if (versionCode < min || versionCode > max) return State.OUTDATED;
+            if (!MODULE_ID.equals(manifest.optString("module"))) return State.CORRUPT;
+            if (!processAbi().equals(manifest.optString("abi"))) return State.CORRUPT;
+            JSONArray files = manifest.optJSONArray("files");
+            if (files == null || files.length() == 0) return State.CORRUPT;
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject file = files.optJSONObject(i);
+                if (file == null) return State.CORRUPT;
+                String name = file.optString("name");
+                long size = file.optLong("size", -1);
+                String sha256 = file.optString("sha256");
+                if (name.isEmpty() || name.contains("..") || name.startsWith("/")
+                        || name.contains("\\") || size < 0 || !isValidSha256(sha256)) {
+                    return State.CORRUPT;
+                }
+                File actual = new File(dir, name);
+                if (!actual.isFile() || actual.length() != size) return State.CORRUPT;
+            }
         } catch (Exception e) {
             return State.CORRUPT;
         }
-        File sitePackages = new File(dir, "site-packages");
-        if (!sitePackages.isDirectory()) return State.CORRUPT;
-        for (String lib : NATIVE_LIBS) {
-            if (!new File(sitePackages, lib).isFile()) return State.CORRUPT;
-        }
         return isEnabled() ? State.AVAILABLE : State.DISABLED;
+    }
+
+    /** 与 app 侧 ModuleManifest.isValidSha256 同规则。 */
+    private static boolean isValidSha256(String sha256) {
+        if (sha256 == null || sha256.length() != 64) return false;
+        for (int i = 0; i < sha256.length(); i++) {
+            char value = Character.toLowerCase(sha256.charAt(i));
+            if (value < '0' || value > '9' && value < 'a' || value > 'f') return false;
+        }
+        return true;
+    }
+
+    /**
+     * 当前进程/安装包 ABI（与 app 侧 ModuleManager.abi 同口径）：arm64 设备
+     * 装 32 位包时进程是 armeabi-v7a，扩展模块也按此下载；拿设备首选 ABI
+     * 比对会把正确下载的 32 位扩展恒判 CORRUPT。chaquo 不能依赖 app 的
+     * ModuleManager，这里按 nativeLibraryDir + 进程位数独立判定。
+     */
+    private static String processAbi() {
+        Context context = realContext();
+        if (context != null) {
+            try {
+                String dir = context.getApplicationInfo().nativeLibraryDir;
+                if (dir != null) {
+                    String leaf = dir.substring(dir.lastIndexOf('/') + 1);
+                    if ("arm64".equals(leaf)) return "arm64-v8a";
+                    if ("arm".equals(leaf)) return "armeabi-v7a";
+                }
+            } catch (Exception ignored) {
+                // 走进程位数回退。
+            }
+        }
+        boolean process64 = android.os.Process.is64Bit();
+        if (Build.SUPPORTED_ABIS != null) {
+            for (String abi : Build.SUPPORTED_ABIS) {
+                if (process64 && "arm64-v8a".equals(abi)) return abi;
+                if (!process64 && "armeabi-v7a".equals(abi)) return abi;
+            }
+        }
+        return process64 ? "arm64-v8a" : "armeabi-v7a";
     }
 
     /** 模块 site-packages 目录；状态非 AVAILABLE 返回 null。 */
@@ -205,14 +265,22 @@ final class PythonExt {
     }
 
     /**
-     * 加载源失败且原因是扩展包缺失、模块又确实不可用时，
-     * 按状态返回给用户看的明确提示；其余情况返回 null（原样抛原错误）。
+     * 加载/调用源失败且原因是扩展包缺失时，按状态返回给用户看的明确
+     * 提示（懒 import 在 home/category/player 等方法里同样走这里，
+     * 不裸抛 ImportError）；其余情况返回 null（原样抛原错误）。
+     * 模块判定可用但原生扩展 DLL 加载失败，说明安装内容已损坏，
+     * 按已损坏提示重新下载；可用状态下单纯子模块名不存在可能是源
+     * 本身写错，不误报模块问题。
      */
     static IllegalStateException missingModuleError(Throwable error) {
         if (error == null) return null;
         String message = String.valueOf(error.getMessage());
         if (!MISSING_EXT.matcher(message).find()) return null;
-        return switch (state()) {
+        State state = state();
+        if (state == State.AVAILABLE && message.contains("DLL load failed")) {
+            state = State.CORRUPT;
+        }
+        return switch (state) {
             case AVAILABLE -> null;
             case DISABLED -> new IllegalStateException(
                     "该 Python 源需要「Python 扩展」模块，Python 扩展 模块已关闭，"

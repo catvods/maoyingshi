@@ -53,6 +53,28 @@ public class AppBackupTest {
     }
 
     @Test
+    public void userDataDirectoriesAreCapturedAndRuntimeStateIsNot() {
+        for (String path : new String[]{
+                "home_themes/user-abc.rfwtxt", "theme_fonts/userfont-abc.ttf",
+                "plugins/pkg/script.js", "fonts/danmaku.ttf",
+                "localSource/sites.json", "cat_source_imports/abc.json",
+                "lab_local_config.json", "lab/pkg/rootfs/usr/bin/tool",
+                "lab/pkg/bin/cmd", "mpv/mpv.conf", "wallpaper_custom/bg.jpg"}) {
+            assertFalse(path, AppBackup.skipAppFileRelative(path, false));
+        }
+        // lab/bin 的包命令链接保留，运行时普通文件与缓存/状态不进备份。
+        assertFalse(AppBackup.skipAppFileRelative("lab/bin/cmd", true));
+        for (String path : new String[]{
+                "lab/bin/7zz", "lab/bin/proot/proot", "lab_cache/lab_config_cache.json",
+                "lab_process_state.json", "plugin-bundle-tmp/x", "wallpaper_cache/bg.jpg",
+                "mpv/subfont.ttf", "webdav-settings.enc", "lan-mesh-peers.json",
+                "node/arm64-v8a/node", "realtime_subtitle/model.bin", "so/libx.so"}) {
+            assertTrue(path, AppBackup.skipAppFileRelative(path, false));
+        }
+        assertTrue(AppBackup.skipAppFileRelative("lab/bin/proot/loader", true));
+    }
+
+    @Test
     public void createdBackupExposesFileAndWarningState() {
         File file = new File("backup.zip");
         AppBackup.CreatedBackup complete = new AppBackup.CreatedBackup(file, new AppBackup.CreateResult(""));

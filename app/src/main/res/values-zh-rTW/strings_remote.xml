@@ -1,0 +1,22 @@
+<resources>
+    <string name="remote_panel_title">遙控其他裝置</string>
+    <string name="remote_panel_title_target">遙控 %1$s</string>
+    <string name="remote_panel_play_pause">播放 / 暫停</string>
+    <string name="remote_panel_prev">上一集</string>
+    <string name="remote_panel_next">下一集</string>
+    <string name="remote_panel_seek_back">快退 10 秒</string>
+    <string name="remote_panel_seek_forward">快進 10 秒</string>
+    <string name="remote_panel_back">返回</string>
+    <string name="remote_panel_up">上</string>
+    <string name="remote_panel_down">下</string>
+    <string name="remote_panel_left">左</string>
+    <string name="remote_panel_right">右</string>
+    <string name="remote_panel_enter">確定</string>
+    <string name="remote_panel_volume_up">音量 +</string>
+    <string name="remote_panel_volume_down">音量 -</string>
+    <string name="remote_panel_no_profile">還沒有綁定中轉服務，遙控需要先在“遠端託管”裡綁定</string>
+    <string name="remote_panel_no_device">沒有找到可遙控的另一台裝置</string>
+    <string name="remote_panel_sent">已傳送：%1$s</string>
+    <string name="remote_panel_failed">傳送失敗：%1$s</string>
+    <string name="remote_panel_rejected">中轉服務未受理這條命令</string>
+</resources>

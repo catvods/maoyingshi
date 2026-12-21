@@ -52,6 +52,9 @@ public final class ModuleManager {
 
     private final Context appContext;
     private final Set<String> loaded = new HashSet<>();
+    /** 本进程内曾经 System.load 成功过的模块：.so 无法卸载，关/删后靠入口把关
+     *  阻止新使用；模块页据此提示「下次进入生效」，不假装已卸载。 */
+    private final Set<String> everLoaded = new HashSet<>();
     private final Map<String, Throwable> loadErrors = new HashMap<>();
 
     /** 下载回调（调用线程即工作线程，UI 侧自行 post 到主线程）。 */
@@ -115,9 +118,70 @@ public final class ModuleManager {
         return new File(moduleDir(moduleId), name);
     }
 
+    /**
+     * 当前进程/安装包 ABI，不是设备 ABI：arm64 设备装 32 位包时进程是
+     * armeabi-v7a，模块 .so 必须与进程同 ABI 才能 System.load。旧实现取
+     * Build.SUPPORTED_ABIS[0]（设备首选），32 位包会把 10 个模块全下成
+     * arm64 包，且 manifest 校验拿同一个错误 ABI 比对、照样通过，直到加载
+     * 才失败。优先 APK flavor（打包时定的 abiFilters），其次
+     * nativeLibraryDir 的 lib 子目录，再按进程位数过滤设备 ABI 列表。
+     * 下载选包、manifest 校验、已装状态判定共用此口径：此前下错 ABI 的
+     * 已装模块会被判 CORRUPT，提示重新下载正确的包。
+     */
     public String abi() {
-        String[] abis = Build.SUPPORTED_ABIS;
-        return abis != null && abis.length > 0 ? abis[0] : "arm64-v8a";
+        String nativeLibDir = null;
+        try {
+            nativeLibDir = appContext.getApplicationInfo().nativeLibraryDir;
+        } catch (Exception ignored) {
+            // 取不到就走 flavor / 设备列表回退。
+        }
+        return resolveAbi(BuildConfig.FLAVOR_abi, nativeLibDir,
+                android.os.Process.is64Bit(), Build.SUPPORTED_ABIS);
+    }
+
+    static String resolveAbi(String flavorAbi, String nativeLibDir, boolean process64Bit,
+                             String[] supportedAbis) {
+        String flavor = normalizeAbi(flavorAbi);
+        if (isModuleAbi(flavor)) return flavor;
+        String fromDir = abiFromNativeLibDir(nativeLibDir);
+        if (isModuleAbi(fromDir)) return fromDir;
+        if (supportedAbis != null) {
+            for (String abi : supportedAbis) {
+                String normalized = normalizeAbi(abi);
+                if (!isModuleAbi(normalized)) continue;
+                boolean abi64 = "arm64-v8a".equals(normalized);
+                if (abi64 == process64Bit) return normalized;
+            }
+            for (String abi : supportedAbis) {
+                String normalized = normalizeAbi(abi);
+                if (isModuleAbi(normalized)) return normalized;
+            }
+        }
+        return process64Bit ? "arm64-v8a" : "armeabi-v7a";
+    }
+
+    private static boolean isModuleAbi(String abi) {
+        return "arm64-v8a".equals(abi) || "armeabi-v7a".equals(abi);
+    }
+
+    private static String normalizeAbi(String abi) {
+        if (abi == null) return "";
+        String normalized = abi.trim().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        if ("arm64".equals(normalized) || "aarch64".equals(normalized)) return "arm64-v8a";
+        if ("armeabi".equals(normalized) || "armv7".equals(normalized)
+                || "armv7-a".equals(normalized) || "arm".equals(normalized)) {
+            return "armeabi-v7a";
+        }
+        return normalized;
+    }
+
+    /** nativeLibraryDir 形如 .../lib/arm64 或 .../lib/arm（安装包选定的 ABI）。 */
+    private static String abiFromNativeLibDir(String nativeLibDir) {
+        if (nativeLibDir == null || nativeLibDir.isEmpty()) return "";
+        String dir = nativeLibDir.replace('\\', '/');
+        int slash = dir.lastIndexOf('/');
+        String leaf = slash >= 0 ? dir.substring(slash + 1) : dir;
+        return normalizeAbi(leaf);
     }
 
     public int appVersionCode() {
@@ -151,15 +215,18 @@ public final class ModuleManager {
         if (manifest == null) {
             return moduleDir(moduleId).exists() ? ModuleStatus.CORRUPT : ModuleStatus.NOT_INSTALLED;
         }
-        String error = manifest.validate(moduleId, abi(), appVersionCode());
-        if (error != null) {
-            // 只有版本范围问题算过期，其余（ABI/清单损坏）算损坏。
-            if (appVersionCode() < manifest.appVersionCodeMin
-                    || appVersionCode() > manifest.appVersionCodeMax) {
-                return ModuleStatus.OUTDATED;
-            }
-            return ModuleStatus.CORRUPT;
+        // 判定顺序与 chaquo 侧 PythonExt.state() 逐项一致：版本范围有效
+        // 且 App 版本超出范围先判过期（重新下载即可）；范围本身无效、
+        // ABI/清单/文件问题判损坏。此前范围无效（min/max=0）也会被
+        // version>max 误判过期，与 PythonExt 的损坏判定不一致。
+        if (manifest.appVersionCodeMin > 0
+                && manifest.appVersionCodeMax >= manifest.appVersionCodeMin
+                && (appVersionCode() < manifest.appVersionCodeMin
+                || appVersionCode() > manifest.appVersionCodeMax)) {
+            return ModuleStatus.OUTDATED;
         }
+        String error = manifest.validate(moduleId, abi(), appVersionCode());
+        if (error != null) return ModuleStatus.CORRUPT;
         String quick = ModuleVerifier.quickCheckFiles(moduleDir(moduleId), manifest);
         return quick == null ? ModuleStatus.INSTALLED : ModuleStatus.CORRUPT;
     }
@@ -248,13 +315,16 @@ public final class ModuleManager {
      */
     public boolean ensureLoaded(ModuleDefinition definition) {
         if (definition == null) return false;
-        // 开关关掉的模块当作未安装：Thunder 磁力解析、Sherpa 实时字幕、DOVI 渲染器、
-        // MPV/IJK 内核预载都走这里，关了即不可用，不用重新下载，打开即恢复。
-        if (!isEnabled(definition.id)) return false;
+        // 状态优先于已加载缓存：运行中关/删/损坏/过期后，即使 .so 还在本进程
+        // 内存里（无法卸载），新入口一律判不可用，立即回提示/回落；当前正在
+        // 进行的播放/任务不受影响，下次进入按新状态走。此前只查开关就查
+        // loaded 缓存，删模块/文件损坏后仍返回 true 继续用。
+        // 本方法消费方都是原生库模块（文件数 ≤10），quickCheck 成本可忽略；
+        // python_ext 上千文件不走这里（chaquo 侧 PythonExt 自行判定）。
+        if (unavailableState(definition) != null) return false;
         synchronized (this) {
             if (loaded.contains(definition.id)) return true;
         }
-        if (!isInstalled(definition.id)) return false;
         File dir = moduleDir(definition.id);
         for (String name : definition.loadOrder) {
             File file = new File(dir, name);
@@ -271,8 +341,20 @@ public final class ModuleManager {
         }
         synchronized (this) {
             loaded.add(definition.id);
+            everLoaded.add(definition.id);
         }
         return true;
+    }
+
+    /** 记录非原生库模块已在本进程生效（如标题字体已注册进 Flutter 引擎，
+     *  同样无法注销），供模块页关/删时提示下次进入生效。 */
+    public synchronized void markLoadedInProcess(String moduleId) {
+        everLoaded.add(moduleId);
+    }
+
+    /** 本进程内是否曾载入过该模块的原生库（关/删后仍为 true：.so 无法卸载）。 */
+    public synchronized boolean wasLoadedInProcess(String moduleId) {
+        return everLoaded.contains(moduleId);
     }
 
     private synchronized void recordError(String moduleId, Throwable error) {
@@ -404,8 +486,26 @@ public final class ModuleManager {
         return appContext.getSharedPreferences("module_sizes", Context.MODE_PRIVATE);
     }
 
+    /**
+     * 大小缓存键含 release tag：versionCode 跨日期版不变（恒 560），只按
+     * versionCode 做键时新版 asset 大小变了仍读旧缓存、模块页大小虚报。
+     * tag 取 BuildConfig.BUILD_TAG（CI 写入），缺失时用上次 refresh 查到并
+     * 存下的 tag；两者都没有时键带空 tag、必不命中，回落实测兜底值，
+     * 不读任何旧版缓存。UI 线程只读 prefs，不触发网络查 tag。
+     */
     private String sizeKey(String id) {
-        return "zip_size_" + id + "_" + abi() + "_" + appVersionCode();
+        return sizeKey(id, currentSizeTag());
+    }
+
+    private String sizeKey(String id, String tag) {
+        return "zip_size_" + id + "_" + abi() + "_" + appVersionCode()
+                + "_" + (tag == null ? "" : tag);
+    }
+
+    private String currentSizeTag() {
+        String tag = BuildConfig.BUILD_TAG;
+        if (!TextUtils.isEmpty(tag)) return tag;
+        return sizePrefs().getString("zip_size_tag", "");
     }
 
     /**
@@ -441,19 +541,33 @@ public final class ModuleManager {
                     byName.put(asset.name, asset.size);
                 }
             }
-            SharedPreferences.Editor editor = sizePrefs().edit();
+            SharedPreferences prefs = sizePrefs();
+            SharedPreferences.Editor editor = prefs.edit();
             boolean changed = false;
+            // tag 变了先清掉旧 tag/旧口径的缓存键，避免跨版残留与无限增长。
+            String suffix = "_" + tag;
+            for (String key : prefs.getAll().keySet()) {
+                if (key.startsWith("zip_size_") && !key.equals("zip_size_tag")
+                        && !key.endsWith(suffix)) {
+                    editor.remove(key);
+                    changed = true;
+                }
+            }
+            if (!tag.equals(prefs.getString("zip_size_tag", ""))) {
+                editor.putString("zip_size_tag", tag);
+                changed = true;
+            }
             for (ModuleDefinition definition : ModuleDefinition.ALL) {
                 Long size = byName.get(definition.zipName(abi(), appVersionCode()));
-                if (size != null && size != downloadSizeBytes(definition)) {
-                    editor.putLong(sizeKey(definition.id), size);
+                if (size != null && size != prefs.getLong(sizeKey(definition.id, tag), 0L)) {
+                    editor.putLong(sizeKey(definition.id, tag), size);
                     changed = true;
                 }
             }
             Long total = byName.get(
                     ModuleDefinition.totalBundleName(abi(), appVersionCode()));
-            if (total != null && total != totalDownloadSizeBytes()) {
-                editor.putLong(sizeKey("all"), total);
+            if (total != null && total != prefs.getLong(sizeKey("all", tag), 0L)) {
+                editor.putLong(sizeKey("all", tag), total);
                 changed = true;
             }
             if (changed) editor.apply();

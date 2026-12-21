@@ -6,6 +6,7 @@ import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class BackupPreferenceFilterTest {
@@ -111,7 +112,7 @@ public class BackupPreferenceFilterTest {
 
         for (String key : new String[]{
                 // 镜像自动测速、液态/全局玻璃、主题色、壁纸亮度、界面缩放、语言、自动备份、图标
-                "github_proxy_auto", "github_proxy_builtin_v",
+                "github_proxy_auto", "github_proxy_builtin_v", "github_proxy_removed",
                 "liquid_glass", "liquid_glass_blur", "liquid_glass_distortion",
                 "liquid_glass_translucency", "liquid_glass_dispersion",
                 "glass_global", "glass_global_blur", "glass_global_translucency",
@@ -145,6 +146,55 @@ public class BackupPreferenceFilterTest {
         assertFalse(Backup.isC1PrefKey("theme_profile_json"));
         assertFalse(Backup.isC1PrefKey(null));
         assertTrue(Backup.filterC1Prefs(null).isEmpty());
+    }
+
+    @Test
+    public void aiRelayTokenNeverEntersAnySyncBucket() {
+        SyncOptions everything = new SyncOptions().config(true).spider(true).webHome(true).settings(true);
+        assertFalse(Backup.include("ai_relay_token", everything));
+        assertNull(Backup.webDavPreferenceOwner("ai_relay_token"));
+        assertTrue(Backup.isDeviceLocalPref("ai_relay_token"));
+        assertFalse(Backup.include("webdav_passphrase", everything));
+        assertFalse(Backup.include("device_uuid", everything));
+    }
+
+    @Test
+    public void smallLongPreferencesRestoreAsLong() {
+        // 新备份记录了原始类型：小值 long 不能恢复成 int。
+        Backup backup = new Backup();
+        backup.setPrefers(Map.of("cache_mgmt_limit_exo", 0L, "some_int", 0, "ratio", 1.0f));
+        assertEquals("long", backup.getPrefersTypes().get("cache_mgmt_limit_exo"));
+        assertEquals("int", backup.getPrefersTypes().get("some_int"));
+        assertEquals("float", backup.getPrefersTypes().get("ratio"));
+        assertEquals("long", Backup.prefNumberType("cache_mgmt_limit_exo",
+                new java.math.BigDecimal("0"), backup.getPrefersTypes()));
+        assertEquals("int", Backup.prefNumberType("some_int",
+                new java.math.BigDecimal("0"), backup.getPrefersTypes()));
+
+        // 旧备份没有类型记录：已知 long 键小值也写 long，其余按范围/小数点推断。
+        assertEquals("long", Backup.prefNumberType("cache_mgmt_total_limit_bytes",
+                new java.math.BigDecimal("0"), Map.of()));
+        assertEquals("long", Backup.prefNumberType("cache_mgmt_last_auto_ms",
+                new java.math.BigDecimal("5"), null));
+        assertEquals("int", Backup.prefNumberType("some_int",
+                new java.math.BigDecimal("5"), null));
+        assertEquals("long", Backup.prefNumberType("timestamp",
+                new java.math.BigDecimal("1767225600000"), null));
+        assertEquals("float", Backup.prefNumberType("ratio",
+                new java.math.BigDecimal("1.0"), null));
+    }
+
+    @Test
+    public void wantPayloadDistinguishesOldBackupFromEmptyList() {
+        assertFalse(Backup.objectFrom("{\"config\":[]}").hasWantPayload());
+        Backup empty = Backup.objectFrom("{\"config\":[],\"want\":[]}");
+        assertTrue(empty.hasWantPayload());
+        assertTrue(empty.getWant().isEmpty());
+        Backup withWant = Backup.objectFrom(
+                "{\"config\":[],\"want\":[{\"key\":\"site@@@vod@@@1\",\"vodName\":\"片名\",\"createTime\":7,\"cid\":1}]}");
+        assertTrue(withWant.hasWantPayload());
+        assertEquals(1, withWant.getWant().size());
+        assertEquals("片名", withWant.getWant().get(0).getVodName());
     }
 
     @Test

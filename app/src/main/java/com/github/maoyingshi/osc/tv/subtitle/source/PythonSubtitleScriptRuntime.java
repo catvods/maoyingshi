@@ -51,13 +51,20 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
         }
         Spider previous = spiders.remove(sourceKey);
         destroy(previous);
-        Spider spider = loader.spider(scriptPath);
+        Spider spider;
+        try {
+            spider = loader.spider(scriptPath);
+        } catch (Throwable error) {
+            ModulePrompt.showPythonExtIfNeeded(error);
+            throw error;
+        }
         spiders.put(sourceKey, spider);
         try {
             return spider.subtitleInit(config);
         } catch (Throwable error) {
             spiders.remove(sourceKey, spider);
             destroy(spider);
+            ModulePrompt.showPythonExtIfNeeded(error);
             throw error;
         }
     }
@@ -65,13 +72,23 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
     @Override
     public String search(String sourceKey, String request) {
         requirePython();
-        return require(sourceKey).subtitleSearch(request);
+        try {
+            return require(sourceKey).subtitleSearch(request);
+        } catch (Throwable error) {
+            ModulePrompt.showPythonExtIfNeeded(error);
+            throw error;
+        }
     }
 
     @Override
     public String resolve(String sourceKey, String request) {
         requirePython();
-        return require(sourceKey).subtitleResolve(request);
+        try {
+            return require(sourceKey).subtitleResolve(request);
+        } catch (Throwable error) {
+            ModulePrompt.showPythonExtIfNeeded(error);
+            throw error;
+        }
     }
 
     @Override

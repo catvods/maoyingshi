@@ -3509,6 +3509,7 @@
     <string name="module_importing">Importing…</string>
     <string name="module_busy">A download is already running, please wait</string>
     <string name="module_page_hint">Modules are optional parts (player kernels, realtime subtitles, etc.). The base app stays small; download a module when you first need it.</string>
+    <string name="module_disable_next_entry">%1$s is already loaded in this session and cannot be unloaded; it will stop being used next time you enter</string>
     <string name="setting_lab_nav">Show Lab in bottom bar</string>
     <string name="setting_local_source_dialog">Local source dialog</string>
     <string name="local_source_remove">Delete</string>

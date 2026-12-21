@@ -110,18 +110,35 @@ public class ImgUtil {
     }
 
     public static void load(String text, String url, String fallbackUrl, ImageView view, boolean vod, int width, int height) {
+        // 候选链只展开一次并快照传递：失败记冷却会改变 candidates() 排序，
+        // 每次重算会让下标错位、跳过或重复尝试某个镜像。
+        java.util.List<String> candidates = TextUtils.isEmpty(url) || url.contains("@")
+                ? java.util.Collections.emptyList() : GithubProxy.candidates(url);
+        load(text, url, fallbackUrl, view, vod, width, height, 0, candidates);
+    }
+
+    /**
+     * mirrorAttempt：GitHub 图片（海报/logo 在 raw/release 上）首选镜像失败时
+     * 依次换下一个候选镜像、最后直连，而不是单镜像失败就永久拉黑该图。
+     * 候选展开不测速（主线程只读设置拼址）；带 @Cookie/@Headers 指令或敏感
+     * 参数的地址 candidates 只给直连一个，不经公共镜像。
+     */
+    private static void load(String text, String url, String fallbackUrl, ImageView view,
+                             boolean vod, int width, int height, int mirrorAttempt,
+                             java.util.List<String> mirrorCandidates) {
         view.setScaleType(vod ? CENTER_CROP : FIT_CENTER);
         String fallback = TextUtils.equals(url, fallbackUrl) ? "" : fallbackUrl;
         if (!vod) view.setVisibility(TextUtils.isEmpty(url) && TextUtils.isEmpty(fallback) ? View.GONE : View.VISIBLE);
-        if (TextUtils.isEmpty(url) || failed.contains(url)) {
+        if (TextUtils.isEmpty(url) || (mirrorAttempt == 0 && failed.contains(url))) {
             if (!TextUtils.isEmpty(fallback) && !failed.contains(fallback)) load(text, fallback, view, vod, width, height);
             else showTextDrawable(text, view);
         } else try {
-            RequestBuilder<Drawable> builder = Glide.with(view).load(getUrl(url));
+            String loadUrl = mirrorCandidate(url, mirrorAttempt, mirrorCandidates);
+            RequestBuilder<Drawable> builder = Glide.with(view).load(getUrl(loadUrl));
             if (!TextUtils.isEmpty(fallback) && !failed.contains(fallback)) {
-                builder.listener(getFallbackListener(text, url, fallback, view, vod, width, height));
+                builder.listener(getFallbackListener(text, url, fallback, view, vod, width, height, mirrorAttempt, mirrorCandidates));
             } else {
-                builder.listener(getListener(text, url, view, vod));
+                builder.listener(getListener(text, url, view, vod, width, height, mirrorAttempt, mirrorCandidates));
             }
             if (width > 0 && height > 0) builder.override(width, height);
             if (vod) builder.centerCrop().into(view);
@@ -130,6 +147,24 @@ public class ImgUtil {
             e.printStackTrace();
             showTextDrawable(text, view);
         }
+    }
+
+    /** 第 attempt 个镜像候选；无候选/已越界返回原地址（convert 再拼首选）。 */
+    private static String mirrorCandidate(String url, int attempt,
+                                          java.util.List<String> candidates) {
+        if (attempt <= 0 || candidates == null || attempt >= candidates.size()) return url;
+        return candidates.get(attempt);
+    }
+
+    /** 本次实际加载的候选（attempt 0 是 convert 拼的首选镜像），供失败冷却记账。 */
+    private static String failedCandidate(String url, int attempt,
+                                          java.util.List<String> candidates) {
+        if (candidates == null || attempt >= candidates.size()) return url;
+        return candidates.get(attempt);
+    }
+
+    private static boolean hasNextMirror(int attempt, java.util.List<String> candidates) {
+        return candidates != null && attempt + 1 < candidates.size();
     }
 
     public static Object getUrl(String url) {
@@ -181,10 +216,15 @@ public class ImgUtil {
         view.setImageDrawable(getTextDrawable(text));
     }
 
-    private static RequestListener<Drawable> getFallbackListener(String text, String url, String fallback, ImageView view, boolean vod, int width, int height) {
+    private static RequestListener<Drawable> getFallbackListener(String text, String url, String fallback, ImageView view, boolean vod, int width, int height, int mirrorAttempt, java.util.List<String> mirrorCandidates) {
         return new RequestListener<>() {
             @Override
             public boolean onLoadFailed(@Nullable GlideException e, Object model, @NonNull Target<Drawable> target, boolean isFirstResource) {
+                GithubProxy.markCandidateFailed(failedCandidate(url, mirrorAttempt, mirrorCandidates));
+                if (hasNextMirror(mirrorAttempt, mirrorCandidates)) {
+                    load(text, url, fallback, view, vod, width, height, mirrorAttempt + 1, mirrorCandidates);
+                    return true;
+                }
                 failed.add(url);
                 TmdbProxy.RouteSelector.failure(TmdbProxy.RouteSelector.Kind.IMAGE, TmdbProxy.routeForImageUrl(url));
                 String autoFallback = TmdbProxy.nextAutoImageUrl(url);
@@ -202,15 +242,20 @@ public class ImgUtil {
         };
     }
 
-    private static RequestListener<Drawable> getListener(String text, String url, ImageView view, boolean vod) {
+    private static RequestListener<Drawable> getListener(String text, String url, ImageView view, boolean vod, int width, int height, int mirrorAttempt, java.util.List<String> mirrorCandidates) {
         return new RequestListener<>() {
             @Override
             public boolean onLoadFailed(@Nullable GlideException e, Object model, @NonNull Target<Drawable> target, boolean isFirstResource) {
+                GithubProxy.markCandidateFailed(failedCandidate(url, mirrorAttempt, mirrorCandidates));
+                if (hasNextMirror(mirrorAttempt, mirrorCandidates)) {
+                    load(text, url, "", view, vod, width, height, mirrorAttempt + 1, mirrorCandidates);
+                    return true;
+                }
                 failed.add(url);
                 TmdbProxy.RouteSelector.failure(TmdbProxy.RouteSelector.Kind.IMAGE, TmdbProxy.routeForImageUrl(url));
                 String autoFallback = TmdbProxy.nextAutoImageUrl(url);
                 if (!TextUtils.isEmpty(autoFallback) && !failed.contains(autoFallback)) {
-                    load(text, autoFallback, view, vod, 0, 0);
+                    load(text, autoFallback, view, vod, width, height);
                 } else {
                     showTextDrawable(text, view, false);
                 }

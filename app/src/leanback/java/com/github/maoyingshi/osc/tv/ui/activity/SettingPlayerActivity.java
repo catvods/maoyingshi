@@ -14,7 +14,6 @@ import com.github.maoyingshi.osc.tv.impl.BufferListener;
 import com.github.maoyingshi.osc.tv.impl.SpeedListener;
 import com.github.maoyingshi.osc.tv.impl.UaListener;
 import com.github.maoyingshi.osc.tv.player.lut.LutSetting;
-import com.github.maoyingshi.osc.tv.player.lut.LutStore;
 import com.github.maoyingshi.osc.tv.player.mpv.MpvConfigStore;
 import com.github.maoyingshi.osc.tv.setting.PlaybackPerformanceSetting;
 import com.github.maoyingshi.osc.tv.setting.PlayerButtonSetting;
@@ -238,10 +237,10 @@ public class SettingPlayerActivity extends BaseActivity implements UaListener, B
     }
 
     private void onLut(View view) {
-        if (!ModuleManager.getInstance(this).isInstalled(ModuleDefinition.LUT.id)
-                && !LutStore.hasBundledPresets()) {
-            // 取消仍打开对话框：包内自带 1 个默认 LUT 可用。
-            // hasBundledPresets 是 fork 过渡期探测：.cube 还在 assets 时不弹提示，P4 移出后恒 false。
+        if (ModuleManager.getInstance(this)
+                .unavailableState(ModuleDefinition.LUT) != null) {
+            // 四态提示（未安装/已关闭/已损坏/已过期），取消仍打开对话框：
+            // 包内自带 1 个默认 LUT 可用。只查 isInstalled 会漏掉「装好但关了」。
             ModulePrompt.showMissingModule(this, ModuleDefinition.LUT,
                     () -> LutDialog.show(this, null, () -> mBinding.lutText.setText(LutSetting.getSummary())));
             return;

@@ -92,6 +92,26 @@ public final class ModulePrompt {
         });
     }
 
+    /**
+     * chaquo 侧 Python 扩展缺失提示（状态编码在文案里）转可点击对话框
+     * 直达模块页 Python 扩展行；不重跑 python_ext 上千文件的 quickCheck。
+     * 源 init/懒 import 失败时调用，文案不含扩展状态则不弹。
+     */
+    public static void showPythonExtIfNeeded(Throwable error) {
+        String message = error == null ? null : error.getMessage();
+        if (message == null || !message.contains("Python 扩展")) return;
+        ModuleUnavailableException.State state =
+                message.contains("已关闭") ? ModuleUnavailableException.State.DISABLED
+                : message.contains("已损坏") ? ModuleUnavailableException.State.CORRUPT
+                : message.contains("已过期") ? ModuleUnavailableException.State.OUTDATED
+                : message.contains("未安装") ? ModuleUnavailableException.State.NOT_INSTALLED
+                : null;
+        if (state != null) {
+            showUnavailableFromForeground(
+                    new ModuleUnavailableException(ModuleDefinition.PYTHON_EXT, state));
+        }
+    }
+
     private static void show(Activity activity, ModuleDefinition definition,
                              ModuleUnavailableException.State state, Runnable onCancel) {
         int messageRes = switch (state) {

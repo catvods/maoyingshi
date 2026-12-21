@@ -112,21 +112,22 @@ public class Loader {
         // 见 PythonExt.realContext），否则需 numpy 等的源预载必失败。
         PythonExt.ensureLoaded();
         String name = "worker_" + java.util.UUID.randomUUID().toString().replace("-", "") + ".py";
-        var obj = app.callAttr("spider_from_snapshot", Path.py().getAbsolutePath(), script, name);
-        var owner = app.callAttr("spider_entry_owner", obj);
-        var dependency = app.callAttr("getDependence", obj);
-        if (dependency != null && !dependency.asList().isEmpty()) throw new IllegalStateException("unverified worker dependency");
-        var spider = new Spider(app, obj, name, owner);
-        spider.siteKey = site;
-        obj.put("siteKey", site);
-        beforeInit.accept(spider);
         try {
+            var obj = app.callAttr("spider_from_snapshot", Path.py().getAbsolutePath(), script, name);
+            var owner = app.callAttr("spider_entry_owner", obj);
+            var dependency = app.callAttr("getDependence", obj);
+            if (dependency != null && !dependency.asList().isEmpty()) throw new IllegalStateException("unverified worker dependency");
+            var spider = new Spider(app, obj, name, owner);
+            spider.siteKey = site;
+            obj.put("siteKey", site);
+            beforeInit.accept(spider);
             app.callAttr("init", obj, extend);
+            return spider;
         } catch (RuntimeException error) {
+            // 快照加载/init 懒 import 扩展包失败同样转四态提示，不裸抛。
             IllegalStateException missing = PythonExt.missingModuleError(error);
             throw missing != null ? missing : error;
         }
-        return spider;
     }
 
     private static String digest(byte[] bytes) {

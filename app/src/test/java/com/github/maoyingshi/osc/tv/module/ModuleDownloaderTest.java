@@ -32,6 +32,11 @@ public class ModuleDownloaderTest {
         tempRoot = Files.createTempDirectory("module-downloader-test-").toFile();
         content = new byte[200 * 1024];
         for (int i = 0; i < content.length; i++) content[i] = (byte) (i % 251);
+        // 模块包是 zip：内容须以 PK 头开头（下载器做内容嗅探）。
+        content[0] = 'P';
+        content[1] = 'K';
+        content[2] = 3;
+        content[3] = 4;
         server = new MockWebServer();
         server.setDispatcher(new Dispatcher() {
             @Override
@@ -42,6 +47,13 @@ public class ModuleDownloaderTest {
                 String path = requestUrl != null ? requestUrl.encodedPath() : "";
                 if ("/not-found.zip".equals(path)) {
                     return new MockResponse.Builder().code(404).build();
+                }
+                if ("/error-page.zip".equals(path)) {
+                    // 镜像 200 错误页：不能当成功内容写盘。
+                    return new MockResponse.Builder().code(200)
+                            .addHeader("Content-Type", "text/html")
+                            .body("<!DOCTYPE html><html><body>mirror error</body></html>")
+                            .build();
                 }
                 if ("/ignore-range.zip".equals(path)) {
                     // 服务端忽略 Range 返回 200 全量：下载器应从头写，不虚增进度。
@@ -145,6 +157,32 @@ public class ModuleDownloaderTest {
                 target, null, token);
         assertEquals("已取消下载", error);
         assertEquals(0L, target.length());
+    }
+
+    @Test
+    public void downloadRejectsHtmlErrorPageAndFallsBack() throws Exception {
+        File target = new File(tempRoot, "error-page.zip");
+        String error = ModuleDownloader.downloadWithResume(
+                server.url("/error-page.zip").toString(), target, null, null);
+        assertTrue(error != null && error.contains("内容校验失败"));
+        assertTrue(!target.exists() || target.length() == 0);
+        // 切下一个候选后能正常下完，错误页残留不毒化断点续传。
+        error = ModuleDownloader.downloadWithFallback(
+                server.url("/error-page.zip").toString(),
+                server.url("/full.zip").toString(), target, null, null);
+        assertNull(error);
+        assertArrayEquals(content, Files.readAllBytes(target.toPath()));
+    }
+
+    @Test
+    public void downloadDiscardsPoisonedPartialFile() throws Exception {
+        File target = new File(tempRoot, "poisoned.zip");
+        Files.write(target.toPath(),
+                "<html>old error page</html>".getBytes(StandardCharsets.UTF_8));
+        String error = ModuleDownloader.downloadWithResume(
+                server.url("/full.zip").toString(), target, null, null);
+        assertNull(error);
+        assertArrayEquals(content, Files.readAllBytes(target.toPath()));
     }
 
     @Test

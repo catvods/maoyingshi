@@ -1,0 +1,10 @@
+<resources>
+    <string name="playback_recovery_title">播放器暫時無回應</string>
+    <string name="playback_recovery_description">您可以繼續等待，或結束本次故障播放並返回首頁。不會自動重播影片，未儲存的播放進度可能遺失。</string>
+    <string name="playback_recovery_wait">繼續等待</string>
+    <string name="playback_recovery_waiting">正在等待播放恢復。您隨時可以結束本次播放；恢復回應後將自動返回播放器。</string>
+    <string name="playback_recovery_exit">結束播放並返回首頁</string>
+    <string name="playback_recovery_home">返回首頁</string>
+    <string name="playback_recovery_already_responsive">播放已恢復回應或原進程已結束，不需要強制退出。</string>
+    <string name="playback_recovery_refused">無法安全結束故障進程。您仍可繼續等待或使用系統的強制停止功能。</string>
+</resources>

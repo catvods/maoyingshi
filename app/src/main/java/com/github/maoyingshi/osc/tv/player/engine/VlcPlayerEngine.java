@@ -15,6 +15,7 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.Track;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.player.PlaybackResourceClassifier;
 import com.github.maoyingshi.osc.tv.player.PlaybackRoute;
 import com.github.maoyingshi.osc.tv.player.PlaybackTrace;
@@ -230,10 +231,12 @@ public class VlcPlayerEngine implements PlayerEngine {
         // IllegalStateException，由 PlayerManager.buildEngine 接住回落 EXO。
         ModuleManager modules = ModuleManager.getInstance(App.get());
         if (!modules.ensureLoaded(ModuleDefinition.VLC)) {
-            if (!modules.isInstalled(ModuleDefinition.VLC.id)) {
-                throw new IllegalStateException("VLC 模块未安装，请到模块里面下载 VLC");
-            }
-            throw new IllegalStateException("VLC 模块加载失败，请到模块管理里重新下载 VLC",
+            // 四态异常：未安装/已关闭/已损坏/已过期各报各的（此前关了也报
+            // 未安装），PlayerManager.buildEngine 据此弹可点击直达提示。
+            ModuleUnavailableException.State state =
+                    modules.unavailableState(ModuleDefinition.VLC);
+            if (state == null) state = ModuleUnavailableException.State.CORRUPT;
+            throw new ModuleUnavailableException(ModuleDefinition.VLC, state,
                     modules.getLoadError(ModuleDefinition.VLC.id));
         }
         VlcPlayer player = new VlcPlayer(App.get(), decode);

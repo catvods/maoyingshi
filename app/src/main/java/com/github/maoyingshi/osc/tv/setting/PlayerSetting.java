@@ -1,8 +1,6 @@
 package com.github.maoyingshi.osc.tv.setting;
 
 import android.content.Intent;
-import android.content.res.AssetManager;
-import android.os.Build;
 import android.provider.Settings;
 
 import com.github.maoyingshi.osc.tv.App;
@@ -13,9 +11,6 @@ import com.github.maoyingshi.osc.tv.player.VideoAspectMode;
 import com.github.maoyingshi.osc.tv.utils.BrightnessPolicy;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.github.catvod.utils.Prefers;
-
-import java.io.IOException;
-import java.io.InputStream;
 
 public class PlayerSetting {
 
@@ -207,10 +202,9 @@ public class PlayerSetting {
      * 设置页与播放器内切内核的“请到模块里面下载”提示也在调用处判断它。
      * 注意：sanitizePlayer 只校验常量合法性，不查模块——设置页对话框要如实显示
      * 用户已存的选择，模块缺失的回落由播放侧负责。
-     * <p>fork 过渡期适配（上游无此项）：P4 把 .so 移出 APK 之前，ijk 的 .so 还在
-     * jniLibs、mpv 的 .so 还在 assets，模块未安装时按“包内副本可用”判可用，
-     * 避免接线先行把现内核误判不可用；P4 之后包内副本不存在，探测自然为
-     * false，回到纯模块判定。VLC 无包内副本，纯模块判定。
+     * 纯模块判定（.so 已全部移出基础包）：不再有「包内副本可用」探测——
+     * 那种 loadLibrary 探测一旦在模块载入后成功就会永久缓存 true，
+     * 关/删模块后仍判可用。每次判定都读当前模块状态，立即生效。
      */
     public static boolean isPlayerAvailable(int player) {
         return switch (player) {
@@ -242,13 +236,11 @@ public class PlayerSetting {
     }
 
     public static boolean isIjkAvailable() {
-        return isKernelEnabled(IJK)
-                && (isModuleInstalled(ModuleDefinition.IJK.id) || isBundledIjkLoadable());
+        return isKernelEnabled(IJK) && isModuleInstalled(ModuleDefinition.IJK.id);
     }
 
     public static boolean isMpvAvailable() {
-        return isKernelEnabled(MPV)
-                && (isModuleInstalled(ModuleDefinition.MPV.id) || isBundledMpvPresent());
+        return isKernelEnabled(MPV) && isModuleInstalled(ModuleDefinition.MPV.id);
     }
 
     public static boolean isVlcAvailable() {
@@ -269,45 +261,6 @@ public class PlayerSetting {
             case VLC -> ModuleDefinition.VLC;
             default -> null;
         };
-    }
-
-    private static Boolean bundledIjkLoadable;
-
-    /** 过渡期探测：ijk 的 .so 还在包内（jniLibs）时，按老路能加载即视为可用。 */
-    private static boolean isBundledIjkLoadable() {
-        if (bundledIjkLoadable != null) return bundledIjkLoadable;
-        boolean loadable;
-        try {
-            System.loadLibrary("ijkffmpeg");
-            System.loadLibrary("ijksdl");
-            System.loadLibrary("ijkplayer");
-            loadable = true;
-        } catch (Throwable error) {
-            loadable = false;
-        }
-        bundledIjkLoadable = loadable;
-        return loadable;
-    }
-
-    private static Boolean bundledMpvPresent;
-
-    /** 过渡期探测：mpv 的 .so 还在 assets（mpv-libs）里时视为可用。 */
-    private static boolean isBundledMpvPresent() {
-        if (bundledMpvPresent != null) return bundledMpvPresent;
-        boolean present = false;
-        App app = App.get();
-        if (app != null) {
-            for (String abi : Build.SUPPORTED_ABIS) {
-                try (InputStream ignored = app.getAssets().open(
-                        "mpv-libs/" + abi + "/libmpv.so", AssetManager.ACCESS_STREAMING)) {
-                    present = true;
-                    break;
-                } catch (IOException ignored) {
-                }
-            }
-        }
-        bundledMpvPresent = present;
-        return present;
     }
 
     public static int kernelCount() {

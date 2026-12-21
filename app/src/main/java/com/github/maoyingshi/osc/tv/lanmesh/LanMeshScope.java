@@ -18,14 +18,20 @@ public final class LanMeshScope {
     public static boolean cacheAllowed(String key, WebDavModule owner) {
         try {
             LanMeshSettings.Options current = LanMeshSettings.get();
-            return current.enabled && current.hasGroup() && !com.github.maoyingshi.osc.tv.setting.Setting.isIncognito()
+            return current.enabled && current.hasGroup() && !WebDavModule.isExcludedPrefKey(key)
+                    && !com.github.maoyingshi.osc.tv.setting.Setting.isIncognito()
                     && (owner != WebDavModule.HISTORY || com.github.maoyingshi.osc.tv.playback.ViewingRecordSyncStore.isEnabled())
                     && accepts(key, owner, current.modules);
         } catch (RuntimeException unavailable) { return false; }
     }
 
     public static boolean accepts(String key, WebDavModule owner, Set<WebDavModule> selection) {
-        if (selection == null || !WebDavProtocolState.validKey(key) || !WebDavModule.enables(key, owner, selection)) return false;
+        if (selection == null || !WebDavProtocolState.validKey(key)) return false;
+        // 旧版对端索引里可能还带着 ai_relay_token 的 SPIDER 条目：线格式层面认下，
+        // 免得整轮局域网同步因一条已排除的旧条目被判非法；合并阶段 enables()
+        // 为假会跳过它，不应用、不删除（见 WebDavModule.isExcludedPrefKey）。
+        if (WebDavModule.isExcludedPrefKey(key)) return owner == WebDavModule.SPIDER && selection.contains(WebDavModule.SPIDER);
+        if (!WebDavModule.enables(key, owner, selection)) return false;
         if (key.startsWith("file/")) {
             String lower = key.toLowerCase(Locale.ROOT);
             if (key.contains("\\") || lower.contains("..") || lower.contains("//") || lower.endsWith("/")) return false;

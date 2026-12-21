@@ -18,6 +18,7 @@ import android.view.SurfaceHolder;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 
 import java.io.File;
 import java.io.IOException;
@@ -146,19 +147,19 @@ public final class IjkMediaPlayer extends AbstractMediaPlayer {
 
         @Override // tv.danmaku.ijk.media.player.IjkLibLoader
         public void loadLibrary(String str) {
-            // ijk 的 .so 随模块走：优先从模块私有目录 System.load 绝对路径；
-            // 找不到（模块未安装）时回退 System.loadLibrary——过渡期包内仍有 .so 时走老路，
-            // 模块化完成后这里抛 UnsatisfiedLinkError，由 IjkLibLoader.isAvailable() 接住判不可用。
+            // ijk 的 .so 随模块走：先过模块状态门禁（未安装/已关闭/已损坏/
+            // 已过期一律不载），再从模块私有目录 System.load 绝对路径。
+            // 不再回退 System.loadLibrary：包内无此库，且已载入时它会成功，
+            // 让关/删模块后仍能新载。门禁失败抛四态异常，由 initPlayer 上抛，
+            // PlayerManager.buildEngine 接住回落 EXO 并弹四态提示。
             App app = App.get();
-            if (app != null) {
-                File file = ModuleManager.getInstance(app)
-                        .moduleFile(ModuleDefinition.IJK.id, System.mapLibraryName(str));
-                if (file.isFile()) {
-                    System.load(file.getAbsolutePath());
-                    return;
-                }
-            }
-            System.loadLibrary(str);
+            if (app == null) throw new UnsatisfiedLinkError("ijk module unavailable");
+            ModuleManager modules = ModuleManager.getInstance(app);
+            ModuleUnavailableException.State state =
+                    modules.unavailableState(ModuleDefinition.IJK);
+            if (state != null) throw new ModuleUnavailableException(ModuleDefinition.IJK, state);
+            File file = modules.moduleFile(ModuleDefinition.IJK.id, System.mapLibraryName(str));
+            System.load(file.getAbsolutePath());
         }
     }
 
@@ -512,6 +513,17 @@ public final class IjkMediaPlayer extends AbstractMediaPlayer {
     }
 
     private void initPlayer() {
+        // LOADER.isAvailable() 成功后永久缓存，关/删模块后不再复查——
+        // 新建播放器先重新判定模块状态，不可用直接抛四态异常回落 EXO，
+        // 不凭已载入的 .so 继续新建 ijk 实例（正在播放的实例不受影响）。
+        App app = App.get();
+        if (app != null) {
+            ModuleUnavailableException.State state = ModuleManager.getInstance(app)
+                    .unavailableState(ModuleDefinition.IJK);
+            if (state != null) {
+                throw new ModuleUnavailableException(ModuleDefinition.IJK, state);
+            }
+        }
         if (LOADER.isAvailable()) {
             initNativeOnce();
             native_setup(new WeakReference(this));

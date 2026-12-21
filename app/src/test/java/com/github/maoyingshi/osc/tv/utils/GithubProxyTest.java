@@ -118,12 +118,14 @@ public class GithubProxyTest {
     }
 
     @Test
-    public void candidatesMergeBuiltInsAndDirectForLegacyConfig() {
+    public void candidatesRespectConfiguredListAndDirectLast() {
         String url = "https://github.com/catvods/maoyingshi/releases/download/v1/module.zip";
-        // 存量用户旧列表：全是已死镜像，新内置镜像不在其中。
-        java.util.List<String> candidates = GithubProxy.candidates(url,
-                "https://ghfast.top/\nhttps://99z.top/\nhttps://proxy.api.030101.xyz/", true);
-        // 配置顺序在前（手动首选不变），新内置镜像强制并入，直连最后且只出现一次。
+        // 存量用户经 Setting 一次性合并后，存储列表已含新内置镜像：候选按
+        // 配置顺序展开、直连最后。候选展开本身不再强制并入内置镜像。
+        String merged = GithubProxy.addSources(
+                "https://ghfast.top/\nhttps://99z.top/",
+                GithubProxy.defaultSources());
+        java.util.List<String> candidates = GithubProxy.candidates(url, merged, true);
         assertEquals("https://ghfast.top/" + url, candidates.get(0));
         org.junit.Assert.assertTrue(candidates.contains("https://gh-proxy.com/" + url));
         org.junit.Assert.assertTrue(candidates.contains("https://gh.llkk.cc/" + url));
@@ -135,15 +137,88 @@ public class GithubProxyTest {
     }
 
     @Test
+    public void candidatesDoNotResurrectDeletedBuiltIns() {
+        String url = "https://github.com/catvods/maoyingshi/releases/download/v1/module.zip";
+        // 用户删掉的内置镜像不在配置列表里，候选展开不得把它加回来。
+        java.util.List<String> candidates = GithubProxy.candidates(url,
+                "https://gh.llkk.cc/", true);
+        org.junit.Assert.assertFalse(candidates.contains("https://gh-proxy.com/" + url));
+        assertEquals(java.util.List.of("https://gh.llkk.cc/" + url, url), candidates);
+        // 删光列表 = 只直连；合并时已删集合被排除。
+        assertEquals(java.util.List.of(url), GithubProxy.candidates(url, "", true));
+        assertEquals("", GithubProxy.normalizeConfig(""));
+        String defaults = GithubProxy.withoutRemoved(GithubProxy.defaultSources(),
+                "https://gh-proxy.com/\nhttps://gh.dpik.top/");
+        org.junit.Assert.assertFalse(defaults.contains("gh-proxy.com"));
+        org.junit.Assert.assertFalse(defaults.contains("gh.dpik.top"));
+        org.junit.Assert.assertTrue(defaults.contains("gh.llkk.cc"));
+    }
+
+    @Test
     public void candidatesUnwrapPreProxiedUrlAndRespectDisabled() {
         String url = "https://raw.githubusercontent.com/a/b/main/config.json";
         java.util.List<String> candidates = GithubProxy.candidates(
                 "https://ghfast.top/" + url, "https://ghfast.top/", true);
-        assertEquals("https://ghfast.top/" + url, candidates.get(0));
-        org.junit.Assert.assertTrue(candidates.contains("https://gh-proxy.com/" + url));
-        assertEquals(url, candidates.get(candidates.size() - 1));
+        assertEquals(java.util.List.of("https://ghfast.top/" + url, url), candidates);
         assertEquals(java.util.List.of(url),
                 GithubProxy.candidates("https://ghfast.top/" + url, "https://ghfast.top/", false));
+    }
+
+    @Test
+    public void sensitiveUrlsNeverGoThroughMirrors() {
+        String base = "https://raw.githubusercontent.com/a/b/main/config.json";
+        for (String url : new String[]{
+                base + "?token=abc", base + "?key=abc", base + "?auth=abc",
+                base + "?cookie=abc", base + "?access_token=abc",
+                base + "?x=1&api_key=abc", base + "#signature=abc",
+                "https://user:pass@raw.githubusercontent.com/a/b/main/config.json",
+                base + "@Cookie=session=abc"}) {
+            org.junit.Assert.assertTrue(url, GithubProxy.hasSensitiveParams(url));
+            assertEquals(url, GithubProxy.apply(url, "https://gh-proxy.com/"));
+            assertEquals(java.util.List.of(url),
+                    GithubProxy.candidates(url, GithubProxy.defaultSources(), true));
+        }
+        // 普通参数不受影响。
+        String plain = base + "?v=2&type=json";
+        org.junit.Assert.assertFalse(GithubProxy.hasSensitiveParams(plain));
+        org.junit.Assert.assertTrue(GithubProxy.candidates(plain,
+                GithubProxy.defaultSources(), true).size() > 1);
+    }
+
+    @Test
+    public void stripSchemeModeAppliesToApplyAndCandidates() {
+        String url = "https://raw.githubusercontent.com/a/b/main/config.json";
+        assertEquals("https://github.chenc.dev/raw.githubusercontent.com/a/b/main/config.json",
+                GithubProxy.apply(url, "https://github.chenc.dev/", true,
+                        GithubProxy.MODE_STRIP_SCHEME));
+        java.util.List<String> candidates = GithubProxy.candidates(url,
+                "https://github.chenc.dev/", true, GithubProxy.MODE_STRIP_SCHEME);
+        assertEquals("https://github.chenc.dev/raw.githubusercontent.com/a/b/main/config.json",
+                candidates.get(0));
+        assertEquals(url, candidates.get(candidates.size() - 1));
+        // strip 形态不被二次代理，unwrap 能还原。
+        assertEquals(candidates.get(0), GithubProxy.apply(candidates.get(0),
+                "https://gh-proxy.com/", true, GithubProxy.MODE_STRIP_SCHEME));
+        assertEquals("https://github.chenc.dev/github.com/xinyonghuu/moyingshi/releases/download/update-channel/update.json",
+                GithubProxy.probeUrl("https://github.chenc.dev", GithubProxy.MODE_STRIP_SCHEME));
+    }
+
+    @Test
+    public void plausibleContentRejectsHtmlErrorPages() {
+        byte[] html = "<!DOCTYPE html><html><body>error</body></html>"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] zip = {'P', 'K', 3, 4, 0, 0};
+        byte[] json = "{\"sites\":[]}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.Assert.assertFalse(GithubProxy.isPlausibleContent(
+                "https://github.com/a/b/releases/download/v1/module.zip", html, html.length, "text/html"));
+        org.junit.Assert.assertTrue(GithubProxy.isPlausibleContent(
+                "https://github.com/a/b/releases/download/v1/module.zip", zip, zip.length, ""));
+        org.junit.Assert.assertFalse(GithubProxy.isPlausibleContent(
+                "https://raw.githubusercontent.com/a/b/main/config.json", html, html.length, "text/html"));
+        org.junit.Assert.assertTrue(GithubProxy.isPlausibleContent(
+                "https://raw.githubusercontent.com/a/b/main/config.json", json, json.length, "text/plain"));
+        org.junit.Assert.assertTrue(GithubProxy.looksLikeHtmlError("  <html>oops</html>"));
+        org.junit.Assert.assertFalse(GithubProxy.looksLikeHtmlError("#EXTM3U\n#EXTINF:-1,x"));
     }
 
     @Test

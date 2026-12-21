@@ -13,6 +13,7 @@ import android.view.Surface;
 
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -63,19 +64,24 @@ public final class MPVLib {
     }
 
     /**
-     * 优先从 mpv 模块（已下载的 zip 安装到私有目录）加载原生库。
-     * 模块未安装/损坏时返回 false（不抛），MpvPlayer 走现有播放错误链；
-     * 不缓存失败：模块装好或重装后下一次调用会重新尝试加载（旧代码
-     * {@code loadError != null} 直接返回的粘滞分支已删，否则用户装完模块仍播不了）。
-     * <p>fork 过渡期适配（上游无此回落）：P4 把 mpv-libs 移出 assets 之前，模块
-     * 未安装时包内仍有 bundle，此时回落到旧 assets 拷贝路径（{@link #loadBundledAssets}），
-     * 保证接线先行不让 MPV 倒退；P4 之后 assets 里没有 mpv-libs，回落路径里
-     * chooseAbi 返回 null 自然失败，最终行为与上游一致（loadError 为模块侧错误）。
+     * 从 mpv 模块（已下载的 zip 安装到私有目录）加载原生库。
+     * 模块状态优先于已加载缓存：运行中关/删/损坏/过期后即使 .so 还在
+     * 本进程内存里（无法卸载），新调用一律返回 false 并按四态记 loadError
+     * （此前 loaded 缓存短路 + 一律报「未安装」）；正在播放的实例不受
+     * 影响，下次播放按新状态走。不缓存失败：模块装好/打开后下一次调用
+     * 重新尝试。包内 assets 已无 mpv-libs，不再走旧拷贝回落。
      */
     public static synchronized boolean ensureLoaded(Context context) {
-        if (loaded) return true;
         Context app = context.getApplicationContext();
         ModuleManager modules = ModuleManager.getInstance(app);
+        ModuleUnavailableException.State state =
+                modules.unavailableState(ModuleDefinition.MPV);
+        if (state != null) {
+            loadError = new ModuleUnavailableException(ModuleDefinition.MPV, state);
+            Log.e(TAG, "MPV module unavailable: " + state);
+            return false;
+        }
+        if (loaded) return true;
         if (modules.ensureLoaded(ModuleDefinition.MPV)) {
             loadError = null;
             loadedAbi = modules.abi();
@@ -83,19 +89,12 @@ public final class MPVLib {
             com.github.maoyingshi.osc.tv.player.NativeLibraryDiagnostics.request();
             return true;
         }
-        if (loadBundledAssets(app)) return true;
         Throwable error = modules.getLoadError(ModuleDefinition.MPV.id);
-        if (error != null) {
-            // 模块已安装但加载失败：以模块侧错误为准（回落侧的旧错误可能已过期）。
-            loadError = error;
-            com.github.maoyingshi.osc.tv.player.NativeLibraryDiagnostics.failure("mpv-bundle", loadError);
-            Log.e(TAG, "Unable to load MPV native libraries from module", loadError);
-        } else if (loadError == null) {
-            // 模块未安装且 assets 也没有 bundle（P4 之后）：记未安装错误。
-            loadError = new IOException("MPV 模块未安装，请到模块里面下载 MPV");
-            com.github.maoyingshi.osc.tv.player.NativeLibraryDiagnostics.failure("mpv-bundle", loadError);
-            Log.e(TAG, "Unable to load MPV native libraries from module", loadError);
-        }
+        loadError = error != null ? error
+                : new ModuleUnavailableException(ModuleDefinition.MPV,
+                        ModuleUnavailableException.State.CORRUPT);
+        com.github.maoyingshi.osc.tv.player.NativeLibraryDiagnostics.failure("mpv-bundle", loadError);
+        Log.e(TAG, "Unable to load MPV native libraries from module", loadError);
         return false;
     }
 
@@ -145,6 +144,9 @@ public final class MPVLib {
     public static synchronized boolean isBundledVulkanEnabled(Context context) {
         Context app = context.getApplicationContext();
         ModuleManager modules = ModuleManager.getInstance(app);
+        // 模块关/删/损坏/过期后 Vulkan 渲染判定立即回 false，不凭模块目录
+        // 里残留的 libmpv.so 或缓存继续判可用（不毒化缓存，恢复后重测）。
+        if (!modules.isUsable(ModuleDefinition.MPV)) return false;
         File libmpv = modules.moduleFile(ModuleDefinition.MPV.id, "libmpv.so");
         if (libmpv.isFile()) {
             // 模块已安装：读模块目录的 libmpv.so；缓存按模块安装戳失效——
@@ -162,16 +164,9 @@ public final class MPVLib {
             bundledVulkanStamp = stamp;
             return bundledVulkanEnabled;
         }
-        // 过渡期回落：模块未安装时 libmpv.so 还在 assets 里，沿用旧扫描（结果缓存）。
-        if (bundledVulkanEnabled != null) return bundledVulkanEnabled;
-        try {
-            String abi = chooseAbi(app.getAssets());
-            bundledVulkanEnabled = abi != null && hasBundledFeature(app.getAssets(), abi, "vulkan");
-        } catch (Throwable e) {
-            bundledVulkanEnabled = false;
-            Log.w(TAG, "Unable to detect bundled MPV Vulkan support", e);
-        }
-        return bundledVulkanEnabled;
+        // 模块可用但 libmpv.so 不在（不应发生）：判 false 且不缓存，
+        // 模块修复后下一次判定重新扫描。包内 assets 已无 mpv-libs。
+        return false;
     }
 
     public static synchronized boolean isDeviceVulkan13Capable(Context context) {

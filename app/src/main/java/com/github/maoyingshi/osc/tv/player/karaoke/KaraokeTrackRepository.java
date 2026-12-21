@@ -407,7 +407,14 @@ public class KaraokeTrackRepository {
             Request.Builder builder = new Request.Builder().url(candidate).header("User-Agent", userAgent());
             if (!TextUtils.isEmpty(actualCookie)) builder.header("Cookie", actualCookie);
             try {
-                return readResponseText(builder.build());
+                String text = readResponseText(builder.build());
+                // GitHub 镜像 200 错误页不能当歌词文本放行，换下一个候选。
+                // （USDB 等站点本身返回 HTML 解析，不在此列：其候选只有一个。）
+                if (candidates.size() > 1 && GithubProxy.looksLikeHtmlError(text)) {
+                    GithubProxy.markCandidateFailed(candidate);
+                    throw new IllegalStateException("mirror returned an HTML error page");
+                }
+                return text;
             } catch (Exception e) {
                 last = e;
             }

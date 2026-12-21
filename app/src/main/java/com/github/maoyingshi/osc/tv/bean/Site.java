@@ -17,9 +17,9 @@ import com.github.maoyingshi.osc.tv.db.AppDatabase;
 import com.github.maoyingshi.osc.tv.gson.ExtAdapter;
 import com.github.maoyingshi.osc.tv.gson.HeaderAdapter;
 import com.github.maoyingshi.osc.tv.setting.SiteNameStore;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.maoyingshi.osc.tv.utils.UrlUtil;
 import com.github.catvod.crawler.Spider;
-import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Trans;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -444,7 +444,9 @@ public class Site implements Parcelable {
 
     public Site fetchExt() {
         if (!getExt().startsWith("http")) return this;
-        String extend = OkHttp.string(getExt());
+        // ext 可能是 GitHub raw 地址（已被 convert 拼首选镜像）：走镜像选择链
+        // 测速/轮询/直连，带敏感参数时只直连；非 GitHub 地址行为不变。
+        String extend = GithubProxy.fetchText(getExt());
         if (!extend.isEmpty()) setExt(extend);
         return this;
     }

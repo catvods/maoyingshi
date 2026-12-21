@@ -19,6 +19,8 @@ import com.bumptech.glide.load.model.GlideUrl;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
+import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
 import com.github.maoyingshi.osc.tv.bean.Class;
 import com.github.maoyingshi.osc.tv.bean.Filter;
 import com.github.maoyingshi.osc.tv.bean.Result;
@@ -96,7 +98,7 @@ public class B8HostApiImpl implements B8Messages.B8HostApi {
 
     @Override
     public void getCategoryPage(String key, String typeJson, String typeId, String extendJson, Long page,
-            B8Messages.Result<B8Messages.B8CategoryScreen> result) {
+            Boolean forceRetry, B8Messages.Result<B8Messages.B8CategoryScreen> result) {
         int pageInt = page == null || page < 1 ? 1 : page.intValue();
         Class parsed;
         try {
@@ -156,6 +158,9 @@ public class B8HostApiImpl implements B8Messages.B8HostApi {
         };
         observerRef.set(observer);
         viewModel.getResult().observeForever(observer);
+        if (Boolean.TRUE.equals(forceRetry) && site != null) {
+            SpiderLoadErrors.forceRetry(BaseLoader.slot(site.getNamespace(), site.getKey()));
+        }
         viewModel.categoryContent(key, typeId, String.valueOf(pageInt), true, extend);
     }
 

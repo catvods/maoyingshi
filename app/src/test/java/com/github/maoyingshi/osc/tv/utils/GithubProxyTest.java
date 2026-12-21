@@ -324,6 +324,60 @@ public class GithubProxyTest {
     }
 
     @Test
+    public void sensitiveGistSignedAndPathUrlsNeverGoThroughMirrors() {
+        // secret gist 与公开 gist 形态分不出来，id 即凭据，一律只直连。
+        for (String url : new String[]{
+                "https://gist.githubusercontent.com/user/0123456789abcdef/raw/spider.py",
+                "https://gist.github.com/user/0123456789abcdef/raw/spider.py",
+                "https://raw.githubusercontent.com/a/b/main/spider.py?X-Amz-Signature=abc&X-Amz-Credential=xyz",
+                "https://objects.githubusercontent.com/github-production-release-asset/1/2?X-Amz-Signature=abc",
+                "https://example.com/token/abc123/spider.py",
+                "https://raw.githubusercontent.com/a/b/main/config.json?v=ghp_0123456789abcdefghij"}) {
+            org.junit.Assert.assertTrue(url, GithubProxy.hasSensitiveParams(url));
+            assertEquals(url, GithubProxy.apply(url, "https://gh-proxy.com/"));
+            assertEquals(java.util.List.of(url),
+                    GithubProxy.candidates(url, GithubProxy.defaultSources(), true));
+        }
+    }
+
+    @Test
+    public void applyPrefixesMoreGithubDownloadShapes() {
+        for (String url : new String[]{
+                "https://github.com/a/b/raw/main/spider.py",
+                "https://raw.github.com/a/b/main/spider.py",
+                "https://media.githubusercontent.com/media/a/b/main/big.zip",
+                "https://api.github.com/repos/a/b/contents/spider.py"}) {
+            assertEquals(url, "https://gh-proxy.com/" + url,
+                    GithubProxy.apply(url, "https://gh-proxy.com/"));
+        }
+        // 仓库主页/blob 页不是下载地址，不拼镜像。
+        String blob = "https://github.com/a/b/blob/main/spider.py";
+        assertEquals(blob, GithubProxy.apply(blob, "https://gh-proxy.com/"));
+    }
+
+    @Test
+    public void pythonScriptValidationRejectsBadContent() {
+        org.junit.Assert.assertTrue(GithubProxy.isPlausiblePythonScript(
+                "from base.spider import Spider as Base\nclass Spider(Base):\n    pass\n", true));
+        org.junit.Assert.assertTrue(GithubProxy.isPlausiblePythonScript(
+                "import json\nVALUE = 1\n", false));
+        // JSON 错误体、HTML 错误页、没有 Spider 类的像脚本坏内容都拒绝，
+        // fetchText 据此换下一个候选（含直连），不覆盖好缓存。
+        org.junit.Assert.assertFalse(GithubProxy.isPlausiblePythonScript(
+                "{\"message\": \"404: Not Found\"}", true));
+        org.junit.Assert.assertFalse(GithubProxy.isPlausiblePythonScript(
+                "<html><body>502</body></html>", true));
+        org.junit.Assert.assertFalse(GithubProxy.isPlausiblePythonScript(
+                "import json\nprint('not a spider')\n", true));
+        org.junit.Assert.assertFalse(GithubProxy.isPlausiblePythonScript("", true));
+        byte[] jsonError = "{\"message\":\"Not Found\"}"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.Assert.assertFalse(GithubProxy.isPlausibleContent(
+                "https://raw.githubusercontent.com/a/b/main/spider.py",
+                jsonError, jsonError.length, "application/json"));
+    }
+
+    @Test
     public void httpCodeFromMessageParsesStatus() {
         assertEquals(404, GithubProxy.httpCodeFromMessage("HTTP 404"));
         assertEquals(502, GithubProxy.httpCodeFromMessage("Failed with status code: 502"));

@@ -151,8 +151,19 @@ final class DolbyVisionP81ExtractorsFactory implements ExtractorsFactory {
     static PlaybackPath defaultResolvePlaybackPath(
             Format source, boolean fallbackRequested) {
         if (fallbackRequested && isProfile7(source)) {
-            return DolbyVisionCapabilityPolicy.isBackwardCompatibleProfile7(source)
-                    ? PlaybackPath.HDR10 : PlaybackPath.UNSUPPORTED;
+            boolean backwardCompatible =
+                    DolbyVisionCapabilityPolicy.isBackwardCompatibleProfile7(source);
+            if (backwardCompatible
+                    && doviUnavailableState()
+                            == ModuleUnavailableException.State.CORRUPT) {
+                // 播放失败后回落 HDR10 基础层：若杜比模块判损坏（旧包
+                // libdovi_android.so 缺 SONAME），此前这条路静默降级无
+                // 任何提示。弹去重新下载，进程内只弹一次不每集弹。
+                ModulePrompt.showUnavailableOncePerProcess(
+                        new ModuleUnavailableException(ModuleDefinition.DOVI,
+                                ModuleUnavailableException.State.CORRUPT));
+            }
+            return backwardCompatible ? PlaybackPath.HDR10 : PlaybackPath.UNSUPPORTED;
         }
         return resolvePlaybackPath(source);
     }
@@ -170,7 +181,8 @@ final class DolbyVisionP81ExtractorsFactory implements ExtractorsFactory {
         boolean sourceSupported = hasHardwareDecoder(source);
         // DOVI 模块不可用/版本旧（未安装/已关闭/已损坏/已过期）时不选 P8.1：
         // 旧版 .so 没重下时转换会在提取器里抛错，此前能播的 DV7 变播放失败。
-        // 降级 HDR10 基础层继续播，并弹四态提示去重新下载/开启（60 秒去重）。
+        // 降级 HDR10 基础层继续播，并弹四态提示去重新下载/开启
+        //（进程内同状态只弹一次，取消后切集不重弹）。
         ModuleUnavailableException.State doviState = doviUnavailableState();
         boolean p81Supported = backwardCompatible && doviState == null
                 && isConverterAvailable() && hasHardwareDecoder(p81);
@@ -183,7 +195,7 @@ final class DolbyVisionP81ExtractorsFactory implements ExtractorsFactory {
             path = PlaybackPath.HDR10;
         }
         if (!sourceSupported && path == PlaybackPath.HDR10 && doviState != null) {
-            ModulePrompt.showUnavailableFromForeground(
+            ModulePrompt.showUnavailableOncePerProcess(
                     new ModuleUnavailableException(ModuleDefinition.DOVI, doviState));
         }
         if (SpiderDebug.isEnabled()) {

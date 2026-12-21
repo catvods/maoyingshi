@@ -3408,13 +3408,20 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mMetadataMatchButton.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         mMetadataMatchButton.setBackground(mBinding.search.getBackground().getConstantState().newDrawable());
         mMetadataMatchButton.setGravity(Gravity.CENTER);
-        mMetadataMatchButton.setMaxLines(2);
+        mMetadataMatchButton.setMaxLines(1);
+        mMetadataMatchButton.setEllipsize(TextUtils.TruncateAt.END);
         mMetadataMatchButton.setCompoundDrawablesWithIntrinsicBounds(0, R.drawable.ic_action_search_shadow, 0, 0);
-        mMetadataMatchButton.setTextColor(Color.WHITE);
-        mMetadataMatchButton.setTextSize(12);
+        mMetadataMatchButton.setCompoundDrawablePadding(ResUtil.dp2px(3));
+        mMetadataMatchButton.setPadding(0, ResUtil.dp2px(3), 0, ResUtil.dp2px(3));
+        // Match the XML action buttons (VideoActionButton style) so the
+        // dynamically added seventh button follows the same theme token
+        // and text size instead of a hard-coded white/12sp.
+        mMetadataMatchButton.setTextColor(mBinding.search.getTextColors());
+        mMetadataMatchButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, mBinding.search.getTextSize());
         mMetadataMatchButton.setOnClickListener(view -> showMetadataMatch());
+        // No side margins: the seven weight-1 cells share the full row
+        // width, same as the XML buttons in actionRow.
         LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(0, ResUtil.dp2px(48), 1);
-        params.setMargins(ResUtil.dp2px(4), 0, 0, 0);
         mBinding.actionRow.addView(mMetadataMatchButton, params);
         mMetadataMatchButton.setVisibility(View.GONE);
     }

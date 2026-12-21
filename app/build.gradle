@@ -574,10 +574,13 @@ def stagePythonExt = { String abi, File stageRoot ->
 // 必须纳入检查（只这四件，清单与 ModuleDefinition.PYTHON_EXT.files /
 // chaquo PythonExt.NATIVE_LIBS 同步）。
 def ensurePatchelf = { File buildDir ->
+    // 进程输出一律 waitForProcessOutput 读全再判（见 runPatchelf 处注释：
+    // 只 waitFor() 不等输出搬运线程，会读到空输出，CI run 50832017164）。
     def onPath = ["bash", "-c", "command -v patchelf"].execute()
-    onPath.waitFor()
+    def onPathOut = new StringBuffer()
+    onPath.waitForProcessOutput(onPathOut, new StringBuffer())
     if (onPath.exitValue() == 0) {
-        def found = onPath.inputStream.text.trim()
+        def found = onPathOut.toString().trim()
         if (!found.isEmpty()) return new File(found)
     }
     def dir = new File(buildDir, "patchelf-0.18.0")
@@ -597,9 +600,10 @@ def ensurePatchelf = { File buildDir ->
     }
     dir.mkdirs()
     def untar = ["tar", "xzf", tarball.absolutePath, "-C", dir.absolutePath].execute()
-    untar.waitFor()
+    def untarErr = new StringBuffer()
+    untar.waitForProcessOutput(new StringBuffer(), untarErr)
     if (untar.exitValue() != 0 || !exe.isFile()) {
-        throw new GradleException("patchelf 解包失败：${untar.errorStream.text}")
+        throw new GradleException("patchelf 解包失败：${untarErr.toString()}")
     }
     exe.setExecutable(true)
     return exe
@@ -778,8 +782,15 @@ def ensureModuleLibSoname = { File buildDir, File stagedLib ->
         }
         def out = new StringBuffer()
         def err = new StringBuffer()
-        process.consumeProcessOutput(out, err)
-        process.waitFor()
+        // 必须 waitForProcessOutput（等进程退出且输出搬运线程全部 join）：
+        // consumeProcessOutput 只起搬运线程，紧跟的 waitFor() 只等进程退出，
+        // 主线程可能在搬运线程把管道数据写进 buffer 之前就读到空 stdout，
+        // 把已有 SONAME 误判为交叉校验不一致（CI run 50832017164：
+        // libmwresample.so ELF 解析=libmwresample.so、patchelf 输出为空，
+        // 而排在它前面的 libc++_shared.so/libmvutil.so 已通过同一校验，
+        // 本地 readelf 确认该库确有此 SONAME）。stderr 同理可能漏读，
+        // --set-soname 的失败判定也靠这一改读全。
+        process.waitForProcessOutput(out, err)
         return [exit: process.exitValue(), out: out.toString(), err: err.toString()]
     }
     def checkPatchelfSoname = { String expected ->

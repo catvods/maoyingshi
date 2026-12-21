@@ -35,6 +35,9 @@ abstract class B10HostApi {
   /// historyResumeCid is -1 when the entry did not come from a history
   /// resume.
   @async
+  /// forceRetry: true only for explicit manual reload (retry button /
+  /// pull-to-refresh) — host clears every searched site's spider
+  /// failure negative-cache backoff; initial/resumed pass false.
   B10CollectScreen startSearch(
     String keyword,
     bool currentSite,
@@ -45,6 +48,7 @@ abstract class B10HostApi {
     int historyResumeCid,
     String historyResumeKey,
     int historyResumeTargetCid,
+    bool forceRetry,
   );
 
   /// Lightweight progress snapshot, polled by Dart every 300ms while

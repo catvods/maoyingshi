@@ -102,7 +102,7 @@ public class PyLoader {
     public Spider getSpider(String namespace, String key, String api, String ext) {
         requirePython();
         String slot = BaseLoader.slot(namespace, key);
-        Spider spider = spiders.get(slot, () -> loadSpider(api), spider -> {
+        Spider result = spiders.get(slot, () -> loadSpider(api), spider -> {
             spider.siteKey = key;
             spider.init(App.get(), normalizeExt(ext));
         }, e -> {
@@ -125,8 +125,8 @@ public class PyLoader {
             // 而不是与源返回空无区别的「暂时没有内容」。
             SpiderLoadErrors.record(slot, e);
         });
-        if (!(spider instanceof SpiderNull)) SpiderLoadErrors.clear(slot);
-        return spider;
+        if (!(result instanceof SpiderNull)) SpiderLoadErrors.clear(slot);
+        return result;
     }
 
     /**

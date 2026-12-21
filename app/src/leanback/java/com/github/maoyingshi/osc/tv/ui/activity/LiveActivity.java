@@ -28,6 +28,8 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.Constant;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.LiveConfig;
+import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
 import com.github.maoyingshi.osc.tv.bean.Channel;
 import com.github.maoyingshi.osc.tv.bean.Config;
 import com.github.maoyingshi.osc.tv.bean.Epg;
@@ -400,7 +402,12 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
 
     private void renderLive(Live live) {
         if (live == null || live.getGroups().isEmpty()) {
-            if (LiveSetting.isSourceFallback()) startSourceFallback();
+            // 自动换源能走就先走；走完/未开换源时显示具体失败原因
+            // （spider init 失败等），源确实返回空才显示通用空文案，
+            // 不再只剩转圈。
+            if (LiveSetting.isSourceFallback() && startSourceFallback()) return;
+            String error = mViewModel.getLastParseError();
+            showError(TextUtils.isEmpty(error) ? getString(R.string.widget_empty) : error);
             return;
         }
         mViewModel.parseXml(live);
@@ -1020,6 +1027,11 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
     }
 
     private void start(Result result) {
+        // 取流失败原因（Result.error）直接显示，不拿空地址去播放。
+        if (result != null && result.hasMsg()) {
+            showError(result.getMsg());
+            return;
+        }
         cancelKeySeek();
         String realUrl = result.getRealUrl();
         if (isSameReloadUrl(realUrl)) {
@@ -1100,6 +1112,12 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
 
     @Override
     public void setLive(Live item) {
+        setLive(item, true);
+    }
+
+    private void setLive(Live item, boolean manual) {
+        // 手动换源清失败负缓存立即重试；自动换源不 force。
+        if (manual && item != null) SpiderLoadErrors.forceRetry(BaseLoader.slot("", item.getName()));
         LiveConfig.get().setHome(item);
         player().reset();
         player().clear();
@@ -1187,12 +1205,16 @@ public class LiveActivity extends PlaybackActivity implements GroupAdapter.OnCli
      * 直播接口节目列表拉取失败（renderLive 空结果）时的回退：只有此时才直接
      * 跳转到配置里的下一个直播接口。
      */
-    private void startSourceFallback() {
+    /** @return true 已切到下一个直播源；false 无源可切，调用方显示原因。 */
+    private boolean startSourceFallback() {
         Live next = LiveConfig.getNextHome();
         LiveSourceFallbackPolicy.Action action = LiveSourceFallbackPolicy.decideSourceFailure(
                 LiveSetting.isSourceFallback(),
                 next != null);
-        if (action == LiveSourceFallbackPolicy.Action.NEXT_SOURCE) setLive(next);
+        if (action != LiveSourceFallbackPolicy.Action.NEXT_SOURCE) return false;
+        // 自动换源不 force：刚失败过的源靠负缓存快速跳过，不叠超时。
+        setLive(next, false);
+        return true;
     }
 
     /**

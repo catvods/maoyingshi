@@ -73,15 +73,19 @@ public class JsLoader {
      */
     public Spider getSpider(String namespace, String key, String api, String ext, String jar) {
         String slot = BaseLoader.slot(namespace, key);
+        // 失败负缓存：退避窗口内不重复全量 init（见 SpiderLoadErrors）。
+        if (SpiderLoadErrors.shouldSkipInit(slot)) return new SpiderNull();
         Spider result = spiders.get(slot,
                 () -> loader.spider(api, jars != null ? jars.dex(jar) : BaseLoader.get().dex(jar), module), spider -> {
                     spider.siteKey = key;
                     spider.init(App.get(), ext);
                 }, e -> {
-                    SpiderDebug.log("JsLoader", "JS spider init failed: key=%s api=%s", key, api);
+                    SpiderDebug.log("JsLoader", "JS spider init failed: key=%s api=%s", key,
+                            SpiderLoadErrors.sanitize(api));
                     SpiderDebug.log("JsLoader", e);
                     e.printStackTrace();
-                    SpiderLoadErrors.record(slot, e);
+                    SpiderLoadErrors.record(slot,
+                            SpiderLoadErrors.fingerprint(api, ext, jar), e);
                 });
         if (!(result instanceof SpiderNull)) SpiderLoadErrors.clear(slot);
         return result;

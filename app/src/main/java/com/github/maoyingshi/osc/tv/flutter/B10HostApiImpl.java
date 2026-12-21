@@ -25,6 +25,8 @@ import com.bumptech.glide.load.model.GlideUrl;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
+import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
 import com.github.maoyingshi.osc.tv.bean.Collect;
 import com.github.maoyingshi.osc.tv.bean.Result;
 import com.github.maoyingshi.osc.tv.bean.Site;
@@ -116,6 +118,7 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
     private Observer<Result> searchObserver;
     private Observer<SearchProgress> progressObserver;
     private Observer<Result> resultObserver;
+    private Observer<String> searchFailureObserver;
     private boolean observersRegistered;
 
     private String keyword = "";
@@ -157,7 +160,7 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
     @Override
     public void startSearch(String keyword, Boolean currentSite, String siteKey, String group, String pic,
             String wallPic, Long historyResumeCid, String historyResumeKey, Long historyResumeTargetCid,
-            B10Messages.Result<B10Messages.B10CollectScreen> result) {
+            Boolean forceRetry, B10Messages.Result<B10Messages.B10CollectScreen> result) {
         // A second call supersedes the first: complete the stale calls
         // with the then-current snapshot (the ViewModel epoch cancels
         // the old search futures when the new search starts).
@@ -201,6 +204,11 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
         lastErrorMessage = "";
         revision++;
         setSites();
+        if (Boolean.TRUE.equals(forceRetry)) {
+            // 手动重试/下拉刷新：清各站失败负缓存，立即全量重试。
+            for (Site site : mSites) SpiderLoadErrors.forceRetry(
+                    BaseLoader.slot(site.getNamespace(), site.getKey()));
+        }
         setWidth();
         mAllCollectItems.add(Collect.all());
         if (Setting.getSearchResultSort() == 1) {
@@ -240,9 +248,17 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
         searchObserver = this::onSearchResult;
         progressObserver = this::onSearchProgress;
         resultObserver = this::onPageResult;
+        // 聚合零结果且有站源失败时的汇总原因 → 错误态文案，与合法
+        // 无结果的空态区分（此前只剩「这里什么都没有」）。
+        searchFailureObserver = message -> {
+            if (message == null || message.isEmpty()) return;
+            lastErrorMessage = message;
+            revision++;
+        };
         viewModel.getSearch().observeForever(searchObserver);
         viewModel.getSearchProgress().observeForever(progressObserver);
         viewModel.getResult().observeForever(resultObserver);
+        viewModel.getSearchFailure().observeForever(searchFailureObserver);
     }
 
     private void removeObservers() {
@@ -251,6 +267,7 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
         if (searchObserver != null) viewModel.getSearch().removeObserver(searchObserver);
         if (progressObserver != null) viewModel.getSearchProgress().removeObserver(progressObserver);
         if (resultObserver != null) viewModel.getResult().removeObserver(resultObserver);
+        if (searchFailureObserver != null) viewModel.getSearchFailure().removeObserver(searchFailureObserver);
     }
 
     /** Completes the pending startSearch with the current snapshot, exactly once. */
@@ -353,6 +370,9 @@ public class B10HostApiImpl implements B10Messages.B10HostApi {
     private void onPageResult(Result result) {
         if (result == null) return;
         boolean hasItems = !result.getList().isEmpty();
+        // 单站翻页/续页失败原因进错误文案（Dart snackbar/错误态），
+        // 不再吞成空页。
+        if (!hasItems && result.hasMsg()) lastErrorMessage = result.getMsg();
         String resultSiteKey = hasItems ? result.getVod().getSiteKey() : "";
         SearchPageState.Completion completion = mPaging.complete(resultSiteKey, hasItems, result.getPageCount(),
                 SearchPageState.pageToken(result.getList()));

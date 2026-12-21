@@ -303,9 +303,13 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 }
             }
             // Native VodFragment shows the empty view when the load
-            // succeeded but produced no tabs and no list.
-            empty = TextUtils.isEmpty(loaded.getMsg()) && tabs.isEmpty()
+            // succeeded but produced no tabs and no list. A failure
+            // message with no tabs/list also shows the empty view, but
+            // with the concrete reason as its description instead of
+            // the generic "no content" text (and no duplicate toast).
+            empty = tabs.isEmpty()
                     && (loaded.getList() == null || loaded.getList().isEmpty());
+            if (empty && !TextUtils.isEmpty(loaded.getMsg())) toast = "";
         }
         Wallpaper wallpaper = resolveWallpaper();
         return new B11Messages.B11HomeScreen.Builder()
@@ -317,7 +321,8 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 .setTabs(tabs)
                 .setErrorToast(toast)
                 .setEmptyTitle(empty ? activity.getString(R.string.home_empty_title) : "")
-                .setEmptyDescription(empty ? activity.getString(R.string.home_empty_description) : "")
+                .setEmptyDescription(empty ? (loaded != null && !TextUtils.isEmpty(loaded.getMsg())
+                        ? loaded.getMsg() : activity.getString(R.string.home_empty_description)) : "")
                 .setEmptyActionLabel(empty ? activity.getString(R.string.home_empty_action) : "")
                 .setIsHkHome(isMiniapp(home))
                 .setIsWebHome(WebHomeTarget.canLoad(home))

@@ -9,6 +9,8 @@ import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.maoyingshi.osc.tv.module.ModulePrompt;
 import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.setting.PreloadSetting;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
+import com.github.catvod.crawler.SpiderNull;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
 
@@ -100,7 +102,7 @@ public class PyLoader {
     public Spider getSpider(String namespace, String key, String api, String ext) {
         requirePython();
         String slot = BaseLoader.slot(namespace, key);
-        return spiders.get(slot, () -> loader.spider(api, PreloadSetting.isNextEpisodePreload()), spider -> {
+        Spider spider = spiders.get(slot, () -> loadSpider(api), spider -> {
             spider.siteKey = key;
             spider.init(App.get(), normalizeExt(ext));
         }, e -> {
@@ -119,7 +121,29 @@ public class PyLoader {
             e.printStackTrace();
             // 需要 Python 扩展而扩展不可用：按扩展的实际状态弹可点击提示直达模块页。
             ModulePrompt.showPythonExtIfNeeded(e);
+            // 登记失败原因：内容入口拿到 SpiderNull 时抛明错，空态显示原因
+            // 而不是与源返回空无区别的「暂时没有内容」。
+            SpiderLoadErrors.record(slot, e);
         });
+        if (!(spider instanceof SpiderNull)) SpiderLoadErrors.clear(slot);
+        return spider;
+    }
+
+    /**
+     * 远程 .py 脚本先经镜像链拉取（测速排名+失败轮询+错误页嗅探，与配置族
+     * 同链）：此前 chaquo Loader 直连下载，GitHub raw 直连不通/镜像返回
+     * 200 错误页时 init 静默失败，整站只剩空态。本机 /file/ 地址与
+     * assets:// 仍走 Loader 原路径（读盘）；镜像链全失败时回落 Loader
+     * 直连+缓存，不比改动前差。
+     */
+    private Spider loadSpider(String api) {
+        boolean track = PreloadSetting.isNextEpisodePreload();
+        if (api != null && (api.startsWith("http://") || api.startsWith("https://"))
+                && !api.startsWith("http://127.0.0.1:") && !api.startsWith("http://localhost:")) {
+            String source = GithubProxy.fetchText(api);
+            if (!TextUtils.isEmpty(source)) return loader.spiderWithSource(api, source, track);
+        }
+        return loader.spider(api, track);
     }
 
     byte[] verifiedPreloadScript(String key, String api) {

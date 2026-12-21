@@ -290,8 +290,11 @@ public class JarLoader {
         String spKey = jaKey + BaseLoader.slot(namespace, key);
         long start = System.currentTimeMillis();
         String slot = BaseLoader.slot(namespace, key);
+        // 失败负缓存：退避窗口内不重复全量 init（见 SpiderLoadErrors）。
+        if (SpiderLoadErrors.shouldSkipInit(slot)) return new com.github.catvod.crawler.SpiderNull();
         Spider result = spiders.get(spKey, () -> {
-            SpiderDebug.log("jar-loader", "spider init start site=%s api=%s jar=%s ext=%s", key, api, jaKey, ext == null ? 0 : ext.length());
+            SpiderDebug.log("jar-loader", "spider init start site=%s api=%s jar=%s ext=%s", key,
+                    SpiderLoadErrors.sanitize(api), jaKey, ext == null ? 0 : ext.length());
             parseJar(jaKey, jar);
             DexClassLoader loader = loaders.get(jaKey);
             if (loader == null) throw new IllegalStateException("No jar loaded for key: " + jaKey);
@@ -304,7 +307,8 @@ public class JarLoader {
             SpiderDebug.log("jar-loader", "spider init error site=%s api=%s jar=%s cost=%sms error=%s", key, api, jaKey, System.currentTimeMillis() - start, error(e));
             SpiderDebug.log("jar-loader", e);
             e.printStackTrace();
-            SpiderLoadErrors.record(slot, e);
+            SpiderLoadErrors.record(slot,
+                    SpiderLoadErrors.fingerprint(api, ext, jar), e);
         });
         if (!(result instanceof com.github.catvod.crawler.SpiderNull)) SpiderLoadErrors.clear(slot);
         return result;

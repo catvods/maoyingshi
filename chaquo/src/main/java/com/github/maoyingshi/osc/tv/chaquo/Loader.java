@@ -18,6 +18,22 @@ import okhttp3.Response;
 
 public class Loader {
 
+    /**
+     * app 层注入的脚本拉取器（GithubProxy 镜像链：测速+轮询+内容校验）。
+     * chaquo 不能反向依赖 app，故依赖脚本（getDependence）经此回调与主
+     * 脚本同链；未注入时回落 app.py 的直连 download（带错误页校验，
+     * 不毒化缓存）。返回空串/null 表示拉取或校验失败。
+     */
+    private static volatile java.util.function.Function<String, String> scriptFetcher;
+
+    public static void setScriptFetcher(java.util.function.Function<String, String> fetcher) {
+        scriptFetcher = fetcher;
+    }
+
+    static java.util.function.Function<String, String> scriptFetcher() {
+        return scriptFetcher;
+    }
+
     private final PyObject app;
     private final java.util.Map<Spider, String> versions = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
@@ -77,31 +93,69 @@ public class Loader {
         PythonExt.ensureLoaded();
         String name = scriptName(api);
         String source = fetched != null ? fetched : source(api, name);
-        if (looksLikeHtml(source)) {
-            // 镜像/源站返回 200 错误页时不能把 HTML 当脚本 exec（SyntaxError
-            // 被吞成整站空态）；有缓存用缓存，没有就报明错。
-            String cached = Path.read(Path.py(name));
-            if (!TextUtils.isEmpty(cached) && !looksLikeHtml(cached)) source = cached;
-            else throw new IllegalStateException("Python 脚本下载到错误页（非脚本内容）: " + api);
+        String cached = Path.read(Path.py(name));
+        boolean cachedUsable = !TextUtils.isEmpty(cached) && isUsableScript(cached);
+        if (!isUsableScript(source)) {
+            // 镜像/源站返回 200 错误页、JSON 错误体或无 Spider 类的坏内容时
+            // 不能当脚本 exec，更不能覆盖好缓存；有好缓存用缓存，没有报明错
+            // （api 不进文案，免得带 token 的地址进 toast/空态）。
+            if (cachedUsable) source = cached;
+            else throw new IllegalStateException("Python 脚本下载到错误内容（非脚本）");
         }
         try {
-            if (!trackVersion) {
-                try (PyObject opened = app.callAttr("spider", Path.py().getAbsolutePath(), source, name)) {
-                    List<PyObject> entry = opened.asList();
-                    return new Spider(app, entry.get(0), api, entry.get(1));
+            return createSpider(api, source, name, trackVersion);
+        } catch (RuntimeException error) {
+            // 执行失败（截断/语法错/像脚本的坏内容在 compile 或 exec 阶段
+            // 才暴露）：app.py 已把坏内容写进缓存，先恢复好缓存再用它重试
+            // 一次；没有好缓存就删掉坏缓存，免得下次离线回落到坏副本。
+            // 扩展模块缺失不是脚本坏，不走恢复（重试缓存同样缺扩展）。
+            IllegalStateException missing = PythonExt.missingModuleError(error);
+            if (missing != null) throw missing;
+            if (cachedUsable && !cached.equals(source)) {
+                Path.write(Path.py(name), cached.getBytes(StandardCharsets.UTF_8));
+                try {
+                    return createSpider(api, cached, name, trackVersion);
+                } catch (RuntimeException retryError) {
+                    IllegalStateException retryMissing =
+                            PythonExt.missingModuleError(retryError);
+                    throw retryMissing != null ? retryMissing : error;
                 }
             }
+            if (!cachedUsable) Path.py(name).delete();
+            throw error;
+        }
+    }
+
+    private Spider createSpider(String api, String source, String name, boolean trackVersion) {
+        Spider spider;
+        if (!trackVersion) {
+            try (PyObject opened = app.callAttr("spider", Path.py().getAbsolutePath(), source, name)) {
+                List<PyObject> entry = opened.asList();
+                spider = new Spider(app, entry.get(0), api, entry.get(1));
+            }
+        } else {
             var loaded = app.callAttr("spider_with_version", Path.py().getAbsolutePath(), source, name).asList();
             PyObject obj = loaded.get(0);
             PyObject owner = app.callAttr("spider_entry_owner", obj);
-            Spider spider = new Spider(app, obj, api, owner);
+            spider = new Spider(app, obj, api, owner);
             versions.put(spider, loaded.get(1).toString());
-            return spider;
-        } catch (RuntimeException error) {
-            // 需要 numpy/cryptography 等扩展而模块未装：给明确提示，不抛裸 ImportError。
-            IllegalStateException missing = PythonExt.missingModuleError(error);
-            throw missing != null ? missing : error;
         }
+        spider.setScriptFetcher(scriptFetcher);
+        return spider;
+    }
+
+    /** 脚本正文是否可用：非空、非 HTML 错误页、非 JSON 错误体、带 Spider 定义。 */
+    static boolean isUsableScript(String source) {
+        if (TextUtils.isEmpty(source) || looksLikeHtml(source)) return false;
+        String trimmed = source.strip();
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            String head = trimmed.substring(0, Math.min(trimmed.length(), 512))
+                    .toLowerCase(java.util.Locale.ROOT);
+            if (head.contains("\"message\"") || head.contains("\"error\"")
+                    || head.contains("\"code\"") || head.contains("\"status\"")) return false;
+        }
+        return java.util.regex.Pattern.compile("(?m)^class\\s+Spider\\b|^Spider\\s*=|^from\\s+\\S+\\s+import\\s+[^\\n]*\\bSpider\\b")
+                .matcher(source).find();
     }
 
     public byte[] verifiedPreloadScript(Spider active, String api) {
@@ -163,7 +217,7 @@ public class Loader {
     private String source(String api, String name) {
         if (api.startsWith("assets://")) {
             String source = Asset.read(api);
-            if (TextUtils.isEmpty(source)) throw new IllegalStateException("Empty asset python script: " + api);
+            if (TextUtils.isEmpty(source)) throw new IllegalStateException("Empty asset python script");
             return source;
         }
         if (!api.startsWith("http")) return api;
@@ -176,7 +230,7 @@ public class Loader {
             String direct = Path.read(local);
             if (!TextUtils.isEmpty(direct)) {
                 Path.write(Path.py(name), direct.getBytes(StandardCharsets.UTF_8));
-                SpiderDebug.log("python-spider", "load local file directly api=%s file=%s", api, local.getAbsolutePath());
+                SpiderDebug.log("python-spider", "load local file directly file=%s", local.getAbsolutePath());
                 return direct;
             }
         }
@@ -185,11 +239,25 @@ public class Loader {
             if (!response.isSuccessful()) throw new IllegalStateException("HTTP " + response.code());
             String source = response.body().string();
             if (TextUtils.isEmpty(source)) throw new IllegalStateException("Empty python script");
+            // 直连同样校验：非 GitHub 源返回错误页/JSON 错误体时不拿坏
+            // 内容覆盖好缓存，回落缓存；无好缓存报明错（不带 api 原文）。
+            if (!isUsableScript(source)) {
+                String cached = Path.read(cache);
+                if (!TextUtils.isEmpty(cached) && isUsableScript(cached)) return cached;
+                throw new IllegalStateException("Python 脚本下载到错误内容（非脚本）");
+            }
             return source;
+        } catch (IllegalStateException e) {
+            // 错误内容已在上面回落过好缓存，到这里说明无好缓存，保留明错；
+            // HTTP/空响应等其余失败仍走下面的离线缓存回落（原有行为）。
+            if (e.getMessage() != null && e.getMessage().startsWith("Python 脚本下载到错误内容")) throw e;
+            String cached = Path.read(cache);
+            if (!TextUtils.isEmpty(cached) && isUsableScript(cached)) return cached;
+            throw new IllegalStateException("Unable to download python script", e);
         } catch (Exception e) {
             String cached = Path.read(cache);
-            if (!TextUtils.isEmpty(cached)) return cached;
-            throw new IllegalStateException("Unable to download python script: " + api, e);
+            if (!TextUtils.isEmpty(cached) && isUsableScript(cached)) return cached;
+            throw new IllegalStateException("Unable to download python script", e);
         }
     }
 

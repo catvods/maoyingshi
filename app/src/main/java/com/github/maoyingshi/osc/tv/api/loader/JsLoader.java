@@ -5,6 +5,7 @@ import com.github.maoyingshi.osc.tv.quickjs.crawler.Loader;
 import com.github.maoyingshi.osc.tv.quickjs.utils.Module;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.crawler.SpiderNull;
 
 import java.util.Map;
 
@@ -72,7 +73,7 @@ public class JsLoader {
      */
     public Spider getSpider(String namespace, String key, String api, String ext, String jar) {
         String slot = BaseLoader.slot(namespace, key);
-        return spiders.get(slot,
+        Spider spider = spiders.get(slot,
                 () -> loader.spider(api, jars != null ? jars.dex(jar) : BaseLoader.get().dex(jar), module), spider -> {
                     spider.siteKey = key;
                     spider.init(App.get(), ext);
@@ -80,7 +81,10 @@ public class JsLoader {
                     SpiderDebug.log("JsLoader", "JS spider init failed: key=%s api=%s", key, api);
                     SpiderDebug.log("JsLoader", e);
                     e.printStackTrace();
+                    SpiderLoadErrors.record(slot, e);
                 });
+        if (!(spider instanceof SpiderNull)) SpiderLoadErrors.clear(slot);
+        return spider;
     }
 
     public Object[] proxy(Map<String, String> params) throws Exception {

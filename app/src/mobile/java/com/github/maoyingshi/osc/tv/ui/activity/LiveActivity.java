@@ -45,6 +45,8 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.Constant;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.LiveConfig;
+import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
 import com.github.maoyingshi.osc.tv.bean.CastVideo;
 import com.github.maoyingshi.osc.tv.bean.Channel;
 import com.github.maoyingshi.osc.tv.bean.Config;
@@ -138,6 +140,8 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     private Observer<Epg> mObserveEpg;
     private LiveViewModel mViewModel;
     private CustomKeyDown mKeyDown;
+    private PlayerManager mTemporarySpeedManager;
+    private long mTemporarySpeedToken;
     private PlayerOsdController mOsd;
     private Result mPendingStartResult;
     private List<Group> mHides;
@@ -590,7 +594,12 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     private void renderLive(Live live) {
         if (live == null || live.getGroups().isEmpty()) {
-            if (LiveSetting.isSourceFallback()) startSourceFallback();
+            // 自动换源能走就先走；走完/未开换源时显示具体失败原因
+            // （spider init 失败等），源确实返回空才显示通用空文案，
+            // 不再只剩转圈。
+            if (LiveSetting.isSourceFallback() && startSourceFallback()) return;
+            String error = mViewModel.getLastParseError();
+            showError(TextUtils.isEmpty(error) ? getString(R.string.widget_empty) : error);
             return;
         }
         if (liveMenuRendered) return;
@@ -1421,6 +1430,11 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     }
 
     private void start(Result result) {
+        // 取流失败原因（Result.error）直接显示，不拿空地址去播放。
+        if (result != null && result.hasMsg()) {
+            showError(result.getMsg());
+            return;
+        }
         cancelSeekPreview();
         if (service() == null) {
             mPendingStartResult = result;
@@ -1735,6 +1749,12 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     @Override
     public void setLive(Live item) {
+        setLive(item, true);
+    }
+
+    private void setLive(Live item, boolean manual) {
+        // 手动换源清失败负缓存立即重试；自动换源不 force。
+        if (manual && item != null) SpiderLoadErrors.forceRetry(BaseLoader.slot("", item.getName()));
         cancelSeekPreview();
         LiveConfig.get().setHome(item);
         player().reset();
@@ -1824,12 +1844,16 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
      * 直播接口节目列表拉取失败（renderLive 空结果）时的回退：只有此时才直接
      * 跳转到配置里的下一个直播接口。
      */
-    private void startSourceFallback() {
+    /** @return true 已切到下一个直播源；false 无源可切，调用方显示原因。 */
+    private boolean startSourceFallback() {
         Live next = LiveConfig.getNextHome();
         LiveSourceFallbackPolicy.Action action = LiveSourceFallbackPolicy.decideSourceFailure(
                 LiveSetting.isSourceFallback(),
                 next != null);
-        if (action == LiveSourceFallbackPolicy.Action.NEXT_SOURCE) setLive(next);
+        if (action != LiveSourceFallbackPolicy.Action.NEXT_SOURCE) return false;
+        // 自动换源不 force：刚失败过的源靠负缓存快速跳过，不叠超时。
+        setLive(next, false);
+        return true;
     }
 
     /**
@@ -1942,6 +1966,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     }
 
     private void onPaused() {
+        onSpeedEnd();
         cancelSeekPreview();
         controller().pause();
     }
@@ -1994,18 +2019,33 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     @Override
     public void onSpeedUp() {
-        if (player().isLive()) return;
-        if (!player().isPlaying()) return;
+        onSpeedEnd();
+        if (!isServiceReady() || !isOwner() || isPlaybackExiting() || isFinishing() || isDestroyed()
+                || player().isReleased() || player().isEmpty() || !player().isPlaying()) return;
+        if (player().isLive() && !player().getTimeshift().isReplaying()) return;
+        PlayerManager manager = player();
+        long token = manager.beginTemporarySpeed(PlayerSetting.getSpeed());
+        if (token == 0) return;
+        mTemporarySpeedManager = manager;
+        mTemporarySpeedToken = token;
         mBinding.widget.speed.setVisibility(View.VISIBLE);
         mBinding.widget.speed.startAnimation(ResUtil.getAnim(R.anim.forward));
-        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getSpeed()));
+        mBinding.control.action.speed.setText(manager.getSpeedText());
     }
 
     @Override
     public void onSpeedEnd() {
-        if (player().isLive()) return;
+        PlayerManager manager = mTemporarySpeedManager;
+        long token = mTemporarySpeedToken;
+        mTemporarySpeedManager = null;
+        mTemporarySpeedToken = 0;
+        if (manager != null) manager.endTemporarySpeed(token);
+        if (mBinding == null) return;
         mBinding.widget.speed.clearAnimation();
-        mBinding.control.action.speed.setText(player().setSpeed(PlayerSetting.getDefaultSpeed()));
+        mBinding.widget.speed.setVisibility(View.GONE);
+        if (manager != null && service() != null && player() == manager && isOwner()) {
+            mBinding.control.action.speed.setText(manager.getSpeedText());
+        }
     }
 
     @Override
@@ -2127,6 +2167,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     @Override
     public void onTouchEnd() {
+        onSpeedEnd();
         mBinding.widget.seek.setVisibility(View.GONE);
         mBinding.widget.speed.setVisibility(View.GONE);
         mBinding.widget.bright.setVisibility(View.GONE);
@@ -2264,6 +2305,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) onSpeedEnd();
         if (hasFocus) updateSystemUI();
     }
 
@@ -2500,11 +2542,18 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     @Override
     protected void onStop() {
+        onSpeedEnd();
         cancelPendingLivePiP(true);
         cancelSeekPreview();
         super.onStop();
         if (mOsd != null) mOsd.stop();
         if (!isAudioOnly()) setStop(true);
+    }
+
+    @Override
+    protected void onPause() {
+        onSpeedEnd();
+        super.onPause();
     }
 
     @Override
@@ -2518,6 +2567,7 @@ public class LiveActivity extends PlaybackActivity implements CustomKeyDown.List
 
     @Override
     protected void onDestroy() {
+        onSpeedEnd();
         cancelPendingLivePiP(false);
         cancelSeekPreview();
         clearArtworkTarget();

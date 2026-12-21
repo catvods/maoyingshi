@@ -17,12 +17,18 @@ import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
  * {@link #showUnavailableFromForeground(ModuleUnavailableException)}：
  * 取前台 Activity 弹同一对话框，60 秒内同模块同状态只弹一次（聚合搜索/
  * 预载会连环触发）；无前台页（如隔离预载进程）则不弹，异常文案本身兜底。
+ * 播放降级面走 {@link #showUnavailableOncePerProcess} /
+ * {@link #showCorruptOnPlaybackDegrade}：同一进程内同模块同状态只弹
+ * 一次，用户取消后切集/下一集不再反复弹（重新下载恢复后状态变化，
+ * 自然不再触发）。
  */
 public final class ModulePrompt {
 
     private static final long DEDUP_WINDOW_MS = 60_000L;
     private static String lastPromptKey;
     private static long lastPromptAt;
+    /** 播放降级提示已弹/待弹的「模块:状态」键，进程内只弹一次。 */
+    private static final java.util.Set<String> shownOnceKeys = new java.util.HashSet<>();
 
     private ModulePrompt() {
     }
@@ -89,6 +95,57 @@ public final class ModulePrompt {
             Activity activity = App.activity();
             if (activity == null || activity instanceof ModuleActivity) return;
             showUnavailable(activity, error);
+        });
+    }
+
+    /**
+     * 播放面降级提示：同模块同状态整个进程只弹一次（取消后切集不重弹，
+     * 不靠 60 秒窗口——一集远超 60 秒，窗口去重等于每集弹一次）。
+     * 无前台页/已在模块页时不消耗这次机会，下次降级再试。
+     */
+    public static void showUnavailableOncePerProcess(ModuleUnavailableException error) {
+        if (error == null || error.definition == null) return;
+        String key = error.definition.id + ":" + error.state;
+        synchronized (ModulePrompt.class) {
+            if (!shownOnceKeys.add(key)) return;
+        }
+        App.post(() -> {
+            Activity activity = App.activity();
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()
+                    || activity instanceof ModuleActivity) {
+                synchronized (ModulePrompt.class) {
+                    shownOnceKeys.remove(key);
+                }
+                return;
+            }
+            showUnavailable(activity, error);
+        });
+    }
+
+    /**
+     * 播放实际降级（如杜比视界回落 HDR10 基础层）时，若模块是判损坏
+     * （旧包关键库缺 SONAME 等）则弹「去重新下载」提示，进程内一次。
+     * 只认 CORRUPT：未安装/已关闭是用户选择，不在播放面 nag；过期同理
+     * 由模块页/入口提示。判定在主线程做——只用于文件数少的模块
+     * （杜比 2 件），python_ext 上千文件不要走这里。
+     */
+    public static void showCorruptOnPlaybackDegrade(ModuleDefinition definition) {
+        if (definition == null) return;
+        synchronized (ModulePrompt.class) {
+            // 本进程已弹过损坏提示就不再每集重复判定/投递。
+            if (shownOnceKeys.contains(
+                    definition.id + ":" + ModuleUnavailableException.State.CORRUPT)) return;
+        }
+        App.post(() -> {
+            Activity activity = App.activity();
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()
+                    || activity instanceof ModuleActivity) return;
+            ModuleUnavailableException.State state =
+                    ModuleManager.getInstance(activity).unavailableState(definition);
+            if (state == ModuleUnavailableException.State.CORRUPT) {
+                showUnavailableOncePerProcess(
+                        new ModuleUnavailableException(definition, state));
+            }
         });
     }
 

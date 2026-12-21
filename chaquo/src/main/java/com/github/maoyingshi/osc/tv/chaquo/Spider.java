@@ -99,16 +99,42 @@ public class Spider extends com.github.catvod.crawler.Spider {
         }
         obj.put("siteKey", siteKey);
         call("init", obj, extend);
+        // 诊断（上游 2026-12-21）：init 成功与否、ext 是否传到，在日志中心
+        // python-spider 标签下直接确认，不再靠症状猜失败点。
+        SpiderDebug.log(TAG, "init ok key=%s extLen=%d", siteKey, extend == null ? -1 : extend.length());
     }
 
     @Override
     public String homeContent(boolean filter) {
-        return toStr(call("homeContent", obj, filter));
+        return callLogged("homeContent", () -> toStr(call("homeContent", obj, filter)));
     }
 
     @Override
     public String homeVideoContent() {
-        return toStr(call("homeVideoContent", obj));
+        return callLogged("homeVideoContent", () -> toStr(call("homeVideoContent", obj)));
+    }
+
+    /**
+     * 首页两调用的诊断包装（上游 2026-12-21）：记录返回长度、耗时与异常类型后
+     * 原样抛出。脚本正常返回空 JSON、抛 PyException、还是 native 层
+     * LinkageError，三种空白在界面上长得一样，只能靠这条日志区分。
+     * 不记录返回内容片段，避免带 token 的地址落日志（fork 脱敏口径）。
+     */
+    private String callLogged(String method, java.util.function.Supplier<String> call) {
+        long start = System.currentTimeMillis();
+        try {
+            String result = call.get();
+            SpiderDebug.log(TAG, "%s key=%s len=%d costMs=%d", method, siteKey,
+                    result == null ? -1 : result.length(), System.currentTimeMillis() - start);
+            return result;
+        } catch (Throwable e) {
+            SpiderDebug.log(TAG, "%s failed key=%s costMs=%d error=%s:%s", method, siteKey,
+                    System.currentTimeMillis() - start, e.getClass().getName(), e.getMessage());
+            SpiderDebug.log(TAG, e);
+            if (e instanceof RuntimeException runtime) throw runtime;
+            if (e instanceof Error error) throw error;
+            throw new RuntimeException(e);
+        }
     }
 
     @Override

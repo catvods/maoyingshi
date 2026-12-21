@@ -58,6 +58,11 @@ public class PyLoader {
     private PyLoader(Loader loader) {
         spiders = new SpiderRegistry();
         this.loader = loader;
+        // 依赖脚本（getDependence）与主脚本同链：chaquo 层够不着 app 的
+        // GithubProxy，把镜像链拉取注入 Loader，Spider.download 经它取
+        // 依赖（测速排名+轮询+内容校验），不再直连写错误页毒化缓存。
+        Loader.setScriptFetcher(url -> GithubProxy.fetchText(url, 15 * 1000L,
+                source -> GithubProxy.isPlausiblePythonScript(source, false)));
     }
 
     Runnable retire() {
@@ -102,6 +107,9 @@ public class PyLoader {
     public Spider getSpider(String namespace, String key, String api, String ext) {
         requirePython();
         String slot = BaseLoader.slot(namespace, key);
+        // 失败负缓存：退避窗口内不重复全量 init，原因仍在 SpiderLoadErrors
+        // 登记里，内容入口照常抛明错；手动重新加载走 forceRetry 清退避。
+        if (SpiderLoadErrors.shouldSkipInit(slot)) return new SpiderNull();
         Spider result = spiders.get(slot, () -> loadSpider(api), spider -> {
             spider.siteKey = key;
             spider.init(App.get(), normalizeExt(ext));
@@ -111,7 +119,9 @@ public class PyLoader {
             // Record it under the python-spider tag (already routed to the NETWORK
             // category) and name the callable that failed, because the stack alone
             // does not tell whether it was init(), getDependence() or the import.
-            SpiderDebug.log(PY_TAG, "init failed key=%s api=%s error=%s:%s", key, api, e.getClass().getName(), e.getMessage());
+            SpiderDebug.log(PY_TAG, "init failed key=%s api=%s error=%s:%s", key,
+                    SpiderLoadErrors.sanitize(api), e.getClass().getName(),
+                    SpiderLoadErrors.sanitize(e.getMessage()));
             SpiderDebug.log(PY_TAG, e);
             // SpiderDebug.log() is gated on DebugLogStore.acceptsTag(), which is false
             // whenever 调试日志 is off (the default). Relying on it alone would make a
@@ -123,24 +133,28 @@ public class PyLoader {
             ModulePrompt.showPythonExtIfNeeded(e);
             // 登记失败原因：内容入口拿到 SpiderNull 时抛明错，空态显示原因
             // 而不是与源返回空无区别的「暂时没有内容」。
-            SpiderLoadErrors.record(slot, e);
+            SpiderLoadErrors.record(slot, SpiderLoadErrors.fingerprint(api, ext, ""), e);
         });
         if (!(result instanceof SpiderNull)) SpiderLoadErrors.clear(slot);
         return result;
     }
 
     /**
-     * 远程 .py 脚本先经镜像链拉取（测速排名+失败轮询+错误页嗅探，与配置族
+     * 远程 .py 脚本先经镜像链拉取（测速排名+失败轮询+内容校验，与配置族
      * 同链）：此前 chaquo Loader 直连下载，GitHub raw 直连不通/镜像返回
-     * 200 错误页时 init 静默失败，整站只剩空态。本机 /file/ 地址与
-     * assets:// 仍走 Loader 原路径（读盘）；镜像链全失败时回落 Loader
-     * 直连+缓存，不比改动前差。
+     * 200 错误页时 init 静默失败，整站只剩空态。校验不止嗅探错误页：
+     * JSON 错误体、截断、没有 Spider 类的像脚本坏内容都判失败并换下一个
+     * 候选（含直连），不拿坏内容覆盖好缓存（Loader 侧另有执行失败恢复
+     * 缓存的兜底）。非 GitHub 的 .py 源候选只有直连，校验失败同样回落
+     * Loader 直连重试+好缓存。本机 /file/ 地址与 assets:// 仍走 Loader
+     * 原路径（读盘）。
      */
     private Spider loadSpider(String api) {
         boolean track = PreloadSetting.isNextEpisodePreload();
         if (api != null && (api.startsWith("http://") || api.startsWith("https://"))
                 && !api.startsWith("http://127.0.0.1:") && !api.startsWith("http://localhost:")) {
-            String source = GithubProxy.fetchText(api);
+            String source = GithubProxy.fetchText(api, 15 * 1000L,
+                    text -> GithubProxy.isPlausiblePythonScript(text, true));
             if (!TextUtils.isEmpty(source)) return loader.spiderWithSource(api, source, track);
         }
         return loader.spider(api, track);

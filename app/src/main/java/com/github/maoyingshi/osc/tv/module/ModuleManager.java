@@ -1,6 +1,8 @@
 package com.github.maoyingshi.osc.tv.module;
 
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
@@ -70,7 +72,7 @@ public final class ModuleManager {
             synchronized (ModuleManager.class) {
                 local = instance;
                 if (local == null) {
-                    instance = local = new ModuleManager(context.getApplicationContext());
+                    instance = local = new ModuleManager(realApplicationContext(context));
                 }
             }
         }
@@ -79,6 +81,23 @@ public final class ModuleManager {
 
     private ModuleManager(Context appContext) {
         this.appContext = appContext;
+    }
+
+    /**
+     * 解开 ContextWrapper 取真实 Application：隔离预载进程的
+     * OriginStorageContext 把 getDir/getSharedPreferences 重定向到租约目录，
+     * 且其 getApplicationContext() 返回自身——若拿它建管理器，模块目录会指到
+     * 租约里，已装模块全判未安装。模块是真实安装目录的事，任何进程都一样。
+     */
+    private static Context realApplicationContext(Context context) {
+        Context base = context;
+        while (base instanceof ContextWrapper) {
+            Context next = ((ContextWrapper) base).getBaseContext();
+            if (next == null || next == base) break;
+            base = next;
+        }
+        Context app = base.getApplicationContext();
+        return app != null ? app : base;
     }
 
     // ---------- 目录与状态 ----------
@@ -150,15 +169,36 @@ public final class ModuleManager {
     }
 
     /**
-     * 功能入口把关：模块未安装或开关关闭时抛明确提示（与 VLC/实时字幕同形），
-     * 调用方把异常原样浮到 UI，用户按提示去设置 → 模块下载，不静默失败。
+     * 模块当前为何不可用；可用返回 null。区分未安装/已关闭/已损坏/已过期：
+     * 损坏与过期优先于开关（先重新下载，关着也一样），只有完好安装被关掉
+     * 才报 DISABLED（提示去开启，不误导用户重复下载）。
+     */
+    public ModuleUnavailableException.State unavailableState(ModuleDefinition definition) {
+        if (definition == null) return ModuleUnavailableException.State.NOT_INSTALLED;
+        ModuleStatus status = getStatus(definition.id);
+        return switch (status) {
+            case NOT_INSTALLED -> ModuleUnavailableException.State.NOT_INSTALLED;
+            case CORRUPT -> ModuleUnavailableException.State.CORRUPT;
+            case OUTDATED -> ModuleUnavailableException.State.OUTDATED;
+            case INSTALLED -> isEnabled(definition.id)
+                    ? null : ModuleUnavailableException.State.DISABLED;
+        };
+    }
+
+    public boolean isUsable(ModuleDefinition definition) {
+        return unavailableState(definition) == null;
+    }
+
+    /**
+     * 功能入口把关：不可用时按状态抛 {@link ModuleUnavailableException}
+     * （未安装/已关闭/已损坏/已过期文案各异），调用方把异常原样浮到 UI，
+     * 或经 ModulePrompt 弹可点击直达模块页的对话框，不静默失败。
+     * 运行中关/删模块后每次入口调用都重新判定，立即回到提示态。
      */
     public static void requireInstalled(Context context, ModuleDefinition definition) {
-        ModuleManager manager = getInstance(context);
-        if (!manager.isEnabled(definition.id) || !manager.isInstalled(definition.id)) {
-            throw new IllegalStateException(
-                    definition.displayName + " 模块未安装，请到模块里面下载 " + definition.displayName);
-        }
+        ModuleUnavailableException.State state =
+                getInstance(context).unavailableState(definition);
+        if (state != null) throw new ModuleUnavailableException(definition, state);
     }
 
     /**
@@ -358,6 +398,72 @@ public final class ModuleManager {
         };
     }
 
+    // ---------- 真实下载大小 ----------
+
+    private SharedPreferences sizePrefs() {
+        return appContext.getSharedPreferences("module_sizes", Context.MODE_PRIVATE);
+    }
+
+    private String sizeKey(String id) {
+        return "zip_size_" + id + "_" + abi() + "_" + appVersionCode();
+    }
+
+    /**
+     * 分包 zip 真实下载字节数：优先当前 release asset 的实际大小（查过即缓存），
+     * 没查过/查不到时用 ModuleDefinition 里实测的兜底值。不再用解压口径估算。
+     */
+    public long downloadSizeBytes(ModuleDefinition definition) {
+        long cached = sizePrefs().getLong(sizeKey(definition.id), 0L);
+        return cached > 0 ? cached : definition.downloadSizeBytes(abi());
+    }
+
+    /** 总包 zip 真实下载字节数（同上口径）。 */
+    public long totalDownloadSizeBytes() {
+        long cached = sizePrefs().getLong(sizeKey("all"), 0L);
+        return cached > 0 ? cached : ModuleDefinition.totalBundleSizeBytes(abi());
+    }
+
+    /**
+     * 向 GitHub 查当前 release 各模块 asset 的实际字节数并缓存（同步，工作线程调用）。
+     * @return 是否有任一大小被更新（UI 据此刷新列表）
+     */
+    public boolean refreshRemoteSizes() {
+        String tag = releaseTag();
+        if (TextUtils.isEmpty(tag)) return false;
+        String api = "https://api.github.com/repos/" + REPO + "/releases/tags/" + tag;
+        try (Response response = OkHttp.newCall(OkHttp.client(15_000L), api).execute()) {
+            if (!response.isSuccessful() || response.body() == null) return false;
+            Release release = new Gson().fromJson(response.body().string(), Release.class);
+            if (release == null || release.assets == null) return false;
+            Map<String, Long> byName = new HashMap<>();
+            for (Release.Asset asset : release.assets) {
+                if (asset != null && asset.name != null && asset.size > 0) {
+                    byName.put(asset.name, asset.size);
+                }
+            }
+            SharedPreferences.Editor editor = sizePrefs().edit();
+            boolean changed = false;
+            for (ModuleDefinition definition : ModuleDefinition.ALL) {
+                Long size = byName.get(definition.zipName(abi(), appVersionCode()));
+                if (size != null && size != downloadSizeBytes(definition)) {
+                    editor.putLong(sizeKey(definition.id), size);
+                    changed = true;
+                }
+            }
+            Long total = byName.get(
+                    ModuleDefinition.totalBundleName(abi(), appVersionCode()));
+            if (total != null && total != totalDownloadSizeBytes()) {
+                editor.putLong(sizeKey("all"), total);
+                changed = true;
+            }
+            if (changed) editor.apply();
+            return changed;
+        } catch (Exception ignored) {
+            // 无网/API 失败时保留兜底实测值，不影响模块页。
+            return false;
+        }
+    }
+
     /** 兜底：BuildConfig 里没有 tag 时查 GitHub API 取最新（含预发布）release 的 tag。 */
     private String fetchLatestReleaseTag() {
         try (Response response = OkHttp.newCall(OkHttp.client(30_000L), RELEASES_API).execute()) {
@@ -377,5 +483,11 @@ public final class ModuleManager {
     private static final class Release {
         @SerializedName("tag_name")
         String tagName;
+        List<Asset> assets;
+
+        private static final class Asset {
+            String name;
+            long size;
+        }
     }
 }

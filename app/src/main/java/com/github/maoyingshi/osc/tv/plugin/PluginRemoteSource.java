@@ -3,6 +3,7 @@ package com.github.maoyingshi.osc.tv.plugin;
 import androidx.annotation.Nullable;
 
 import com.github.catvod.net.OkHttp;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -132,8 +133,14 @@ public final class PluginRemoteSource {
 
         IOException last = null;
         int tried = 0;
+        // GitHub 地址（codeload/release zip）展开镜像选择链：测速排名、失败
+        // 切下一个镜像、最后直连；非 GitHub 直链只有一个候选，行为不变。
+        java.util.LinkedHashSet<String> expanded = new java.util.LinkedHashSet<>();
         for (String url : urls) {
             if (url == null || url.isEmpty()) continue;
+            expanded.addAll(GithubProxy.rankedCandidates(url, null));
+        }
+        for (String url : expanded) {
             tried++;
             try {
                 fetch(url, target, timeout);

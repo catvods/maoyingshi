@@ -11,6 +11,7 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
 import com.github.maoyingshi.osc.tv.player.lyrics.LyricsLine;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.maoyingshi.osc.tv.utils.Task;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Path;
@@ -394,10 +395,24 @@ public class KaraokeTrackRepository {
 
     static String getRemoteText(String url, String cookie) throws Exception {
         if (!isHttpUrl(url)) throw new IllegalArgumentException("invalid url");
-        Request.Builder builder = new Request.Builder().url(url.trim()).header("User-Agent", userAgent());
         String actualCookie = !TextUtils.isEmpty(cookie) ? cookie : webCookie(url);
-        if (!TextUtils.isEmpty(actualCookie)) builder.header("Cookie", actualCookie);
-        return readResponseText(builder.build());
+        // 无 cookie 的 GitHub raw 文本走镜像选择链（测速上限 3 秒、首个可用
+        // 即行，避免顺序试旧死镜像每个等满连接超时）；带 cookie 时绝不经
+        // 第三方镜像。非 GitHub 地址只有一个候选，行为不变。
+        java.util.List<String> candidates = TextUtils.isEmpty(actualCookie)
+                ? GithubProxy.rankedCandidates(url.trim(), null)
+                : java.util.List.of(url.trim());
+        Exception last = null;
+        for (String candidate : candidates) {
+            Request.Builder builder = new Request.Builder().url(candidate).header("User-Agent", userAgent());
+            if (!TextUtils.isEmpty(actualCookie)) builder.header("Cookie", actualCookie);
+            try {
+                return readResponseText(builder.build());
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        throw last == null ? new IllegalStateException("empty response") : last;
     }
 
     static String postRemoteText(String url, Map<String, String> form, String cookie) throws Exception {

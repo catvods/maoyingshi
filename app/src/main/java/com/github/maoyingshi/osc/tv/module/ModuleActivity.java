@@ -97,6 +97,10 @@ public class ModuleActivity extends AppCompatActivity {
         binding.list.setAdapter(adapter);
         binding.downloadAll.setOnClickListener(v -> onDownloadAll());
         refresh();
+        // 向当前 release 核对各分包 asset 实际大小，回来刷新（离线保留实测兜底值）。
+        Task.execute(() -> {
+            if (modules.refreshRemoteSizes()) App.post(this::refresh);
+        });
         String targetId = getIntent().getStringExtra(EXTRA_MODULE_ID);
         if (targetId != null) {
             int position = indexOf(targetId);
@@ -160,8 +164,10 @@ public class ModuleActivity extends AppCompatActivity {
             ModuleStatus status = modules.getStatus(definition.id);
             ModuleManifest manifest = status == ModuleStatus.NOT_INSTALLED
                     ? null : modules.installedManifest(definition.id);
+            // 未安装显示分包 zip 真实下载大小，已安装显示磁盘实际占用，两口径分开标注。
             long size = status == ModuleStatus.NOT_INSTALLED
-                    ? definition.approxSizeBytes : modules.installedSizeBytes(definition.id);
+                    ? modules.downloadSizeBytes(definition)
+                    : modules.installedSizeBytes(definition.id);
             ModuleDownloadState.State state = downloadState.snapshot(definition.id);
             // 总包下载时进度记在 "all" 键上，各行都显示同一进度。
             if (state == null) state = downloadState.snapshot("all");
@@ -245,6 +251,8 @@ public class ModuleActivity extends AppCompatActivity {
     /**
      * 启用开关：只改开关本身，不删文件、不动下载逻辑。关掉的内核下次播放由现有回落路径
      * 回到 EXO（PlayerSetting.isPlayerAvailable），再打开直接恢复可用，不用重新下载。
+     * Python/Python 扩展关掉后当前进程立即回到提示态：PyLoader 每次取源重新把关，
+     * PythonExt 下次加载源时摘掉 sys.path，不用重启 App。
      */
     private void onToggleEnabled(ModuleDefinition definition, boolean enabled) {
         modules.setEnabled(definition.id, enabled);
@@ -278,9 +286,7 @@ public class ModuleActivity extends AppCompatActivity {
             Notify.show(R.string.module_busy);
             return;
         }
-        long total = 0L;
-        for (ModuleDefinition definition : visibleDefinitions()) total += definition.approxSizeBytes;
-        final long totalBytes = total;
+        final long totalBytes = modules.totalDownloadSizeBytes();
         confirmMobile(totalBytes, () -> Task.execute(() -> {
             ModuleProgress.CancellationToken token = new ModuleProgress.CancellationToken();
             registerDownload("all", token);
@@ -310,7 +316,7 @@ public class ModuleActivity extends AppCompatActivity {
             Notify.show(R.string.module_busy);
             return;
         }
-        confirmMobile(definition.approxSizeBytes,
+        confirmMobile(modules.downloadSizeBytes(definition),
                 () -> startOnlineDownloadInternal(definition));
     }
 
@@ -469,7 +475,9 @@ public class ModuleActivity extends AppCompatActivity {
         public void onBindViewHolder(@NonNull Holder holder, int position) {
             Row row = rows.get(position);
             holder.binding.title.setText(row.definition.displayName);
-            String subtitle = formatSize(row.sizeBytes);
+            String subtitle = getString(row.status == ModuleStatus.NOT_INSTALLED
+                    ? R.string.module_download_size : R.string.module_installed_size,
+                    formatSize(row.sizeBytes));
             if (row.manifest != null && row.manifest.moduleVersion != null) {
                 subtitle += " · " + row.manifest.moduleVersion;
             }

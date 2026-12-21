@@ -3,6 +3,7 @@ package com.github.maoyingshi.osc.tv.api;
 import com.github.catvod.utils.Auth;
 import android.util.Base64;
 
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.maoyingshi.osc.tv.utils.UrlUtil;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Json;
@@ -23,21 +24,49 @@ public class Decoder {
 
     private static final Pattern JS_URI = Pattern.compile("\"(\\.|\\.\\.)/(.?|.+?)\\.js\\?(.?|.+?)\"");
 
+    /**
+     * 配置拉取走镜像选择链：入参可能已被 UrlUtil.convert 拼成首选镜像地址，
+     * GithubProxy 先还原源地址再展开全部候选（自动测速排名、失败轮询、最后
+     * 直连）；非 GitHub 配置只有一个候选，行为不变。相对路径修正仍以源地址
+     * 为基准，不被镜像 host 带偏。
+     */
     public static String getJson(String url, String tag) throws Exception {
-        try (Response res = OkHttp.newCall(url, tag).execute()) {
-            return text(url, res);
+        String origin = GithubProxy.unwrap(url);
+        Exception last = null;
+        for (String candidate : GithubProxy.rankedCandidates(origin, null)) {
+            try (Response res = OkHttp.newCall(candidate, tag).execute()) {
+                return text(origin, candidate, res);
+            } catch (Exception e) {
+                last = e;
+            }
         }
+        throw last == null ? new Exception("config download failed") : last;
     }
 
     public static LiveContent loadLive(String url, String tag) throws Exception {
-        try (Response response = OkHttp.newCall(url, tag).execute()) {
-            return new LiveContent(text(url, response), Auth.Context.capture(HttpUrl.parse(url), null, response));
+        String origin = GithubProxy.unwrap(url);
+        Exception last = null;
+        for (String candidate : GithubProxy.rankedCandidates(origin, null)) {
+            try (Response response = OkHttp.newCall(candidate, tag).execute()) {
+                return new LiveContent(text(origin, candidate, response),
+                        Auth.Context.capture(HttpUrl.parse(candidate), null, response));
+            } catch (Exception e) {
+                last = e;
+            }
         }
+        throw last == null ? new Exception("live config download failed") : last;
     }
 
-    private static String text(String url, Response response) throws Exception {
+    private static String text(String origin, String candidate, Response response) throws Exception {
+        // 镜像 404/502 的错误页不能当配置内容放行，否则轮询不到下一个候选。
+        if (!response.isSuccessful() || response.body() == null) {
+            throw new Exception("HTTP " + response.code());
+        }
         HttpUrl resolved = response.request().url();
-        if (resolved.querySize() == HttpUrl.get(url).querySize()) url = resolved.toString();
+        String url = origin;
+        if (candidate.equals(origin) && resolved.querySize() == HttpUrl.get(candidate).querySize()) {
+            url = resolved.toString();
+        }
         return verify(url, response.body().string());
     }
 

@@ -93,27 +93,31 @@ public final class NodeLib {
     private static String fetch(Context context, Progress progress) {
         String entry = "bin/" + abi() + "/libnode.so";
         File out = file(context);
-        // 走 GithubProxy：这是 GitHub release 资源，直连在部分网络下不可达。
-        // 代理源与"关于"页的在线更新共用同一份用户配置（可选择、可自建）。
-        String url = GithubProxy.apply(origin());
-        String error = NodeRangeZip.extract(url, entry, out,
-                progress == null ? null : progress::onProgress);
-        if (error == null) {
-            try {
-                writeMarker(context);
-                return null;
-            } catch (IOException e) {
-                return e.getMessage();
+        // 走镜像选择链：自动模式测速排名全部镜像（含直连），手动模式按配置
+        // 顺序；原先只拼首选镜像、失败只退直连，首选已死时其余镜像用不上。
+        java.util.List<String> candidates = GithubProxy.rankedCandidates(origin(), null);
+        String error = null;
+        // 先逐个候选试 Range 只取需要的条目（省流量），全失败再逐个整包回退，
+        // 避免某个镜像不支持 Range 时立刻白下 57MB 整包。
+        for (String url : candidates) {
+            error = NodeRangeZip.extract(url, entry, out,
+                    progress == null ? null : progress::onProgress);
+            if (error == null) {
+                try {
+                    writeMarker(context);
+                    return null;
+                } catch (IOException e) {
+                    return e.getMessage();
+                }
             }
+            SpiderDebug.log("node", "range fetch failed (%s) via %s", error, url);
         }
-        SpiderDebug.log("node", "range fetch failed (%s), fall back to full zip", error);
-        String full = fetchFull(context, url, entry, progress);
-        // 代理本身失效时（挂了、限流）退回直连，好过整个功能不可用
-        if (full != null && !url.equals(origin())) {
-            SpiderDebug.log("node", "proxy failed (%s), retry direct", full);
-            return fetchFull(context, origin(), entry, progress);
+        for (String url : candidates) {
+            error = fetchFull(context, url, entry, progress);
+            if (error == null) return null;
+            SpiderDebug.log("node", "full fetch failed (%s) via %s", error, url);
         }
-        return full;
+        return error;
     }
 
     private static String origin() {

@@ -8,8 +8,11 @@ import java.util.List;
  * 十个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
  * 该文档尚未落盘，见 P6 瘦身报告 ~/workspace/slim40/REPORT.md）。
  *
- * <p>体积为 mobile-arm64 下载口径（MiB，见 {@code ~/workspace/apk-size-analysis/REPORT.md}），
- * 仅用于模块管理页展示；安装校验以各模块 zip 内的 manifest.json 为准，不以这里为准。
+ * <p>体积为 release 分包 zip 的实际字节数（2026.12.20-6，versionCode 560，
+ * GitHub release asset 实测，arm64-v8a / armeabi-v7a 两口径），不是解压后占用；
+ * 旧 approxSizeBytes 填的是解压口径，模块页虚报 52%–109%。运行时
+ * ModuleManager 还会向当前 release 查询 asset 实际大小覆盖这里的兜底值，
+ * 发新版后不改这里也不会长期虚报。安装校验以 zip 内 manifest.json 为准。
  * {@link #files} 是模块 zip 内应有的文件（不含 manifest.json 本身）；
  * {@link #loadOrder} 是 {@code System.load} 的预载顺序（无原生库的模块为空表）。
  */
@@ -18,7 +21,7 @@ public final class ModuleDefinition {
     /** mpv 内核：bundle 全部 10 个 .so（含自带的 libc++_shared.so）。 */
     public static final ModuleDefinition MPV = new ModuleDefinition(
             "mpv", "MPV",
-            44_500_000L,
+            21_282_473L, 19_788_117L,
             Arrays.asList("libc++_shared.so", "libmvutil.so", "libmwresample.so", "libmwscale.so",
                     "libmvcodec.so", "libmvformat.so", "libmvfilter.so", "libmvdevice.so",
                     "libmpv.so", "libplayer.so"),
@@ -30,7 +33,7 @@ public final class ModuleDefinition {
     /** VLC 内核：libvlc.so + libvlcjni.so，另自带一份 libc++_shared.so（见下）。 */
     public static final ModuleDefinition VLC = new ModuleDefinition(
             "vlc", "VLC",
-            46_000_000L,
+            24_146_506L, 20_451_931L,
             Arrays.asList("libc++_shared.so", "libvlc.so", "libvlcjni.so"),
             // Stage 0 实测：libvlc.so 需要 libc++_shared.so，libvlcjni.so 需要 libvlc.so。
             // 基础包拆走 VLC 后不再自带 libc++_shared.so，故 VLC 模块 zip 必须自带并先预载它。
@@ -39,14 +42,14 @@ public final class ModuleDefinition {
     /** 实时字幕（Sherpa-ONNX）：单个 .so，无依赖链。 */
     public static final ModuleDefinition SHERPA = new ModuleDefinition(
             "sherpa", "实时字幕",
-            23_600_000L,
+            8_699_849L, 7_896_588L,
             Collections.singletonList("libsherpa-onnx-jni.so"),
             Collections.singletonList("libsherpa-onnx-jni.so"));
 
     /** 杜比视界渲染器：libexo_dovi_renderer.so + libdovi_android.so（两者无 DT_NEEDED 互依赖）。 */
     public static final ModuleDefinition DOVI = new ModuleDefinition(
             "dovi", "杜比视界",
-            10_000_000L,
+            6_657_217L, 6_263_341L,
             Arrays.asList("libdovi_android.so", "libexo_dovi_renderer.so"),
             // 先载 libdovi_android，再载渲染器（渲染器运行时 dlopen libdovi 时能在已加载表里找到）。
             Arrays.asList("libdovi_android.so", "libexo_dovi_renderer.so"));
@@ -54,7 +57,7 @@ public final class ModuleDefinition {
     /** ijk 内核：libijkffmpeg.so + libijksdl.so + libijkplayer.so。 */
     public static final ModuleDefinition IJK = new ModuleDefinition(
             "ijk", "ijk",
-            10_300_000L,
+            4_664_101L, 3_782_092L,
             Arrays.asList("libijkffmpeg.so", "libijksdl.so", "libijkplayer.so"),
             // Stage 0 实测：libijkplayer.so 需要 libijkffmpeg.so 与 libijksdl.so。
             Arrays.asList("libijkffmpeg.so", "libijksdl.so", "libijkplayer.so"));
@@ -66,7 +69,7 @@ public final class ModuleDefinition {
      */
     public static final ModuleDefinition LUT = new ModuleDefinition(
             "lut", "LUT 预设",
-            3_700_000L,
+            3_366_813L, 3_366_814L,
             Arrays.asList("低对比.cube", "复古深棕.cube", "徕卡胶片.cube", "明亮清新.cube",
                     "柔和中性.cube", "浪漫柔美.cube", "色彩还原.cube", "蓝绿带亮.cube",
                     "赛博朋克.cube", "通透鲜艳.cube", "钨丝灯.cube", "高级质感.cube"),
@@ -81,7 +84,7 @@ public final class ModuleDefinition {
      */
     public static final ModuleDefinition THUNDER = new ModuleDefinition(
             "thunder", "迅雷",
-            6_500_000L,
+            2_402_291L, 2_089_892L,
             Arrays.asList("libxl_stat.so", "libxl_thunder_sdk.so"),
             Arrays.asList("libxl_stat.so", "libxl_thunder_sdk.so"));
 
@@ -93,7 +96,7 @@ public final class ModuleDefinition {
      */
     public static final ModuleDefinition FONTS = new ModuleDefinition(
             "fonts", "标题字体",
-            23_100_000L,
+            23_687_983L, 23_687_983L,
             Arrays.asList("NotoSerifSC.ttf", "LXGWWenKaiLite-Regular.ttf"),
             Collections.emptyList());
 
@@ -108,7 +111,7 @@ public final class ModuleDefinition {
      */
     public static final ModuleDefinition PYTHON = new ModuleDefinition(
             "python", "Python",
-            23_000_000L,
+            15_121_208L, 14_243_909L,
             Arrays.asList("libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
                     "libpython3.10.so", "libchaquopy_java.so",
                     "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
@@ -134,7 +137,7 @@ public final class ModuleDefinition {
      */
     public static final ModuleDefinition PYTHON_EXT = new ModuleDefinition(
             "python_ext", "Python 扩展",
-            11_500_000L,
+            12_276_372L, 11_833_843L,
             Arrays.asList("site-packages/chaquopy/lib/libgfortran.so.3",
                     "site-packages/chaquopy/lib/libc++_shared.so",
                     "site-packages/chaquopy/lib/libffi.so",
@@ -151,20 +154,34 @@ public final class ModuleDefinition {
     public final String id;
     /** 模块管理页显示名。 */
     public final String displayName;
-    /** 约体积（字节），仅展示用。 */
-    public final long approxSizeBytes;
+    /** 分包 zip 实际字节数（arm64-v8a，release asset 实测兜底值）。 */
+    public final long downloadSizeArm64Bytes;
+    /** 分包 zip 实际字节数（armeabi-v7a，release asset 实测兜底值）。 */
+    public final long downloadSizeArmV7Bytes;
     /** 模块 zip 内应有的文件（不含 manifest.json）。 */
     public final List<String> files;
     /** System.load 预载顺序；无原生库的模块为空。 */
     public final List<String> loadOrder;
 
-    private ModuleDefinition(String id, String displayName, long approxSizeBytes,
+    private ModuleDefinition(String id, String displayName,
+                             long downloadSizeArm64Bytes, long downloadSizeArmV7Bytes,
                              List<String> files, List<String> loadOrder) {
         this.id = id;
         this.displayName = displayName;
-        this.approxSizeBytes = approxSizeBytes;
+        this.downloadSizeArm64Bytes = downloadSizeArm64Bytes;
+        this.downloadSizeArmV7Bytes = downloadSizeArmV7Bytes;
         this.files = Collections.unmodifiableList(files);
         this.loadOrder = Collections.unmodifiableList(loadOrder);
+    }
+
+    /** 本机 ABI 对应的分包 zip 实际字节数（未知 ABI 按 arm64 口径）。 */
+    public long downloadSizeBytes(String abi) {
+        return "armeabi-v7a".equals(abi) ? downloadSizeArmV7Bytes : downloadSizeArm64Bytes;
+    }
+
+    /** 总包 zip 实际字节数（2026.12.20-6 release asset 实测兜底值）。 */
+    public static long totalBundleSizeBytes(String abi) {
+        return "armeabi-v7a".equals(abi) ? 112_826_304L : 121_791_022L;
     }
 
     public static ModuleDefinition byId(String id) {

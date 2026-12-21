@@ -105,6 +105,49 @@ public class BackupPreferenceFilterTest {
     }
 
     @Test
+    public void recentAppearanceModuleAndMirrorSettingsFollowSettingsOption() {
+        SyncOptions settingsOnly = new SyncOptions().config(false).spider(false).webHome(false).settings(true);
+        SyncOptions spiderOnly = new SyncOptions().config(false).spider(true).webHome(false).settings(false);
+
+        for (String key : new String[]{
+                // 镜像自动测速、液态/全局玻璃、主题色、壁纸亮度、界面缩放、语言、自动备份、图标
+                "github_proxy_auto", "github_proxy_builtin_v",
+                "liquid_glass", "liquid_glass_blur", "liquid_glass_distortion",
+                "liquid_glass_translucency", "liquid_glass_dispersion",
+                "glass_global", "glass_global_blur", "glass_global_translucency",
+                "theme_color_enabled", "wall_luma", "ui_scale", "language",
+                "auto_backup", "app_branding_icon",
+                // 模块开关（含后加的 vlc/python 与未来模块的前缀）
+                "module_enabled_vlc", "module_enabled_python", "module_enabled_future_x",
+                "profile_card_hidden", "profile_card_order", "profile_tile_mode_WATCHING",
+                "search_aggregate", "watch_together", "download_path", "player"}) {
+            assertTrue(key, Backup.include(key, settingsOnly));
+            assertFalse(key, Backup.include(key, spiderOnly));
+            assertEquals(key, "settings", Backup.webDavPreferenceOwner(key));
+        }
+    }
+
+    @Test
+    public void c1AppearancePrefsAreWhitelistedForBackup() {
+        Map<String, Object> filtered = Backup.filterC1Prefs(Map.of(
+                "ui_style", "ios",
+                "bottom_nav_style", "capsule",
+                "home_theme_id", "design-moon",
+                "merged_theme_id", "user-abc",
+                "global_theme_id", "qingci",
+                "theme_color_history", "[1,2]",
+                "theme_editor_draft_user-abc", "{\"draft\":true}",
+                "unrelated", "value"));
+
+        assertEquals(7, filtered.size());
+        assertEquals("ios", filtered.get("ui_style"));
+        assertTrue(Backup.isC1PrefKey("theme_editor_draft_anything"));
+        assertFalse(Backup.isC1PrefKey("theme_profile_json"));
+        assertFalse(Backup.isC1PrefKey(null));
+        assertTrue(Backup.filterC1Prefs(null).isEmpty());
+    }
+
+    @Test
     public void manifestCountCoversSourcesSwitchAndPerExtensionState() {
         Backup backup = new Backup();
         backup.setPrefers(Map.of(

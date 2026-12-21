@@ -4,6 +4,8 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.chaquo.Loader;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.chaquo.Spider;
 
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,10 +19,20 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
         this(createLoader());
     }
 
-    /** Python 是可选模块：未装时明确提示去模块页下载。 */
+    /** Python 是可选模块：不可用时按状态明确提示（可点击直达模块页）。 */
     private static Loader createLoader() {
-        ModuleManager.requireInstalled(App.get(), ModuleDefinition.PYTHON);
+        requirePython();
         return new Loader();
+    }
+
+    /** 每次使用重新把关：运行中关/删 Python 后字幕脚本立即回到提示态。 */
+    private static void requirePython() {
+        try {
+            ModuleManager.requireInstalled(App.get(), ModuleDefinition.PYTHON);
+        } catch (ModuleUnavailableException unavailable) {
+            ModulePrompt.showUnavailableFromForeground(unavailable);
+            throw unavailable;
+        }
     }
 
     PythonSubtitleScriptRuntime(Loader loader) {
@@ -30,6 +42,7 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
 
     @Override
     public String init(String sourceKey, String scriptPath, String config) {
+        requirePython();
         if (sourceKey == null || sourceKey.isBlank()) {
             throw new IllegalArgumentException("sourceKey is empty");
         }
@@ -51,11 +64,13 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
 
     @Override
     public String search(String sourceKey, String request) {
+        requirePython();
         return require(sourceKey).subtitleSearch(request);
     }
 
     @Override
     public String resolve(String sourceKey, String request) {
+        requirePython();
         return require(sourceKey).subtitleResolve(request);
     }
 

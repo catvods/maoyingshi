@@ -6,7 +6,6 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.maoyingshi.osc.tv.utils.UrlUtil;
 import com.github.catvod.crawler.SpiderDebug;
-import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Json;
 import com.github.catvod.utils.Path;
 import com.github.catvod.utils.Util;
@@ -240,7 +239,7 @@ public class WebHomeExtension {
         File file = cache(prefix + Util.md5(url) + suffix);
         String cached = Path.read(file);
         try {
-            String text = OkHttp.string(GithubProxy.apply(url));
+            String text = GithubProxy.fetchText(url);
             if (!TextUtils.isEmpty(text)) {
                 Path.write(file, text.getBytes(StandardCharsets.UTF_8));
                 SpiderDebug.log("webhome-ext", "fetch ok url=%s bytes=%s", url, text.length());

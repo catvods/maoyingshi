@@ -30,7 +30,9 @@ public class Download {
 
     public Download(String url, File file) {
         this.tag = url;
-        this.url = url;
+        // 上游可能已用 UrlUtil.convert 拼过首选镜像（壁纸/TVBus so 等）：
+        // 还原源地址，rankedCandidates 才能展开全部镜像测速/轮询/直连回退。
+        this.url = GithubProxy.unwrap(url);
         this.currentUrl = url;
         this.file = file;
     }

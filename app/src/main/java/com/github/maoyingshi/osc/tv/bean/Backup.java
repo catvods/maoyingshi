@@ -46,7 +46,7 @@ public class Backup {
     public static final String PREF_WEB_HOME_EXTENSION = "web_home_extension";
     public static final String PREF_WEB_HOME_EXTENSION_SOURCES = "web_home_extension_user_sources";
 
-    private static final Set<String> APP_PREFS = Set.of("doh", "ua", "wall", "wall_type", "reset", "site_mode", "site_block_keys", "site_names", "search_column", "sync_mode", "sync_paths", "incognito", "touch_optimized", "playback_overlay_enabled", "drive_check", "drive_check_cache", "compact_episode_title", "web_home_fullscreen", "web_home_theme_enabled", "web_home_theme_url", "audio_config", "short_drama_config", "tmdb_enabled", "tmdb_config", "tmdb_model", "ai_config", "ai_title_extraction", "ai_ad_detection", "user_ad_rules", "user_group_rules", "disabled_group_rule_ids", "disabled_default_rule_ids", "builtin_hls_rule_overrides", "subtitle_ai_max_concurrency", "subtitle_ai_chunk_count", "detail_open_mode", "detail_interaction_mode", "detail_theme_mode", "tmdb_detail_theme", "tmdb_detail_backdrop_slide", "personal_recommendation", "episode_history", "global_history_mode", "history_aggregation_by_tmdb", "ai_recommendation", "auto_skip_intro_outro", "viewing_record_sync_enabled", "viewing_record_sync_local_write", "playback_remote_sync_config", "playback_webhook_config", "playback_webhook_privacy_accepted", "shell_proxy", "shell_proxy_rules", "shell_proxy_url", "shell_proxy_hosts", "github_proxy", "github_proxy_enabled", "github_proxy_mode", "update", "adblock", "zhuyin", "theme_mode", "theme_color", "theme_profile_v2_json", "theme_profile_v2_last_good", "theme_profile_v2_schema", "wall_color", "crash", "render", "pad_live_mode", "size", "scale", "custom_aspect_width", "custom_aspect_height", "buffer", "buffer_bytes", "back_buffer", "play_cache", "preload", "preload_threads", "preload_size", "preload_time", "player_auto_change", "player_failure_fallback", "background", "speed", "play_speed", "caption", "tunnel", "exo_4k_compat", "playback_performance_profile", "playback_performance_initialized", "perf_codec_async_queueing", "perf_dynamic_scheduling", "perf_video_duration_progress", "perf_late_drop_input", "perf_load_only_selected_tracks", "perf_surface_fixed_size", "perf_decoder_fallback", "perf_soft_video_tune", "perf_high_buffer", "perf_bandwidth_meter", "perf_exo_network_protection_mode", "player_button_order", "player_button_hidden", "audio_prefer", "video_prefer", "prefer_aac", "subtitle_text_size", "subtitle_position", "display_time", "display_traffic", "display_size", "display_progress", "display_mini", "display_title", "player_osd_title", "player_osd_resolution", "player_osd_time", "player_osd_progress", "player_osd_traffic", "player_osd_mini", "player_osd_diagnostics", "player_osd_media_badges", "player_osd_media_badge_position", "player_osd_media_badges_persist", "boot_live", "across", "change", "invert", "scale_live", "live_epg_url", "live_epg_history", "update_source", "update_github_proxy", "update_github_proxy_url", "update_github_proxy_mode", "update_oci_mirror", "update_oci_mirror_url", "playback_bluray_menu", "perf_track_limit", "perf_adaptive_downgrade", "interface_failover_mode", "interface_order_vod", "following_enabled", "following_notifications", "following_source_probe", "following_server_import", "module_enabled_mpv", "module_enabled_sherpa", "module_enabled_dovi", "module_enabled_ijk", "module_enabled_lut", "module_enabled_thunder", "module_enabled_fonts", "module_enabled_python_ext");
+    private static final Set<String> APP_PREFS = Set.of("doh", "ua", "wall", "wall_type", "reset", "site_mode", "site_block_keys", "site_names", "search_column", "sync_mode", "sync_paths", "incognito", "touch_optimized", "playback_overlay_enabled", "drive_check", "drive_check_cache", "compact_episode_title", "web_home_fullscreen", "web_home_theme_enabled", "web_home_theme_url", "audio_config", "short_drama_config", "tmdb_enabled", "tmdb_config", "tmdb_model", "ai_config", "ai_title_extraction", "ai_ad_detection", "user_ad_rules", "user_group_rules", "disabled_group_rule_ids", "disabled_default_rule_ids", "builtin_hls_rule_overrides", "subtitle_ai_max_concurrency", "subtitle_ai_chunk_count", "detail_open_mode", "detail_interaction_mode", "detail_theme_mode", "tmdb_detail_theme", "tmdb_detail_backdrop_slide", "personal_recommendation", "episode_history", "global_history_mode", "history_aggregation_by_tmdb", "ai_recommendation", "auto_skip_intro_outro", "viewing_record_sync_enabled", "viewing_record_sync_local_write", "playback_remote_sync_config", "playback_webhook_config", "playback_webhook_privacy_accepted", "shell_proxy", "shell_proxy_rules", "shell_proxy_url", "shell_proxy_hosts", "github_proxy", "github_proxy_enabled", "github_proxy_mode", "update", "adblock", "zhuyin", "theme_mode", "theme_color", "theme_profile_v2_json", "theme_profile_v2_last_good", "theme_profile_v2_schema", "wall_color", "crash", "render", "pad_live_mode", "size", "scale", "custom_aspect_width", "custom_aspect_height", "buffer", "buffer_bytes", "back_buffer", "play_cache", "preload", "preload_threads", "preload_size", "preload_time", "player_auto_change", "player_failure_fallback", "background", "speed", "play_speed", "caption", "tunnel", "exo_4k_compat", "playback_performance_profile", "playback_performance_initialized", "perf_codec_async_queueing", "perf_dynamic_scheduling", "perf_video_duration_progress", "perf_late_drop_input", "perf_load_only_selected_tracks", "perf_surface_fixed_size", "perf_decoder_fallback", "perf_soft_video_tune", "perf_high_buffer", "perf_bandwidth_meter", "perf_exo_network_protection_mode", "player_button_order", "player_button_hidden", "audio_prefer", "video_prefer", "prefer_aac", "subtitle_text_size", "subtitle_position", "display_time", "display_traffic", "display_size", "display_progress", "display_mini", "display_title", "player_osd_title", "player_osd_resolution", "player_osd_time", "player_osd_progress", "player_osd_traffic", "player_osd_mini", "player_osd_diagnostics", "player_osd_media_badges", "player_osd_media_badge_position", "player_osd_media_badges_persist", "boot_live", "across", "change", "invert", "scale_live", "live_epg_url", "live_epg_history", "update_source", "update_github_proxy", "update_github_proxy_url", "update_github_proxy_mode", "update_oci_mirror", "update_oci_mirror_url", "playback_bluray_menu", "perf_track_limit", "perf_adaptive_downgrade", "interface_failover_mode", "interface_order_vod", "following_enabled", "following_notifications", "following_source_probe", "following_server_import", "module_enabled_mpv", "module_enabled_sherpa", "module_enabled_dovi", "module_enabled_ijk", "module_enabled_lut", "module_enabled_thunder", "module_enabled_fonts", "module_enabled_python_ext", "github_proxy_auto", "github_proxy_builtin_v", "liquid_glass", "liquid_glass_blur", "liquid_glass_distortion", "liquid_glass_translucency", "liquid_glass_dispersion", "glass_global", "glass_global_blur", "glass_global_translucency", "theme_color_enabled", "wall_luma", "ui_scale", "language", "auto_backup", "app_branding_icon", "module_enabled_vlc", "module_enabled_python", "ai_dice_reason", "ai_home_recommend", "ai_search_suggest", "ai_subtitle_target_lang", "ai_subtitle_translate", "ai_viewing_report", "ai_group_rules", "audio_background", "audio_background_decorated", "audio_background_decoration_seed", "audio_background_light_effect", "audio_background_seed", "audio_book_notification", "audio_music_notification", "audio_pass_through", "desktop_lyrics", "desktop_lyrics_x", "desktop_lyrics_y", "lyrics_rows", "lyrics_source_mode", "lyrics_text_size", "lyrics_time_offset", "karaoke_basic_pitch_tflite", "karaoke_difficulty", "karaoke_github_sources", "karaoke_mic_delay", "karaoke_mode", "immersive_audio_mode", "dice_bg", "dice_block_film", "dice_block_genre", "dice_category", "dice_duration", "dice_entry", "dice_history", "dice_mode", "dice_no_repeat", "dice_pool", "dice_presets", "download_concurrent", "download_enabled", "download_path", "exo_next_episode_preload", "exo_next_episode_preload_mode", "preload_decoder_prewarming", "episode_column", "mpv_render", "night_mode_default", "night_mode_level", "play_back_to_detail", "playback_artwork_wall", "player", "player_auto_play", "player_brightness", "player_defer_flag_switch", "ad_block_notice", "csp_warmup", "csp_warmup_mode", "csp_warmup_sites", "detail_metadata_wikidata", "following_calendar_source", "fullscreen_menu_key", "hidden_settings_enabled", "home_history", "home_menu_key", "home_site_lock", "home_vod_auto_load", "home_widget", "intro_skip_kinds", "intro_skip_mode", "lab_nav", "live_list_style", "live_source_fallback", "local_source_dialog", "search_aggregate", "search_aggregate_merge", "search_current_site_default", "search_detail_page", "search_result_sort", "search_similarity", "search_thread", "search_ui", "short_drama_collected", "site_column", "site_health_dialog_sort", "site_health_sort", "smb_browser_enabled", "subtitle_assrt_token", "subtitle_auto_match", "subtitle_preferred_language", "subtitle_realtime_model", "subtitle_source_environment", "tmdb_detail_style", "tmdb_episode_file_size", "tmdb_episode_grid_mode", "tmdb_episode_show_scraped_name", "tmdb_match_dialog", "tmdb_match_mode", "profile_card_hidden", "profile_card_order", "watch_nickname", "watch_together");
 
     @SerializedName("site")
     private List<Site> site;
@@ -74,10 +74,18 @@ public class Backup {
     private List<Device> device;
     @SerializedName("prefers")
     private Map<String, ?> prefers;
+    // C1ScreenActivity 私有 SharedPreferences 里的外观状态（界面风格/底栏样式/
+    // 首页与合并/全局主题 id/主题编辑草稿/吸色历史）。它们不在默认 Prefers 里，
+    // 此前整份备份都漏掉：恢复后主题配色（theme_profile_v2_json）回来了，
+    // 结构与风格却回到默认。单独一个字段存，旧备份没有它时恢复不触碰现状，
+    // 旧版应用读新备份也会忽略这个未知字段。
+    @SerializedName("c1Prefs")
+    private Map<String, ?> c1Prefs;
 
     public static Backup create() {
         Backup backup = new Backup();
         backup.setPrefers(Prefers.getPrefers().getAll());
+        backup.setC1Prefs(captureC1Prefs());
         backup.setSite(AppDatabase.get().getSiteDao().findAll());
         backup.setLive(AppDatabase.get().getLiveDao().findAll());
         backup.setKeep(AppDatabase.get().getKeepDao().findAll());
@@ -112,6 +120,7 @@ public class Backup {
             backup.setFollowingSchemaVersion(FollowingDatabase.VERSION);
         }
         backup.setPrefers(filter(Prefers.getPrefers().getAll(), options));
+        if (options.isSettings()) backup.setC1Prefs(captureC1Prefs());
         return backup;
     }
 
@@ -171,6 +180,7 @@ public class Backup {
         AppDatabase.get().getDeviceDao().insertOrUpdate(getDevice());
         if (hasFollowingPayload()) FollowingBackupCodec.restoreFull(following, followingSource);
         restorePrefers(getPrefers(), true, preserveMissingWebHomePrefs);
+        restoreC1Prefs();
     }
 
     public void restore(SyncOptions options, boolean force) {
@@ -214,6 +224,7 @@ public class Backup {
         Map<String, ?> prefers = filter(getPrefers(), options);
         if (options.isMpvConfig()) clearMpvConfigPreferences();
         restorePrefers(prefers, false, false);
+        if (options.isSettings()) restoreC1Prefs();
         RefreshEvent.home();
     }
 
@@ -384,6 +395,9 @@ public class Backup {
                 // 从旧版备份恢复时它们要落盘，Setting.migrateLegacyGithubProxy() 才会触发
                 // 并把用户当年的代理选择迁到 github_proxy。剔掉它们等于把那个选择丢弃而非迁移。
                 || Set.of("update_source", "update_github_proxy", "update_github_proxy_url", "update_github_proxy_mode", "update_oci_mirror", "update_oci_mirror_url").contains(key)
+                // 模块开关按前缀走：新模块（如 vlc/python）不用再回来补清单，漏一个就等于
+                // 「只同步设置」时那个模块的开关状态丢掉、落到 spider 桶里。
+                || key.startsWith("module_enabled_") || key.startsWith("profile_tile_mode_")
                 || key.startsWith("danmaku_") || key.startsWith("playback_performance_") || key.startsWith("perf_exo_") || key.startsWith("perf_mpv_") || key.startsWith("perf_ijk_") || key.startsWith("perf_kernel_");
     }
 
@@ -437,8 +451,73 @@ public class Backup {
             else if (value instanceof Number) {
                 Number number = (Number) value;
                 if (number.toString().contains(".")) editor.putFloat(entry.getKey(), number.floatValue());
+                // Gson 把整数都解析成 LazilyParsedNumber，分不清原本是 int 还是 long：
+                // 超出 int 范围的只可能是 long（时间戳等），intValue() 会直接截断。
+                else if (number.longValue() > Integer.MAX_VALUE || number.longValue() < Integer.MIN_VALUE) editor.putLong(entry.getKey(), number.longValue());
                 else editor.putInt(entry.getKey(), number.intValue());
             }
+            else if (value instanceof java.util.Collection) {
+                // SharedPreferences 的 StringSet 在 JSON 里是数组，恢复时此前被静默丢弃
+                // （如播放性能的 per-kernel override 集合）。数组只可能来自 StringSet。
+                java.util.Set<String> strings = new java.util.LinkedHashSet<>();
+                for (Object item : (java.util.Collection<?>) value) if (item instanceof String) strings.add((String) item);
+                editor.putStringSet(entry.getKey(), strings);
+            }
+        }
+    }
+
+    // C1ScreenActivity 用 getPreferences(MODE_PRIVATE)，文件名为其 local class name；
+    // UiStyleSwitchView/PlaybackPanelTheme 读的也是这两个名字（新名优先、旧名兜底）。
+    private static final String[] C1_PREF_FILES = {"flutter.C1ScreenActivity", "C1ScreenActivity"};
+
+    private static final Set<String> C1_PREF_KEYS = Set.of(
+            "home_theme_id", "merged_theme_id", "global_theme_id",
+            "bottom_nav_style", "ui_style", "theme_color_history");
+
+    static boolean isC1PrefKey(String key) {
+        return key != null && (C1_PREF_KEYS.contains(key) || key.startsWith("theme_editor_draft_"));
+    }
+
+    static Map<String, Object> filterC1Prefs(Map<String, ?> source) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (source != null) {
+            for (Map.Entry<String, ?> entry : source.entrySet()) {
+                if (entry.getValue() != null && isC1PrefKey(entry.getKey())) result.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return result;
+    }
+
+    private static Map<String, Object> captureC1Prefs() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        try {
+            // 旧名先读、新名后读覆盖：与读取侧「新名优先」一致。
+            for (int i = C1_PREF_FILES.length - 1; i >= 0; i--) {
+                result.putAll(filterC1Prefs(App.get()
+                        .getSharedPreferences(C1_PREF_FILES[i], android.content.Context.MODE_PRIVATE).getAll()));
+            }
+        } catch (Throwable ignored) {
+            // 拿不到 C1 私有 prefs 时退回旧行为（不带这部分），不能让整份备份失败。
+        }
+        return result;
+    }
+
+    private void restoreC1Prefs() {
+        Map<String, Object> values = filterC1Prefs(getC1Prefs());
+        // 旧备份没有 c1Prefs：保持现状不动，不能把用户当前风格/主题 id 清掉。
+        if (values.isEmpty()) return;
+        try {
+            SharedPreferences.Editor editor = App.get()
+                    .getSharedPreferences(C1_PREF_FILES[0], android.content.Context.MODE_PRIVATE).edit();
+            // 草稿是整组替换：备份里没有的旧草稿不应在恢复后还留着冒充已恢复状态。
+            for (String key : App.get().getSharedPreferences(C1_PREF_FILES[0],
+                    android.content.Context.MODE_PRIVATE).getAll().keySet()) {
+                if (key.startsWith("theme_editor_draft_") && !values.containsKey(key)) editor.remove(key);
+            }
+            putPrefers(editor, values);
+            editor.commit();
+        } catch (Throwable ignored) {
+            // 同 capture：这部分恢复失败不拖垮整份恢复。
         }
     }
 
@@ -558,6 +637,14 @@ public class Backup {
 
     public Map<String, ?> getPrefers() {
         return prefers == null ? new HashMap<>() : prefers;
+    }
+
+    public Map<String, ?> getC1Prefs() {
+        return c1Prefs == null ? Collections.emptyMap() : c1Prefs;
+    }
+
+    public void setC1Prefs(Map<String, ?> c1Prefs) {
+        this.c1Prefs = c1Prefs;
     }
 
     public void setPrefers(Map<String, ?> prefers) {

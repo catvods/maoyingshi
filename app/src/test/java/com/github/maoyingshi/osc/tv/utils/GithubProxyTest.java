@@ -116,4 +116,51 @@ public class GithubProxyTest {
                 () -> GithubProxy.config("https://ghfast.top", GithubProxy.MODE_FULL_URL, true)
                         .rewrite("http://github.com/xinyonghuu/moyingshi/releases/download/v1/app.apk"));
     }
+
+    @Test
+    public void candidatesMergeBuiltInsAndDirectForLegacyConfig() {
+        String url = "https://github.com/catvods/maoyingshi/releases/download/v1/module.zip";
+        // 存量用户旧列表：全是已死镜像，新内置镜像不在其中。
+        java.util.List<String> candidates = GithubProxy.candidates(url,
+                "https://ghfast.top/\nhttps://99z.top/\nhttps://proxy.api.030101.xyz/", true);
+        // 配置顺序在前（手动首选不变），新内置镜像强制并入，直连最后且只出现一次。
+        assertEquals("https://ghfast.top/" + url, candidates.get(0));
+        org.junit.Assert.assertTrue(candidates.contains("https://gh-proxy.com/" + url));
+        org.junit.Assert.assertTrue(candidates.contains("https://gh.llkk.cc/" + url));
+        org.junit.Assert.assertTrue(candidates.contains("https://gh-proxy.org/" + url));
+        org.junit.Assert.assertTrue(candidates.contains("https://proxy.v2gh.com/" + url));
+        org.junit.Assert.assertTrue(candidates.contains("https://gh.dpik.top/" + url));
+        assertEquals(url, candidates.get(candidates.size() - 1));
+        assertEquals(candidates.size(), new java.util.HashSet<>(candidates).size());
+    }
+
+    @Test
+    public void candidatesUnwrapPreProxiedUrlAndRespectDisabled() {
+        String url = "https://raw.githubusercontent.com/a/b/main/config.json";
+        java.util.List<String> candidates = GithubProxy.candidates(
+                "https://ghfast.top/" + url, "https://ghfast.top/", true);
+        assertEquals("https://ghfast.top/" + url, candidates.get(0));
+        org.junit.Assert.assertTrue(candidates.contains("https://gh-proxy.com/" + url));
+        assertEquals(url, candidates.get(candidates.size() - 1));
+        assertEquals(java.util.List.of(url),
+                GithubProxy.candidates("https://ghfast.top/" + url, "https://ghfast.top/", false));
+    }
+
+    @Test
+    public void unwrapHandlesStripSchemeAndLeavesOthersAlone() {
+        assertEquals("https://raw.githubusercontent.com/a/b/main/config.json",
+                GithubProxy.unwrap("https://gh-proxy.com/raw.githubusercontent.com/a/b/main/config.json"));
+        assertEquals("https://codeload.github.com/a/b/zip/refs/heads/main",
+                GithubProxy.unwrap("https://gh-proxy.com/https://codeload.github.com/a/b/zip/refs/heads/main"));
+        assertEquals("https://example.com/a.json", GithubProxy.unwrap("https://example.com/a.json"));
+        assertEquals("https://github.com/a/b", GithubProxy.unwrap("https://github.com/a/b"));
+    }
+
+    @Test
+    public void applyPrefixesCodeloadAndArchiveUrls() {
+        assertEquals("https://gh-proxy.com/https://codeload.github.com/a/b/zip/refs/heads/main",
+                GithubProxy.apply("https://codeload.github.com/a/b/zip/refs/heads/main", "https://gh-proxy.com/"));
+        assertEquals("https://gh-proxy.com/https://github.com/a/b/archive/refs/heads/main.zip",
+                GithubProxy.apply("https://github.com/a/b/archive/refs/heads/main.zip", "https://gh-proxy.com/"));
+    }
 }

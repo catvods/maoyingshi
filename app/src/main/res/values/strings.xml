@@ -3487,6 +3487,13 @@
     <string name="module_status_outdated">Outdated</string>
     <string name="module_status_corrupt">Corrupted</string>
     <string name="module_disabled_hint">Module is off. Turn the switch on to use it.</string>
+    <string name="module_disabled_prompt">%1$s module is off. Go to Modules to turn the %1$s switch on</string>
+    <string name="module_corrupt_prompt">%1$s module is corrupted. Go to Modules to re-download %1$s</string>
+    <string name="module_outdated_prompt">%1$s module is outdated. Go to Modules to re-download %1$s</string>
+    <string name="module_go_enable">Turn on</string>
+    <string name="module_go_redownload">Re-download</string>
+    <string name="module_download_size">Download %1$s</string>
+    <string name="module_installed_size">Installed %1$s</string>
     <string name="module_downloading">Downloading %1$d%%</string>
     <string name="module_downloading_size">Downloaded %1$s of %2$s</string>
     <string name="module_downloading_size_unknown">Downloaded %1$s</string>
@@ -3494,7 +3501,7 @@
     <string name="module_download_stage_direct">Direct</string>
     <string name="module_download_stage_probing">Testing mirrors</string>
     <string name="module_download_stage_retry">Retry %1$d of %2$d</string>
-    <string name="module_mobile_confirm">You are on mobile data. Download about %1$s. Continue?</string>
+    <string name="module_mobile_confirm">You are on mobile data. Download size is %1$s. Continue?</string>
     <string name="module_install_success">Module installed</string>
     <string name="module_install_failed">Install failed: %1$s</string>
     <string name="module_download_failed">Download failed: %1$s</string>

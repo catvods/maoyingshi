@@ -6,6 +6,8 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.chaquo.Loader;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.setting.PreloadSetting;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
@@ -27,10 +29,24 @@ public class PyLoader {
         this(createLoader());
     }
 
-    /** Python 是可选模块：未装时明确提示去模块页下载，不静默失败。 */
+    /** Python 是可选模块：不可用时按状态明确提示（可点击直达模块页），不静默失败。 */
     private static Loader createLoader() {
-        ModuleManager.requireInstalled(App.get(), ModuleDefinition.PYTHON);
+        requirePython();
         return new Loader();
+    }
+
+    /**
+     * 每次取源都重新把关：运行中关/删 Python 后当前进程立即回到提示态，
+     * 不再用已缓存的 Loader/spider 继续跑（已打开播放页手里的 spider 实例
+     * 无法召回，下一次取源/代理请求起生效）。普通（非 Python）源不经过这里。
+     */
+    private static void requirePython() {
+        try {
+            ModuleManager.requireInstalled(App.get(), ModuleDefinition.PYTHON);
+        } catch (ModuleUnavailableException unavailable) {
+            ModulePrompt.showUnavailableFromForeground(unavailable);
+            throw unavailable;
+        }
     }
 
     PyLoader(PyLoader previous) {
@@ -82,6 +98,7 @@ public class PyLoader {
      * <p>初始化失败不缓存：SpiderInit.create 失败时返回 null，不发布进缓存，下次访问会重试。
      */
     public Spider getSpider(String namespace, String key, String api, String ext) {
+        requirePython();
         String slot = BaseLoader.slot(namespace, key);
         return spiders.get(slot, () -> loader.spider(api, PreloadSetting.isNextEpisodePreload()), spider -> {
             spider.siteKey = key;
@@ -100,10 +117,33 @@ public class PyLoader {
             // that explains an all-empty site. Keep the unconditional channel too, as
             // the sibling JsLoader does for its own init failure.
             e.printStackTrace();
+            // 需要 Python 扩展而扩展不可用：按扩展的实际状态弹可点击提示直达模块页。
+            promptPythonExtIfNeeded(e);
         });
     }
 
+    /** chaquo 侧扩展缺失提示转 app 侧可点击对话框（状态已编码在提示文案里，
+     * 不重跑 python_ext 上千文件的 quickCheck）。 */
+    private static void promptPythonExtIfNeeded(Throwable error) {
+        String message = error == null ? null : error.getMessage();
+        if (message == null || !message.contains("Python 扩展")) return;
+        ModuleUnavailableException.State state =
+                message.contains("已关闭") ? ModuleUnavailableException.State.DISABLED
+                : message.contains("已损坏") ? ModuleUnavailableException.State.CORRUPT
+                : message.contains("已过期") ? ModuleUnavailableException.State.OUTDATED
+                : message.contains("未安装") ? ModuleUnavailableException.State.NOT_INSTALLED
+                : null;
+        if (state != null) {
+            ModulePrompt.showUnavailableFromForeground(
+                    new ModuleUnavailableException(ModuleDefinition.PYTHON_EXT, state));
+        }
+    }
+
     byte[] verifiedPreloadScript(String key, String api) {
+        // Python 已关/已删时不给隔离预载喂脚本，预载静默回落主进程提示态。
+        if (!ModuleManager.getInstance(App.get()).isUsable(ModuleDefinition.PYTHON)) {
+            return null;
+        }
         Spider active = spiders.getIfPresent(key);
         if (!(active instanceof com.github.maoyingshi.osc.tv.chaquo.Spider python)) return null;
         byte[] script = loader.verifiedPreloadScript(python, api);
@@ -139,6 +179,7 @@ public class PyLoader {
     }
 
     public Object[] proxy(Map<String, String> params) throws Exception {
+        requirePython();
         String key = recent;
         if (key == null) return null;
         Spider spider = spiders.getIfPresent(key);

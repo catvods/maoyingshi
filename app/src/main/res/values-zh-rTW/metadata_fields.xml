@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 繁體補齊（此前缺失回落英文） -->
+    <string name="metadata_fields_title">欄位來源與評分</string>
+    <string name="metadata_fields_hint">修改立即儲存。欄位選擇決定使用哪些來源，IMDb 在評分欄位中選擇。優先模式採用首個可用來源。拖動已勾選來源或使用箭頭調整欄位內順序。某欄位未選來源時保留站點原始資料。</string>
+    <string name="metadata_fields_offline">線上增強已關閉，仍可編輯規則，不會開啟總開關。</string>
+    <string name="metadata_fields_source">站源</string>
+    <string name="metadata_fields_field">欄位：%1$s</string>
+    <string name="metadata_fields_mode">評分模式：%1$s</string>
+    <string name="metadata_fields_priority">優先（首個可用）</string>
+    <string name="metadata_fields_aggregate">聚合（各來源獨立保留）</string>
+    <string name="metadata_fields_up">上移</string>
+    <string name="metadata_fields_down">下移</string>
+    <string name="metadata_fields_enable">啟用此欄位來源</string>
+    <string name="metadata_fields_disable">停用此欄位來源</string>
+    <string name="metadata_fields_disabled">%1$s · 此欄位已停用</string>
+    <string name="metadata_fields_ordered">%1$d. %2$s</string>
+    <string name="metadata_fields_unconfigured">%1$s · 未配置</string>
+    <string name="metadata_fields_reset">恢復全部預設</string>
+    <string name="metadata_fields_title_field">標題</string>
+    <string name="metadata_fields_overview">簡介</string>
+    <string name="metadata_fields_poster">海報</string>
+    <string name="metadata_fields_backdrop">背景圖</string>
+    <string name="metadata_fields_year">年份</string>
+    <string name="metadata_fields_genre">型別</string>
+    <string name="metadata_fields_region">地區</string>
+    <string name="metadata_fields_actors">演員</string>
+    <string name="metadata_fields_directors">導演</string>
+    <string name="metadata_fields_photos">劇照 / 圖集</string>
+    <string name="metadata_fields_rating">評分</string>
+    <string name="metadata_fields_generic_mode">模式：%1$s</string>
+    <string name="metadata_fields_close">關閉</string>
+    <string name="metadata_fields_source_label">%1$s · %2$s</string>
+    <string name="metadata_fields_move_label">%1$s · %2$s · %3$s</string>
+    <string name="metadata_fields_drag_label">在%2$s內拖動%1$s</string>
+    <string name="metadata_fields_empty">未選擇欄位來源，保留站點原始資料。</string>
+    <string name="metadata_fields_mode_label">%1$s · %2$s</string>
+</resources>

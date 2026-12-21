@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 繁體補齊（此前缺失回落英文） -->
+    <string name="metadata_biography_source">維基百科 · %1$s</string>
+    <string name="metadata_biography_attribution">原文與作者</string>
+    <string name="metadata_biography_license">CC BY-SA 4.0</string>
+    <string name="metadata_biography_modified">純文字引言，格式已調整</string>
+    <string name="metadata_biography_unmodified">原文引言</string>
+    <string name="metadata_biography_wikidata">Wikidata 消歧描述</string>
+    <string name="metadata_rating_imdb">IMDb（經 OMDb）</string>
+    <string name="metadata_enrichment_terms">補充來源與許可</string>
+    <string name="metadata_enrichment_terms_body">IMDb 評分經 OMDb 提供，需要 OMDb Key；內容許可 CC BY-NC 4.0（非商業）。Wikidata 結構資料為 CC0；Wikipedia 簡介為 CC BY-SA 4.0，原文與作者見人物簡介出處。僅精確 ID 匹配時補充。</string>
+</resources>

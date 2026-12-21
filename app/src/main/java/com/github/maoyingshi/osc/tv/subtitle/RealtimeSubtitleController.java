@@ -22,6 +22,7 @@ import com.github.maoyingshi.osc.tv.player.audio.PlaybackMediaAudioProcessor;
 import com.github.maoyingshi.osc.tv.player.audio.PlaybackMediaClock;
 import com.github.maoyingshi.osc.tv.player.audio.PlaybackMediaSignalHub;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.maoyingshi.osc.tv.subtitle.RealtimeSubtitleModelCatalog.ModelFile;
 import com.github.maoyingshi.osc.tv.subtitle.RealtimeSubtitleModelCatalog.ModelSpec;
 import com.github.catvod.net.OkHttp;
@@ -589,7 +590,26 @@ public final class RealtimeSubtitleController {
         return dir;
     }
 
+    /**
+     * VAD 模型是 GitHub release 资源：走镜像选择链（测速排名、失败切下一个
+     * 镜像、.part 断点续传跨镜像保留）；其余模型在 HuggingFace，候选只有一个，
+     * 行为不变。
+     */
     private void download(String url, File target, ModelFile model, long completed, long total, @Nullable ModelDownloadListener progress, BooleanSupplier cancelled) throws IOException {
+        IOException last = null;
+        for (String candidate : GithubProxy.rankedCandidates(url, cancelled)) {
+            try {
+                downloadFrom(candidate, target, model, completed, total, progress, cancelled);
+                return;
+            } catch (IOException e) {
+                if (cancelled.getAsBoolean() || DOWNLOAD_CANCELLED.equals(e.getMessage())) throw e;
+                last = e;
+            }
+        }
+        throw last == null ? new IOException("Model download failed") : last;
+    }
+
+    private void downloadFrom(String url, File target, ModelFile model, long completed, long total, @Nullable ModelDownloadListener progress, BooleanSupplier cancelled) throws IOException {
         long expectedSize = model.size();
         File part = new File(target.getPath() + ".part");
         long offset = part.isFile() ? part.length() : 0L;

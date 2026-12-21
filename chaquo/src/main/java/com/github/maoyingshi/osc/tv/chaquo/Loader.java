@@ -108,6 +108,9 @@ public class Loader {
     }
 
     public Spider initSnapshot(byte[] script, String site, String extend, java.util.function.Consumer<Spider> beforeInit) {
+        // 隔离预载进程走这里：与 spider() 同样先挂 Python 扩展（真实模块目录，
+        // 见 PythonExt.realContext），否则需 numpy 等的源预载必失败。
+        PythonExt.ensureLoaded();
         String name = "worker_" + java.util.UUID.randomUUID().toString().replace("-", "") + ".py";
         var obj = app.callAttr("spider_from_snapshot", Path.py().getAbsolutePath(), script, name);
         var owner = app.callAttr("spider_entry_owner", obj);
@@ -117,7 +120,12 @@ public class Loader {
         spider.siteKey = site;
         obj.put("siteKey", site);
         beforeInit.accept(spider);
-        app.callAttr("init", obj, extend);
+        try {
+            app.callAttr("init", obj, extend);
+        } catch (RuntimeException error) {
+            IllegalStateException missing = PythonExt.missingModuleError(error);
+            throw missing != null ? missing : error;
+        }
         return spider;
     }
 

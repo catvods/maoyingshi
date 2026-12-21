@@ -75,3 +75,18 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
   找不到会 loud 失败（GradleException），不会静默发空包。
 - addAssetPath 后 AssetFinder/ctypes find_library 在真机上的行为：只能真机验。
 - armeabi-v7a 同理（文件清单同名，大小不同）。
+
+## 2026-12-21 扫尾（Python 模块族）
+
+- 隔离预载进程扩展找不到：`PythonExt` 此前直接用隔离进程的
+  OriginStorageContext 找 `python_ext` 目录/读开关（都被重定向到租约目录），
+  两模块都装时预载也失败；现与 Platform 同法解开 wrapper 取真实 base，
+  `Loader.initSnapshot` 也补挂扩展。
+- 提示分状态：未安装/已关闭/已损坏/已过期文案各异
+  （`ModuleUnavailableException`），.py 源与字幕脚本入口弹可点击对话框
+  直达模块页对应行（去下载/去开启/去重新下载），60 秒去重。
+- 运行中关/删：PyLoader 每次取源/代理重新把关，立即回提示态；
+  PythonExt 下次加载源摘 sys.path（已 import 的包重启才彻底消失）。
+- 模块大小：旧 approxSizeBytes 为解压口径，虚报 52%–109%；现显示
+  release asset 实际 zip 字节（按 ABI，运行时向当前 release 核对并缓存），
+  已安装显示磁盘实际占用，两口径分开标注。

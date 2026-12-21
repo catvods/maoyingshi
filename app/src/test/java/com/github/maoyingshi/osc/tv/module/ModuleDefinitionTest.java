@@ -83,6 +83,41 @@ public class ModuleDefinitionTest {
     }
 
     @Test
+    public void downloadSizesAreRealReleaseZipBytes() {
+        // 2026.12.20-6 release asset 实测（560）：旧 approxSizeBytes 是解压口径，
+        // 模块页虚报 52%–109%（如 Python 23MB vs zip 实际 15.1MB）。
+        assertEquals(15_121_208L, ModuleDefinition.PYTHON.downloadSizeBytes("arm64-v8a"));
+        assertEquals(14_243_909L, ModuleDefinition.PYTHON.downloadSizeBytes("armeabi-v7a"));
+        assertEquals(12_276_372L, ModuleDefinition.PYTHON_EXT.downloadSizeBytes("arm64-v8a"));
+        assertEquals(21_282_473L, ModuleDefinition.MPV.downloadSizeBytes("arm64-v8a"));
+        assertEquals(23_687_983L, ModuleDefinition.FONTS.downloadSizeBytes("arm64-v8a"));
+        for (ModuleDefinition definition : ModuleDefinition.ALL) {
+            assertTrue(definition.id + " arm64 size", definition.downloadSizeBytes("arm64-v8a") > 0);
+            assertTrue(definition.id + " v7 size", definition.downloadSizeBytes("armeabi-v7a") > 0);
+        }
+        long sum = 0L;
+        for (ModuleDefinition definition : ModuleDefinition.ALL) {
+            sum += definition.downloadSizeBytes("arm64-v8a");
+        }
+        // 总包是 zip 套 zip，与分包之和同量级（实测 121,791,022）。
+        assertEquals(121_791_022L, ModuleDefinition.totalBundleSizeBytes("arm64-v8a"));
+        assertTrue(Math.abs(sum - ModuleDefinition.totalBundleSizeBytes("arm64-v8a"))
+                < sum / 20);
+    }
+
+    @Test
+    public void unavailableMessagesDistinguishStates() {
+        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON,
+                ModuleUnavailableException.State.NOT_INSTALLED).contains("未安装"));
+        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON,
+                ModuleUnavailableException.State.DISABLED).contains("已关闭"));
+        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON,
+                ModuleUnavailableException.State.CORRUPT).contains("已损坏"));
+        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON,
+                ModuleUnavailableException.State.OUTDATED).contains("已过期"));
+    }
+
+    @Test
     public void zipNames() {
         assertEquals("module-mpv-arm64-v8a-560.zip",
                 ModuleDefinition.MPV.zipName("arm64-v8a", 560));

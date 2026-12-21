@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.net.URI;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -40,9 +41,18 @@ public final class GithubProxy {
             "https://gh.dpik.top/"
     };
 
-    /** 自动测速：每个候选并行拉前 128KB，按吞吐排名；整体最多等 8 秒。 */
+    /**
+     * 自动测速：每个候选并行拉前 128KB，按吞吐排名。整体最多等 3 秒（原 8 秒：
+     * 镜像挂住时每次下载先干等满 8 秒）；首个可用结果出现后再宽限 600ms 让
+     * 接近同时完成的候选参与排名，随即开始下载，不等挂住的候选。连接超时
+     * 单独压到 1.5 秒，死镜像快速淘汰。
+     */
     private static final int PROBE_BYTES = 128 * 1024;
-    private static final long PROBE_TIMEOUT_MS = 8 * 1000L;
+    private static final long PROBE_TIMEOUT_MS = 3 * 1000L;
+    private static final long PROBE_CONNECT_MS = 1500L;
+    private static final long PROBE_GRACE_MS = 600L;
+    /** 测速并发上限：须覆盖全部候选，旧死镜像不能把新镜像/直连挤出线程池排队。 */
+    private static final int PROBE_MAX_PARALLEL = 24;
 
     private GithubProxy() {
     }
@@ -62,24 +72,64 @@ public final class GithubProxy {
     }
 
     /**
-     * 全部候选下载地址：按配置顺序逐个代理源拼出的 URL，最后是源 URL 直连
-     * （供下载失败时轮询：代理源逐个试，轮完再回退直连）。代理关闭、非 GitHub
-     * 下载地址或 URL 已是代理地址时只含源 URL。首个候选与 {@link #apply(String)}
-     * 的结果一致（即默认行为不变）。
+     * 全部候选下载地址：配置列表逐个拼出的代理 URL、缺失的内置镜像、最后是
+     * 源 URL 直连（供下载失败时轮询切换）。代理关闭或非 GitHub 下载地址时
+     * 只含源 URL。
+     *
+     * <p>存量用户修复：旧配置列表里全是已死镜像时，Setting 的一次性合并只是把
+     * 新内置镜像追加在旧列表后面，测速线程池又只有 6 个，旧死镜像占满线程、
+     * 新镜像与直连排队到超时都测不到。这里在候选集层面强制并入全部内置镜像
+     * 与直连（去重），与配置列表新旧无关；手动模式下配置顺序仍在前、首选
+     * 不变，内置镜像只作靠后回退。入参已是代理地址（上游 UrlUtil.convert
+     * 先拼过一层）时先 {@link #unwrap(String)} 还原源地址再展开，否则只会
+     * 剩单个候选、轮询与测速全部失效。
      */
     public static List<String> candidates(String url) {
+        return candidates(url, Setting.getGithubProxy(), Setting.isGithubProxyEnabled());
+    }
+
+    static List<String> candidates(String url, String configured, boolean enabled) {
+        String origin = unwrap(url);
         List<String> result = new ArrayList<>();
-        if (!Setting.isGithubProxyEnabled() || !isGithubDownload(url) || isProxied(url)) {
-            result.add(url);
+        if (!enabled || !isGithubDownload(origin)) {
+            result.add(origin);
             return result;
         }
-        for (String source : sources(Setting.getGithubProxy())) {
-            String proxied = normalize(source) + url;
+        List<String> merged = sources(configured);
+        for (String builtIn : BUILT_IN) {
+            boolean present = false;
+            for (String item : merged) {
+                if (item.equalsIgnoreCase(builtIn)) present = true;
+            }
+            if (!present) merged.add(builtIn);
+        }
+        for (String source : merged) {
+            String proxied = normalize(source) + origin;
             if (!result.contains(proxied)) result.add(proxied);
         }
-        if (result.isEmpty()) result.add(url);
-        result.add(url);
+        if (!result.contains(origin)) result.add(origin);
         return result;
+    }
+
+    /**
+     * 还原已被镜像拼过的 GitHub 下载地址（full_url 与 strip_scheme 两种形态）；
+     * 不是代理地址、或内嵌的不是 GitHub 下载地址时原样返回。
+     */
+    public static String unwrap(String url) {
+        if (isEmpty(url) || isGithubDownload(url)) return url;
+        int embedded = url.indexOf("https://", 8);
+        if (embedded > 0) {
+            String inner = url.substring(embedded);
+            if (isGithubDownload(inner)) return inner;
+        }
+        java.util.regex.Matcher strip = java.util.regex.Pattern.compile(
+                "https?://[^/]+/((?:raw|gist)\\.githubusercontent\\.com|codeload\\.github\\.com|github\\.com)/.+",
+                java.util.regex.Pattern.CASE_INSENSITIVE).matcher(url);
+        if (strip.matches()) {
+            String inner = "https://" + url.substring(url.indexOf('/', url.indexOf("://") + 3) + 1);
+            if (isGithubDownload(inner)) return inner;
+        }
+        return url;
     }
 
     /** 本次下载是否会走自动测速（供界面先显示“测速选镜像”阶段）。 */
@@ -89,32 +139,59 @@ public final class GithubProxy {
 
     /**
      * 候选地址按实测速度排名：自动模式下并行对每个候选（各镜像 + 直连）拉
-     * 前 {@link #PROBE_BYTES} 字节，按吞吐从快到慢排；探测失败/超时的排在
+     * 前 {@link #PROBE_BYTES} 字节，按吞吐从快到慢排；探测失败/未完成的排在
      * 成功者之后（保持原顺序），下载时仍会逐个试到、断点续传切换。
      * 手动模式或只有一个候选时原样返回 {@link #candidates(String)}。
      * 调用方保证在工作线程执行。
+     *
+     * <p>并发与等待：线程数按候选数给（上限 {@link #PROBE_MAX_PARALLEL}），
+     * 且内置镜像与直连优先提交——存量列表再长、旧死镜像再多，也占不满池子
+     * 把新镜像挤到队尾。等待上限 {@link #PROBE_TIMEOUT_MS}；首个可用结果
+     * 出现后只再宽限 {@link #PROBE_GRACE_MS}，挂住的候选直接取消、不阻塞
+     * 开始下载。
      */
     public static List<String> rankedCandidates(String url, BooleanSupplier cancelled) {
         List<String> candidates = candidates(url);
         if (candidates.size() <= 1 || !Setting.isGithubProxyAuto()) return candidates;
         int count = candidates.size();
+        String origin = unwrap(url);
         double[] score = new double[count];
         java.util.Arrays.fill(score, -1d);
+        List<Integer> submitOrder = new ArrayList<>();
+        for (int i = 0; i < count; i++) submitOrder.add(i);
+        submitOrder.sort((a, b) -> {
+            int pa = probePriority(candidates.get(a), origin);
+            int pb = probePriority(candidates.get(b), origin);
+            return pa != pb ? Integer.compare(pa, pb) : Integer.compare(a, b);
+        });
         ConcurrentLinkedQueue<Call> calls = new ConcurrentLinkedQueue<>();
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(count, 6));
-        List<Future<?>> futures = new ArrayList<>();
-        for (int i = 0; i < count; i++) {
-            final int index = i;
-            futures.add(pool.submit(() -> score[index] = probeThroughput(candidates.get(index), calls)));
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(count, PROBE_MAX_PARALLEL));
+        ExecutorCompletionService<ProbeResult> completion = new ExecutorCompletionService<>(pool);
+        for (int index : submitOrder) {
+            completion.submit(() -> new ProbeResult(index, probeThroughput(candidates.get(index), calls)));
         }
         long deadline = System.currentTimeMillis() + PROBE_TIMEOUT_MS;
-        for (Future<?> future : futures) {
-            long remaining = deadline - System.currentTimeMillis();
-            if (remaining <= 0 || (cancelled != null && cancelled.getAsBoolean())) break;
+        long graceDeadline = Long.MAX_VALUE;
+        int remaining = count;
+        while (remaining > 0) {
+            if (cancelled != null && cancelled.getAsBoolean()) break;
+            long waitUntil = Math.min(deadline, graceDeadline);
+            long timeout = waitUntil - System.currentTimeMillis();
+            if (timeout <= 0) break;
             try {
-                future.get(remaining, TimeUnit.MILLISECONDS);
-            } catch (Exception ignored) {
+                Future<ProbeResult> done = completion.poll(Math.min(timeout, 100L), TimeUnit.MILLISECONDS);
+                if (done == null) continue;
+                remaining--;
+                ProbeResult result = done.get();
+                score[result.index] = result.score;
+                if (result.score > 0 && graceDeadline == Long.MAX_VALUE) {
+                    graceDeadline = Math.min(deadline, System.currentTimeMillis() + PROBE_GRACE_MS);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 break;
+            } catch (Exception ignored) {
+                remaining--;
             }
         }
         for (Call call : calls) call.cancel();
@@ -132,6 +209,39 @@ public final class GithubProxy {
         return ranked;
     }
 
+    /** 测速提交优先级：内置镜像与直连先占线程，配置里的旧/自定义源靠后。 */
+    private static int probePriority(String candidate, String origin) {
+        if (candidate.equals(origin)) return 0;
+        String lower = candidate.toLowerCase(Locale.ROOT);
+        for (String builtIn : BUILT_IN) {
+            if (lower.startsWith(builtIn.toLowerCase(Locale.ROOT))) return 0;
+        }
+        return 1;
+    }
+
+    private record ProbeResult(int index, double score) {
+    }
+
+    /**
+     * 按镜像选择链拉取文本（配置 JSON、脚本、md5 等小文件）：自动模式先测速
+     * 排名，逐个候选尝试，首个成功且非空的响应即返回；全部失败返回空串
+     * （与 OkHttp.string 的失败语义一致）。非 GitHub 地址只有一个候选，
+     * 行为与直连拉取相同。调用方保证在工作线程执行。
+     */
+    public static String fetchText(String url) {
+        for (String candidate : rankedCandidates(url, null)) {
+            try (Response response = OkHttp.client(15 * 1000L).newCall(
+                    new Request.Builder().url(candidate).build()).execute()) {
+                if (!response.isSuccessful() || response.body() == null) continue;
+                String text = response.body().string();
+                if (!text.isEmpty()) return text;
+            } catch (Exception ignored) {
+                // 换下一个候选（镜像轮询、最后直连）。
+            }
+        }
+        return "";
+    }
+
     /** 探测单个候选吞吐（字节/毫秒）；失败返回 -1。只读不落盘。 */
     private static double probeThroughput(String url, ConcurrentLinkedQueue<Call> calls) {
         long start = System.nanoTime();
@@ -139,7 +249,12 @@ public final class GithubProxy {
                 .url(url)
                 .header("Range", "bytes=0-" + (PROBE_BYTES - 1))
                 .build();
-        Call call = OkHttp.client(PROBE_TIMEOUT_MS).newCall(request);
+        Call call = OkHttp.client().newBuilder()
+                .connectTimeout(PROBE_CONNECT_MS, TimeUnit.MILLISECONDS)
+                .readTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .callTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .build()
+                .newCall(request);
         calls.add(call);
         try (Response response = call.execute()) {
             if (!response.isSuccessful() || response.body() == null) return -1d;
@@ -287,7 +402,9 @@ public final class GithubProxy {
         String lower = url.toLowerCase(Locale.ROOT);
         return lower.startsWith("https://raw.githubusercontent.com/")
                 || lower.startsWith("https://gist.githubusercontent.com/")
-                || lower.matches("https://github\\.com/[^/]+/[^/]+/releases/(latest/)?download/.+");
+                || lower.startsWith("https://codeload.github.com/")
+                || lower.matches("https://github\\.com/[^/]+/[^/]+/releases/(latest/)?download/.+")
+                || lower.matches("https://github\\.com/[^/]+/[^/]+/archive/.+");
     }
 
     private static boolean isProxied(String url) {

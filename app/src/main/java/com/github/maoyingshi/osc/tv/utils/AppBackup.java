@@ -365,6 +365,11 @@ public final class AppBackup {
         String first = relative.contains("/") ? relative.substring(0, relative.indexOf('/')) : relative;
         if ("mpv".equals(first)) return "mpv/subfont.ttf".equalsIgnoreCase(relative);
         if (first.startsWith("wallpaper_") && !"wallpaper_cache".equals(first)) return false;
+        // 导入的主题结构（home_themes/*.rfwtxt）与用户标题字体（theme_fonts/*.ttf）：
+        // 备份里有 theme_profile_v2_json 与 home/merged/global 主题 id，却没有这两个
+        // 目录时，恢复后主题指向不存在的文件、只能回落默认。它们是用户数据不是缓存，
+        // 跟壁纸一样随完整备份走；恢复侧是通用的 app-files 路径校验，无需改。
+        if ("home_themes".equals(first) || "theme_fonts".equals(first)) return false;
         return true;
     }
 

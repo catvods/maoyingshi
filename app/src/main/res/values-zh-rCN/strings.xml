@@ -3478,6 +3478,13 @@
     <string name="module_status_outdated">已过期</string>
     <string name="module_status_corrupt">已损坏</string>
     <string name="module_disabled_hint">模块已关闭，打开开关后可用</string>
+    <string name="module_disabled_prompt">%1$s 模块已关闭，请到模块里面打开 %1$s 开关</string>
+    <string name="module_corrupt_prompt">%1$s 模块已损坏，请到模块里面重新下载 %1$s</string>
+    <string name="module_outdated_prompt">%1$s 模块已过期，请到模块里面重新下载 %1$s</string>
+    <string name="module_go_enable">去开启</string>
+    <string name="module_go_redownload">去重新下载</string>
+    <string name="module_download_size">下载 %1$s</string>
+    <string name="module_installed_size">已占用 %1$s</string>
     <string name="module_downloading">下载中 %1$d%%</string>
     <string name="module_downloading_size">已下 %1$s / 共 %2$s</string>
     <string name="module_downloading_size_unknown">已下 %1$s</string>
@@ -3485,7 +3492,7 @@
     <string name="module_download_stage_direct">直连</string>
     <string name="module_download_stage_probing">测速选镜像</string>
     <string name="module_download_stage_retry">重试 %1$d/%2$d</string>
-    <string name="module_mobile_confirm">当前为移动网络，下载约 %1$s，继续吗？</string>
+    <string name="module_mobile_confirm">当前为移动网络，下载大小 %1$s，继续吗？</string>
     <string name="module_install_success">模块安装成功</string>
     <string name="module_install_failed">安装失败：%1$s</string>
     <string name="module_download_failed">下载失败：%1$s</string>

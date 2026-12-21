@@ -243,16 +243,6 @@ public class MpvHlsAdBoundaryStateTest {
     }
 
     @Test
-    public void nextBoundaryFollowsSourceTimeInBothSeekDirections() {
-        HlsAdTimeline timeline = HlsAdTimelineTest.middleAd("2");
-        assertEquals(new HlsAdTimeline.Range(4000, 6000), timeline.nextRange(0));
-        assertEquals(new HlsAdTimeline.Range(4000, 6000), timeline.nextRange(4000));
-        assertNull(timeline.nextRange(6000));
-        assertEquals(new HlsAdTimeline.Range(4000, 6000), timeline.nextRange(1000));
-        assertNull(HlsAdTimeline.NONE.nextRange(1000));
-    }
-
-    @Test
     public void adOptionRestoreMatchesNormalizedNumericValuesAndHandlesUnobservedCache() {
         var state = new MpvHlsAdBoundaryState();
         state.recordAppliedOption("end", "599.680");

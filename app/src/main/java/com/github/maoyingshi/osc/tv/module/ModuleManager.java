@@ -12,6 +12,7 @@ import android.text.TextUtils;
 
 import com.github.catvod.net.OkHttp;
 import com.github.maoyingshi.osc.tv.BuildConfig;
+import com.github.maoyingshi.osc.tv.chaquo.ElfSoname;
 import com.google.gson.Gson;
 import com.google.gson.annotations.SerializedName;
 
@@ -227,7 +228,17 @@ public final class ModuleManager {
         String error = manifest.validate(moduleId, abi(), appVersionCode());
         if (error != null) return ModuleStatus.CORRUPT;
         String quick = ModuleVerifier.quickCheckFiles(moduleDir(moduleId), manifest);
-        return quick == null ? ModuleStatus.INSTALLED : ModuleStatus.CORRUPT;
+        if (quick != null) return ModuleStatus.CORRUPT;
+        // 旧 Python 模块的 libpython3.10.so 没有 DT_SONAME（打包时未补）：
+        // 文件齐全、大小校验也过，但预载后依赖方按名字找不到它，
+        // .py 源全报 dlopen failed。判损坏走重新下载，新包已补 SONAME。
+        if (ModuleDefinition.PYTHON.id.equals(moduleId)) {
+            File libpython = new File(moduleDir(moduleId), "libpython3.10.so");
+            if (!"libpython3.10.so".equals(ElfSoname.read(libpython))) {
+                return ModuleStatus.CORRUPT;
+            }
+        }
+        return ModuleStatus.INSTALLED;
     }
 
     public boolean isInstalled(String moduleId) {

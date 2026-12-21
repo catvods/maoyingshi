@@ -64,10 +64,26 @@ public class Loader {
     }
 
     public Spider spider(String api, boolean trackVersion) {
+        return spiderWithSource(api, null, trackVersion);
+    }
+
+    /**
+     * 调用方已拉到脚本正文时走这里（app 侧经镜像链拉取，见 PyLoader）：
+     * api 仍是源地址，缓存名与依赖解析（Spider.download 按 api 相对解析）
+     * 不变；source 为 null 时按原路径下载/读盘。
+     */
+    public Spider spiderWithSource(String api, String fetched, boolean trackVersion) {
         // 模块可能在 Python 启动后才下载安装：每次加载源前再试一次（成功后零成本）。
         PythonExt.ensureLoaded();
         String name = scriptName(api);
-        String source = source(api, name);
+        String source = fetched != null ? fetched : source(api, name);
+        if (looksLikeHtml(source)) {
+            // 镜像/源站返回 200 错误页时不能把 HTML 当脚本 exec（SyntaxError
+            // 被吞成整站空态）；有缓存用缓存，没有就报明错。
+            String cached = Path.read(Path.py(name));
+            if (!TextUtils.isEmpty(cached) && !looksLikeHtml(cached)) source = cached;
+            else throw new IllegalStateException("Python 脚本下载到错误页（非脚本内容）: " + api);
+        }
         try {
             if (!trackVersion) {
                 try (PyObject opened = app.callAttr("spider", Path.py().getAbsolutePath(), source, name)) {
@@ -192,6 +208,17 @@ public class Loader {
         String path = rest.substring(slash);
         if (!path.startsWith("/file/")) return null;
         return Path.local(path.substring(5));
+    }
+
+    /** 脚本正文是否像 HTML 错误页（合法 .py 不以标签开头）。 */
+    private static boolean looksLikeHtml(String source) {
+        if (source == null) return false;
+        String head = source.stripLeading();
+        if (head.length() > 512) head = head.substring(0, 512);
+        String lower = head.toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("<!doctype") || lower.startsWith("<html")
+                || lower.startsWith("<head") || lower.startsWith("<body")
+                || lower.startsWith("<div") || lower.startsWith("<error");
     }
 
     private String scriptName(String api) {

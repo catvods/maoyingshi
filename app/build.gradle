@@ -556,6 +556,82 @@ def stagePythonExt = { String abi, File stageRoot ->
     return names.sort()
 }
 
+// 模块原生库缺 SONAME 时，拆到模块目录按全路径 System.load 预载后，按名字找它
+// 的一方（DT_NEEDED 依赖方，或 System.loadLibrary 调用方）都命中不了：模块目录不在
+// linker namespace 搜索路径里，无 SONAME 的库预载后不按名字登记。已实测两例：
+// libpython3.10.so（Chaquopy 原样无 SONAME，依赖方 libchaquopy_java.so 按名字找不到，
+// 2026-12-21 真机报 UnsatisfiedLinkError，docs/python-module.md）；
+// libdovi_android.so（exoplayerhdrutils AAR 原样无 SONAME，LibDovi 构造器
+// System.loadLibrary("dovi_android") 按名字加载，失败被 RPU 转换回落 catch 吞掉
+// 静默降级，上游同日审计其余模块包发现）。故打包时对全部模块 .so 做 SONAME 检查：
+// 缺失的用 patchelf 给收割副本补 SONAME=文件名并校验；已有 SONAME 的一律不动
+//（MPV 的 libmv*/libmw* 命名空间分离靠原 SONAME，改名会破 DT_NEEDED 链）。
+// patchelf 固定版本+哈希下载，本机 PATH 有则直接用；补完校验不对 loud 失败不发坏包。
+// 例外：python_ext 的 site-packages 扩展 .so 由 import 按路径加载、不按名字找，
+// 不做检查，避免批量改写上千文件（上游无此模块，此为 fork 适配）。
+def ensurePatchelf = { File buildDir ->
+    def onPath = ["bash", "-c", "command -v patchelf"].execute()
+    onPath.waitFor()
+    if (onPath.exitValue() == 0) {
+        def found = onPath.inputStream.text.trim()
+        if (!found.isEmpty()) return new File(found)
+    }
+    def dir = new File(buildDir, "patchelf-0.18.0")
+    def exe = new File(dir, "bin/patchelf")
+    if (exe.isFile()) return exe
+    def tarball = new File(buildDir, "patchelf-0.18.0-x86_64.tar.gz")
+    def url = "https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0-x86_64.tar.gz"
+    tarball.parentFile.mkdirs()
+    new URL(url).openStream().withCloseable { input ->
+        java.nio.file.Files.copy(input, tarball.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+    def expected = "ce84f2447fb7a8679e58bc54a20dc2b01b37b5802e12c57eece772a6f14bf3f0"
+    def actual = sha256Hex(tarball)
+    if (actual != expected) {
+        throw new GradleException("patchelf 下载校验失败：期望 ${expected}，实际 ${actual}（${url}）")
+    }
+    dir.mkdirs()
+    def untar = ["tar", "xzf", tarball.absolutePath, "-C", dir.absolutePath].execute()
+    untar.waitFor()
+    if (untar.exitValue() != 0 || !exe.isFile()) {
+        throw new GradleException("patchelf 解包失败：${untar.errorStream.text}")
+    }
+    exe.setExecutable(true)
+    return exe
+}
+
+// 检查收割副本的 SONAME：已有则原样返回（不改）；缺失则补 SONAME=文件名并校验，
+// 返回补后的 SONAME。patchelf 对无 SONAME 的库 --print-soname 输出为空（可能非零退出）。
+def ensureModuleLibSoname = { File buildDir, File stagedLib ->
+    def patchelf = ensurePatchelf(buildDir)
+    def printSoname = {
+        def print = [patchelf.absolutePath, "--print-soname", stagedLib.absolutePath].execute()
+        def out = new StringBuffer()
+        def err = new StringBuffer()
+        print.consumeProcessOutput(out, err)
+        print.waitFor()
+        return out.toString().trim()
+    }
+    def existing = printSoname()
+    if (!existing.isEmpty()) return existing
+    def name = stagedLib.name
+    def set = [patchelf.absolutePath, "--set-soname", name, stagedLib.absolutePath].execute()
+    def setOut = new StringBuffer()
+    def setErr = new StringBuffer()
+    set.consumeProcessOutput(setOut, setErr)
+    set.waitFor()
+    if (set.exitValue() != 0) {
+        throw new GradleException("patchelf --set-soname 失败（${stagedLib}）：${setErr}")
+    }
+    def soname = printSoname()
+    if (soname != name) {
+        throw new GradleException("${name} SONAME 校验失败（${stagedLib}）：print-soname=${soname}")
+    }
+    logger.lifecycle("${name} 已补 SONAME：${stagedLib} (${stagedLib.length()} 字节)")
+    return soname
+}
+
 def packageModulesAction = { String abi, String flavor ->
     def versionCode = android.defaultConfig.versionCode
     def buildDir = project.layout.buildDirectory.get().asFile
@@ -729,22 +805,15 @@ def packageModulesAction = { String abi, String flavor ->
             target.parentFile.mkdirs()
             java.nio.file.Files.copy(source.toPath(), target.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            if (moduleId == "python" && name == "libpython3.10.so") {
-                // Chaquopy 的 libpython 没有 DT_SONAME：模块目录不在 linker
-                // 搜索路径里，System.load 预载后 libchaquopy_java.so 等依赖方
-                // 按 DT_NEEDED 名字查不到它，真机 .py 源全报 dlopen failed:
-                // library "libpython3.10.so" not found。打包时补 SONAME
-                // （scripts/patch_elf_soname.py，幂等），再算 size/sha256，
-                // manifest 与补后文件一致。失败 loud 报错不发坏包。
-                def patchScript = rootProject.file("scripts/patch_elf_soname.py")
-                def proc = new ProcessBuilder("python3", patchScript.absolutePath,
-                        target.absolutePath, "libpython3.10.so")
-                        .redirectErrorStream(true).start()
-                def patchOut = proc.inputStream.getText("UTF-8")
-                if (proc.waitFor() != 0) {
-                    throw new GradleException("libpython 补 SONAME 失败：${patchOut}")
+            // 全部模块 .so 做 SONAME 检查（python_ext 的 site-packages 扩展除外，
+            // 见 ensurePatchelf 上方注释）：缺失的打包副本补 SONAME=文件名
+            //（libpython3.10.so / libdovi_android.so），已有 SONAME 不动；
+            // manifest 哈希按补后算。
+            if (moduleId != "python_ext" && name.endsWith(".so")) {
+                def soname = ensureModuleLibSoname(buildDir, target)
+                if (soname != name) {
+                    logger.lifecycle("模块库 SONAME 与文件名不同（保留原样）：${moduleId}/${name} soname=${soname}（ABI ${abi}）")
                 }
-                logger.lifecycle(patchOut.trim())
             }
             fileInfos << [name: name, size: target.length(), sha256: sha256Hex(target)]
         }

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """给缺 DT_SONAME 的 ELF 共享库补 SONAME（原地改写，追加一个 PT_LOAD 段）。
 
-注：2026-12-21 晚同步上游后，打包改走 patchelf 全模块库检查
-（app/build.gradle ensureModuleLibSoname），本脚本不再被构建调用，
-保留作无 patchelf 环境的手工工具。
+注：已废弃。2026-12-21 晚同步上游后，打包改走 patchelf 全模块库检查
+（app/build.gradle ensureModuleLibSoname：严格 ELF 解析确认无
+DT_SONAME 才补、读失败中止打包、已有 SONAME 不动，python_ext 只查
+四件预载库），本脚本不再被构建调用，保留作无 patchelf 环境的手工
+工具。手工使用注意：已有不同 SONAME 时本脚本报错退出不改写；
+不要用它批量改模块库（MPV libmv*/libmw* 靠原 SONAME）。
 
 背景：Chaquopy 的 libpython3.10.so 没有 DT_SONAME。在 APK 内时依赖方
 （libchaquopy_java.so、bootstrap/stdlib 扩展）靠 linker 在 nativeLibraryDir

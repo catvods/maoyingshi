@@ -155,7 +155,7 @@ class _B10CollectPageState extends State<B10CollectPage>
   /// Starts (or restarts) the multi-site search. Serialized: a second
   /// call while one is in flight is dropped (B8 pattern); the stale
   /// call's result is ignored by the sequence guard.
-  Future<void> _startSearch() async {
+  Future<void> _startSearch({bool forceRetry = false}) async {
     if (_searchPending) return;
     final int seq = ++_searchSeq;
     setState(() {
@@ -173,6 +173,7 @@ class _B10CollectPageState extends State<B10CollectPage>
         widget.historyResumeCid,
         widget.historyResumeKey,
         widget.historyResumeTargetCid,
+        forceRetry,
       );
       if (!mounted || seq != _searchSeq) return;
       setState(() {
@@ -406,7 +407,7 @@ class _B10CollectPageState extends State<B10CollectPage>
   Widget _buildBody(B10CollectScreen screen, double ratio) {
     final Widget results = Expanded(
       child: RefreshIndicator(
-        onRefresh: _startSearch,
+        onRefresh: () => _startSearch(forceRetry: true),
         child: _buildResults(screen, ratio),
       ),
     );
@@ -473,7 +474,7 @@ class _B10CollectPageState extends State<B10CollectPage>
       return _scrollableCenter(
         _LoadErrorView(
           screen: screen,
-          onRetry: _startSearch,
+          onRetry: () => _startSearch(forceRetry: true),
         ),
       );
     }

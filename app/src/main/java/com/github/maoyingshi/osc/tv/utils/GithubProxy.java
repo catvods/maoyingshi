@@ -219,7 +219,7 @@ public final class GithubProxy {
         // 排名缓存里含该镜像的条目作废，下次重新测速（不牵连无关条目，
         // 免得一张海报失败就让所有下载重测）。
         RANK_CACHE.entrySet().removeIf(entry -> entry.getValue().ranked().stream()
-                .anyMatch(candidate -> host.equals(hostOf(candidate))));
+                .anyMatch(ranked -> host.equals(hostOf(ranked))));
     }
 
     private static boolean isRecentlyFailed(String source) {

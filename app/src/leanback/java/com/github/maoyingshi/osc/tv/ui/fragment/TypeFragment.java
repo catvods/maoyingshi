@@ -22,6 +22,8 @@ import androidx.viewbinding.ViewBinding;
 import com.github.maoyingshi.osc.tv.Product;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
+import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
 import com.github.maoyingshi.osc.tv.bean.Cache;
 import com.github.maoyingshi.osc.tv.bean.Filter;
 import com.github.maoyingshi.osc.tv.bean.Result;
@@ -202,9 +204,27 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
         boolean first = mScroller.first();
         boolean flag = mExtends.isEmpty();
         int size = result.getList().size();
-        mBinding.progressLayout.showContent(first & flag, size);
         mBinding.swipeLayout.setRefreshing(false);
         mScroller.endLoading(result);
+        if (size == 0 && result.hasMsg()) {
+            // spider init/加载失败：TV 现有错误态（ProgressLayout
+            // showError）显示具体原因+可聚焦重试，与源返回空的通用
+            // 空态区分。筛选行在屏时不盖掉它，只 toast 原因保留筛选；
+            // 翻页失败保留已有列表同样只 toast。
+            if (first && !filterVisible) {
+                mBinding.progressLayout.showError(R.string.error_config_load,
+                        result.getMsg(), R.string.error_retry, view -> onRefresh());
+                mBinding.progressLayout.post(() -> {
+                    View action = mBinding.progressLayout.findViewById(R.id.action);
+                    if (action != null) action.requestFocus();
+                });
+            } else {
+                mBinding.progressLayout.showContent();
+                Notify.show(result.getMsg());
+            }
+            return;
+        }
+        mBinding.progressLayout.showContent(first & flag, size);
         if (size > 0) {
             addVideo(result);
             applyPendingContentFocus();
@@ -303,6 +323,10 @@ public class TypeFragment extends BaseFragment implements CustomScroller.Callbac
     }
 
     public void onRefresh() {
+        // 手动刷新/错误态重试：清失败负缓存立即重试。
+        Site site = getSite();
+        if (site != null) SpiderLoadErrors.forceRetry(
+                BaseLoader.slot(site.getNamespace(), site.getKey()));
         getVideo();
     }
 

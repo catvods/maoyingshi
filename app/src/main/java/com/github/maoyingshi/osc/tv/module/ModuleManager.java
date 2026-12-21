@@ -247,6 +247,22 @@ public final class ModuleManager {
                 return ModuleStatus.CORRUPT;
             }
         }
+        // 同理旧 Python 扩展模块的四件预载库（libgfortran.so.3/
+        // libc++_shared/libffi/libopenblas）若缺 SONAME，numpy/cffi/
+        // openblas 按 DT_NEEDED 名字找不到，import 静默失败。只查这
+        // 四件（ModuleDefinition.PYTHON_EXT.files 即预载清单），
+        // site-packages 上千扩展 .so 按路径 import 不查；只要求
+        // SONAME 非空，已有 SONAME（可能带版本号）原样保留不判坏。
+        // 与 chaquo PythonExt.state() 同口径。判损坏走重新下载，
+        // 新包打包时已补 SONAME。
+        if (ModuleDefinition.PYTHON_EXT.id.equals(moduleId)) {
+            for (String name : ModuleDefinition.PYTHON_EXT.files) {
+                String soname = ElfSoname.read(new File(moduleDir(moduleId), name));
+                if (soname == null || soname.isEmpty()) {
+                    return ModuleStatus.CORRUPT;
+                }
+            }
+        }
         return ModuleStatus.INSTALLED;
     }
 
@@ -291,8 +307,8 @@ public final class ModuleManager {
      * 模块启用开关（默认开），存在 SharedPreferences，键 {@code module_enabled_<id>}。
      * 关 = 当作未安装处理（内核选择、设置入口不再把它当可用项），文件保留在磁盘上，
      * 再打开不用重新下载，直接恢复可用。未知 id 一律当作启用，不拦旧逻辑。
-     * fork 注：开关覆盖模块页列出的 7 个模块（mpv、sherpa、dovi、ijk、lut、thunder、
-     * fonts）；VLC 定义仅作格式/测试兼容保留，不在模块页出现。
+     * fork 注：开关覆盖模块页列出的全部 10 个模块（mpv、vlc、sherpa、dovi、
+     * ijk、lut、thunder、fonts、python、python_ext）。
      */
     public boolean isEnabled(String moduleId) {
         if (ModuleDefinition.byId(moduleId) == null) return true;

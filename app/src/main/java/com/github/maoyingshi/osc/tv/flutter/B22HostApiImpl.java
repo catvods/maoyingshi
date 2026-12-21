@@ -12,6 +12,10 @@ import com.github.catvod.utils.Prefers;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.SiteApi;
+import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
+import com.github.maoyingshi.osc.tv.model.SiteViewModel;
+import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.Class;
 import com.github.maoyingshi.osc.tv.bean.History;
@@ -188,11 +192,11 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
     // ------------------------------------------------------------------
 
     @Override
-    public void getTheaterScreen(B22Messages.Result<B22Messages.B22DramaTheaterScreen> result) {
+    public void getTheaterScreen(Boolean forceRetry, B22Messages.Result<B22Messages.B22DramaTheaterScreen> result) {
         Completion<B22Messages.B22DramaTheaterScreen> completion =
                 new Completion<>(result, LOAD_TIMEOUT_MS, errorTheaterScreen());
         executorService().execute(() -> {
-            B22Messages.B22DramaTheaterScreen snapshot = buildTheaterScreen();
+            B22Messages.B22DramaTheaterScreen snapshot = buildTheaterScreen(Boolean.TRUE.equals(forceRetry));
             handler.post(() -> {
                 if (completion.isDone()) return;
                 // A fresh recommendation snapshot means the Flutter page
@@ -208,24 +212,32 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
     /**
      * Mirrors ShortDramaActivity.loadSource: homeContent, then fetchPic,
      * then — when the list is empty and types exist — categoryContent
-     * of the first type. Runs on the worker thread; the native code
-     * swallows every exception and shows the no-content state, and so
-     * does this: an exception yields an empty list, never an error
-     * snapshot (only the watchdog produces one).
+     * of the first type. Runs on the worker thread. A load failure
+     * (spider init/加载失败) puts the concrete reason in stateText so
+     * the empty state distinguishes it from a source that genuinely
+     * returned nothing (drama_no_content); forceRetry (manual retry /
+     * pull-to-refresh) clears the failure negative-cache backoff first.
      */
-    private B22Messages.B22DramaTheaterScreen buildTheaterScreen() {
+    private B22Messages.B22DramaTheaterScreen buildTheaterScreen(boolean forceRetry) {
         List<Site> sites = detectDramaSites();
         Site current = currentDramaSite(sites);
         if (current == null) {
             return theaterScreen(mobileString("drama_empty", R.string.widget_empty),
                     new ArrayList<>(), new ArrayList<>());
         }
+        if (forceRetry) SpiderLoadErrors.forceRetry(
+                BaseLoader.slot(current.getNamespace(), current.getKey()));
         List<Vod> loaded = new ArrayList<>();
         // Channels are the homeContent types, captured before fetchPic,
         // exactly like ShortDramaActivity.loadSource.
         List<Class> types = new ArrayList<>();
+        String errorText = "";
         try {
             Result result = SiteApi.homeContent(current);
+            if (result != null && result.getList().isEmpty()
+                    && result.getTypes().isEmpty() && result.hasMsg()) {
+                errorText = result.getMsg();
+            }
             if (result != null) types.addAll(result.getTypes());
             if (result != null) {
                 try {
@@ -239,8 +251,9 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
                     if (category != null) loaded = category.getList();
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception error) {
             loaded = new ArrayList<>();
+            errorText = SiteViewModel.userMessage(error);
         }
         List<B22Messages.B22DramaItem> items = new ArrayList<>();
         for (Vod vod : loaded) items.add(dramaItem(vod));
@@ -251,7 +264,9 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
                     .setName(nn(type.getTypeName()))
                     .build());
         }
-        return theaterScreen(mobileString("drama_no_content", R.string.widget_empty), items, channels);
+        String stateText = items.isEmpty() && !errorText.isEmpty() ? errorText
+                : mobileString("drama_no_content", R.string.widget_empty);
+        return theaterScreen(stateText, items, channels);
     }
 
     private B22Messages.B22DramaTheaterScreen theaterScreen(String stateText,
@@ -302,18 +317,26 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
      * and watchdog shape as getTheaterScreen.
      */
     @Override
-    public void getChannelItems(String typeId,
+    public void getChannelItems(String typeId, Boolean forceRetry,
             B22Messages.Result<List<B22Messages.B22DramaItem>> result) {
         Completion<List<B22Messages.B22DramaItem>> completion =
                 new Completion<>(result, LOAD_TIMEOUT_MS, new ArrayList<>());
         executorService().execute(() -> {
-            List<Vod> loaded = loadChannelItems(typeId);
+            String[] errorText = {""};
+            List<Vod> loaded = loadChannelItems(typeId, Boolean.TRUE.equals(forceRetry), errorText);
             List<B22Messages.B22DramaItem> items = new ArrayList<>();
             for (Vod vod : loaded) items.add(dramaItem(vod));
             handler.post(() -> {
                 if (completion.isDone()) return;
                 if (!loaded.isEmpty()) {
                     currentChannelVods = new ArrayList<>(loaded);
+                } else {
+                    // Native loadChannel toasts the reason (Notify); the
+                    // empty list alone cannot carry it through Pigeon, so
+                    // Dart no longer snackbars the generic no-content text.
+                    Notify.show(errorText[0].isEmpty()
+                            ? mobileString("drama_no_content", R.string.widget_empty)
+                            : errorText[0]);
                 }
                 completion.complete(items);
             });
@@ -321,14 +344,17 @@ public final class B22HostApiImpl implements B22Messages.B22HostApi {
     }
 
     /** Worker thread: categoryContent of one channel, first page only. */
-    private List<Vod> loadChannelItems(String typeId) {
+    private List<Vod> loadChannelItems(String typeId, boolean forceRetry, String[] errorText) {
         List<Vod> loaded = new ArrayList<>();
         try {
             Site current = currentDramaSite(detectDramaSites());
             if (current == null || TextUtils.isEmpty(typeId)) return loaded;
+            if (forceRetry) SpiderLoadErrors.forceRetry(
+                    BaseLoader.slot(current.getNamespace(), current.getKey()));
             Result category = SiteApi.categoryContent(current.getKey(), typeId, "1", false, new HashMap<>());
             if (category != null && category.getList() != null) loaded = category.getList();
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            errorText[0] = SiteViewModel.userMessage(error);
         }
         return loaded;
     }

@@ -36,6 +36,9 @@ public class LiveViewModel extends ViewModel {
     private final MutableLiveData<Live> live;
     private final MutableLiveData<Epg> epg;
 
+    /** 最近一次节目列表拉取失败的具体原因（换源走完时由界面显示）。 */
+    private volatile String lastParseError = "";
+
     private final Map<TaskType, ListenableFuture<?>> futures;
     private final Map<TaskType, AtomicInteger> taskIds;
     private volatile ZoneId zoneId;
@@ -76,11 +79,21 @@ public class LiveViewModel extends ViewModel {
             LiveApi.parse(item);
             setTimeZone(item);
             return item;
-        }, live::postValue, error -> {
-            String message = userMessage(error);
-            if (message != null) url.postValue(Result.error(message));
-            else live.postValue(new Live());
+        }, result -> {
+            lastParseError = "";
+            live.postValue(result);
+        }, error -> {
+            // 记下具体原因并仍发空 Live 触发自动换源；换源走完/未开
+            // 换源时界面读 lastParseError 显示，不再只剩转圈。此前
+            // 原因发到 url 通道会被当播放地址 start()，或被吞成空。
+            lastParseError = userMessage(error);
+            live.postValue(new Live());
         });
+    }
+
+    /** 最近一次 parse 失败原因；成功后清空。界面空态显示用。 */
+    public String getLastParseError() {
+        return lastParseError;
     }
 
     public void parseXml(Live item) {
@@ -100,9 +113,9 @@ public class LiveViewModel extends ViewModel {
     }
 
     private void handleUrlError(Throwable t) {
-        String message = userMessage(t);
-        if (message != null) url.postValue(Result.error(message));
-        else url.postValue(new Result());
+        // 原因经 Result.error 发到界面，start() 认 hasMsg 显示具体
+        // 原因，不再拿空地址去播放。
+        url.postValue(Result.error(userMessage(t)));
     }
 
     /** 能原样给用户看的错误文案（与 SiteViewModel 同口径）：提取失败与模块未安装。 */
@@ -119,7 +132,13 @@ public class LiveViewModel extends ViewModel {
             ModulePrompt.showUnavailableFromForeground(ext);
             return ext.getMessage();
         }
-        return null;
+        // 与 SiteViewModel 同口径：其余异常显示简明根因（含 LiveApi
+        // 抛的「站源加载失败: …」原文），不再吞成与源返回空无区别的空白。
+        if (error instanceof java.util.concurrent.TimeoutException) return "加载超时，站源无响应";
+        String message = error.getMessage();
+        if (message != null && (message.startsWith("站源加载失败")
+                || message.startsWith("该站源"))) return message;
+        return "加载失败: " + com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors.describe(error);
     }
 
     private void setTimeZone(Live live) {

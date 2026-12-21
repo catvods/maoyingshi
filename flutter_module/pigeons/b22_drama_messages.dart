@@ -29,9 +29,13 @@ abstract class B22HostApi {
   /// of their own). A load exception mirrors native loadSource: it is
   /// swallowed and the snapshot carries an empty list with the
   /// no-content state text. Resumed refetch follows plan §4.6;
-  /// pull-to-refresh re-calls this method.
+  /// pull-to-refresh re-calls this method. forceRetry is true only for
+  /// explicit manual reload (retry tap / pull-to-refresh): the host
+  /// clears the spider failure negative-cache backoff and re-inits
+  /// immediately; automatic loads pass false and fail fast with the
+  /// registered reason while the backoff window runs.
   @async
-  B22DramaTheaterScreen getTheaterScreen();
+  B22DramaTheaterScreen getTheaterScreen(bool forceRetry);
 
   /// First page of one theater channel (native
   /// ShortDramaActivity.loadChannel: categoryContent(typeId, "1")).
@@ -44,7 +48,7 @@ abstract class B22HostApi {
   /// swaps it into the native feed first (native GridAdapter swap),
   /// so playback and up/down swipe continue inside that channel.
   @async
-  List<B22DramaItem> getChannelItems(String typeId);
+  List<B22DramaItem> getChannelItems(String typeId, bool forceRetry);
 
   /// One-shot snapshot of the drama history list (native
   /// HistoryAdapter + reloadHistory: History.get() filtered by the

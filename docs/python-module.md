@@ -123,6 +123,30 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
   入口弹「已损坏」可点击提示直达模块页重新下载；`Platform`
   加载前同查，明确提示不抛裸 UnsatisfiedLinkError。用户装新版
   后需重新下载一次 Python 模块（约 15MB），之后 .py 源恢复。
-- 同步上游注意：上游 Platform/打包仍是无 SONAME 逻辑，合并时
-  保留本修复三处（build.gradle 补丁步、ModuleManager 判定、
-  Platform 守卫）；Python 版本变化时文件名与判定同步改。
+- 同步上游注意：上游已于 2026-12-21 晚同修（见下节合并记录）；
+  Python 版本变化时文件名与判定同步改。
+
+## 2026-12-21 晚同步上游三笔（SONAME 全库检查 + 诊断）
+
+上游同日三笔（7450253517 / eec5b68d7e / 8160d69322）已全量对齐合并：
+
+- 打包 SONAME 检查改上游 patchelf 方案并扩到全部模块 .so：缺失补
+  SONAME=文件名并校验，已有不动（MPV libmv*/libmw* 靠原 SONAME）。
+  上游审计另发现 `libdovi_android.so` 同样无 SONAME（LibDovi 按名字
+  loadLibrary 命中不了、静默降级），一并覆盖；fork 自研
+  `scripts/patch_elf_soname.py` 打包步随之删除。例外：python_ext 的
+  site-packages 扩展 .so 由 import 按路径加载，不做检查（上游无此
+  模块，fork 适配）。
+- 旧模块自愈保留并扩到杜比视界：`ModuleManager.getStatus` 对
+  python / dovi 查关键库 SONAME，缺失判 CORRUPT 引导重新下载
+  （上游无此判定，只有文档提醒）。装新版后 Python 与杜比视界
+  模块各需重新下载一次。
+- spider 错误浮现上游版（PyLoader FailingSpider、Site/LiveViewModel
+  放行 PyException/超时/LinkageError、SiteApi 空结果直接抛）与 fork
+  -4/-5 已有同族（SpiderLoadErrors 登记+脱敏+负缓存、SiteApi 内容
+  入口抛明错、四面显示原因、详情自动换源）合并：不引入
+  FailingSpider 避免双报/短路自动换源；只补 fork 缺的两点——
+  describe 对 Python traceback 取最后一行（异常类型+消息）、
+  chaquo Spider/SiteApi 的 python-spider 诊断日志（init 成功/ext
+  长度、home 返回长度/耗时/异常、解析后 types/list 计数；不记
+  内容片段防 token 落日志）。

@@ -160,11 +160,12 @@ class _B22TheaterPageState extends State<B22TheaterPage>
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool forceRetry = false}) async {
     _resetChannelBarFold();
     final int token = ++_snapshotToken;
     try {
-      final B22DramaTheaterScreen screen = await _api.getTheaterScreen();
+      final B22DramaTheaterScreen screen =
+          await _api.getTheaterScreen(forceRetry);
       if (!mounted || token != _snapshotToken) return;
       setState(() {
         _screen = screen;
@@ -185,17 +186,21 @@ class _B22TheaterPageState extends State<B22TheaterPage>
   /// Silent refetch (pull-to-refresh and resumed): reloads the
   /// currently selected channel, so the selection survives a return
   /// from the native page; the old list stays visible until the new
-  /// snapshot arrives; a failure keeps the old list.
-  Future<void> _refresh() async {
+  /// snapshot arrives; a failure keeps the old list. Pull-to-refresh
+  /// passes forceRetry (manual reload bypasses the failure backoff);
+  /// resumed refetch does not.
+  Future<void> _refresh({bool forceRetry = false}) async {
     _resetChannelBarFold();
     if (_channelLoading) return;
     if (_selectedChannelIndex > 0 && _selectedChannelTypeId.isNotEmpty) {
-      await _loadChannel(_selectedChannelIndex, _selectedChannelTypeId);
+      await _loadChannel(_selectedChannelIndex, _selectedChannelTypeId,
+          forceRetry: forceRetry);
       return;
     }
     final int token = ++_snapshotToken;
     try {
-      final B22DramaTheaterScreen screen = await _api.getTheaterScreen();
+      final B22DramaTheaterScreen screen =
+          await _api.getTheaterScreen(forceRetry);
       if (!mounted || token != _snapshotToken) return;
       setState(() {
         _screen = screen;
@@ -215,7 +220,8 @@ class _B22TheaterPageState extends State<B22TheaterPage>
   /// as a brief message. While a load is in flight channel taps are
   /// ignored, so a stale result can never overwrite a newer channel
   /// (native channelToken discipline, Dart side).
-  Future<void> _loadChannel(int index, String typeId) async {
+  Future<void> _loadChannel(int index, String typeId,
+      {bool forceRetry = true}) async {
     final B22DramaTheaterScreen? screen = _screen;
     if (screen == null || _channelLoading) return;
     final int previousIndex = _selectedChannelIndex;
@@ -227,7 +233,7 @@ class _B22TheaterPageState extends State<B22TheaterPage>
     });
     List<B22DramaItem> items;
     try {
-      items = await _api.getChannelItems(typeId);
+      items = await _api.getChannelItems(typeId, forceRetry);
     } catch (_) {
       items = <B22DramaItem>[];
     }
@@ -242,15 +248,8 @@ class _B22TheaterPageState extends State<B22TheaterPage>
             : screen.channels[previousIndex].typeId;
         _channelLoading = false;
       });
-      final String message = screen.stateText;
-      if (message.isNotEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(message),
-            duration: const Duration(seconds: 2),
-          ),
-        );
-      }
+      // The host toasts the concrete reason (native loadChannel
+      // Notify), or the no-content text for a genuinely empty channel.
       return;
     }
     setState(() {
@@ -414,7 +413,7 @@ class _B22TheaterPageState extends State<B22TheaterPage>
       // is tappable to retry.
       return Center(
         child: GestureDetector(
-          onTap: _load,
+          onTap: () => _load(forceRetry: true),
           behavior: HitTestBehavior.opaque,
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -450,7 +449,7 @@ class _B22TheaterPageState extends State<B22TheaterPage>
                     Theme.of(context).colorScheme.primary,
                   ),
                 ),
-                onPressed: _load,
+                onPressed: () => _load(forceRetry: true),
                 child: Text(screen.retryLabel),
               ),
             ],
@@ -462,7 +461,7 @@ class _B22TheaterPageState extends State<B22TheaterPage>
         ? Center(
             // Native showState: centered text, tappable to retry.
             child: GestureDetector(
-              onTap: _load,
+              onTap: () => _load(forceRetry: true),
               behavior: HitTestBehavior.opaque,
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -477,7 +476,7 @@ class _B22TheaterPageState extends State<B22TheaterPage>
         : RefreshIndicator(
             color: Colors.white,
             backgroundColor: _dramaRefreshBackground,
-            onRefresh: _refresh,
+            onRefresh: () => _refresh(forceRetry: true),
             child: GridView.builder(
               controller: _gridController,
               padding: const EdgeInsets.all(8),

@@ -6,6 +6,9 @@ import androidx.annotation.NonNull;
 
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.LiveConfig;
+import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.CatSpider;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
 import com.github.maoyingshi.osc.tv.api.parser.EpgParser;
 import com.github.maoyingshi.osc.tv.api.parser.LiveParser;
 import com.github.maoyingshi.osc.tv.bean.Channel;
@@ -27,6 +30,32 @@ public class LiveApi {
     public static void parse(@NonNull Live item) throws Exception {
         LiveParser.start(item.recent());
         item.getGroups().removeIf(Group::isEmpty);
+        // spider 直播源拉不到频道时此前与「源返回空」无区别：init 失败
+        // 降级 SpiderNull 后 liveContent 返回空串，节目列表全空、界面
+        // 只剩转圈/自动换源。已登记失败原因时抛明错，LiveViewModel
+        // 记下原因，换源走完/未开换源时在直播界面显示具体原因。
+        if (item.getGroups().isEmpty() && !item.getApi().isEmpty()) {
+            String slot = BaseLoader.slot("", item.getName());
+            String reason = SpiderLoadErrors.message(slot);
+            if (reason != null) {
+                long remainingMs = SpiderLoadErrors.remainingBackoffMs(slot);
+                String suffix = remainingMs > 0
+                        ? "（约 " + Math.max(1, (remainingMs + 999) / 1000) + " 秒后自动重试，手动换源可立即重试）"
+                        : "";
+                throw new IllegalStateException("站源加载失败: " + reason + suffix);
+            }
+            String api = item.getApi();
+            if (!api.contains(".py") && !api.contains(".js") && !api.startsWith("csp_")
+                    && !CatSpider.matches(api)) {
+                throw new IllegalStateException("站源加载失败: 不支持的站源类型");
+            }
+            // spider 吞错返回空且无登记：单面无法与正常空源区分，只记
+            // 连续空一面（与点播共用计数，达阈值才提示，见 SpiderLoadErrors）。
+            String hint = SpiderLoadErrors.noteEmpty(slot, "live");
+            if (hint != null) throw new IllegalStateException(hint);
+        } else if (!item.getGroups().isEmpty() && !item.getApi().isEmpty()) {
+            SpiderLoadErrors.noteContentSuccess(BaseLoader.slot("", item.getName()));
+        }
         if (item.getGroups().isEmpty() || item.getGroups().get(0).isKeep()) return;
         item.getGroups().add(0, Group.create(R.string.keep));
         LiveConfig.get().applyKeepsToGroups(item.getGroups());

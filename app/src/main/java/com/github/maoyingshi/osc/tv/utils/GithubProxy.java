@@ -88,9 +88,15 @@ public final class GithubProxy {
     /** URL 查询/片段里出现即视为带凭据的参数名（精确或包含匹配见 hasSensitiveParams）。 */
     private static final Set<String> SENSITIVE_PARAMS = Set.of(
             "token", "key", "auth", "cookie", "secret", "password", "passwd", "pwd",
-            "signature", "sign", "session", "credential", "credentials", "private",
+            "signature", "sign", "sig", "session", "credential", "credentials", "private",
             "access_token", "api_key", "apikey", "access_key", "secret_key",
-            "private_key", "session_id", "auth_token", "jwt");
+            "private_key", "session_id", "auth_token", "jwt",
+            // 签名直链与 OAuth 漏网：S3/GCS/CloudFront 签名参数、client_secret、
+            // refresh/id token、pass。带这些的地址拼给镜像等于把凭据交给第三方。
+            "pass", "client_secret", "refresh_token", "id_token",
+            "x-amz-signature", "x-amz-credential", "x-amz-security-token",
+            "x-goog-signature", "x-goog-credential", "awsaccesskeyid",
+            "googleaccessid", "key-pair-id", "policy");
 
     private GithubProxy() {
     }
@@ -163,6 +169,20 @@ public final class GithubProxy {
         String lower = url.toLowerCase(Locale.ROOT);
         if (lower.contains("@cookie=") || lower.contains("@headers=")
                 || lower.contains("@authorization=")) return true;
+        // gist 地址一律按敏感处理：secret gist 与公开 gist 从 URL 形态上
+        // 分不出来，id 本身就是凭据，拼给公共镜像会进它的访问日志。
+        // 代价是公开 gist 也只直连（有缓存/直连回退，不丢内容）。
+        String host = hostOf(url);
+        if ("gist.githubusercontent.com".equals(host) || "gist.github.com".equals(host)) {
+            return true;
+        }
+        // 路径段形态的凭据（/token/<值>/、/private/<值> 等）与已知令牌
+        // 本体出现在路径/参数值里（参数名无辜也算）同样只许直连。
+        if (lower.matches(".*/(token|secret|password|passwd|auth|session|credential|private|key)/[^/?#]+.*")) {
+            return true;
+        }
+        if (lower.contains("ghp_") || lower.contains("github_pat_")
+                || lower.contains("glpat-")) return true;
         try {
             URI uri = URI.create(url.trim());
             if (uri.getUserInfo() != null && !uri.getUserInfo().isEmpty()) return true;
@@ -188,7 +208,11 @@ public final class GithubProxy {
                     || name.contains("apikey") || name.endsWith("_key")
                     || name.endsWith("-key") || name.startsWith("auth_")
                     || name.startsWith("auth-") || name.endsWith("_auth")
-                    || name.endsWith("-auth")) return true;
+                    || name.endsWith("-auth")
+                    // 签名直链的厂商前缀参数（x-amz-*、x-goog-*）整族敏感。
+                    || name.startsWith("x-amz-") || name.startsWith("x-goog-")
+                    || name.equals("sig") || name.endsWith("_sig")
+                    || name.endsWith("-sig")) return true;
         }
         return false;
     }
@@ -300,7 +324,12 @@ public final class GithubProxy {
     private static boolean isGithubDownloadHost(String host) {
         return "raw.githubusercontent.com".equals(host)
                 || "gist.githubusercontent.com".equals(host)
+                || "gist.github.com".equals(host)
                 || "codeload.github.com".equals(host)
+                || "api.github.com".equals(host)
+                || "media.githubusercontent.com".equals(host)
+                || "objects.githubusercontent.com".equals(host)
+                || "raw.github.com".equals(host)
                 || "github.com".equals(host);
     }
 
@@ -316,7 +345,8 @@ public final class GithubProxy {
             if (isGithubDownload(inner)) return inner;
         }
         java.util.regex.Matcher strip = java.util.regex.Pattern.compile(
-                "https?://[^/]+/((?:raw|gist)\\.githubusercontent\\.com|codeload\\.github\\.com|github\\.com)/.+",
+                "https?://[^/]+/((?:raw|gist|media|objects)\\.githubusercontent\\.com"
+                        + "|(?:codeload|api|gist|raw)\\.github\\.com|github\\.com)/.+",
                 java.util.regex.Pattern.CASE_INSENSITIVE).matcher(url);
         if (strip.matches()) {
             String inner = "https://" + url.substring(url.indexOf('/', url.indexOf("://") + 3) + 1);
@@ -487,12 +517,62 @@ public final class GithubProxy {
     }
 
     /**
+     * 带全文内容校验的拉取：候选响应除了头部嗅探（isPlausibleContent），
+     * 还须过 {@code validator}（如 Python 脚本结构校验）才算成功；校验
+     * 失败记该镜像失败并换下一个候选（含直连），坏内容不返回给调用方，
+     * 更不会被写进缓存覆盖好副本。validator 为 null 时与无校验版一致。
+     */
+    public static String fetchText(String url, long timeoutMs,
+                                   java.util.function.Predicate<String> validator) {
+        return fetchTextInternal(url, timeoutMs, validator);
+    }
+
+    /**
+     * Python 脚本全文结构校验：拒绝 HTML 错误页、JSON 错误体
+     * （{"message":"404: Not Found"} 一类）、纯文本错误与空内容；
+     * {@code requireSpiderClass} 时还须有 {@code class Spider} 或
+     * {@code Spider =} 定义（主脚本契约，app.py 靠 module.Spider() 实例化）。
+     * 截断到语法不完整的脚本在这里未必拦得住，由 chaquo 侧 compile +
+     * 执行失败恢复好缓存兜底；结构完好的旧版脚本与新版无从区分，不在此
+     * 假装能判。
+     */
+    public static boolean isPlausiblePythonScript(String text, boolean requireSpiderClass) {
+        if (text == null) return false;
+        String trimmed = text.strip();
+        if (trimmed.isEmpty()) return false;
+        if (looksLikeHtmlError(trimmed)) return false;
+        // JSON 错误体：整体是 JSON 对象/数组且带 message/error/code 键，
+        // 或整体以 { / [ 开头又没有任何 Python 定义迹象。
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            String head = trimmed.substring(0, Math.min(trimmed.length(), 512))
+                    .toLowerCase(Locale.ROOT);
+            if (head.contains("\"message\"") || head.contains("\"error\"")
+                    || head.contains("\"code\"") || head.contains("\"status\"")) {
+                return false;
+            }
+            if (!trimmed.contains("class ") && !trimmed.contains("def ")
+                    && !trimmed.contains("import ")) return false;
+        }
+        if (requireSpiderClass) {
+            return java.util.regex.Pattern
+                    .compile("(?m)^class\\s+Spider\\b|^Spider\\s*=|^from\\s+\\S+\\s+import\\s+[^\\n]*\\bSpider\\b")
+                    .matcher(text).find();
+        }
+        return true;
+    }
+
+    /**
      * @param timeoutMs 总超时预算（含测速排名）：逐个候选串行尝试时按剩余
      *                  预算均分给剩余候选作单候选上限（callTimeout 硬顶，
      *                  慢滴水也截得住），最坏总耗时不超过预算量级，不再是
      *                  候选数 × 单候选超时挂几十秒。单候选时即原超时语义。
      */
     public static String fetchText(String url, long timeoutMs) {
+        return fetchTextInternal(url, timeoutMs, null);
+    }
+
+    private static String fetchTextInternal(String url, long timeoutMs,
+                                            java.util.function.Predicate<String> validator) {
         long budget = timeoutMs > 0 ? timeoutMs : 15 * 1000L;
         long deadline = System.currentTimeMillis() + budget;
         String origin = unwrap(url);
@@ -526,6 +606,12 @@ public final class GithubProxy {
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 String contentType = response.header("Content-Type", "");
                 if (!isPlausibleContent(origin, head, head.length, contentType)) {
+                    markCandidateFailed(candidate);
+                    continue;
+                }
+                if (validator != null && !validator.test(text)) {
+                    // 全文校验失败（JSON 错误体/截断/无 Spider 类等）：
+                    // 换下一个候选直至直连，坏内容不返回、不毒化缓存。
                     markCandidateFailed(candidate);
                     continue;
                 }
@@ -597,6 +683,21 @@ public final class GithubProxy {
                 return startsWith(head, length, 'B', 'M');
             }
             case "html", "htm" -> {
+                return true;
+            }
+            case "py", "js", "mjs" -> {
+                // 脚本：HTML 错误页、JSON 错误体（镜像/API 的
+                // {"message":"404..."}）、误标 application/json 的
+                // JSON 正文都不是脚本；其余文本放行，全文结构校验
+                // 见 isPlausiblePythonScript / fetchText 的 validator。
+                if (looksLikeHtmlError(head, length)) return false;
+                if (!isPlainText(head, length)) return false;
+                String text = headText(head, length);
+                if (text.startsWith("{") || text.startsWith("[")) {
+                    if (type.contains("application/json")) return false;
+                    if (text.contains("\"message\"") || text.contains("\"error\"")
+                            || text.contains("\"code\"")) return false;
+                }
                 return true;
             }
             case "xml" -> {
@@ -981,11 +1082,22 @@ public final class GithubProxy {
     private static boolean isGithubDownload(String url) {
         if (isEmpty(url)) return false;
         String lower = url.toLowerCase(Locale.ROOT);
+        // 原五类（raw/gist raw/codeload/releases download/archive）之外
+        // 补齐常见 GitHub 下载形态：仓库 /raw/ 路径、旧 raw.github.com、
+        // gist 页面 raw、media/objects 附件、api contents。gist 与带
+        // 签名参数的 objects 地址会被 hasSensitiveParams 拦成只直连，
+        // 这里认它们是为了 unwrap/候选展开不把它们当普通地址误拼。
         return lower.startsWith("https://raw.githubusercontent.com/")
                 || lower.startsWith("https://gist.githubusercontent.com/")
                 || lower.startsWith("https://codeload.github.com/")
+                || lower.startsWith("https://media.githubusercontent.com/")
+                || lower.startsWith("https://objects.githubusercontent.com/")
+                || lower.startsWith("https://raw.github.com/")
                 || lower.matches("https://github\\.com/[^/]+/[^/]+/releases/(latest/)?download/.+")
-                || lower.matches("https://github\\.com/[^/]+/[^/]+/archive/.+");
+                || lower.matches("https://github\\.com/[^/]+/[^/]+/archive/.+")
+                || lower.matches("https://github\\.com/[^/]+/[^/]+/raw/.+")
+                || lower.matches("https://gist\\.github\\.com/[^/]+/[^/]+/raw(/.*)?")
+                || lower.matches("https://api\\.github\\.com/repos/[^/]+/[^/]+/contents/.+");
     }
 
     private static boolean isProxied(String url) {

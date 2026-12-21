@@ -12,6 +12,7 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
 import com.github.maoyingshi.osc.tv.bean.Class;
 import com.github.maoyingshi.osc.tv.bean.Episode;
 import com.github.maoyingshi.osc.tv.bean.Flag;
@@ -41,6 +42,7 @@ import com.github.maoyingshi.osc.tv.utils.VodDetailCache;
 import com.github.maoyingshi.osc.tv.web.WebHomeInlineVodStore;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.crawler.SpiderNull;
 import com.github.catvod.net.OkHttp;
 import com.github.catvod.utils.Prefers;
 import com.github.catvod.utils.Util;
@@ -191,6 +193,21 @@ public class SiteApi {
         return site.getType() == 3;
     }
 
+    /**
+     * 内容入口取 spider：init 失败降级 SpiderNull 时按登记抛明错，
+     * 让空态/toast 显示具体原因，区分「源返回空」与「加载失败」
+     * （此前两者都是「暂时没有内容」，Python 源全空无从定位）。
+     * 无登记的 SpiderNull（未知 api 类型等）保持原样返回。
+     */
+    private static Spider spiderOf(@NonNull Site site) {
+        Spider spider = site.recent().spider();
+        if (spider instanceof SpiderNull) {
+            String reason = SpiderLoadErrors.message(BaseLoader.slot(site.getNamespace(), site.getKey()));
+            if (reason != null) throw new IllegalStateException("站源加载失败: " + reason);
+        }
+        return spider;
+    }
+
     @NonNull
     public static AutoCloseable danmaku(@NonNull Uri uri, @NonNull Consumer<JSONObject> emit) throws Exception {
         if (emit == null) throw new IllegalArgumentException("Danmaku listener is required");
@@ -220,7 +237,7 @@ public class SiteApi {
     @NonNull
     private static Result homeContentRaw(@NonNull Site site) throws Exception {
         if (isSpider(site)) {
-            Spider spider = site.recent().spider();
+            Spider spider = spiderOf(site);
             boolean crash = Prefers.getBoolean("crash");
             String home = crash ? "" : spider.homeContent(true);
             String video = crash ? "" : spider.homeVideoContent();
@@ -277,7 +294,7 @@ public class SiteApi {
         SpiderDebug.log("category", "key=%s,tid=%s,page=%s,filter=%s,extend=%s", key, tid, page, filter, extend);
         Site site = VodConfig.get().getSite(key);
         if (isSpider(site)) {
-            String categoryContent = site.recent().spider().categoryContent(tid, page, filter, extend);
+            String categoryContent = spiderOf(site).categoryContent(tid, page, filter, extend);
             SpiderDebug.log("category", categoryContent);
             return Result.fromJson(categoryContent);
         } else {
@@ -322,7 +339,7 @@ public class SiteApi {
         // 那是个副作用，缓存会吞掉它，见 cacheDetail 的说明。
         long beforeSpider = System.currentTimeMillis();
         if (isSpider(site)) {
-            String detailContent = site.recent().spider().detailContent(Arrays.asList(requestId));
+            String detailContent = spiderOf(site).detailContent(Arrays.asList(requestId));
             TmdbSourceCredentialIngress.Ingress ingress = TmdbSourceCredentialIngress.extractRootAndStrip(detailContent);
             SpiderDebug.log("detail", ingress.getSanitizedJson());
             result = Result.fromJson(ingress.getSanitizedJson());
@@ -497,7 +514,7 @@ public class SiteApi {
                     site.recent();
                     playerContent = prepared.raw();
                 } else {
-                    playerContent = site.recent().spider().playerContent(flag, requestId, VodConfig.get().getFlags());
+                    playerContent = spiderOf(site).playerContent(flag, requestId, VodConfig.get().getFlags());
                 }
                 SpiderDebug.log("player", playerContent);
                 Result result = Result.fromJson(playerContent);
@@ -1768,7 +1785,7 @@ public class SiteApi {
         SpiderDebug.log("search", "site=%s,keyword=%s,quick=%s,page=%s", site.getName(), keyword, quick, page);
         boolean hasPage = !page.equals("1");
         if (isSpider(site)) {
-            String searchContent = hasPage ? site.spider().searchContent(keyword, quick, page) : site.spider().searchContent(keyword, quick);
+            String searchContent = hasPage ? spiderOf(site).searchContent(keyword, quick, page) : spiderOf(site).searchContent(keyword, quick);
             SpiderDebug.log("search", searchContent);
             Result result = Result.fromJson(searchContent);
             for (Vod vod : result.getList()) vod.setSite(site);
@@ -1789,7 +1806,7 @@ public class SiteApi {
     public static Result action(@NonNull String key, @NonNull String action) throws Exception {
         Site site = VodConfig.get().getSite(key);
         SpiderDebug.log("action", "key=%s,action=%s", key, action);
-        if (site.getType() == 3) return Result.fromJson(site.recent().spider().action(action));
+        if (site.getType() == 3) return Result.fromJson(spiderOf(site).action(action));
         if (site.getType() == 4) return Result.fromJson(OkHttp.string(action));
         return Result.empty();
     }

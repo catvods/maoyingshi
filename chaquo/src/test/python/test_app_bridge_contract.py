@@ -413,6 +413,20 @@ class DownloadTest(unittest.TestCase):
         with open(self.path, "rb") as f:
             self.assertEqual(b"# cached copy\n", f.read())
 
+    def test_200_error_page_keeps_a_previously_cached_file_intact(self):
+        # A mirror answering 200 with an HTML/JSON error body or a truncated
+        # script must not poison the dependency cache.
+        with open(self.path, "wb") as f:
+            f.write(b"# cached copy\n")
+        for body in (b"<html>502 Bad Gateway</html>",
+                     b'{"message": "404: Not Found"}',
+                     b"def broken(:\n"):
+            requests_stub.scripted = [_Response({}, 200, body)]
+            with self.assertRaises(Exception):
+                bridge.download(self.path, "https://example.test/requests.py")
+            with open(self.path, "rb") as f:
+                self.assertEqual(b"# cached copy\n", f.read())
+
     def test_successful_download_leaves_no_temp_files_behind(self):
         requests_stub.scripted = [_Response({}, 200, b"# body\n")]
         bridge.download(self.path, "https://example.test/requests.py")

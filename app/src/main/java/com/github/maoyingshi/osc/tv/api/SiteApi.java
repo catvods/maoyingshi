@@ -202,10 +202,94 @@ public class SiteApi {
     private static Spider spiderOf(@NonNull Site site) {
         Spider spider = site.recent().spider();
         if (spider instanceof SpiderNull) {
-            String reason = SpiderLoadErrors.message(BaseLoader.slot(site.getNamespace(), site.getKey()));
-            if (reason != null) throw new IllegalStateException("站源加载失败: " + reason);
+            String reason = SpiderLoadErrors.message(slotOf(site),
+                    SpiderLoadErrors.fingerprint(site.getApi(), site.getExt(), site.getJar()));
+            if (reason != null) throw loadFailure(site, reason);
+            // api 形状根本不认识（不是 .py/.js/csp_/猫源）：此前静默降级
+            // SpiderNull、全站空态无一字提示。形状认识但无登记的是配置
+            // 清理期 registry 已关闭等瞬态，保持原样返回不误报。
+            String api = site.getApi() == null ? "" : site.getApi();
+            if (!api.contains(".py") && !api.contains(".js") && !api.startsWith("csp_")) {
+                throw new IllegalStateException("站源加载失败: 不支持的站源类型");
+            }
         }
         return spider;
+    }
+
+    private static String slotOf(@NonNull Site site) {
+        return BaseLoader.slot(site.getNamespace(), site.getKey());
+    }
+
+    /** 已登记的 init 失败原因 → 明错；退避窗口内附剩余秒数，不冒充新失败。 */
+    private static IllegalStateException loadFailure(@NonNull Site site, String reason) {
+        long remainingMs = SpiderLoadErrors.remainingBackoffMs(slotOf(site));
+        String suffix = remainingMs > 0
+                ? "（约 " + Math.max(1, (remainingMs + 999) / 1000) + " 秒后自动重试，手动重新加载可立即重试）"
+                : "";
+        return new IllegalStateException("站源加载失败: " + reason + suffix);
+    }
+
+    /**
+     * spider 自己报告的错误信号：空结果但带 msg/error 字段，或 code 非 0
+     * 带 msg。spider 吞错后把原因写进 msg 是常见形态，此前被当普通空
+     * 结果吞掉。只用于 type 3 spider 的原始返回——CMS 类接口 code=1
+     * 是成功约定，不在此列。无信号返回 null。
+     */
+    private static String spiderErrorSignal(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (!text.startsWith("{")) return null;
+        try {
+            JSONObject object = new JSONObject(text);
+            String msg = object.optString("msg", "").trim();
+            if (msg.isEmpty()) msg = object.optString("error", "").trim();
+            if (msg.isEmpty()) return null;
+            boolean hasList = object.optJSONArray("list") != null
+                    && object.optJSONArray("list").length() > 0;
+            boolean hasClass = object.optJSONArray("class") != null
+                    && object.optJSONArray("class").length() > 0;
+            if (hasList || hasClass) return null;
+            // 个别源空结果也带成功类 msg，不误报。
+            String lower = msg.toLowerCase(java.util.Locale.ROOT);
+            if (lower.equals("success") || lower.equals("ok") || msg.equals("成功")
+                    || msg.equals("数据列表") || msg.equals("获取成功")) return null;
+            // code 缺失/0 且带 msg，或 code 非 0 带 msg：都是源自报失败
+            // （本项目 Result.error 正是 code=0 + msg 的形态）。
+            return msg.length() > 240 ? msg.substring(0, 240) + "…" : msg;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** 原始返回为空白或根本不是 JSON 对象/数组（HTML 错误页等）。 */
+    private static boolean isBlankOrInvalid(String raw) {
+        if (raw == null) return true;
+        String text = raw.trim();
+        return text.isEmpty() || (!text.startsWith("{") && !text.startsWith("["));
+    }
+
+    private static final String EMPTY_HINT = "站源返回为空，可能加载失败（源未报告具体原因）";
+
+    /**
+     * spider 空结果的统一判定（home/category/search 共用）：
+     * 已登记 init 失败、或源自报 msg → 抛明错；空白/非 JSON 与连续多面
+     * 空 → 返回提示文案由调用方决定抛错还是挂 msg；合法空结果且未达
+     * 连续空阈值 → 返回 null，照常通用空态，不误报正常空源。
+     * 非空结果清连续空计数并返回 null。
+     */
+    private static String emptySpiderHint(@NonNull Site site, String surface, String raw, Result result) {
+        boolean hasContent = result != null
+                && (!result.getList().isEmpty() || !result.getTypes().isEmpty());
+        if (hasContent) {
+            SpiderLoadErrors.noteContentSuccess(slotOf(site));
+            return null;
+        }
+        String reason = SpiderLoadErrors.message(slotOf(site));
+        if (reason != null) throw loadFailure(site, reason);
+        String signal = spiderErrorSignal(raw);
+        if (signal != null) throw new IllegalStateException("站源加载失败: " + signal);
+        if (isBlankOrInvalid(raw)) return EMPTY_HINT;
+        return SpiderLoadErrors.noteEmpty(slotOf(site), surface);
     }
 
     @NonNull
@@ -254,6 +338,15 @@ public class SiteApi {
             }
             if (!list.isEmpty()) result.setList(list);
             setTypes(site, result);
+            // spider 吞错返回空：已登记失败/自报 msg 在 emptySpiderHint
+            // 里抛明错；空白/连续空挂 msg，B11 空态描述与短剧空态显示
+            // 具体提示，与合法空结果的「暂时没有内容」区分。
+            String homeHint = emptySpiderHint(site, "home",
+                    isBlankOrInvalid(home) && !isBlankOrInvalid(video) ? video : home, result);
+            if (homeHint != null && result.getMsg().isEmpty()) {
+                result.setMsg(homeHint);
+                result.setCode(0);
+            }
             return result;
         } else if (site.getType() == 4) {
             ArrayMap<String, String> params = new ArrayMap<>();
@@ -296,7 +389,17 @@ public class SiteApi {
         if (isSpider(site)) {
             String categoryContent = spiderOf(site).categoryContent(tid, page, filter, extend);
             SpiderDebug.log("category", categoryContent);
-            return Result.fromJson(categoryContent);
+            Result result = Result.fromJson(categoryContent);
+            if (result.getList().isEmpty()) {
+                // 第一页空白/非 JSON/连续空是失败信号，抛明错让分类面
+                // （原生/TV/B8/短剧频道）显示原因；翻页返回空是正常到底，
+                // 只认已登记失败与源自报 msg，不误报。
+                String hint = emptySpiderHint(site, "category", categoryContent, result);
+                if (hint != null && "1".equals(page)) throw new IllegalStateException(hint);
+            } else {
+                SpiderLoadErrors.noteContentSuccess(slotOf(site));
+            }
+            return result;
         } else {
             ArrayMap<String, String> params = new ArrayMap<>();
             if (site.getType() == 1 && !extend.isEmpty()) params.put("f", App.gson().toJson(extend));
@@ -1788,6 +1891,19 @@ public class SiteApi {
             String searchContent = hasPage ? spiderOf(site).searchContent(keyword, quick, page) : spiderOf(site).searchContent(keyword, quick);
             SpiderDebug.log("search", searchContent);
             Result result = Result.fromJson(searchContent);
+            if (result.getList().isEmpty() && !hasPage) {
+                // 已登记失败/源自报 msg 抛明错（聚合搜索据此计数并汇总
+                // 原因）；空白/连续空只挂 msg——搜索无结果返回空串的源
+                // 存在，不能一口咬定失败，聚合汇总时按失败计、单站空态
+                // 显示提示，与合法空 list 的「没有搜到」区分。
+                String hint = emptySpiderHint(site, "search", searchContent, result);
+                if (hint != null && result.getMsg().isEmpty()) {
+                    result.setMsg(hint);
+                    result.setCode(0);
+                }
+            } else if (!result.getList().isEmpty()) {
+                SpiderLoadErrors.noteContentSuccess(slotOf(site));
+            }
             for (Vod vod : result.getList()) vod.setSite(site);
             return result;
         } else {

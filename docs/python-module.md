@@ -32,7 +32,7 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
 `chaquo/.../Platform.java`（fork 自 AndroidPlatform），拆分收在三处：
 
 1. **构建（app/build.gradle）**：
-   - `packaging.jniLibs.excludes` 加 9 个 Python 原生库（×2 ABI），与现有 6 模块同法。
+   - `packaging.jniLibs.excludes` 加 9 个 Python 原生库（×2 ABI），与现有模块同法。
    - `androidResources.ignoreAssetsPatterns` = AGP 默认表 + `!chaquopy`，把
      `assets/chaquopy/` 整目录排除出 APK（aapt --ignore-assets 按目录名匹配）。
    - `packageModules*` 增加 python 分包：原生库从 merged native libs 产物里按
@@ -52,8 +52,9 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
      否则回退 `System.loadLibrary`（debug/过渡期包内仍有库时走老路）。
 3. **未装提示（app 侧）**：`ModuleManager.requireInstalled` 在三个 Python 入口构造前
    把关——`PyLoader`（.py 站源/本地源）、`PythonSubtitleScriptRuntime`（字幕脚本）、
-   `VodResolveService`（隔离进程预载）。未装或开关关时抛专用异常
-   `ModuleNotInstalledException`（文案「Python 模块未安装，请到 设置 → 模块 下载 Python」）；
+   `VodResolveService`（隔离进程预载）。不可用时按四态抛
+   `ModuleUnavailableException`（未安装/已关闭/已损坏/已过期文案各异，
+   见下「2026-12-21 扫尾」节；早期只有未安装一种文案，已 supersede）；
    模块入口：设置 → 模块 → Python 行在线下载/本地导入。
    - 第 148 版真机实证：抛裸 `IllegalStateException` 时，SiteViewModel 三处与
      LiveViewModel 两处错误处理只放行 ExtractException、其余吞成空白页，用户开
@@ -109,15 +110,16 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
   找到它；模块目录不在 linker 搜索路径里，按 DT_NEEDED 依赖顺序
   `System.load(绝对路径)` 预载后，依赖方按名字查已载入库因无
   SONAME 匹配不上。bootstrap/stdlib/requirements 扩展同样
-  DT_NEEDED libpython3.10.so，只补这一处全链恢复。同族审计
-  （2026.12.21-5 全部 10 个模块 arm64 zip + 内层 imy）：只有
-  libpython3.10.so 一处 SONAME 缺失/不匹配。
-- 修复：打包时 `scripts/patch_elf_soname.py` 给 staging 里的
+  DT_NEEDED libpython3.10.so，只补这一处全链恢复。（当时同族审计
+  称只有 libpython 一处缺失，后被推翻：libdovi_android.so 同样
+  无 SONAME，python_ext 四件预载库此前不在检查内，见下两节。）
+- 修复（当时）：打包时 `scripts/patch_elf_soname.py` 给 staging 里的
   libpython 补 DT_SONAME（追加 PT_LOAD 段放 dynamic/dynstr 副本，
   借 DT_FLAGS_1 槽位与 PT_GNU_STACK 程序头；幂等，失败 loud
   报错），manifest 的 size/sha256 按补后文件算。本地用 x86_64
   无 SONAME 库复现同一 dlopen 失败、补后依赖解析恢复；两 ABI
-  实物补后 PT_DYNAMIC 解析核对 SONAME 正确。
+  实物补后 PT_DYNAMIC 解析核对 SONAME 正确。此打包步当晚已改
+  patchelf 全库检查（见下节），脚本保留作手工工具、不再被构建调用。
 - 旧模块自愈：`ModuleManager.getStatus` 对 python 模块查
   libpython 的 SONAME（chaquo `ElfSoname`），缺失判 CORRUPT，
   入口弹「已损坏」可点击提示直达模块页重新下载；`Platform`
@@ -134,13 +136,23 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
   SONAME=文件名并校验，已有不动（MPV libmv*/libmw* 靠原 SONAME）。
   上游审计另发现 `libdovi_android.so` 同样无 SONAME（LibDovi 按名字
   loadLibrary 命中不了、静默降级），一并覆盖；fork 自研
-  `scripts/patch_elf_soname.py` 打包步随之删除。例外：python_ext 的
-  site-packages 扩展 .so 由 import 按路径加载，不做检查（上游无此
-  模块，fork 适配）。
-- 旧模块自愈保留并扩到杜比视界：`ModuleManager.getStatus` 对
-  python / dovi 查关键库 SONAME，缺失判 CORRUPT 引导重新下载
-  （上游无此判定，只有文档提醒）。装新版后 Python 与杜比视界
-  模块各需重新下载一次。
+  `scripts/patch_elf_soname.py` 打包步随之删除（脚本文件保留作
+  无 patchelf 环境的手工工具）。例外：python_ext 的 site-packages
+  扩展 .so 由 import 按路径加载，不做检查（上游无此模块，fork
+  适配）；但其四件预载库（libgfortran.so.3/libc++_shared/libffi/
+  libopenblas，被 numpy/cffi/openblas 按 DT_NEEDED 名字找）纳入
+  检查，只这四件。判定以严格 ELF 解析为准：确认无 DT_SONAME 才补，
+  读失败/工具出错/交叉校验不一致一律 loud 中止打包，绝不把读失败
+  当缺失误改已有 SONAME（patchelf --print-soname 空输出分不开两者）。
+- 旧模块自愈保留并扩到杜比视界与 Python 扩展：`ModuleManager.getStatus`
+  对 python / dovi 查关键库 SONAME、python_ext 查四件预载库 SONAME
+  非空（chaquo `PythonExt.state()` 同口径），缺失判 CORRUPT 引导
+  重新下载（上游无此判定，只有文档提醒）。装新版后 Python、杜比
+  视界与（若四件缺 SONAME）Python 扩展模块各需重新下载一次。
+  杜比判损坏后播放降级 HDR10 基础层时弹「去重新下载」提示
+  （DV7 P8.1 不可选、播放失败回落、DV5/DV7 HDR10 回落渲染器三面），
+  进程内同状态只弹一次，取消后切集不重弹；未安装/已关闭不在
+  播放面提示。
 - spider 错误浮现上游版（PyLoader FailingSpider、Site/LiveViewModel
   放行 PyException/超时/LinkageError、SiteApi 空结果直接抛）与 fork
   -4/-5 已有同族（SpiderLoadErrors 登记+脱敏+负缓存、SiteApi 内容

@@ -35,6 +35,9 @@ import androidx.viewpager2.widget.ViewPager2;
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.SiteApi;
+import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
+import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
+import com.github.maoyingshi.osc.tv.model.SiteViewModel;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.Class;
 import com.github.maoyingshi.osc.tv.bean.Episode;
@@ -231,7 +234,11 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         mBinding.tabHome.setOnClickListener(view -> FlutterNav.goHome(this));
         mBinding.btnSource.setOnClickListener(view -> showSourceDialog());
         mBinding.state.setOnClickListener(view -> {
-            if (current != null) loadSource(current);
+            // 手动点空态重试：清失败负缓存退避，立即全量重试。
+            if (current != null) {
+                SpiderLoadErrors.forceRetry(BaseLoader.slot(current.getNamespace(), current.getKey()));
+                loadSource(current);
+            }
         });
     }
 
@@ -298,8 +305,13 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         Task.executor().submit(() -> {
             List<Vod> list = new ArrayList<>();
             List<Class> types = new ArrayList<>();
+            String[] errorText = {""};
             try {
                 Result result = SiteApi.homeContent(site);
+                if (result != null && result.getList().isEmpty()
+                        && result.getTypes().isEmpty() && result.hasMsg()) {
+                    errorText[0] = result.getMsg();
+                }
                 if (result != null) types.addAll(result.getTypes());
                 if (result != null) {
                     try {
@@ -312,7 +324,9 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
                         if (category != null) list = category.getList();
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception error) {
+                // spider init/加载失败显示具体原因，与源返回空区分。
+                errorText[0] = SiteViewModel.userMessage(error);
             }
             List<Vod> loaded = list;
             List<Class> loadedTypes = types;
@@ -328,7 +342,8 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
                 gridAdapter.notifyDataSetChanged();
                 refreshChannels();
                 if (feed.isEmpty()) {
-                    showState(getString(R.string.drama_no_content), false);
+                    showState(errorText[0].isEmpty()
+                            ? getString(R.string.drama_no_content) : errorText[0], false);
                 } else {
                     currentPage = -1;
                     mBinding.pager.setCurrentItem(0, false);
@@ -416,10 +431,12 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         String typeId = item.getTypeId();
         Task.executor().submit(() -> {
             List<Vod> list = new ArrayList<>();
+            String[] errorText = {""};
             try {
                 Result category = SiteApi.categoryContent(site.getKey(), typeId, "1", false, new HashMap<>());
                 if (category != null) list = category.getList();
-            } catch (Exception ignored) {
+            } catch (Exception error) {
+                errorText[0] = SiteViewModel.userMessage(error);
             }
             List<Vod> loaded = list;
             App.post(() -> {
@@ -428,7 +445,8 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
                 if (loaded.isEmpty()) {
                     selectedChannel = previous;
                     channelAdapter.setSelected(previous);
-                    Notify.show(R.string.drama_no_content);
+                    if (errorText[0].isEmpty()) Notify.show(R.string.drama_no_content);
+                    else Notify.show(errorText[0]);
                     return;
                 }
                 theaterList.clear();

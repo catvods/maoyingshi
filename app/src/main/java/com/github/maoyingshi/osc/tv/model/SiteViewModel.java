@@ -211,8 +211,9 @@ public class SiteViewModel extends ViewModel {
 
     /**
      * 能原样给用户看的错误文案：爬虫提取失败（ExtractException）与可选模块未安装
-     * （ModuleNotInstalledException，如没装 Python 模块开 .py 源）。其余异常仍按
-     * 原有行为吞成空白，不把内部错误细节弹给用户。
+     * （ModuleNotInstalledException，如没装 Python 模块开 .py 源）原样显示；
+     * 其余异常显示简明根因（类名+首行消息），不再吞成与「源返回空」无区别的
+     * 空白——2026-12-21 真机 Python 源全空且无一字提示，就是吞在这里。
      */
     private static String userMessage(Throwable error) {
         if (error instanceof ExtractException) return error.getMessage();
@@ -227,7 +228,7 @@ public class SiteViewModel extends ViewModel {
             ModulePrompt.showUnavailableFromForeground(ext);
             return ext.getMessage();
         }
-        return null;
+        return "加载失败: " + com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors.describe(error);
     }
 
     private void handleHomeError(Throwable error) {

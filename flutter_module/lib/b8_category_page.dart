@@ -201,7 +201,7 @@ class _B8CategoryListViewState extends State<_B8CategoryListView>
   /// Loads one page. Serialized: the host ViewModel serves one
   /// subscription at a time, so a second call while one is in flight is
   /// dropped (the in-flight load already fetches the newest state).
-  Future<void> _loadPage(int page) async {
+  Future<void> _loadPage(int page, {bool forceRetry = false}) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -214,6 +214,7 @@ class _B8CategoryListViewState extends State<_B8CategoryListView>
         widget.typeId,
         _extendJson,
         page,
+        forceRetry,
       );
       if (!mounted) return;
       final bool loadMoreFailed = screen.errorMessage.isNotEmpty && page > 1;
@@ -403,7 +404,7 @@ class _B8CategoryListViewState extends State<_B8CategoryListView>
             ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => _loadPage(1),
+              onRefresh: () => _loadPage(1, forceRetry: true),
               child: _error != null
                   ? _scrollableCenter(Text(_error!))
                   : screen == null
@@ -414,7 +415,7 @@ class _B8CategoryListViewState extends State<_B8CategoryListView>
                           ? _scrollableCenter(
                               _LoadErrorView(
                                 screen: screen,
-                                onRetry: () => _loadPage(1),
+                                onRetry: () => _loadPage(1, forceRetry: true),
                               ),
                             )
                           : _items.isEmpty

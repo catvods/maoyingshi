@@ -18,10 +18,27 @@ import uuid
 _entry_ids = count()
 
 
+def _compile_script(content, path):
+    # Syntax gate before anything is written to the script cache: truncated
+    # downloads, HTML error pages and JSON error bodies all fail here, so
+    # they never replace the last working cached copy.  JSON error bodies
+    # can be syntactically valid Python (a dict literal), so reject the
+    # error shape explicitly before compiling.
+    text = content.decode('utf-8', 'replace').strip()
+    if text.startswith(('{', '[')):
+        head = text[:512].lower()
+        if any(key in head for key in ('"message"', '"error"', '"code"', '"status"')):
+            raise ValueError('script download returned an error body, not a script')
+    if text.lower().startswith(('<!doctype', '<html', '<head', '<body', '<div', '<error')):
+        raise ValueError('script download returned an error page, not a script')
+    return compile(content, path, 'exec', dont_inherit=True)
+
+
 def spider(cache, source, file_name=None):
     name = file_name or os.path.basename(source)
     path = cache + '/' + name
     content = textwrap.dedent(source).encode()
+    code = _compile_script(content, path)
     writeFile(path, content)
     prefix = '_webhtv_spider_' + name.split('.', 1)[0] + '_'
     entry_name = prefix + str(next(_entry_ids))
@@ -32,8 +49,10 @@ def spider(cache, source, file_name=None):
     owner = (entry_name, module)
     sys.modules[entry_name] = module
     try:
-        # Compile these bytes, not a shared cache file another instance can replace.
-        exec(compile(content, path, 'exec', dont_inherit=True), module.__dict__)
+        # Exec the bytes compiled above (before writeFile), not a shared
+        # cache file another instance can replace; a truncated / error-page
+        # body already failed _compile_script and never reached the cache.
+        exec(code, module.__dict__)
         return module.Spider(), owner
     except BaseException:
         _unregister_entry(owner)
@@ -107,7 +126,9 @@ def spider_with_version(cache, source, file_name=None):
     name = file_name or os.path.basename(source)
     path = cache + '/' + name
     snapshot = textwrap.dedent(source).encode()
-    writeFile(path, snapshot)
+    # No pre-write here: spider() compiles first and writes only after the
+    # syntax gate passes, so a bad body cannot poison the cache snapshot
+    # that verifiedPreloadScript() later trusts by digest.
     instance, owner = spider(cache, source, name)
     instance._webhtv_entry_owner = owner
     return instance, hashlib.sha256(snapshot).hexdigest()
@@ -201,7 +222,13 @@ def download(path, api):
     if api.startswith('http'):
         rsp = redirect(api)
         if rsp.status_code >= 300:
-            raise ValueError(f'download failed ({rsp.status_code}): {api}')
+            # No api in the message: it may carry a token, and this text
+            # reaches toasts / empty states / persisted health records.
+            raise ValueError(f'download failed ({rsp.status_code})')
+        # A 200 error page / JSON error body / truncated script must not
+        # poison the dependency cache: validate before writing, so a
+        # previously cached good copy survives a bad mirror response.
+        _compile_script(rsp.content, path)
         writeFile(path, rsp.content)
     elif '://' in api:
         # Such a source cannot be the script itself.  Writing the URL text would cache a
@@ -209,7 +236,7 @@ def download(path, api):
         # getDependence() (for example one that returns a full 'file://' path) would
         # leave a permanently broken cache entry behind.  Raise the real reason instead;
         # Spider.init() logs it and continues.
-        raise ValueError(f'download source is not http(s): {api}')
+        raise ValueError('download source is not http(s)')
     else:
         writeFile(path, str.encode(api))
 

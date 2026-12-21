@@ -97,3 +97,32 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
 - 模块大小：旧 approxSizeBytes 为解压口径，虚报 52%–109%；现显示
   release asset 实际 zip 字节（按 ABI，运行时向当前 release 核对并缓存），
   已安装显示磁盘实际占用，两口径分开标注。
+
+## 2026-12-21 真机根因：libpython 缺 DT_SONAME
+
+- 现象：Python 模块已安装开启，.py 源首页空态报
+  `UnsatisfiedLinkError: dlopen failed: library "libpython3.10.so" not
+  found: needed by .../app_modules/python/libchaquopy_java.so in
+  namespace clns-9`；非 py 源正常。
+- 根因：Chaquopy 的 `libpython3.10.so` 没有 DT_SONAME（其余 8 个库
+  都有）。在 APK 内时依赖方靠 linker 在 nativeLibraryDir 按文件名
+  找到它；模块目录不在 linker 搜索路径里，按 DT_NEEDED 依赖顺序
+  `System.load(绝对路径)` 预载后，依赖方按名字查已载入库因无
+  SONAME 匹配不上。bootstrap/stdlib/requirements 扩展同样
+  DT_NEEDED libpython3.10.so，只补这一处全链恢复。同族审计
+  （2026.12.21-5 全部 10 个模块 arm64 zip + 内层 imy）：只有
+  libpython3.10.so 一处 SONAME 缺失/不匹配。
+- 修复：打包时 `scripts/patch_elf_soname.py` 给 staging 里的
+  libpython 补 DT_SONAME（追加 PT_LOAD 段放 dynamic/dynstr 副本，
+  借 DT_FLAGS_1 槽位与 PT_GNU_STACK 程序头；幂等，失败 loud
+  报错），manifest 的 size/sha256 按补后文件算。本地用 x86_64
+  无 SONAME 库复现同一 dlopen 失败、补后依赖解析恢复；两 ABI
+  实物补后 PT_DYNAMIC 解析核对 SONAME 正确。
+- 旧模块自愈：`ModuleManager.getStatus` 对 python 模块查
+  libpython 的 SONAME（chaquo `ElfSoname`），缺失判 CORRUPT，
+  入口弹「已损坏」可点击提示直达模块页重新下载；`Platform`
+  加载前同查，明确提示不抛裸 UnsatisfiedLinkError。用户装新版
+  后需重新下载一次 Python 模块（约 15MB），之后 .py 源恢复。
+- 同步上游注意：上游 Platform/打包仍是无 SONAME 逻辑，合并时
+  保留本修复三处（build.gradle 补丁步、ModuleManager 判定、
+  Platform 守卫）；Python 版本变化时文件名与判定同步改。

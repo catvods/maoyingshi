@@ -63,6 +63,8 @@ import com.github.maoyingshi.osc.tv.BuildConfig;
 import com.github.maoyingshi.osc.tv.bean.Drm;
 import com.github.maoyingshi.osc.tv.bean.Sub;
 import com.github.maoyingshi.osc.tv.api.config.HlsRuleConfig;
+import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
 import com.github.maoyingshi.osc.tv.player.PlayerHelper;
 import com.github.maoyingshi.osc.tv.player.PlaybackAutoContext;
 import com.github.maoyingshi.osc.tv.player.PlaybackAutoContextStore;
@@ -1642,6 +1644,11 @@ public class ExoUtil {
                     && pendingOutputFormat != null) {
                 playbackState.activate(pendingSourceFormat, pendingOutputFormat);
             }
+            // 已实际降级到 HDR10 基础层（DV5 无 GPU 渲染器/DV7 回落）：
+            // 若杜比模块判损坏（旧包 libdovi_android.so 缺 SONAME），
+            // 此前静默降级用户无从知道要重新下载。弹提示引导去模块页
+            // 重新下载，进程内只弹一次（未安装/已关闭不弹）。
+            ModulePrompt.showCorruptOnPlaybackDegrade(ModuleDefinition.DOVI);
         }
 
         @Override

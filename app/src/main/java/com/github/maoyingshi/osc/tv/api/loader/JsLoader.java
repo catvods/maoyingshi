@@ -73,7 +73,7 @@ public class JsLoader {
      */
     public Spider getSpider(String namespace, String key, String api, String ext, String jar) {
         String slot = BaseLoader.slot(namespace, key);
-        Spider spider = spiders.get(slot,
+        Spider result = spiders.get(slot,
                 () -> loader.spider(api, jars != null ? jars.dex(jar) : BaseLoader.get().dex(jar), module), spider -> {
                     spider.siteKey = key;
                     spider.init(App.get(), ext);
@@ -83,8 +83,8 @@ public class JsLoader {
                     e.printStackTrace();
                     SpiderLoadErrors.record(slot, e);
                 });
-        if (!(spider instanceof SpiderNull)) SpiderLoadErrors.clear(slot);
-        return spider;
+        if (!(result instanceof SpiderNull)) SpiderLoadErrors.clear(slot);
+        return result;
     }
 
     public Object[] proxy(Map<String, String> params) throws Exception {

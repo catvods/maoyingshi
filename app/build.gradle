@@ -729,6 +729,23 @@ def packageModulesAction = { String abi, String flavor ->
             target.parentFile.mkdirs()
             java.nio.file.Files.copy(source.toPath(), target.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            if (moduleId == "python" && name == "libpython3.10.so") {
+                // Chaquopy 的 libpython 没有 DT_SONAME：模块目录不在 linker
+                // 搜索路径里，System.load 预载后 libchaquopy_java.so 等依赖方
+                // 按 DT_NEEDED 名字查不到它，真机 .py 源全报 dlopen failed:
+                // library "libpython3.10.so" not found。打包时补 SONAME
+                // （scripts/patch_elf_soname.py，幂等），再算 size/sha256，
+                // manifest 与补后文件一致。失败 loud 报错不发坏包。
+                def patchScript = rootProject.file("scripts/patch_elf_soname.py")
+                def proc = new ProcessBuilder("python3", patchScript.absolutePath,
+                        target.absolutePath, "libpython3.10.so")
+                        .redirectErrorStream(true).start()
+                def patchOut = proc.inputStream.getText("UTF-8")
+                if (proc.waitFor() != 0) {
+                    throw new GradleException("libpython 补 SONAME 失败：${patchOut}")
+                }
+                logger.lifecycle(patchOut.trim())
+            }
             fileInfos << [name: name, size: target.length(), sha256: sha256Hex(target)]
         }
         def manifest = [

@@ -622,7 +622,14 @@ def readElfSonameStrict = { File lib ->
     try {
         raf = new java.io.RandomAccessFile(lib, "r")
         long fileLen = raf.length()
-        def readBytes = { long pos, int len ->
+        // 内层闭包参数一律不写基本类型：Groovy 对 { long pos, int len -> }
+        // 生成的 doCall(JI) 包装把 int 参数错编成 iload_2（槽 2 是 long 的
+        // 第二半），类加载即 VerifyError「Bad local variable type」
+        // （CI run 50830231318，packageModulesArm64_v8a 失败）。无类型参数
+        // + 显式转换绕开该代码生成 bug，语义不变；u16/u32/u64 同理。
+        def readBytes = { posArg, lenArg ->
+            long pos = posArg as long
+            int len = lenArg as int
             if (pos < 0 || len < 0 || pos > fileLen - len) {
                 fail("读取越界 pos=${pos} len=${len} fileLen=${fileLen}")
             }
@@ -631,17 +638,17 @@ def readElfSonameStrict = { File lib ->
             raf.readFully(buf)
             return buf
         }
-        def u16 = { long pos ->
-            byte[] b = readBytes(pos, 2)
+        def u16 = { pos ->
+            byte[] b = readBytes(pos as long, 2)
             return (b[0] & 0xFF) | ((b[1] & 0xFF) << 8)
         }
-        def u32 = { long pos ->
-            byte[] b = readBytes(pos, 4)
+        def u32 = { pos ->
+            byte[] b = readBytes(pos as long, 4)
             return ((b[0] & 0xFFL) | ((b[1] & 0xFFL) << 8)
                     | ((b[2] & 0xFFL) << 16) | ((b[3] & 0xFFL) << 24))
         }
-        def u64 = { long pos ->
-            byte[] b = readBytes(pos, 8)
+        def u64 = { pos ->
+            byte[] b = readBytes(pos as long, 8)
             long v = 0
             for (int i = 7; i >= 0; i--) v = (v << 8) | (b[i] & 0xFFL)
             return v

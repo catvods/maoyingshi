@@ -15118,7 +15118,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             int surfaceContainerHigh = tokens.colorSurfaceContainerHigh();
             int onSurface = tokens.colorOnSurface();
             return new ThemeColors(
-                    surface,
+                    // Page background stays opaque even under glass tokens
+                    // (controls follow the slider, the page shell does not).
+                    withAlpha(surface, 0xFF),
                     withAlpha(surfaceContainer, light ? 0xAF : 0xA6),
                     surfaceContainerHigh,
                     light ? surfaceContainer : withAlpha(surfaceContainerHigh, 0x33),

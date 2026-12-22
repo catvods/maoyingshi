@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'ui_glass.dart';
 import 'ui_style.dart';
 
 /// 界面风格 picker, pushed from the 主题界面 page row. Four cards, each
@@ -12,8 +13,20 @@ class UiStylePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The bar face the theme would paint, kept exact while the
+    // global glass is off; while on, the GlassSurface flexible
+    // space blurs/tints it like every other page's bar.
+    final Color barFace = Theme.of(context).appBarTheme.backgroundColor ??
+        Theme.of(context).colorScheme.surface;
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        flexibleSpace: GlassSurface(
+          keepBlurWhileScrolling: true,
+          solidColor: barFace,
+          tintColor: barFace.withAlpha(255),
+          child: const SizedBox.expand(),
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).pop(),
@@ -36,8 +49,8 @@ class UiStylePage extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 12, left: 4, right: 4),
                 child: Text(
                   '界面风格只改变组件的样子，不改变主题配色；'
-                  '底栏的七种样式照常有效，全局玻璃作用于顶栏、弹窗等，'
-                  '设置列表保持各系统实色面。',
+                  '底栏的七种样式照常有效。开启全局玻璃时，顶栏、'
+                  '卡片与设置列表等控件统一为玻璃面。',
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 13,
@@ -69,50 +82,54 @@ class _StyleCard extends StatelessWidget {
     final UiStyleTokens t = style.tokens;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: Material(
-        color: scheme.surfaceContainerLow,
+      child: GlassSurface(
         borderRadius: BorderRadius.circular(t.cardRadius + 4),
-        child: InkWell(
-          onTap: onTap,
+        solidColor: scheme.surfaceContainerLow,
+        child: Material(
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(t.cardRadius + 4),
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(t.cardRadius + 4),
-              border: Border.all(
-                color: selected ? scheme.primary : Colors.transparent,
-                width: 2,
-              ),
-            ),
-            child: Row(
-              children: [
-                _StylePreview(style: style),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        style.displayName,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        style.description,
-                        style: TextStyle(
-                          color: scheme.onSurfaceVariant,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(t.cardRadius + 4),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(t.cardRadius + 4),
+                border: Border.all(
+                  color: selected ? scheme.primary : Colors.transparent,
+                  width: 2,
                 ),
-                if (selected)
-                  Icon(Icons.check_circle, color: scheme.primary, size: 22),
-              ],
+              ),
+              child: Row(
+                children: [
+                  _StylePreview(style: style),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          style.displayName,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          style.description,
+                          style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (selected)
+                    Icon(Icons.check_circle, color: scheme.primary, size: 22),
+                ],
+              ),
             ),
           ),
         ),

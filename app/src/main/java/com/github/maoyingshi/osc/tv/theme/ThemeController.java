@@ -237,8 +237,42 @@ public final class ThemeController {
      */
     private static ThemeTokens glassControls(ThemeTokens resolved) {
         if (resolved == null) return null;
-        if (!com.github.maoyingshi.osc.tv.setting.Setting.isLiquidGlass()) return resolved;
-        return resolved.glass(com.github.maoyingshi.osc.tv.setting.Setting.getGlassTranslucency() / 100f);
+        if (!glassEnabled()) return resolved;
+        return resolved.glass(glassTranslucency());
+    }
+
+    /**
+     * Unified glass gate for native surfaces: global glass
+     * (glass_global, the all-components switch) and liquid glass
+     * (the bottom-bar chain) both turn native controls glassy.
+     * Global parameters win when both are on — it is the switch
+     * the user just dialled for controls; blur takes the larger
+     * of the enabled sets so a panel never loses its frost.
+     */
+    public static boolean glassEnabled() {
+        return com.github.maoyingshi.osc.tv.setting.Setting.isGlassGlobal()
+                || com.github.maoyingshi.osc.tv.setting.Setting.isLiquidGlass();
+    }
+
+    /** Translucency 0..1 from the winning glass set. */
+    public static float glassTranslucency() {
+        if (com.github.maoyingshi.osc.tv.setting.Setting.isGlassGlobal()) {
+            return com.github.maoyingshi.osc.tv.setting.Setting.getGlassGlobalTranslucency() / 100f;
+        }
+        return com.github.maoyingshi.osc.tv.setting.Setting.getGlassTranslucency() / 100f;
+    }
+
+    /** Blur radius dp from the enabled glass sets (larger wins). */
+    public static int glassBlurDp() {
+        // Same winning set as translucency: global glass on means
+        // its blur (0 = clear glass) decides, liquid otherwise.
+        if (com.github.maoyingshi.osc.tv.setting.Setting.isGlassGlobal()) {
+            return com.github.maoyingshi.osc.tv.setting.Setting.getGlassGlobalBlur();
+        }
+        if (com.github.maoyingshi.osc.tv.setting.Setting.isLiquidGlass()) {
+            return com.github.maoyingshi.osc.tv.setting.Setting.getGlassBlur();
+        }
+        return 0;
     }
 
     /**
@@ -428,11 +462,11 @@ public final class ThemeController {
      */
     private static void applyGlassWindowBlur(Dialog dialog) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
-        if (!com.github.maoyingshi.osc.tv.setting.Setting.isLiquidGlass()) return;
+        if (!glassEnabled()) return;
         android.view.Window window = dialog.getWindow();
         if (window == null) return;
         float density = App.get().getResources().getDisplayMetrics().density;
-        window.setBackgroundBlurRadius((int) (com.github.maoyingshi.osc.tv.setting.Setting.getGlassBlur() * density));
+        window.setBackgroundBlurRadius((int) (glassBlurDp() * density));
     }
 
     /**
@@ -444,7 +478,7 @@ public final class ThemeController {
      * 设置页可见时用设置半径，首页改轻微 3dp；液态玻璃关、半径 0、低版本时不模糊。
      */
     public static void applyWallpaperBlur(android.app.Activity activity) {
-        setWallpaperBlur(activity, com.github.maoyingshi.osc.tv.setting.Setting.getGlassBlur());
+        setWallpaperBlur(activity, glassBlurDp());
     }
 
     /** 首页轻微模糊：固定 3dp，只柔化壁纸背景，不影响海报与文字前景。 */
@@ -463,7 +497,7 @@ public final class ThemeController {
         if (content == null || content.getChildCount() == 0) return;
         android.view.View wall = content.getChildAt(0);
         if (!(wall instanceof com.github.maoyingshi.osc.tv.ui.custom.CustomWallView wallView)) return;
-        if (radiusDp <= 0 || !com.github.maoyingshi.osc.tv.setting.Setting.isLiquidGlass()) {
+        if (radiusDp <= 0 || !glassEnabled()) {
             wallView.setBlurRadius(0);
             return;
         }

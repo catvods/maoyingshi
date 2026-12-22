@@ -813,6 +813,75 @@ Color glassButtonForeground(BuildContext context, Color base, Color onBase) {
   return contrast(onBase) >= contrast(base) ? onBase : base;
 }
 
+/// The glass face colour for a solid control face that only
+/// takes a colour (selected tabs/cells, editor panels, code
+/// editor face): the plain [base] while the global glass switch
+/// is off (zero change), its translucent tint while on. The tint
+/// alpha follows the global translucency but never drops below
+/// [minAlpha] — these faces carry text with no backdrop blur,
+/// so the floor is what keeps the paired foreground readable
+/// over poster art / wallpaper at translucency 100%.
+Color glassFaceColor(
+  BuildContext context,
+  Color base, {
+  double minAlpha = 0.72,
+}) {
+  final UiConfig cfg = uiConfig.value;
+  if (!cfg.globalGlassActive) return base;
+  final double floor = minAlpha.clamp(0.0, 0.95).toDouble();
+  final double alpha = cfg.globalTintAlpha.clamp(floor, 0.95).toDouble();
+  return base.withAlpha((alpha * 255).round());
+}
+
+/// [glassFaceColor] for a selected face: floor 0.88, matching
+/// the selected chip / segmented / tab faces in the component
+/// theme (ui_style.dart glassifyTheme), so a selected cell
+/// reads as the same pale glass capsule everywhere and its
+/// on-container label keeps its contrast.
+Color glassSelectedColor(BuildContext context, Color base) =>
+    glassFaceColor(context, base, minAlpha: 0.88);
+
+/// RefreshIndicator disc face: null while the global glass is
+/// off (the stock disc, zero change), a glass tint of the
+/// surface-container face at the selected-face floor while on,
+/// so the spinner disc joins the glass treatment instead of
+/// staying a solid slab over the list.
+Color? glassRefreshBackgroundColor(BuildContext context) {
+  if (!uiConfig.value.globalGlassActive) return null;
+  return glassFaceColor(
+    context,
+    Theme.of(context).colorScheme.surfaceContainerHigh,
+    minAlpha: 0.88,
+  );
+}
+
+/// A native design-layer face colour (peek_home_library
+/// _card/_panel/cells): the theme's own translucent face
+/// ([base] at its written [alpha]) while the global glass is
+/// off, the same hue with its alpha clamped up to [floor]
+/// while on, so design faces join the glass treatment without
+/// their text pairing or geometry changing — the hue and the
+/// ink written against it stay exactly the theme's.
+Color glassDesignFace(Color base, double alpha, {double floor = 0.72}) {
+  if (!uiConfig.value.globalGlassActive) {
+    return base.withValues(alpha: alpha);
+  }
+  return base.withValues(alpha: alpha < floor ? floor : alpha);
+}
+
+/// The glass frame as a [Border] without a [BuildContext], for
+/// the design-layer faces and small badges whose builders carry
+/// no context: null while the global glass is off, the shared
+/// 1px frame (dark/light from the live config) while on.
+Border? glassDesignFrameBorder() {
+  final UiConfig cfg = uiConfig.value;
+  if (!cfg.globalGlassActive) return null;
+  return Border.all(
+    color: _glassFrameColor(cfg.darkMode, cfg.scheme),
+    width: 1,
+  );
+}
+
 /// The one frame color shared by [GlassSurface]'s rim and every
 /// framed control below: white at alpha 72 in dark mode (the home
 /// bar's alpha-36 rim, doubled, so it clearly reads), black at

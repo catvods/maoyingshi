@@ -162,3 +162,21 @@ Chaquopy 官方不支持运行时下载解释器（assets 必须随 APK），但
   chaquo Spider/SiteApi 的 python-spider 诊断日志（init 成功/ext
   长度、home 返回长度/耗时/异常、解析后 types/list 计数；不记
   内容片段防 token 落日志）。
+
+## 同步上游 bf0e37b9a0：PyObject is closed 与分类诊断（2026-12-22）
+
+上游真机：百合DB源首页出内容后，实验室/本地源页触发「Python 源运行出错：
+ValueError: PyObject is closed」，清数据后消失；随后分类出、内容区空状态无提示。
+
+根因：同一 Python 对象在 Java 侧的全部引用是同一个 PyObject，close 一处其余
+全部失效。chaquo Spider 此前在 toStr/toBool/proxy/依赖循环里 close 返回值——
+bool 单例、小整数、脚本缓存复用的字符串/列表被关后下次拿到同一对象即抛；
+Loader 非预载路径还 try-with-resources 关了 spider() 返回 tuple。修复：Spider/
+Loader 统一不 close 任何 PyObject（GC 自动释放），接线测试钉住不许回来；
+PyLoader 取用前淘汰已 destroy 的缓存实例并重建（放在负缓存判断之前）；
+categoryContent 走 callLogged 记返回/异常，SiteApi 记分类解析计数。
+
+合并取舍：上游分类第一页 Python 空列表无条件抛 ExtractException、SiteViewModel
+guardDelivery 错误弹提示，与 fork 已有 emptySpiderHint（登记失败/自报 msg/
+空白/连续空抛明错、四面显示原因）重叠，无条件抛会误报合法空分类、弹提示会与
+空态原因双报，故不引入；分类真失败仍由 fork 明错链显示原因。

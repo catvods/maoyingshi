@@ -182,13 +182,15 @@ public final class ThemeController {
 
     /**
      * Resolves the active profile's tokens for an explicit dark/light choice,
-     * without the liquid-glass control derivation.
+     * through the same glass control derivation as the rest of the app.
      *
-     * <p>The detail page paints its own translucent panels (its panel/chip
-     * alphas are the page's own), so the glass-derived control alphas of
-     * {@link #resolveWith(ThemeProfile, Context)} must not leak in here. The
-     * seed is passed explicitly — rather than read from {@code Setting} — so
-     * this stays a pure function of its arguments and remains JVM-testable.
+     * <p>Detail-family controls (chips, panels, playback sheets) follow the
+     * glass translucency slider like every other native control; callers that
+     * paint a page background from {@code colorSurface()} must force it opaque
+     * (VideoActivity/TmdbDetailActivity fromTokens do), and panel painters
+     * that set their own alpha ladder override the token alpha as before.
+     * The seed is passed explicitly rather than read from {@code Setting};
+     * only the glass gate/slider are read from preferences here.
      *
      * <p>{@code dark} is the detail page's own light/dark mode, not the global
      * appearance mode: it selects the profile's dark or light slot set, and it
@@ -198,10 +200,10 @@ public final class ThemeController {
                                               int seedColor, int wallpaperColor, boolean dark) {
         ThemeProfile stored = profile == null ? ThemeProfile.defaultProfile() : profile;
         ThemeMode mode = dark ? ThemeMode.DARK : ThemeMode.LIGHT;
-        if (seed == null || seed == ThemeSeed.NONE) {
-            return ThemeResolver.resolve(mode, ThemeSeed.NONE, 0, 0, stored, null, dark);
-        }
-        return ThemeResolver.resolve(mode, seed, seedColor, wallpaperColor, stored, null, dark);
+        ThemeTokens resolved = (seed == null || seed == ThemeSeed.NONE)
+                ? ThemeResolver.resolve(mode, ThemeSeed.NONE, 0, 0, stored, null, dark)
+                : ThemeResolver.resolve(mode, seed, seedColor, wallpaperColor, stored, null, dark);
+        return glassControls(resolved);
     }
 
     /**
@@ -402,6 +404,10 @@ public final class ThemeController {
             case ON_ERROR -> R.color.webhtv_color_on_error;
             case ON_SUCCESS -> R.color.webhtv_color_on_success;
             case ON_WARNING -> R.color.webhtv_color_on_warning;
+            case SURFACE_CONTAINER_LOWEST -> R.color.webhtv_color_surface_container_lowest;
+            case SURFACE_CONTAINER_LOW -> R.color.webhtv_color_surface_container_low;
+            case SURFACE_CONTAINER_HIGHEST -> R.color.webhtv_color_surface_container_highest;
+            case OUTLINE_VARIANT -> R.color.webhtv_color_outline_variant;
             // 条目遮罩族没有编译期颜色资源（遮罩取 @color/black_40，文字取 onPrimary），
             // 因此这里如实返回 0，与「角色没有资源」的既有语义一致。
             case ITEM_OVERLAY, ON_ITEM_OVERLAY -> 0;
@@ -445,14 +451,33 @@ public final class ThemeController {
      * default Layer 1 path is byte-identical and costs nothing.
      */
     public static void bindTheme(View root) {
+        if (root == null) return;
+        // Refresh first: a dialog opened after a theme/glass change (or from
+        // a screen that never re-applied preferences) must not bind against
+        // the stale snapshot another activity left behind.
+        refreshFrom(root.getContext());
         ThemeBinder.bind(root, baseline, current);
     }
 
     /** Same controlled channel for a dialog or bottom-sheet window. */
     public static void bindDialog(Dialog dialog) {
         if (dialog == null || dialog.getWindow() == null) return;
-        bindTheme(dialog.getWindow().getDecorView());
+        refreshFrom(dialog.getContext());
+        ThemeBinder.bind(dialog.getWindow().getDecorView(), baseline, current);
         applyGlassWindowBlur(dialog);
+    }
+
+    /** Re-resolves baseline/current from preferences when an activity is reachable. */
+    private static void refreshFrom(Context context) {
+        Context cursor = context;
+        while (cursor != null) {
+            if (cursor instanceof AppCompatActivity activity) {
+                applyFromPreferences(activity);
+                return;
+            }
+            cursor = cursor instanceof android.content.ContextWrapper wrapper
+                    ? wrapper.getBaseContext() : null;
+        }
     }
 
     /**

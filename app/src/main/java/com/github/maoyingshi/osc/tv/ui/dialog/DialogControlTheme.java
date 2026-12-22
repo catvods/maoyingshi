@@ -319,11 +319,27 @@ public final class DialogControlTheme {
         setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
                 tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
                 glass ? tokens.colorOnPrimaryContainer() : tokens.colorOnPrimary()));
-        if (glass) {
-            button.setStrokeColor(ColorStateList.valueOf(ThemeTokens.GLASS_OUTLINE));
-            button.setStrokeWidth(ResUtil.dp2px(1));
-            button.setElevation(ResUtil.dp2px(2));
+        applyGlassRim(button, null);
+    }
+
+    /**
+     * Glass rim + soft lift shared by the whole dialog button family, same
+     * treatment applyPrimaryButton always had. {@code focusedStroke} keeps a
+     * semantic stroke (primary/error) on focused/pressed states so focus and
+     * danger hierarchy survive; normal/disabled take the glass outline.
+     * Glass off only clears the elevation this helper may have set earlier.
+     */
+    private static void applyGlassRim(MaterialButton button, Integer focusedStroke) {
+        if (!ThemeController.glassEnabled()) {
+            button.setElevation(0);
+            return;
         }
+        button.setStrokeColor(focusedStroke == null
+                ? ColorStateList.valueOf(ThemeTokens.GLASS_OUTLINE)
+                : buttonStates(ThemeTokens.GLASS_OUTLINE, focusedStroke, focusedStroke,
+                        ThemeTokens.GLASS_OUTLINE));
+        button.setStrokeWidth(ResUtil.dp2px(1));
+        button.setElevation(ResUtil.dp2px(2));
     }
 
     /** tonal 按钮：常态 surfaceContainerHighest 底配 onSecondaryContainer 字，聚焦 secondaryContainer。 */
@@ -335,6 +351,8 @@ public final class DialogControlTheme {
         setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
                 tokens.colorOnSecondaryContainer(), tokens.colorOnSecondaryContainer(),
                 tokens.colorOnSecondaryContainer()));
+        applyGlassRim(button, tokens.colorPrimary());
+        if (!ThemeController.glassEnabled()) button.setStrokeWidth(0);
     }
 
     /** outlined 按钮：常态透明底 + primary 字 + outline 描边，聚焦 primaryContainer 底 + primary 字 + primary 描边。 */
@@ -344,6 +362,7 @@ public final class DialogControlTheme {
         setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
                 tokens.colorPrimary(), tokens.colorPrimary(), tokens.colorPrimary()));
         button.setStrokeColor(outlinedStroke(tokens));
+        applyGlassRim(button, tokens.colorPrimary());
     }
 
     /**
@@ -372,12 +391,14 @@ public final class DialogControlTheme {
     public static void applyDangerButton(MaterialButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
         button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
-                tokens.colorErrorContainer(), tokens.colorErrorContainer(), 0x00000000));
+                tokens.colorErrorContainer(), tokens.colorErrorContainer(),
+                ThemeController.glassEnabled() ? tokens.colorSurfaceContainer() : 0x00000000));
         setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
                 tokens.colorOnErrorContainer(), tokens.colorOnErrorContainer(),
                 tokens.colorError()));
         button.setStrokeColor(buttonStates(tokens.colorOutlineVariant(),
                 tokens.colorError(), tokens.colorError(), tokens.colorError()));
+        applyGlassRim(button, tokens.colorError());
     }
 
     /** close（×）按钮：outlined 底，字常态 onSurfaceVariant、聚焦 onPrimaryContainer。 */
@@ -389,6 +410,7 @@ public final class DialogControlTheme {
                 tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
                 tokens.colorOnSurfaceVariant()));
         button.setStrokeColor(outlinedStroke(tokens));
+        applyGlassRim(button, tokens.colorPrimary());
     }
 
     /** list 行按钮：outlined 底，字常态 onSurface、聚焦 onPrimaryContainer。 */
@@ -399,6 +421,7 @@ public final class DialogControlTheme {
                 tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
                 tokens.colorOnSurface()));
         button.setStrokeColor(outlinedStroke(tokens));
+        applyGlassRim(button, tokens.colorPrimary());
     }
 
     /**
@@ -450,6 +473,7 @@ public final class DialogControlTheme {
                 focusedFg, focusedFg, normalFg));
         button.setStrokeColor(buttonStates(tokens.colorOutlineVariant(),
                 stroke, stroke, stroke));
+        applyGlassRim(button, stroke);
     }
 
     /**
@@ -482,8 +506,12 @@ public final class DialogControlTheme {
     }
 
     private static ColorStateList outlinedBackground(ThemeTokens tokens) {
+        // Glass: normal face is the translucent surface container (tokens are
+        // already glass-derived) instead of fully transparent, so the rim
+        // reads as a glass capsule; off keeps the transparent outlined face.
+        int normal = ThemeController.glassEnabled() ? tokens.colorSurfaceContainer() : 0x00000000;
         return buttonStates(tokens.colorSurfaceContainerHighest(),
-                tokens.colorPrimaryContainer(), tokens.colorPrimaryContainer(), 0x00000000);
+                tokens.colorPrimaryContainer(), tokens.colorPrimaryContainer(), normal);
     }
 
     private static ColorStateList outlinedStroke(ThemeTokens tokens) {

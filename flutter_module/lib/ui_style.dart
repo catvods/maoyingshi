@@ -294,8 +294,7 @@ ThemeData uiStyleTheme(
             0.92,
           ),
           foregroundColor: scheme.onSurface,
-          elevation: 0,
-          scrolledUnderElevation: 0,
+              scrolledUnderElevation: 0,
           titleTextStyle: TextStyle(
             color: scheme.onSurface,
             fontSize: 17,
@@ -311,8 +310,7 @@ ThemeData uiStyleTheme(
             0.88,
           ),
           foregroundColor: scheme.onSurface,
-          elevation: 0,
-          scrolledUnderElevation: 0,
+              scrolledUnderElevation: 0,
           titleTextStyle: TextStyle(
             color: scheme.onSurface,
             fontSize: 22,
@@ -324,8 +322,7 @@ ThemeData uiStyleTheme(
           centerTitle: false,
           backgroundColor: scheme.surface,
           foregroundColor: scheme.onSurface,
-          elevation: 0,
-          scrolledUnderElevation: 0,
+              scrolledUnderElevation: 0,
           titleTextStyle: TextStyle(
             color: scheme.onSurface,
             fontSize: 22,
@@ -335,7 +332,6 @@ ThemeData uiStyleTheme(
     },
     cardTheme: CardThemeData(
       color: scheme.surfaceContainerLow,
-      elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(t.cardRadius),
       ),
@@ -562,9 +558,6 @@ ThemeData _glassifyTheme(
   return base.copyWith(
     cardTheme: (base.cardTheme).copyWith(
       color: tint(base.cardTheme.color ?? scheme.surfaceContainerLow),
-      shadowColor: Colors.black.withAlpha(36),
-      elevation: 1,
-      shape: shapeOf(base.cardTheme.shape, 16),
     ),
     chipTheme: (base.chipTheme).copyWith(
       backgroundColor: tint(scheme.surfaceContainerHigh),
@@ -576,10 +569,6 @@ ThemeData _glassifyTheme(
       disabledColor: tint(scheme.surfaceContainerHighest, 0.4),
       side: side,
       shape: shapeOf(base.chipTheme.shape, 999),
-      elevation: 1,
-      pressElevation: 2,
-      shadowColor: Colors.black.withAlpha(36),
-      selectedShadowColor: Colors.black.withAlpha(36),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: glassButton(
@@ -632,17 +621,12 @@ ThemeData _glassifyTheme(
     floatingActionButtonTheme: (base.floatingActionButtonTheme).copyWith(
       backgroundColor: tint(scheme.primaryContainer),
       foregroundColor: scheme.onPrimaryContainer,
-      elevation: 3,
-      shape: shapeOf(base.floatingActionButtonTheme.shape, 16),
     ),
     dialogTheme: (base.dialogTheme).copyWith(
       backgroundColor: tint(
         base.dialogTheme.backgroundColor ?? scheme.surfaceContainerHigh,
         0.92,
       ),
-      shadowColor: Colors.black.withAlpha(60),
-      elevation: 6,
-      shape: shapeOf(base.dialogTheme.shape, 28),
     ),
     bottomSheetTheme: (base.bottomSheetTheme).copyWith(
       backgroundColor: tint(
@@ -650,20 +634,12 @@ ThemeData _glassifyTheme(
             scheme.surfaceContainerLow,
         0.92,
       ),
-      shadowColor: Colors.black.withAlpha(60),
-      elevation: 6,
-      shape: shapeOf(base.bottomSheetTheme.shape, 28),
     ),
     popupMenuTheme: (base.popupMenuTheme).copyWith(
       color: tint(base.popupMenuTheme.color ?? scheme.surfaceContainer, 0.92),
-      shadowColor: Colors.black.withAlpha(60),
-      elevation: 6,
-      shape: shapeOf(base.popupMenuTheme.shape, 16),
     ),
     snackBarTheme: (base.snackBarTheme).copyWith(
       backgroundColor: tint(scheme.inverseSurface, 0.9),
-      elevation: 6,
-      shape: shapeOf(base.snackBarTheme.shape, 16),
     ),
     inputDecorationTheme: (base.inputDecorationTheme).copyWith(
       filled: true,
@@ -778,8 +754,6 @@ ThemeData _glassifyTheme(
     ),
 .copyWith(
       backgroundColor: tint(scheme.surfaceContainerLow),
-      shadowColor: Colors.black.withAlpha(36),
-      elevation: 2,
     ),
 .copyWith(
       thumbColor: WidgetStatePropertyAll<Color>(

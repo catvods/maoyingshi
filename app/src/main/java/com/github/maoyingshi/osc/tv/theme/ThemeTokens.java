@@ -210,7 +210,7 @@ public record ThemeTokens(
     }
 
     /** 液态玻璃描边色：与弹窗玻璃 chip（selector_dialog_glass_chip）同一取值。 */
-    public static final int GLASS_OUTLINE = 0x3D9B9FD0;
+    public static final int GLASS_OUTLINE = 0x739B9FD0;
 
     /**
      * 液态玻璃控件的 token 派生：只动绑定器能按基线色改写的三个表面角色
@@ -240,7 +240,10 @@ public record ThemeTokens(
      * 那会连开关关掉时的外观一起改掉，不符合「关了恢复原样」。
      */
     public ThemeTokens glass(float translucency) {
-        float factor = 1f - Math.max(0f, Math.min(1f, translucency));
+        // Readability floor: translucency maps 0->1.0, 0.5->0.81,
+        // 1->0.62 alpha. The old 1-t mapping left text-bearing
+        // faces at 50% over poster art (see-through overlap).
+        float factor = 1f - 0.38f * Math.max(0f, Math.min(1f, translucency));
         return new ThemeTokens(
                 colorPrimary(),
                 colorOnPrimary(),
@@ -267,15 +270,15 @@ public record ThemeTokens(
                 glassFill(colorSurface(), factor),
                 colorSurfaceDim(),
                 colorSurfaceBright(),
-                colorSurfaceContainerLowest(),
-                colorSurfaceContainerLow(),
+                glassFill(colorSurfaceContainerLowest(), factor),
+                glassFill(colorSurfaceContainerLow(), factor),
                 glassFill(colorSurfaceContainer(), factor),
                 glassFill(colorSurfaceContainerHigh(), factor),
-                colorSurfaceContainerHighest(),
+                glassFill(colorSurfaceContainerHighest(), factor),
                 colorOnSurface(),
                 colorOnSurfaceVariant(),
                 GLASS_OUTLINE,
-                colorOutlineVariant(),
+                glassFill(colorOutlineVariant(), Math.max(factor, 0.75f)),
                 colorInverseSurface(),
                 colorInverseOnSurface(),
                 colorInversePrimary(),

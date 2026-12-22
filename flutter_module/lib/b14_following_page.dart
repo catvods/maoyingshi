@@ -310,9 +310,12 @@ class _B14FollowingPageState extends State<B14FollowingPage>
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: _agendaDay == null && _agendaTab == tab
-                          ? scheme.primaryContainer
-                          : scheme.surfaceContainerHigh,
+                          ? glassSelectedColor(
+                              context, scheme.primaryContainer)
+                          : glassFaceColor(
+                              context, scheme.surfaceContainerHigh),
                       borderRadius: BorderRadius.circular(18),
+                      border: glassFrameBoxBorder(context),
                     ),
                     child: Text(label, style: const TextStyle(fontSize: 13)),
                   ),
@@ -365,9 +368,10 @@ class _B14FollowingPageState extends State<B14FollowingPage>
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: selected
-                      ? scheme.primaryContainer
-                      : scheme.surfaceContainerHigh,
+                      ? glassSelectedColor(context, scheme.primaryContainer)
+                      : glassFaceColor(context, scheme.surfaceContainerHigh),
                   borderRadius: BorderRadius.circular(12),
+                  border: glassFrameBoxBorder(context),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -813,6 +817,7 @@ class _B14FollowingPageState extends State<B14FollowingPage>
                   ],
                   Expanded(
                     child: RefreshIndicator(
+                      backgroundColor: glassRefreshBackgroundColor(context),
                       onRefresh: _load,
                       child: screen.items.isEmpty
                           ? _EmptyList(screen: screen)

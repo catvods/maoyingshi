@@ -312,12 +312,18 @@ public final class DialogControlTheme {
      */
     public static void applyPrimaryButton(MaterialButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
+        boolean glass = ThemeController.glassEnabled();
         button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
                 tokens.colorPrimaryContainer(), tokens.colorPrimaryContainer(),
-                tokens.colorPrimary()));
+                glass ? tokens.colorPrimaryContainer() : tokens.colorPrimary()));
         setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
                 tokens.colorOnPrimaryContainer(), tokens.colorOnPrimaryContainer(),
-                tokens.colorOnPrimary()));
+                glass ? tokens.colorOnPrimaryContainer() : tokens.colorOnPrimary()));
+        if (glass) {
+            button.setStrokeColor(ColorStateList.valueOf(ThemeTokens.GLASS_OUTLINE));
+            button.setStrokeWidth(ResUtil.dp2px(1));
+            button.setElevation(ResUtil.dp2px(2));
+        }
     }
 
     /** tonal 按钮：常态 surfaceContainerHighest 底配 onSecondaryContainer 字，聚焦 secondaryContainer。 */
@@ -348,10 +354,13 @@ public final class DialogControlTheme {
      */
     public static void applySegmentButton(MaterialButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
-        button.setBackgroundTintList(checkedStates(tokens.colorPrimary(),
+        boolean glass = ThemeController.glassEnabled();
+        button.setBackgroundTintList(checkedStates(
+                glass ? tokens.colorPrimaryContainer() : tokens.colorPrimary(),
                 tokens.colorSurfaceContainerHighest(), tokens.colorPrimaryContainer(),
                 tokens.colorSurface()));
-        setButtonTextAndIcon(button, checkedStates(tokens.colorOnPrimary(),
+        setButtonTextAndIcon(button, checkedStates(
+                glass ? tokens.colorOnPrimaryContainer() : tokens.colorOnPrimary(),
                 tokens.colorOnSurfaceVariant(), tokens.colorOnPrimaryContainer(),
                 tokens.colorOnSurface()));
         button.setStrokeColor(checkedStates(tokens.colorPrimary(),

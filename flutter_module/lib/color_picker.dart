@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'ui_glass.dart';
+import 'ui_style.dart';
 
 /// The shared visual colour picker for the theme editors: a
 /// preset swatch grid, HSV sliders with gradient tracks, a live
@@ -135,6 +136,13 @@ ThemeData derivedDialogTheme(ThemeData base, ColorScheme scheme) {
   }
 
   final InputDecorationThemeData input = base.inputDecorationTheme;
+  // The derived theme below re-derives every face solid from
+  // [scheme]; while the global glass switch is on it is
+  // re-glassified at the end, so editor dialogs and the code
+  // page keep the glass treatment (tint + frame, alpha floors)
+  // in the edited palette instead of turning solid inside a
+  // glass app. Off: the derived theme exactly as before.
+  final UiConfig cfg = uiConfig.value;
   ButtonStyle buttonStyle(Color foreground, {Color? background, Color? side}) {
     return ButtonStyle(
       foregroundColor: WidgetStatePropertyAll<Color>(foreground),
@@ -147,7 +155,7 @@ ThemeData derivedDialogTheme(ThemeData base, ColorScheme scheme) {
     );
   }
 
-  return base.copyWith(
+  final ThemeData derived = base.copyWith(
     colorScheme: scheme,
     brightness: scheme.brightness,
     scaffoldBackgroundColor: scheme.surface,
@@ -334,6 +342,13 @@ ThemeData derivedDialogTheme(ThemeData base, ColorScheme scheme) {
             const WidgetStatePropertyAll<Color>(Colors.transparent),
       ),
     ),
+  );
+  if (!cfg.globalGlassActive) return derived;
+  return glassifyTheme(
+    derived,
+    scheme,
+    cfg.globalTintAlpha.clamp(0.62, 0.9).toDouble(),
+    null,
   );
 }
 

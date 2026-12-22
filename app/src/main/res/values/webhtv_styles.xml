@@ -86,6 +86,7 @@
         <item name="android:navigationBarColor">@color/webhtv_color_surface</item>
         <item name="android:statusBarColor">@color/webhtv_color_surface</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.WebHTV.Dialog</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.WebHTV.BottomSheetDialog</item>
         <!--
             TV 焦点语义属性必须在基底主题上就绑定：BottomSheet 用的是 Material 的
             bottomSheetDialogTheme，Alert 对话框用的是 Theme.Material3.DayNight.Dialog.Alert，
@@ -262,6 +263,44 @@
     <style name="Widget.WebHTV.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
         <item name="backgroundTint">?attr/colorSurfaceContainerHigh</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.WebHTV.ExtraLarge</item>
+    </style>
+
+    <!--
+        BottomSheet dialog theme: without this, Material's default overlay
+        supplied both the sheet style (baseline surface, invisible to
+        ThemeBinder) and the colour roles, so bottom sheets never followed
+        the theme or glass. Roles mirror ThemeOverlay.WebHTV.Dialog so text
+        and surface stay paired in both modes.
+    -->
+    <style name="ThemeOverlay.WebHTV.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.WebHTV.BottomSheet</item>
+        <item name="colorSurface">@color/webhtv_color_surface_container_high</item>
+        <item name="colorOnSurface">@color/webhtv_color_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/webhtv_color_on_surface_variant</item>
+        <item name="colorPrimary">@color/webhtv_color_primary</item>
+        <item name="colorOnPrimary">@color/webhtv_color_on_primary</item>
+        <item name="colorPrimaryContainer">@color/webhtv_color_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/webhtv_color_on_primary_container</item>
+        <item name="colorSecondaryContainer">@color/webhtv_color_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/webhtv_color_on_secondary_container</item>
+        <item name="colorError">@color/webhtv_color_error</item>
+        <item name="colorOnError">@color/webhtv_color_on_error</item>
+        <item name="colorSurfaceContainer">@color/webhtv_color_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/webhtv_color_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/webhtv_color_surface_container_highest</item>
+        <item name="colorSurfaceVariant">@color/webhtv_color_surface_container</item>
+        <item name="colorOutline">@color/webhtv_color_outline</item>
+        <item name="colorOutlineVariant">@color/webhtv_color_outline_variant</item>
+        <item name="colorControlNormal">@color/webhtv_color_on_surface_variant</item>
+        <item name="colorControlActivated">@color/webhtv_color_primary</item>
+        <item name="android:textColorPrimary">@color/webhtv_color_on_surface</item>
+        <item name="android:textColorSecondary">@color/webhtv_color_on_surface_variant</item>
+        <item name="android:textColorHint">@color/webhtv_color_on_surface_variant</item>
+        <item name="tvFocusRing">@color/tv_item_focus_ring</item>
+        <item name="tvCurrentRing">@color/tv_item_current_ring</item>
+        <item name="tvNormalStroke">@color/tv_item_normal_stroke</item>
+        <item name="tvPlayerRing">@color/tv_player_focus_ring</item>
+        <item name="tvPlayerCurrentRing">@color/tv_player_current_ring</item>
     </style>
 
     <style name="ThemeOverlay.WebHTV.Dialog.NoInset" parent="ThemeOverlay.WebHTV.Dialog">

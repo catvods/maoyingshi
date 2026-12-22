@@ -513,6 +513,12 @@ class _C0ShellAppState extends State<C0ShellApp>
             uiStyle.value,
             cfg.scheme ??
                 ColorScheme.fromSeed(seedColor: const Color(0xFF0B57D0)),
+            // Global glass: stock components get glass faces via
+            // the component themes. Component faces carry text
+            // with no backdrop blur, so alpha floors at 0.68.
+            glassAlpha: cfg.globalGlassActive
+                ? cfg.globalTintAlpha.clamp(0.62, 0.9).toDouble()
+                : 0,
           ),
       initialRoute: widget.initialRoute,
       routes: _c0Routes,

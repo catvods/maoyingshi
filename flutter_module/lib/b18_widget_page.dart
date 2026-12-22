@@ -455,6 +455,7 @@ class _B18BrowsePageState extends State<B18BrowsePage>
           ),
         Expanded(
           child: RefreshIndicator(
+            backgroundColor: glassRefreshBackgroundColor(context),
             onRefresh: () => _reload(forceRefresh: true),
             child: GridView.builder(
               controller: _scrollController,

@@ -788,7 +788,9 @@ class ThemeCodeEditorState extends State<ThemeCodeEditor> {
               }
               return Container(
                 decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLow,
+                  color: glassFaceColor(
+                      context, scheme.surfaceContainerLow,
+                      minAlpha: 0.88),
                   borderRadius: BorderRadius.circular(radius),
                   border: glassFrameBoxBorder(context) ??
                       Border.all(color: scheme.outlineVariant),
@@ -1131,9 +1133,11 @@ class _ThemeCodePageState extends State<_ThemeCodePage> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
-                      color: scheme.errorContainer,
+                      color: glassFaceColor(context, scheme.errorContainer,
+                          minAlpha: 0.88),
                       borderRadius: BorderRadius.circular(
                           uiStyle.value.tokens.cardRadius),
+                      border: glassFrameBoxBorder(context),
                     ),
                     child: Row(
                       children: <Widget>[

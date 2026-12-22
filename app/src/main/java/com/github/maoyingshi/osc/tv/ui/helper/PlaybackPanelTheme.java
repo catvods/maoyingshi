@@ -108,16 +108,27 @@ public final class PlaybackPanelTheme {
         chip.setBackground(new RippleDrawable(
                 ColorStateList.valueOf(withAlpha(tokens.colorOnSurface(), 0x33)), states, null));
         chip.setTextColor(textColors(tokens, false));
+        glassElevation(chip);
     }
 
     private static Drawable panelGradient(ThemeTokens tokens, float[] radii) {
+        // Glass on: alpha follows the translucency slider within
+        // a readable band (0.94 -> 0.78); off: historical fixed
+        // E6/D6/CC ladder.
+        boolean glass = ThemeController.glassEnabled();
+        float t = glass ? ThemeController.glassTranslucency() : 0f;
+        int hi = glass ? (int) (0xFF * (0.96f - 0.18f * t)) : 0xE6;
+        int mid = glass ? (int) (0xFF * (0.93f - 0.18f * t)) : 0xD6;
+        int lo = glass ? (int) (0xFF * (0.90f - 0.18f * t)) : 0xCC;
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(tokens.colorSurfaceContainer(), 0xE6),
-                        withAlpha(tokens.colorSurface(), 0xD6),
-                        withAlpha(tokens.colorSurfaceContainer(), 0xCC)});
+                new int[]{withAlpha(tokens.colorSurfaceContainer(), hi),
+                        withAlpha(tokens.colorSurface(), mid),
+                        withAlpha(tokens.colorSurfaceContainer(), lo)});
         background.setCornerRadii(radii);
-        background.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
+        background.setStroke(ResUtil.dp2px(1),
+                ThemeController.glassEnabled() ? ThemeTokens.GLASS_OUTLINE
+                        : withAlpha(tokens.colorOutline(), 0x66));
         return background;
     }
 
@@ -132,12 +143,14 @@ public final class PlaybackPanelTheme {
         if (chip == null || tokens == null) return;
         chip.setBackground(chipBackground(chip.getContext(), tokens));
         chip.setTextColor(textColors(tokens, false));
+        glassElevation(chip);
     }
 
     /** 整行条目（EPG/节目单行）的主题底：状态阶梯与 chip 一致，字色走 applyRowText。 */
     public static void applyRow(View row, ThemeTokens tokens) {
         if (row == null || tokens == null) return;
         row.setBackground(chipBackground(row.getContext(), tokens));
+        glassElevation(row);
     }
 
     /**
@@ -154,6 +167,7 @@ public final class PlaybackPanelTheme {
     public static void applyIconButton(ImageView icon, ThemeTokens tokens) {
         if (icon == null || tokens == null) return;
         icon.setBackground(chipBackground(icon.getContext(), tokens));
+        glassElevation(icon);
         icon.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
     }
 
@@ -193,7 +207,7 @@ public final class PlaybackPanelTheme {
         GradientDrawable pressed = shape(tokens.colorSurfaceContainerHighest(),
                 tokens.colorPrimary(), 2, radius);
         GradientDrawable selected = shape(tokens.colorPrimaryContainer(),
-                tokens.colorPrimary(), 1, radius);
+                tokens.colorPrimary(), 2, radius);
         GradientDrawable def = shape(tokens.colorSurfaceContainerHigh(),
                 tokens.colorOutlineVariant(), 1, radius);
         StateListDrawable states = new StateListDrawable();
@@ -221,11 +235,43 @@ public final class PlaybackPanelTheme {
     }
 
     private static GradientDrawable shape(int fill, int stroke, int strokeWidthDp, float radius) {
+        if (ThemeController.glassEnabled()) {
+            // Reference glass capsule: soft top-light gradient
+            // (lighter at top-left, never a band across the face),
+            // translucent fill with a readability floor, 1dp
+            // highlight rim. Selected faces keep their accent
+            // stroke; neutral faces take the glass outline.
+            int alpha = Math.max(0xB8, (int) (0xFF * (1f - 0.3f * ThemeController.glassTranslucency())));
+            int base = withAlpha(fill, alpha);
+            int light = blend(base, 0xFFFFFFFF, 0.12f);
+            GradientDrawable glass = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, new int[]{light, base});
+            glass.setCornerRadius(radius);
+            int rim = strokeWidthDp > 1 ? stroke : ThemeTokens.GLASS_OUTLINE;
+            glass.setStroke(ResUtil.dp2px(strokeWidthDp > 1 ? 2 : 1), rim);
+            return glass;
+        }
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(fill);
         shape.setCornerRadius(radius);
         shape.setStroke(ResUtil.dp2px(strokeWidthDp), stroke);
         return shape;
+    }
+
+    private static int blend(int color, int over, float amount) {
+        int a = android.graphics.Color.alpha(color);
+        int r = (int) (android.graphics.Color.red(color) * (1 - amount)
+                + android.graphics.Color.red(over) * amount);
+        int g = (int) (android.graphics.Color.green(color) * (1 - amount)
+                + android.graphics.Color.green(over) * amount);
+        int b = (int) (android.graphics.Color.blue(color) * (1 - amount)
+                + android.graphics.Color.blue(over) * amount);
+        return android.graphics.Color.argb(a, r, g, b);
+    }
+
+    /** Soft lift for glass chips/rows (reference panel shadow). */
+    private static void glassElevation(View view) {
+        view.setElevation(ThemeController.glassEnabled() ? ResUtil.dp2px(2) : 0);
     }
 
     private static int withAlpha(int color, int alpha) {

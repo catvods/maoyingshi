@@ -202,14 +202,26 @@ public class SiteApi {
     private static Spider spiderOf(@NonNull Site site) {
         Spider spider = site.recent().spider();
         if (spider instanceof SpiderNull) {
+            String api = site.getApi() == null ? "" : site.getApi();
+            // 空 jar 的 csp 本地源靠配置 spider.jar 兜底，没配置就没 jar
+            // （上游 2026-12-22 真机：重置后不加配置源直接加载本地源会空）：
+            // 登记原因只会是「No jar loaded」这类内部话，给明确文案指路添加配置源。
+            if (api.startsWith("csp_") && TextUtils.isEmpty(site.getJar())) {
+                throw new IllegalStateException("该源需要配置源的 spider.jar 才能加载，请先添加一个配置源（接口）再打开它");
+            }
             String reason = SpiderLoadErrors.message(slotOf(site),
                     SpiderLoadErrors.fingerprint(site.getApi(), site.getExt(), site.getJar()));
             if (reason != null) throw loadFailure(site, reason);
+            // csp 有 jar 却降级 SpiderNull 且无登记：jar 没加载/加载失败被注册表
+            // 吞掉，给明确文案指路调试日志，不再静默空（上游 requireSpider 口径）。
+            if (api.startsWith("csp_")) {
+                throw new IllegalStateException("源的 spider.jar 加载失败，详情见 设置 → 增强功能 → 调试日志 的 jar-loader 记录");
+            }
             // api 形状根本不认识（不是 .py/.js/csp_/猫源）：此前静默降级
-            // SpiderNull、全站空态无一字提示。形状认识但无登记的是配置
-            // 清理期 registry 已关闭等瞬态，保持原样返回不误报。
-            String api = site.getApi() == null ? "" : site.getApi();
-            if (!api.contains(".py") && !api.contains(".js") && !api.startsWith("csp_")) {
+            // SpiderNull、全站空态无一字提示。.py/.js 形状认识但无登记的是配置
+            // 清理期 registry 已关闭等瞬态，保持原样返回不误报（其 init 失败
+            // 已由各自 Loader 登记，上面 reason 分支浮提示）。
+            if (!api.contains(".py") && !api.contains(".js")) {
                 throw new IllegalStateException("站源加载失败: 不支持的站源类型");
             }
         }

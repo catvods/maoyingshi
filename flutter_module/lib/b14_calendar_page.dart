@@ -508,7 +508,10 @@ class _B14CalendarPageState extends State<B14CalendarPage>
                   margin: const EdgeInsets.all(2),
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? Theme.of(context).colorScheme.primaryContainer
+                        ? glassSelectedColor(
+                            context,
+                            Theme.of(context).colorScheme.primaryContainer,
+                          )
                         : null,
                     border: isToday
                         ? Border.all(
@@ -554,6 +557,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
         else
           Expanded(
             child: RefreshIndicator(
+              backgroundColor: glassRefreshBackgroundColor(context),
               onRefresh: () => _load(),
               child: ListView(
                 controller: _scrollController,

@@ -197,6 +197,19 @@ public final class PlaybackPanelTheme {
 
     /** 标题栏底（TMDB 播放弹窗）：surfaceContainer 半透明，与面板同族。 */
     public static Drawable toolbarBackground(ThemeTokens tokens) {
+        if (ThemeController.glassEnabled()) {
+            // Same glass capsule treatment as shape(): soft top-light
+            // gradient, translucency-slider alpha with a readability floor,
+            // 1dp glass rim. Tokens may already be glass-derived, so the
+            // alpha is recomputed from the slider instead of stacked.
+            int alpha = Math.max(0xB8, (int) (0xFF * (1f - 0.3f * ThemeController.glassTranslucency())));
+            int base = withAlpha(tokens.colorSurfaceContainer(), alpha);
+            int light = blend(base, 0xFFFFFFFF, 0.12f);
+            GradientDrawable glass = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, new int[]{light, base});
+            glass.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
+            return glass;
+        }
         GradientDrawable background = new GradientDrawable();
         background.setColor(withAlpha(tokens.colorSurfaceContainer(), 0xE6));
         return background;

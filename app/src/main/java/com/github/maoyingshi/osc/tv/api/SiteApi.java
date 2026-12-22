@@ -398,6 +398,13 @@ public class SiteApi {
             String categoryContent = spiderOf(site).categoryContent(tid, page, filter, extend);
             SpiderDebug.log("category", categoryContent);
             Result result = Result.fromJson(categoryContent);
+            // 分类层与首页同口径诊断（上游 2026-12-22）：记解析计数定位空分类。
+            // 空列表处理保留 fork emptySpiderHint（登记失败/自报/空白/连续空抛明错），
+            // 不引入上游 Python 第一页无条件抛错，避免合法空分类误报。
+            if (spiderOf(site).getClass().getName().contains(".chaquo.")) {
+                SpiderDebug.log("python-spider", "category parsed key=%s tid=%s page=%s list=%d",
+                        key, tid, page, result.getList().size());
+            }
             if (result.getList().isEmpty()) {
                 // 第一页空白/非 JSON/连续空是失败信号，抛明错让分类面
                 // （原生/TV/B8/短剧频道）显示原因；翻页返回空是正常到底，

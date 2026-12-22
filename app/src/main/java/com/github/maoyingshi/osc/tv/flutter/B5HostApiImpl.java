@@ -709,6 +709,7 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
     public void toggleGlassGlobal() {
         Setting.putGlassGlobal(!Setting.isGlassGlobal());
         ConfigEvent.common();
+        RefreshEvent.theme();
     }
 
     @Override
@@ -830,6 +831,7 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
         Setting.putGlassGlobalBlur(5);
         Setting.putGlassGlobalTranslucency(50);
         ConfigEvent.common();
+        RefreshEvent.theme();
     }
 
     // ------------------------------------------------------------------
@@ -932,6 +934,7 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
         SliderNumberDialog.show(activity, R.string.setting_glass_global_blur, Setting.getGlassGlobalBlur(), 0, 40, value -> {
             Setting.putGlassGlobalBlur(value);
             ConfigEvent.common();
+            RefreshEvent.theme();
             completeOnce(result, completed);
         });
     }
@@ -942,6 +945,7 @@ public class B5HostApiImpl implements B5Messages.B5HostApi {
         SliderNumberDialog.show(activity, R.string.setting_glass_global_translucency, Setting.getGlassGlobalTranslucency(), 0, 100, value -> {
             Setting.putGlassGlobalTranslucency(value);
             ConfigEvent.common();
+            RefreshEvent.theme();
             completeOnce(result, completed);
         });
     }

@@ -26,7 +26,10 @@ import com.github.maoyingshi.osc.tv.databinding.ItemModuleBinding;
 import com.github.maoyingshi.osc.tv.player.lut.LutStore;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.subtitle.RealtimeSubtitleController;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
+import com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.Task;
 
@@ -65,6 +68,7 @@ public class ModuleActivity extends AppCompatActivity {
 
     private ActivityModuleBinding binding;
     private ModuleManager modules;
+    private com.github.maoyingshi.osc.tv.theme.ThemeTokens panelTokens;
     private ModuleAdapter adapter;
 
     /**
@@ -98,8 +102,14 @@ public class ModuleActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ThemeController.applyFromPreferences(this);
         binding = ActivityModuleBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        ThemeController.bindTheme(binding.getRoot());
+        panelTokens = PlaybackPanelTheme.tokens(this);
+        if (binding.downloadAll instanceof com.google.android.material.button.MaterialButton button) {
+            DialogControlTheme.applyPrimaryButton(button, DialogControlTheme.tokens());
+        }
         setSupportActionBar(binding.toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setTitle(R.string.setting_module);
@@ -565,6 +575,9 @@ public class ModuleActivity extends AppCompatActivity {
 
         @Override
         public void onBindViewHolder(@NonNull Holder holder, int position) {
+            if (ThemeController.glassEnabled()) {
+                PlaybackPanelTheme.applyRow(holder.itemView, panelTokens);
+            }
             Row row = rows.get(position);
             holder.binding.title.setText(row.definition.displayName);
             String subtitle = getString(row.status == ModuleStatus.NOT_INSTALLED

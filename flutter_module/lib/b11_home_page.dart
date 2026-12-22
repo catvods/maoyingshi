@@ -2225,7 +2225,6 @@ extension _CustomGrid on _TabVideoGridState {
               : imageHeight + 4 + 42 * _textScale,
           ),
         ),
-      ),
     );
   }
 }

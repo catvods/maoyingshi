@@ -107,6 +107,16 @@ public class PyLoader {
     public Spider getSpider(String namespace, String key, String api, String ext) {
         requirePython();
         String slot = BaseLoader.slot(namespace, key);
+        // 已 destroy 的实例若还留在缓存里（配置刷新/切源竞态），复用只会命中死对象
+        // （上游 2026-12-22 真机 PyObject is closed）：取用前淘汰，让下面重建活实例。
+        // 放在负缓存判断之前，否则死实例+退避窗口会直接降级 SpiderNull。
+        Spider cached = spiders.getIfPresent(slot);
+        if (cached instanceof com.github.maoyingshi.osc.tv.chaquo.Spider python && python.isDestroyed()) {
+            if (spiders.evict(slot, cached)) {
+                SpiderDebug.log(PY_TAG, "evict destroyed spider key=%s", key);
+                revisions.remove(slot);
+            }
+        }
         // 失败负缓存：退避窗口内不重复全量 init，原因仍在 SpiderLoadErrors
         // 登记里，内容入口照常抛明错；手动重新加载走 forceRetry 清退避。
         if (SpiderLoadErrors.shouldSkipInit(slot)) return new SpiderNull();

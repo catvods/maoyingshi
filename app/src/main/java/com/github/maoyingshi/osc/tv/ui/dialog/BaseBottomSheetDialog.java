@@ -68,6 +68,14 @@ public abstract class BaseBottomSheetDialog extends BottomSheetDialogFragment {
         ThemeController.bindDialog(dialog);
     }
 
+    @Override
+    public void onStart() {
+        super.onStart();
+        // Sheet container exists by now; re-bind so its themed background
+        // (Widget.WebHTV.BottomSheet surfaceContainerHigh) turns glass too.
+        bindDialogTheme();
+    }
+
     protected void initView() {
     }
 

@@ -548,7 +548,7 @@ ThemeData _glassifyTheme(
               ? scheme.onSurfaceVariant.withAlpha(140)
               : onFace),
       side: WidgetStatePropertyAll<BorderSide>(side),
-      shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(shape, 999)),
+      shape: WidgetStatePropertyAll<OutlinedBorder>(shapeOf(shape, 999)),
       elevation: const WidgetStatePropertyAll<double>(0),
       shadowColor:
           WidgetStatePropertyAll<Color>(Colors.black.withAlpha(40)),
@@ -598,7 +598,7 @@ ThemeData _glassifyTheme(
             states.contains(WidgetState.pressed)
                 ? tint(scheme.primaryContainer, 0.55)
                 : Colors.transparent),
-        shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(null, 999)),
+        shape: WidgetStatePropertyAll<OutlinedBorder>(shapeOf(null, 999)),
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
@@ -660,13 +660,13 @@ ThemeData _glassifyTheme(
     listTileTheme: (base.listTileTheme).copyWith(
       selectedTileColor: tint(scheme.primaryContainer, 0.8),
     ),
-.copyWith(
+    expansionTileTheme: (base.expansionTileTheme).copyWith(
       backgroundColor: tint(scheme.surfaceContainerLow),
       collapsedBackgroundColor: tint(scheme.surfaceContainerLow),
       shape: shapeOf(base.expansionTileTheme.shape, 16),
       collapsedShape: shapeOf(base.expansionTileTheme.collapsedShape, 16),
     ),
-.copyWith(
+    bannerTheme: (base.bannerTheme).copyWith(
       backgroundColor: tint(scheme.error, 0.85),
       textColor: scheme.onError,
     ),
@@ -680,7 +680,7 @@ ThemeData _glassifyTheme(
       linearTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
       circularTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
     ),
-.copyWith(
+    tabBarTheme: (base.tabBarTheme).copyWith(
       indicator: BoxDecoration(
         color: tint(
           Color.lerp(scheme.primaryContainer, scheme.primary, 0.22)!,
@@ -705,7 +705,7 @@ ThemeData _glassifyTheme(
                 : tint(scheme.surfaceContainerHigh, 0.62)),
         foregroundColor: WidgetStatePropertyAll<Color>(scheme.onSurface),
         side: WidgetStatePropertyAll<BorderSide>(side),
-        shape: const WidgetStatePropertyAll<ShapeBorder>(
+        shape: const WidgetStatePropertyAll<OutlinedBorder>(
           CircleBorder(),
         ),
         elevation: const WidgetStatePropertyAll<double>(1),
@@ -737,7 +737,7 @@ ThemeData _glassifyTheme(
               ? scheme.primary
               : scheme.onSurfaceVariant),
     ),
-.copyWith(
+    tooltipTheme: (base.tooltipTheme).copyWith(
       decoration: BoxDecoration(
         color: tint(scheme.inverseSurface, 0.9),
         borderRadius: BorderRadius.circular(12),
@@ -752,10 +752,10 @@ ThemeData _glassifyTheme(
       ),
       textStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 12),
     ),
-.copyWith(
+    drawerTheme: (base.drawerTheme).copyWith(
       backgroundColor: tint(scheme.surfaceContainerLow),
     ),
-.copyWith(
+    scrollbarTheme: (base.scrollbarTheme).copyWith(
       thumbColor: WidgetStatePropertyAll<Color>(
         tint(scheme.onSurfaceVariant, 0.45),
       ),

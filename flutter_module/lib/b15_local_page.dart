@@ -201,6 +201,7 @@ class _B15LocalPageState extends State<B15LocalPage>
       );
     }
     return RefreshIndicator(
+      backgroundColor: glassRefreshBackgroundColor(context),
       onRefresh: _load,
       child: ListView.builder(
         // Keep pull-to-refresh (the rescan path) reachable when the

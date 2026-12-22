@@ -404,6 +404,7 @@ class _B8CategoryListViewState extends State<_B8CategoryListView>
             ),
           Expanded(
             child: RefreshIndicator(
+              backgroundColor: glassRefreshBackgroundColor(context),
               onRefresh: () => _loadPage(1, forceRetry: true),
               child: _error != null
                   ? _scrollableCenter(Text(_error!))

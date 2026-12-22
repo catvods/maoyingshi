@@ -28,7 +28,9 @@ import com.github.maoyingshi.osc.tv.databinding.DialogEpisodeListBinding;
 import com.github.maoyingshi.osc.tv.ui.adapter.ArrayAdapter;
 import com.github.maoyingshi.osc.tv.ui.adapter.EpisodeAdapter;
 import com.github.maoyingshi.osc.tv.ui.adapter.FlagAdapter;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeRangePolicy;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeSeasonSegments;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeGridPolicy;
 import com.github.maoyingshi.osc.tv.utils.KeyUtil;
@@ -117,15 +119,30 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     @Override
     protected void initView() {
         panelWidth = getPanelWidth();
+        // Panel follows the theme/glass like the other playback sheets
+        // instead of the fixed dark shape_quick_search_dialog / 0x80111820.
+        // Section titles were onWallpaper white for that fixed dark panel,
+        // so they are re-paired to onSurface on the themed panel; adapter
+        // chips keep their item-overlay pairing inside the grids.
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.panelBackground(requireContext(), tokens));
+        applyTitleColors(binding.getRoot(), tokens);
         if (tmdbCard) {
-            // TMDB 卡片模式：全屏显示，深色半透明背景，适中内边距
-            binding.getRoot().setBackgroundColor(0x80111820);
+            // TMDB 卡片模式：全屏显示，适中内边距
             binding.getRoot().setPadding(ResUtil.dp2px(24), ResUtil.dp2px(20), ResUtil.dp2px(24), ResUtil.dp2px(16));
         }
         setRecyclerView();
         flagAdapter.addAll(flags == null ? new ArrayList<>() : flags);
         setEpisodes(getSelectedFlag());
         binding.flag.setSelectedPosition(flagAdapter.getPosition());
+    }
+
+    private void applyTitleColors(View view, ThemeTokens tokens) {
+        if (view instanceof RecyclerView) return;
+        if (view instanceof TextView text) PlaybackPanelTheme.applyTitle(text, tokens);
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) applyTitleColors(group.getChildAt(i), tokens);
+        }
     }
 
     private void setRecyclerView() {

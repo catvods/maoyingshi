@@ -61,7 +61,14 @@ public final class LightDialog {
      * rewrite can still find the role).
      */
     public static Drawable shell(Context context) {
-        return ThemeEditorUi.shape(context, ThemeController.current().colorSurfaceContainerHigh(), 0, 0, 22);
+        boolean glass = ThemeController.glassEnabled();
+        int fill = ThemeController.current().colorSurfaceContainerHigh();
+        if (glass && android.graphics.Color.alpha(fill) < 0xD9) {
+            fill = (fill & 0x00FFFFFF) | (0xD9 << 24);
+        }
+        return ThemeEditorUi.shape(context, fill,
+                glass ? com.github.maoyingshi.osc.tv.theme.ThemeTokens.GLASS_OUTLINE : 0,
+                glass ? 1 : 0, 22);
     }
 
     static int resolveAlertWidth(int screenWidth, int screenHeight) {

@@ -269,9 +269,13 @@ class _ProfileCalendarCardState extends State<ProfileCalendarCard> {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       decoration: BoxDecoration(
                         color: day == _selected
-                            ? scheme.surfaceContainerHigh
+                            ? glassSelectedColor(
+                                context, scheme.surfaceContainerHigh)
                             : null,
                         borderRadius: BorderRadius.circular(12),
+                        border: day == _selected
+                            ? glassFrameBoxBorder(context)
+                            : null,
                       ),
                       child: Column(
                         children: <Widget>[
@@ -1148,8 +1152,14 @@ class ProfileWatchingPosterSection extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
       decoration: BoxDecoration(
-        color: const Color(0x80000000),
+        // Poster badge: denser scrim + glass frame while the
+        // global glass is on, so the white label stays readable
+        // over bright poster art; the historical 50% scrim off.
+        color: uiConfig.value.globalGlassActive
+            ? const Color(0xBF000000)
+            : const Color(0x80000000),
         borderRadius: BorderRadius.circular(4),
+        border: glassDesignFrameBorder(),
       ),
       child: Text(
         text,

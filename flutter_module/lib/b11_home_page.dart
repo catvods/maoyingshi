@@ -1233,13 +1233,13 @@ class _B11HomePageState extends State<B11HomePage>
   Widget _buildSearchPill(B11HomeScreen screen) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Container(
-        height: 40,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
+      child: GlassSurface(
+        borderRadius: BorderRadius.circular(20),
+        solidColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+        keepBlurWhileScrolling: true,
+        child: SizedBox(
+          height: 40,
+          child: Row(
           children: [
             Expanded(
               child: GestureDetector(
@@ -1285,7 +1285,8 @@ class _B11HomePageState extends State<B11HomePage>
                   )
                   .toList(),
             ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1491,8 +1492,14 @@ class _StickyTabBarDelegate extends SliverPersistentHeaderDelegate {
   @override
   Widget build(
       BuildContext context, double shrinkOffset, bool overlapsContent) {
-    return Container(
-      color: overlapsContent ? pinnedBackground : null,
+    // Always the same tree shape (no remount at the overlap
+    // threshold): face/rim/shadow switch with overlap instead.
+    return GlassSurface(
+      solidColor: overlapsContent ? pinnedBackground : Colors.transparent,
+      keepBlurWhileScrolling: overlapsContent,
+      minTintAlpha: overlapsContent ? 0.88 : 0,
+      showRim: overlapsContent,
+      shadow: overlapsContent,
       child: builder(),
     );
   }
@@ -2216,6 +2223,7 @@ extension _CustomGrid on _TabVideoGridState {
                   textScale: _textScale,
                 )
               : imageHeight + 4 + 42 * _textScale,
+          ),
         ),
       ),
     );
@@ -2361,13 +2369,16 @@ class _B11ListRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
+    return Padding(
+      padding: const EdgeInsets.all(8),
+      child: GlassSurface(
         borderRadius: BorderRadius.circular(8),
-      ),
-      child: InkWell(
+        solidColor: Theme.of(context).colorScheme.surfaceContainer,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(8),

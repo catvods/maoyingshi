@@ -369,8 +369,11 @@ class _B10CollectPageState extends State<B10CollectPage>
                     ? TextButton.styleFrom(
                         foregroundColor:
                             Theme.of(context).colorScheme.onPrimaryContainer,
-                        backgroundColor:
-                            Theme.of(context).colorScheme.primaryContainer,
+                        backgroundColor: glassSelectedColor(
+                          context,
+                          Theme.of(context).colorScheme.primaryContainer,
+                        ),
+                        side: glassFrameSide(context),
                       )
                     : null,
                 child: Text(screen.aggregateMergeLabel),
@@ -407,6 +410,7 @@ class _B10CollectPageState extends State<B10CollectPage>
   Widget _buildBody(B10CollectScreen screen, double ratio) {
     final Widget results = Expanded(
       child: RefreshIndicator(
+        backgroundColor: glassRefreshBackgroundColor(context),
         onRefresh: () => _startSearch(forceRetry: true),
         child: _buildResults(screen, ratio),
       ),

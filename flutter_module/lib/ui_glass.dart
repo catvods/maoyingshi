@@ -168,7 +168,7 @@ class UiConfig {
   /// ~3.4:1; surfaces that need more pass their own higher floor
   /// (dialogs/sheets 0.92, chips 0.88, card info strips 0.55).
   double get globalTintAlpha =>
-      (0.4 * (2 - 2 * globalTranslucency)).clamp(0.45, 0.8);
+      (0.95 - 0.4 * globalTranslucency).clamp(0.55, 0.95);
 
   /// True when the all-components glass treatment is on: the global
   /// switch alone decides, exactly like the liquid-glass switch on
@@ -340,6 +340,9 @@ Future<void> _loadUiConfigOnce() async {
     // Identical re-delivery (resume + brightness + route triggers
     // for one foreground return) must not notify: every listener
     // rebuilds, the shell app included.
+    uiGlassAlpha = next.globalGlassActive
+        ? next.globalTintAlpha.clamp(0.62, 0.9).toDouble()
+        : 0;
     if (next != uiConfig.value) uiConfig.value = next;
   } catch (_) {
     // Keep the previous config; a later route assertion retries.
@@ -354,13 +357,22 @@ Future<void> _loadUiConfigOnce() async {
 /// prime suspect in the stutter that got the first all-components
 /// glass rollout reverted.
 class _GlassBlurScope extends InheritedWidget {
-  const _GlassBlurScope({required super.child});
+  const _GlassBlurScope({required this.depth, required super.child});
 
-  static bool of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_GlassBlurScope>() != null;
+  /// How many glass surfaces already wrap this subtree. Nested
+  /// surfaces raise their tint floor with depth (see the builder):
+  /// glass stacked on glass at the same translucency multiplies
+  /// into see-through mush where poster titles and the panel's
+  /// own text collide (user screenshot, site picker over home).
+  final int depth;
+
+  static int depthOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_GlassBlurScope>()?.depth ??
+      0;
 
   @override
-  bool updateShouldNotify(_GlassBlurScope oldWidget) => false;
+  bool updateShouldNotify(_GlassBlurScope oldWidget) =>
+      oldWidget.depth != depth;
 }
 
 /// A surface painted with the app's liquid glass when the global
@@ -436,6 +448,7 @@ class GlassSurface extends StatefulWidget {
     this.showRim = true,
     this.keepBlurWhileScrolling = false,
     this.minTintAlpha = 0,
+    this.shadow = true,
   });
 
   final Widget child;
@@ -464,6 +477,10 @@ class GlassSurface extends StatefulWidget {
   /// and collide with the panel's own text. The blur still comes
   /// from the global setting; only the tint stops short of clear.
   final double minTintAlpha;
+
+  /// Cast the glass drop shadow (sticky bars that must sit
+  /// flush turn this off while not overlapping content).
+  final bool shadow;
 
   @override
   State<GlassSurface> createState() => _GlassSurfaceState();
@@ -551,7 +568,8 @@ class _GlassSurfaceState extends State<GlassSurface> {
     // Whether an ancestor GlassSurface is already blurring the
     // backdrop; read here because the builder below runs under this
     // widget, where the scope it installs must not count itself.
-    final bool nested = _GlassBlurScope.of(context);
+    final int depth = _GlassBlurScope.depthOf(context);
+    final bool nested = depth > 0;
     // Listens to the interface style too: under iOS the fixed
     // chrome (keepBlurWhileScrolling app-bar surfaces) is frosted
     // even when the global glass switch is off — through this
@@ -588,9 +606,27 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // default (content under an iOS nav bar is a wash, not a
         // readable ghost) and no brightness lift.
         final double rawTintAlpha = iosFrost ? 0.72 : cfg.globalTintAlpha;
-        final double floor = widget.minTintAlpha.isFinite
+        double floor = widget.minTintAlpha.isFinite
             ? widget.minTintAlpha.clamp(0.0, 1.0).toDouble()
             : 0.0;
+        if (!iosFrost) {
+          // Readability floors by stacking context. A surface in a
+          // scrollable gets no backdrop blur, so its tint alone
+          // must cover what is under it: floor 0.72. A surface
+          // nested inside another glass surface sits over an
+          // already-translucent plate, so each level stops
+          // clearer than the last (0.78, +0.06 per level, cap
+          // 0.92) instead of multiplying translucency into
+          // see-through overlap. Fixed chrome that really blurs
+          // keeps the slider's own alpha.
+          if (_inScrollable && floor < 0.72) floor = 0.72;
+          if (widget.keepBlurWhileScrolling && floor < 0.68) floor = 0.68;
+          if (nested) {
+            final double nestedFloor =
+                (0.78 + 0.06 * (depth - 1)).clamp(0.78, 0.92).toDouble();
+            if (floor < nestedFloor) floor = nestedFloor;
+          }
+        }
         final double tintAlpha =
             rawTintAlpha < floor ? floor : rawTintAlpha;
         final double brightness = iosFrost
@@ -625,14 +661,36 @@ class _GlassSurfaceState extends State<GlassSurface> {
                         // The frame: a flat 1px hairline, no
                         // gradient, in the shared frame color
                         // (see _glassFrameColor).
-                        color: _glassFrameColor(cfg.darkMode),
+                        color: _glassFrameColor(
+                          cfg.darkMode,
+                          Theme.of(context).colorScheme,
+                        ),
                         width: 1,
                       ),
-                      // Deliberately no highlight gradient here:
-                      // a top sheen read as a gray band across
-                      // every glass surface (user-reported). The
-                      // rim is the 1px border only; the glass
-                      // itself is the blur + tint below.
+                      // No sheen band across the face (user
+                      // rejected it as a gray stripe); the only
+                      // highlight is the 1px top inset line below,
+                      // the reference panel's edge light.
+                    ),
+                  ),
+                ),
+              ),
+            if (widget.showRim)
+              Positioned(
+                top: 1,
+                left: 12,
+                right: 12,
+                height: 1,
+                child: IgnorePointer(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: <Color>[
+                          Colors.white.withAlpha(0),
+                          Colors.white.withAlpha(cfg.darkMode ? 70 : 150),
+                          Colors.white.withAlpha(0),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -668,7 +726,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
               )
             : stack;
         final Widget scoped =
-            (wouldBlur || nested) ? _GlassBlurScope(child: body) : body;
+            _GlassBlurScope(depth: depth + 1, child: body);
         // RepaintBoundary: in a scrolling list each surface's
         // glass becomes its own layer, so a neighbour's repaint
         // (a splash, a progress tick) never re-rasterises it.
@@ -687,7 +745,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
               // glass plate depth survives the change.
               boxShadow: _glassShadows(
                 cfg.darkMode,
-                cast: !nested && !_belowBlurThreshold && !iosFrost,
+                cast: widget.shadow && !nested && !_belowBlurThreshold && !iosFrost,
               ),
             ),
             child: ClipRRect(
@@ -714,7 +772,13 @@ class _GlassSurfaceState extends State<GlassSurface> {
 Color glassButtonColor(BuildContext context, Color base) {
   final UiConfig cfg = uiConfig.value;
   if (!cfg.globalGlassActive) return base;
-  return base.withAlpha((cfg.globalTintAlpha * 255).round());
+  // Buttons/chips carry text and get no backdrop blur, so their
+  // tint stops at 0.62 however clear the slider sits — below
+  // that the label floats on whatever poster art is behind it.
+  final double alpha = cfg.globalTintAlpha < 0.62
+      ? 0.62
+      : cfg.globalTintAlpha;
+  return base.withAlpha((alpha * 255).round());
 }
 
 /// The foreground paired with a [glassButtonColor] fill, chosen
@@ -733,7 +797,9 @@ Color glassButtonColor(BuildContext context, Color base) {
 Color glassButtonForeground(BuildContext context, Color base, Color onBase) {
   final UiConfig cfg = uiConfig.value;
   if (!cfg.globalGlassActive) return onBase;
-  final Color fill = base.withAlpha((cfg.globalTintAlpha * 255).round());
+  final double alpha =
+      cfg.globalTintAlpha < 0.62 ? 0.62 : cfg.globalTintAlpha;
+  final Color fill = base.withAlpha((alpha * 255).round());
   final Color effective =
       Color.alphaBlend(fill, Theme.of(context).colorScheme.surface);
   double contrast(Color foreground) {
@@ -753,8 +819,16 @@ Color glassButtonForeground(BuildContext context, Color base, Color onBase) {
 /// alpha 36 in light mode — a white frame on light glass stays
 /// invisible no matter the alpha, and a flat 1px hairline reads
 /// as an edge, never as a band.
-Color _glassFrameColor(bool darkMode) =>
-    darkMode ? Colors.white.withAlpha(72) : Colors.black.withAlpha(36);
+Color _glassFrameColor(bool darkMode, [ColorScheme? scheme]) {
+  if (darkMode) return Colors.white.withAlpha(88);
+  // Light glass (reference panel): the edge is a soft highlight,
+  // not a dark hairline — white blended toward the scheme's
+  // outline so it still separates from a light face, at an alpha
+  // that reads over both dark wallpaper and light panels. A
+  // black hairline read as a dirty edge on light glass.
+  final Color outline = scheme?.outlineVariant ?? const Color(0xFFCAC4D0);
+  return Color.lerp(Colors.white, outline, 0.45)!.withAlpha(210);
+}
 
 /// The drop shadow a blurring [GlassSurface] casts while the
 /// global glass switch is on — the surface's depth cue, the way
@@ -781,16 +855,16 @@ Color _glassFrameColor(bool darkMode) =>
 List<BoxShadow> _glassShadows(bool darkMode, {required bool cast}) {
   if (!cast) return const <BoxShadow>[];
   final Color contact =
-      darkMode ? Colors.black.withAlpha(64) : Colors.black.withAlpha(32);
+      darkMode ? Colors.black.withAlpha(64) : Colors.black.withAlpha(26);
   final Color ambient =
-      darkMode ? Colors.black.withAlpha(48) : Colors.black.withAlpha(20);
+      darkMode ? Colors.black.withAlpha(48) : Colors.black.withAlpha(16);
   return <BoxShadow>[
-    BoxShadow(color: contact, offset: const Offset(0, 2), blurRadius: 6),
+    BoxShadow(color: contact, offset: const Offset(0, 2), blurRadius: 8),
     BoxShadow(
       color: ambient,
-      offset: const Offset(0, 10),
-      blurRadius: 24,
-      spreadRadius: -4,
+      offset: const Offset(0, 12),
+      blurRadius: 28,
+      spreadRadius: -6,
     ),
   ];
 }
@@ -803,7 +877,10 @@ List<BoxShadow> _glassShadows(bool darkMode, {required bool cast}) {
 BorderSide? glassFrameSide(BuildContext context) {
   final UiConfig cfg = uiConfig.value;
   if (!cfg.globalGlassActive) return null;
-  return BorderSide(color: _glassFrameColor(cfg.darkMode), width: 1);
+  return BorderSide(
+    color: _glassFrameColor(cfg.darkMode, Theme.of(context).colorScheme),
+    width: 1,
+  );
 }
 
 /// The frame as an [OutlineInputBorder] for text fields that
@@ -1505,7 +1582,48 @@ class CategoryPillChip extends StatelessWidget {
         Border? border;
         Gradient? gradient;
         List<BoxShadow> shadows = const <BoxShadow>[];
-        if (selected) {
+        if (selected && cfg.globalGlassActive) {
+          // Selected = light glass in each style's own identity:
+          // iOS inverted, Harmony accent, Material secondary
+          // container, native theme-accent pale capsule
+          // (reference panel), all translucent + highlight rim.
+          switch (style) {
+            case UiStyle.ios:
+              fill = scheme.onSurface.withAlpha(217);
+              foreground = scheme.surface;
+            case UiStyle.material:
+              fill = scheme.secondaryContainer.withAlpha(217);
+              foreground = scheme.onSecondaryContainer;
+            case UiStyle.harmony:
+              fill = accentColor.withAlpha(217);
+              foreground = onAccent;
+              gradient = LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  Color.lerp(accentColor, Colors.white, 0.14)!
+                      .withAlpha(225),
+                  accentColor.withAlpha(210),
+                ],
+              );
+            case UiStyle.current:
+              fill = Color.lerp(scheme.primaryContainer, accentColor, 0.25)!
+                  .withAlpha(217);
+              foreground = scheme.onPrimaryContainer;
+          }
+          final BorderSide? side = glassFrameSide(context);
+          border = Border.all(
+            color: Color.lerp(accentColor, side?.color ?? accentColor, 0.35)!
+                .withAlpha(200),
+          );
+          shadows = <BoxShadow>[
+            BoxShadow(
+              color: Colors.black.withAlpha(cfg.darkMode ? 70 : 30),
+              offset: const Offset(0, 3),
+              blurRadius: 10,
+            ),
+          ];
+        } else if (selected) {
           switch (style) {
             case UiStyle.ios:
               fill = scheme.onSurface;
@@ -1558,6 +1676,13 @@ class CategoryPillChip extends StatelessWidget {
           foreground = scheme.onSurface.withAlpha(217);
           final BorderSide? side = glassFrameSide(context);
           border = side == null ? null : Border.all(color: side.color);
+          shadows = <BoxShadow>[
+            BoxShadow(
+              color: Colors.black.withAlpha(cfg.darkMode ? 60 : 24),
+              offset: const Offset(0, 2),
+              blurRadius: 8,
+            ),
+          ];
         } else if (onWallpaper || onDark) {
           final Color wall = onDark ? Colors.white : cfg.onWallpaper;
           switch (style) {

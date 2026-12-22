@@ -1100,7 +1100,8 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: scheme.primaryContainer,
+        color: glassFaceColor(context, scheme.primaryContainer,
+            minAlpha: 0.88),
         borderRadius:
             BorderRadius.circular(uiStyle.value.tokens.cardRadius),
         border: Border.all(color: scheme.primary.withAlpha(90)),
@@ -1114,8 +1115,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: scheme.primary,
+                  color: glassFaceColor(context, scheme.primary,
+                      minAlpha: 0.88),
                   borderRadius: BorderRadius.circular(12),
+                  border: glassFrameBoxBorder(context),
                 ),
                 child: Icon(
                   uiStyleIcon(Icons.code_outlined, uiStyle.value),
@@ -1233,8 +1236,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
                     child: Container(
                       decoration: selected
                           ? BoxDecoration(
-                              color: scheme.primaryContainer,
+                              color: glassSelectedColor(
+                                  context, scheme.primaryContainer),
                               borderRadius: BorderRadius.circular(12),
+                              border: glassFrameBoxBorder(context),
                             )
                           : null,
                       padding:
@@ -1312,8 +1317,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
             child: Container(
               decoration: BoxDecoration(
                 color: selected
-                    ? scheme.primaryContainer
-                    : scheme.surfaceContainerHighest.withAlpha(150),
+                    ? glassSelectedColor(context, scheme.primaryContainer)
+                    : glassFaceColor(
+                        context,
+                        scheme.surfaceContainerHighest.withAlpha(150),
+                      ),
                 borderRadius: BorderRadius.circular(cellRadius),
                 border: Border.all(
                   color: selected ? scheme.primary : scheme.outlineVariant,
@@ -2226,8 +2234,8 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           color: selected
-              ? scheme.primaryContainer
-              : scheme.surfaceContainer,
+              ? glassSelectedColor(context, scheme.primaryContainer)
+              : glassFaceColor(context, scheme.surfaceContainer),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: selected ? scheme.primary : scheme.outlineVariant,

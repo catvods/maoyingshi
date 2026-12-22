@@ -33,12 +33,23 @@ public final class ThemeColorIndex {
         Map<Integer, Set<ThemeRole>> byColor = new LinkedHashMap<>();
         Map<ThemeRole, Integer> byRole = new EnumMap<>(ThemeRole.class);
         if (baseline != null) {
-            for (ThemeRole role : ThemeRole.values()) {
-                if (!role.rewritesBaseline()) continue;
-                int color = role.colorOf(baseline);
-                if (color == 0) continue;
-                byRole.put(role, color);
-                byColor.computeIfAbsent(color, ignored -> new LinkedHashSet<>()).add(role);
+            // Two passes: established roles claim their baseline values first.
+            // A derived surface/outline step (see ThemeRole) is only indexed
+            // when its value is unclaimed in this palette; on a collision it
+            // is skipped for colour lookup (baselineOf still records it, so an
+            // explicit webhtv: tag can still address it). Light lowest
+            // (#FFFFFF) would otherwise join the on-* whites and either block
+            // their rewrite (glass lowest disagrees) or recolour white text.
+            for (int pass = 0; pass < 2; pass++) {
+                for (ThemeRole role : ThemeRole.values()) {
+                    if (!role.rewritesBaseline()) continue;
+                    if ((pass == 1) != role.isDerivedStep()) continue;
+                    int color = role.colorOf(baseline);
+                    if (color == 0) continue;
+                    byRole.put(role, color);
+                    if (pass == 1 && byColor.containsKey(color)) continue;
+                    byColor.computeIfAbsent(color, ignored -> new LinkedHashSet<>()).add(role);
+                }
             }
         }
         Map<Integer, Set<ThemeRole>> frozen = new LinkedHashMap<>();

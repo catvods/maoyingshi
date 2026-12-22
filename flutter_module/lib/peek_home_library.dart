@@ -1598,7 +1598,7 @@ class _NativeFeatureState extends State<_NativeFeature> {
   Widget _noirCard(PeekRecommendItem item) => Container(
         margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
         decoration: BoxDecoration(
-          color: _base.withValues(alpha: 0.6),
+          color: glassDesignFace(_base, 0.6),
           border: Border.all(color: _accent.withValues(alpha: 0.4), width: 1),
         ),
         child: Row(
@@ -1986,8 +1986,12 @@ class _NativeFeatureState extends State<_NativeFeature> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 6),
                         decoration: BoxDecoration(
-                          color: _base.withValues(alpha: 0.6),
+                          color: glassDesignFace(_base, 0.6),
                           borderRadius: BorderRadius.circular(22),
+                        ),
+                        foregroundDecoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(22),
+                          border: glassDesignFrameBorder(),
                         ),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
@@ -2051,8 +2055,12 @@ class _NativeFeatureState extends State<_NativeFeature> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(
-                          color: _base.withValues(alpha: 0.67),
+                          color: glassDesignFace(_base, 0.67),
                           borderRadius: BorderRadius.circular(18),
+                        ),
+                        foregroundDecoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          border: glassDesignFrameBorder(),
                         ),
                         child: Text(
                           '↗  EXPLORE / 极地放映',
@@ -2067,7 +2075,10 @@ class _NativeFeatureState extends State<_NativeFeature> {
                 ),
               ),
               Container(
-                color: _base.withValues(alpha: 0.6),
+                color: glassDesignFace(_base, 0.6),
+                foregroundDecoration: BoxDecoration(
+                  border: glassDesignFrameBorder(),
+                ),
                 padding: const EdgeInsets.symmetric(
                     horizontal: 18, vertical: 16),
                 child: Row(
@@ -2266,7 +2277,7 @@ class _NativeFeatureState extends State<_NativeFeature> {
         margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: _base.withValues(alpha: 0.53),
+          color: glassDesignFace(_base, 0.53),
           borderRadius: BorderRadius.circular(32),
           border: Border.all(
               color: _accent.withValues(alpha: 0.27), width: 1),
@@ -2882,7 +2893,7 @@ class _NativeFeatureState extends State<_NativeFeature> {
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         decoration: BoxDecoration(
-          color: _base.withValues(alpha: 0.6),
+          color: glassDesignFace(_base, 0.6),
           borderRadius: BorderRadius.circular(24),
           border: Border.all(color: _accent.withValues(alpha: 0.53), width: 1),
         ),
@@ -3236,7 +3247,7 @@ class _NativeFeatureState extends State<_NativeFeature> {
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: _base.withValues(alpha: 0.53),
+          color: glassDesignFace(_base, 0.53),
           borderRadius: BorderRadius.circular(28),
           border: Border.all(color: _accent.withValues(alpha: 0.4), width: 1),
         ),
@@ -3302,7 +3313,7 @@ class _NativeFeatureState extends State<_NativeFeature> {
   Widget _matrixPanel() => Container(
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
-          color: _base.withValues(alpha: 0.53),
+          color: glassDesignFace(_base, 0.53),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: _accent.withValues(alpha: 0.53), width: 1),
         ),
@@ -3704,8 +3715,12 @@ class _NativeShowcase extends StatelessWidget {
   Widget _vinylCell() => Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: _base.withValues(alpha: 0.47),
+          color: glassDesignFace(_base, 0.47),
           borderRadius: BorderRadius.circular(28),
+        ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          border: glassDesignFrameBorder(),
         ),
         child: Column(
           children: <Widget>[
@@ -3804,7 +3819,7 @@ class _NativeShowcase extends StatelessWidget {
   Widget _noirCell() => Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: _base.withValues(alpha: 0.47),
+          color: glassDesignFace(_base, 0.47),
           border:
               Border.all(color: _accent.withValues(alpha: 0.4), width: 1),
         ),
@@ -3838,7 +3853,7 @@ class _NativeShowcase extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         child: Container(
           decoration: BoxDecoration(
-            color: _base.withValues(alpha: 0.6),
+            color: glassDesignFace(_base, 0.6),
             borderRadius: BorderRadius.circular(24),
             border:
                 Border.all(color: _accent.withValues(alpha: 0.4), width: 1),
@@ -3974,7 +3989,10 @@ class _NativeShowcase extends StatelessWidget {
               flex: 4,
               child: Container(
                 padding: const EdgeInsets.all(12),
-                color: _base.withValues(alpha: 0.67),
+                color: glassDesignFace(_base, 0.67),
+                foregroundDecoration: BoxDecoration(
+                  border: glassDesignFrameBorder(),
+                ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -4020,7 +4038,7 @@ class _NativeShowcase extends StatelessWidget {
   Widget _radarCell() => Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: _base.withValues(alpha: 0.6),
+          color: glassDesignFace(_base, 0.6),
           borderRadius: BorderRadius.circular(24),
           border:
               Border.all(color: _accent.withValues(alpha: 0.27), width: 1),
@@ -4039,7 +4057,10 @@ class _NativeShowcase extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 4),
-                        color: _base.withValues(alpha: 0.73),
+                        color: glassDesignFace(_base, 0.73),
+                        foregroundDecoration: BoxDecoration(
+                          border: glassDesignFrameBorder(),
+                        ),
                         child: Text(
                           item.rankLabel,
                           style: TextStyle(
@@ -4111,7 +4132,7 @@ class _NativeShowcase extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         child: Container(
           decoration: BoxDecoration(
-            color: _base.withValues(alpha: 0.6),
+            color: glassDesignFace(_base, 0.6),
             borderRadius: BorderRadius.circular(18),
             border:
                 Border.all(color: _accent.withValues(alpha: 0.53), width: 1),
@@ -4208,8 +4229,12 @@ class _NativeShowcase extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: _base.withValues(alpha: 0.67),
+                        color: glassDesignFace(_base, 0.67),
                         borderRadius: BorderRadius.circular(20),
+                      ),
+                      foregroundDecoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        border: glassDesignFrameBorder(),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -5676,12 +5701,25 @@ class _PinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
     // with the tab labels. At rest it stays transparent so the
     // template's own background shows.
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Container(
+    // Same shape as the b11 sticky tab bar: one GlassSurface
+    // whose face/rim/shadow switch with overlap (no remount at
+    // the threshold). Glass off it paints the historical face
+    // exactly (surface at alpha 242 overlapped, transparent at
+    // rest); on, the tint floor keeps tab labels readable over
+    // the scrolling posters.
+    return SizedBox(
       height: height,
-      color: overlapsContent
-          ? scheme.surface.withAlpha(242)
-          : Colors.transparent,
-      child: child,
+      child: GlassSurface(
+        solidColor: overlapsContent
+            ? scheme.surface.withAlpha(242)
+            : Colors.transparent,
+        tintColor: scheme.surface,
+        keepBlurWhileScrolling: overlapsContent,
+        minTintAlpha: overlapsContent ? 0.88 : 0,
+        showRim: overlapsContent,
+        shadow: overlapsContent,
+        child: child,
+      ),
     );
   }
 

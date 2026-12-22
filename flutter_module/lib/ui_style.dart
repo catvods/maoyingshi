@@ -254,7 +254,7 @@ ThemeData uiStyleTheme(
     // join the glass treatment (user: 原生默认主题下所有控件加
     // 玻璃特效). Off: the historical theme, byte-for-byte.
     return glassAlpha > 0
-        ? _glassifyTheme(base, scheme, glassAlpha, glassFrame)
+        ? glassifyTheme(base, scheme, glassAlpha, glassFrame)
         : base;
   }
   final UiStyleTokens t = style.tokens;
@@ -484,7 +484,7 @@ ThemeData uiStyleTheme(
     ),
   );
   return glassAlpha > 0
-      ? _glassifyTheme(styled, scheme, glassAlpha, glassFrame)
+      ? glassifyTheme(styled, scheme, glassAlpha, glassFrame)
       : styled;
 }
 
@@ -496,20 +496,28 @@ ThemeData uiStyleTheme(
 /// recoloured by the theme). Applied only while the global
 /// glass switch is on; shapes/radii from the interface style
 /// are preserved by copying the existing component themes.
+/// Public so a derived theme (color_picker.dart
+/// derivedDialogTheme, which re-derives every face solid from
+/// the palette being edited) can re-glassify itself instead of
+/// leaving editor dialogs / the code page solid inside a glass
+/// app.
 BorderRadius _inputRadius(ThemeData base) {
   final InputBorder? border = base.inputDecorationTheme.border;
   if (border is OutlineInputBorder) return border.borderRadius;
   return BorderRadius.circular(999);
 }
 
-ThemeData _glassifyTheme(
+ThemeData glassifyTheme(
   ThemeData base,
   ColorScheme scheme,
   double alpha,
   Color? frame,
 ) {
+  // A fully transparent base face stays transparent (the
+  // derived editor theme's list tiles): tinting it would paint
+  // a translucent black plate where no face was intended.
   Color tint(Color c, [double? a]) =>
-      c.withAlpha(((a ?? alpha) * 255).round());
+      c.a == 0 ? c : c.withAlpha(((a ?? alpha) * 255).round());
   final BorderSide side = BorderSide(
     color: frame ??
         (scheme.brightness == Brightness.dark
@@ -555,18 +563,77 @@ ThemeData _glassifyTheme(
     );
   }
 
+  final double scaffoldAlpha = alpha < 0.88 ? 0.88 : alpha;
   return base.copyWith(
+    // Page face: a glass tint at a 0.88 alpha floor — enough
+    // translucency for the wallpaper / window behind the route
+    // to give the page depth, never so clear that page text
+    // (paired with the solid scaffold colour) sits on the art
+    // itself. Canvas follows (dropdown-button menus and other
+    // canvas-coloured surfaces paint from it).
+    scaffoldBackgroundColor:
+        tint(base.scaffoldBackgroundColor, scaffoldAlpha),
+    canvasColor: tint(base.canvasColor, scaffoldAlpha),
+    // Bare app bars (no GlassSurface flexible space of their
+    // own) get the same tint + a 1px frame on the bottom edge;
+    // bars that paint their own glass set backgroundColor
+    // explicitly and are untouched by the theme.
+    appBarTheme: (base.appBarTheme).copyWith(
+      backgroundColor: tint(
+        base.appBarTheme.backgroundColor ?? scheme.surface,
+        scaffoldAlpha,
+      ),
+      foregroundColor:
+          base.appBarTheme.foregroundColor ?? scheme.onSurface,
+      surfaceTintColor: Colors.transparent,
+      shape: base.appBarTheme.shape is RoundedRectangleBorder
+          ? shapeOf(base.appBarTheme.shape, 0)
+          : Border(bottom: side),
+    ),
+    dropdownMenuTheme: (base.dropdownMenuTheme).copyWith(
+      menuStyle: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll<Color>(
+          tint(scheme.surfaceContainerHigh, 0.92),
+        ),
+        surfaceTintColor:
+            const WidgetStatePropertyAll<Color>(Colors.transparent),
+        side: WidgetStatePropertyAll<BorderSide>(side),
+        shape: WidgetStatePropertyAll<OutlinedBorder>(
+          shapeOf(
+            base.dropdownMenuTheme.menuStyle?.shape
+                ?.resolve(<WidgetState>{}),
+            12,
+          ),
+        ),
+      ),
+    ),
+    textSelectionTheme: (base.textSelectionTheme).copyWith(
+      cursorColor: scheme.primary,
+      selectionColor: tint(scheme.primaryContainer, 0.55),
+      selectionHandleColor: scheme.primary,
+    ),
     cardTheme: (base.cardTheme).copyWith(
       color: tint(base.cardTheme.color ?? scheme.surfaceContainerLow),
+      shape: shapeOf(base.cardTheme.shape, 12),
     ),
     chipTheme: (base.chipTheme).copyWith(
       backgroundColor: tint(scheme.surfaceContainerHigh),
       selectedColor: tint(
         Color.lerp(scheme.primaryContainer, scheme.primary, 0.22)!,
-        alpha < 0.8 ? 0.8 : alpha,
+        alpha < 0.88 ? 0.88 : alpha,
       ),
       secondarySelectedColor: tint(scheme.secondaryContainer),
       disabledColor: tint(scheme.surfaceContainerHighest, 0.4),
+      // Label/checkmark paired with the glass faces above:
+      // unselected text on the surface tint, selected text and
+      // checkmark on the primary-container glass capsule.
+      labelStyle: (base.chipTheme.labelStyle ?? const TextStyle())
+          .copyWith(color: scheme.onSurface),
+      secondaryLabelStyle:
+          (base.chipTheme.secondaryLabelStyle ?? const TextStyle())
+              .copyWith(color: scheme.onPrimaryContainer),
+      checkmarkColor: scheme.onPrimaryContainer,
+      iconTheme: IconThemeData(color: scheme.onSurfaceVariant),
       side: side,
       shape: shapeOf(base.chipTheme.shape, 999),
     ),
@@ -608,7 +675,7 @@ ThemeData _glassifyTheme(
                 ? tint(
                     Color.lerp(
                         scheme.primaryContainer, scheme.primary, 0.22)!,
-                    alpha < 0.8 ? 0.8 : alpha,
+                    alpha < 0.88 ? 0.88 : alpha,
                   )
                 : tint(scheme.surfaceContainerHigh)),
         foregroundColor: WidgetStateProperty.resolveWith((states) =>
@@ -621,12 +688,14 @@ ThemeData _glassifyTheme(
     floatingActionButtonTheme: (base.floatingActionButtonTheme).copyWith(
       backgroundColor: tint(scheme.primaryContainer),
       foregroundColor: scheme.onPrimaryContainer,
+      shape: shapeOf(base.floatingActionButtonTheme.shape, 16),
     ),
     dialogTheme: (base.dialogTheme).copyWith(
       backgroundColor: tint(
         base.dialogTheme.backgroundColor ?? scheme.surfaceContainerHigh,
         0.92,
       ),
+      shape: shapeOf(base.dialogTheme.shape, 28),
     ),
     bottomSheetTheme: (base.bottomSheetTheme).copyWith(
       backgroundColor: tint(
@@ -634,12 +703,24 @@ ThemeData _glassifyTheme(
             scheme.surfaceContainerLow,
         0.92,
       ),
+      // Top corners only when the style set no shape: a sheet
+      // sits flush with the screen bottom.
+      shape: base.bottomSheetTheme.shape is RoundedRectangleBorder
+          ? shapeOf(base.bottomSheetTheme.shape, 28)
+          : RoundedRectangleBorder(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+              ),
+              side: side,
+            ),
     ),
     popupMenuTheme: (base.popupMenuTheme).copyWith(
       color: tint(base.popupMenuTheme.color ?? scheme.surfaceContainer, 0.92),
+      shape: shapeOf(base.popupMenuTheme.shape, 12),
     ),
     snackBarTheme: (base.snackBarTheme).copyWith(
       backgroundColor: tint(scheme.inverseSurface, 0.9),
+      shape: shapeOf(base.snackBarTheme.shape, 12),
     ),
     inputDecorationTheme: (base.inputDecorationTheme).copyWith(
       filled: true,
@@ -658,7 +739,12 @@ ThemeData _glassifyTheme(
       ),
     ),
     listTileTheme: (base.listTileTheme).copyWith(
-      selectedTileColor: tint(scheme.primaryContainer, 0.8),
+      tileColor: tint(
+        base.listTileTheme.tileColor ?? scheme.surfaceContainerLow,
+      ),
+      selectedTileColor: tint(scheme.primaryContainer, 0.88),
+      selectedColor: scheme.onPrimaryContainer,
+      shape: shapeOf(base.listTileTheme.shape, 12),
     ),
     expansionTileTheme: (base.expansionTileTheme).copyWith(
       backgroundColor: tint(scheme.surfaceContainerLow),
@@ -669,6 +755,7 @@ ThemeData _glassifyTheme(
     bannerTheme: (base.bannerTheme).copyWith(
       backgroundColor: tint(scheme.error, 0.85),
       contentTextStyle: TextStyle(color: scheme.onError),
+      shape: shapeOf(base.bannerTheme.shape, 12),
     ),
     sliderTheme: (base.sliderTheme).copyWith(
       inactiveTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
@@ -684,7 +771,7 @@ ThemeData _glassifyTheme(
       indicator: BoxDecoration(
         color: tint(
           Color.lerp(scheme.primaryContainer, scheme.primary, 0.22)!,
-          0.8,
+          0.88,
         ),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: side.color, width: 1),

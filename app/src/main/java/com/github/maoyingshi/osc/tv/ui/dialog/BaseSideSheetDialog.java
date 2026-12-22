@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatDialogFragment;
 import androidx.core.view.WindowCompat;
 import androidx.viewbinding.ViewBinding;
 
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.google.android.material.sidesheet.SideSheetDialog;
 
@@ -56,7 +57,14 @@ public abstract class BaseSideSheetDialog extends AppCompatDialogFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         initView();
+        bindDialogTheme();
         initEvent();
+    }
+
+    private void bindDialogTheme() {
+        Dialog dialog = getDialog();
+        if (dialog == null) return;
+        ThemeController.bindDialog(dialog);
     }
 
     protected void initView() {
@@ -69,6 +77,9 @@ public abstract class BaseSideSheetDialog extends AppCompatDialogFragment {
     public void onStart() {
         super.onStart();
         applyWindow();
+        // Sheet container exists by now; re-bind so its background (and any
+        // view initEvent added) reaches the binder too.
+        bindDialogTheme();
         FrameLayout sheet = getDialog().findViewById(com.google.android.material.R.id.m3_side_sheet);
         if (sheet == null) return;
         if (edgeToEdgeOnFullscreen() && fullscreen) {

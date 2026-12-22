@@ -230,14 +230,14 @@ public record ThemeTokens(
      * 焦点色不动，因此按钮强调色、文字可读性与焦点环都不受影响；填充半透明后，控件后的
      * 内容透出来，才是玻璃感的来源。
      *
-     * <p>其余表面值（Dim/Bright/Lowest/Low/Highest）没有对应的绑定角色，绑定器本来就
-     * 不改写它们，这里也不动——改了也没有任何视图会跟随。
+     * <p>Lowest/Low/Highest 与 outlineVariant 已有派生绑定角色（ThemeRole 的
+     * derived steps），一并派生；Dim/Bright 没有绑定角色，不动。浅色 Lowest
+     * 与 on-* 白撞色，绑定索引会跳过它（见 ThemeColorIndex），深色照常跟随。
      *
-     * <p>注意：派生只对「填充色精确等于基线角色值」的视图生效（{@link ThemeBinder} 的精确匹配
-     * 规则）。涟漪背景（设置行、分类 chip 用的 {@code shape_item} / {@code shape_item_round}）
-     * 与带透明度的状态色（chip 选中态的 secondaryContainer@65%）不在此列——前者绑定器不进
-     * 涟漪、后者改写后 alpha 不再精确相等，所以它们保持原样；要动它们就得改编译期颜色，
-     * 那会连开关关掉时的外观一起改掉，不符合「关了恢复原样」。
+     * <p>注意：派生只对「填充色精确等于基线角色值」的视图生效（ThemeBinder 的精确匹配
+     * 规则，含 Ripple/Layer/StateList 子项，mask 层除外）。带透明度的状态色
+     * （chip 选中态的 secondaryContainer@65%）不在此列——alpha 不精确相等，
+     * 所以保持原样；要动它就得改编译期颜色，那会连开关关掉时的外观一起改掉。
      */
     public ThemeTokens glass(float translucency) {
         // Readability floor: translucency maps 0->1.0, 0.5->0.81,

@@ -15,6 +15,7 @@ import com.github.maoyingshi.osc.tv.ui.adapter.EpisodeAdapter;
 import com.github.maoyingshi.osc.tv.ui.base.BaseFragment;
 import com.github.maoyingshi.osc.tv.ui.base.ViewType;
 import com.github.maoyingshi.osc.tv.ui.custom.SpaceItemDecoration;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -67,6 +68,9 @@ public class EpisodeFragment extends BaseFragment implements EpisodeAdapter.OnCl
         mBinding.recycler.addItemDecoration(new SpaceItemDecoration(getSpanCount(), 8));
         mBinding.recycler.setAdapter(adapter = new EpisodeAdapter(this, ViewType.GRID, getItems()));
         adapter.setUseTmdbCard(useTmdbCard());
+        if (com.github.maoyingshi.osc.tv.theme.ThemeController.glassEnabled()) {
+            adapter.setPanelTokens(PlaybackPanelTheme.tokens(getContext()));
+        }
         mBinding.recycler.scrollToPosition(adapter.getPosition());
     }
 

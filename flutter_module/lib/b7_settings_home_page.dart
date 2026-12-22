@@ -403,13 +403,34 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
               UiStyle.material => (28.0, FontWeight.w400),
               UiStyle.current => (30.0, FontWeight.bold),
             };
+            // Global glass: the folded header stops at the glass
+            // tint floor (0.88) instead of going solid, with the
+            // frame fading in on its bottom edge as it folds;
+            // at rest (progress 0) it stays transparent either
+            // way. Off: transparent→solid exactly as before.
+            final UiConfig cfg = uiConfig.value;
+            final double headerAlpha = cfg.globalGlassActive
+                ? progress *
+                    cfg.globalTintAlpha.clamp(0.88, 0.95).toDouble()
+                : progress;
+            final BorderSide? frameSide = glassFrameSide(context);
             return AppBar(
               // True-fold header (upstream f5960ac526 applyFoldProgress):
               // background transparent→solid surface, title 30sp→18sp
               // (scale 1.0→0.6, left-center pivot, like the native
               // pivotX=0/pivotY=center). No elevation: the header must
               // read as the page itself, not a raised bar.
-              backgroundColor: headerBg.withValues(alpha: progress),
+              backgroundColor: headerBg.withValues(alpha: headerAlpha),
+              shape: frameSide == null
+                  ? null
+                  : Border(
+                      bottom: BorderSide(
+                        color: frameSide.color.withValues(
+                          alpha: frameSide.color.a * progress,
+                        ),
+                        width: 1,
+                      ),
+                    ),
               elevation: 0,
               scrolledUnderElevation: 0,
               surfaceTintColor: Colors.transparent,
@@ -1386,7 +1407,7 @@ class _SettingsSearchField extends StatelessWidget {
           UiStyle.harmony => 20,
           _ => 28,
         };
-        final Color fill = switch (style) {
+        final Color styleFill = switch (style) {
           UiStyle.ios => dark
               ? const Color(0xFF1C1C1E)
               : const Color(0xFFE3E3E8).withAlpha(170),
@@ -1394,9 +1415,18 @@ class _SettingsSearchField extends StatelessWidget {
             scheme.surfaceContainerHighest.withAlpha(140),
           _ => scheme.surfaceContainerHigh,
         };
+        // Global glass: the search field is a glass plate with
+        // the shared frame, like the app-bar search field
+        // (uiStyleSearchDecoration); off, each style's own fill.
+        final Color fill = uiConfig.value.globalGlassActive
+            ? glassFaceColor(context, scheme.surfaceContainerHigh)
+            : styleFill;
         return Material(
           color: fill,
-          borderRadius: BorderRadius.circular(radius),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(radius),
+            side: glassFrameSide(context) ?? BorderSide.none,
+          ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,

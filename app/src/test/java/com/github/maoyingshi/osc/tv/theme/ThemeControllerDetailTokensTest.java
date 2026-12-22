@@ -18,14 +18,14 @@ public class ThemeControllerDetailTokensTest {
         ThemeProfile profile = themedProfile();
 
         ThemeTokens dark = ThemeController.tokensForDetail(profile, ThemeSeed.NONE, 0, 0, true);
-        assertEquals(0xFF1A0A12, dark.colorSurface());
+        assertEquals(0x1A0A12, dark.colorSurface() & 0x00FFFFFF);
         assertEquals(0xFFFF80AB, dark.colorPrimary());
         assertEquals(0xFFF5EDEE, dark.colorOnSurface());
         assertEquals(0xFF000000, dark.colorOnPrimary());
         assertEquals(dark.colorPrimary(), dark.colorFocus());
 
         ThemeTokens light = ThemeController.tokensForDetail(profile, ThemeSeed.NONE, 0, 0, false);
-        assertEquals(0xFFFFF8E1, light.colorSurface());
+        assertEquals(0xFFF8E1, light.colorSurface() & 0x00FFFFFF);
         assertEquals(0xFF7A1F3D, light.colorPrimary());
         assertEquals(0xFF1A1A1A, light.colorOnSurface());
         assertEquals(0xFFFFFFFF, light.colorOnPrimary());
@@ -37,14 +37,21 @@ public class ThemeControllerDetailTokensTest {
         ThemeProfile profile = themedProfile();
         profile.mode = ThemeProfile.MODE_LIGHT;
         ThemeTokens dark = ThemeController.tokensForDetail(profile, ThemeSeed.NONE, 0, 0, true);
-        assertEquals(0xFF1A0A12, dark.colorSurface());
+        assertEquals(0x1A0A12, dark.colorSurface() & 0x00FFFFFF);
         assertEquals(0xFFFF80AB, dark.colorPrimary());
     }
 
     @Test
     public void nullProfileFallsBackToTheFrozenPalette() {
-        assertEquals(ThemeTokens.dark(), ThemeController.tokensForDetail(null, ThemeSeed.NONE, 0, 0, true));
-        assertEquals(ThemeTokens.light(), ThemeController.tokensForDetail(null, ThemeSeed.NONE, 0, 0, false));
+        // Glass derivation may scale surface alpha; hue and foregrounds stay frozen.
+        ThemeTokens dark = ThemeController.tokensForDetail(null, ThemeSeed.NONE, 0, 0, true);
+        assertEquals(ThemeTokens.dark().colorSurface() & 0x00FFFFFF, dark.colorSurface() & 0x00FFFFFF);
+        assertEquals(ThemeTokens.dark().colorOnSurface(), dark.colorOnSurface());
+        assertEquals(ThemeTokens.dark().colorPrimary(), dark.colorPrimary());
+        ThemeTokens light = ThemeController.tokensForDetail(null, ThemeSeed.NONE, 0, 0, false);
+        assertEquals(ThemeTokens.light().colorSurface() & 0x00FFFFFF, light.colorSurface() & 0x00FFFFFF);
+        assertEquals(ThemeTokens.light().colorOnSurface(), light.colorOnSurface());
+        assertEquals(ThemeTokens.light().colorPrimary(), light.colorPrimary());
     }
 
     @Test

@@ -134,14 +134,12 @@ class SettingsRow extends StatelessWidget {
             ],
           ),
         );
-        // 当前 keeps the historical glass card exactly. The three
-        // platform styles paint their own solid row face — iOS
-        // grouped rows are opaque, HarmonyOS cards are solid,
-        // M3 rows are tonal — so the global glass tint cannot
-        // wash the style difference out (the run-111 complaint:
-        // with global glass on, every style looked like the same
-        // pink glass card). Global glass still applies to the
-        // chrome (app bars, dialogs) under every style.
+        // 当前 keeps the historical glass card exactly. Platform
+        // styles keep their own row face colour/geometry/icons;
+        // with global glass on that face becomes glass (user:
+        // 所有控件加玻璃特效), with it off GlassSurface paints
+        // the exact solid face, so style identity (grouping,
+        // badges, switches, layout) still reads at a glance.
         if (style == UiStyle.current) {
           return Padding(
             padding: EdgeInsets.only(top: t.rowTopMargin),
@@ -198,11 +196,14 @@ class SettingsRow extends StatelessWidget {
                     ]
                   : const [],
             ),
-            child: Material(
-              color: face,
+            child: GlassSurface(
               borderRadius: radius,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
+              solidColor: face,
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: radius,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
                 onTap: onTap,
                 onLongPress: onLongPress,
                 child: style == UiStyle.ios
@@ -225,6 +226,7 @@ class SettingsRow extends StatelessWidget {
                         ],
                       )
                     : content,
+                ),
               ),
             ),
           ),
@@ -380,7 +382,17 @@ class SettingsGroup extends StatelessWidget {
           ),
         );
         if (style == UiStyle.material) {
-          return column;
+          if (!uiConfig.value.globalGlassActive) return column;
+          return Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: GlassSurface(
+              borderRadius: BorderRadius.zero,
+              solidColor: scheme.surfaceContainerLow,
+              showRim: false,
+              shadow: false,
+              child: column,
+            ),
+          );
         }
         final double radius = style == UiStyle.ios ? 10 : 24;
         return Padding(
@@ -400,11 +412,15 @@ class SettingsGroup extends StatelessWidget {
                     ]
                   : const [],
             ),
-            child: Material(
-              color: scheme.surfaceContainerLowest,
+            child: GlassSurface(
               borderRadius: BorderRadius.circular(radius),
-              clipBehavior: Clip.antiAlias,
-              child: column,
+              solidColor: scheme.surfaceContainerLowest,
+              child: Material(
+                color: Colors.transparent,
+                borderRadius: BorderRadius.circular(radius),
+                clipBehavior: Clip.antiAlias,
+                child: column,
+              ),
             ),
           ),
         );

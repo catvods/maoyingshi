@@ -5,9 +5,12 @@ import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -450,6 +453,13 @@ public final class ThemeBinder {
             view.setStrokeColor(stroke);
             changed = true;
         }
+        // Glass face with no border gets the 1dp glass rim; an existing
+        // stroke was already rewritten above (outline -> GLASS_OUTLINE).
+        if (background != null && isGlass(active) && view.getStrokeWidth() == 0) {
+            view.setStrokeWidth(rimWidthPx(view));
+            view.setStrokeColor(ColorStateList.valueOf(ThemeTokens.GLASS_OUTLINE));
+            changed = true;
+        }
         return changed;
     }
 
@@ -484,7 +494,26 @@ public final class ThemeBinder {
         ColorStateList tint = rewrite(view.getBackgroundTintList(), explicit, index, active);
         if (tint == null) return false;
         view.setBackgroundTintList(tint);
+        // Tonal/container buttons (tint rewritten) get the glass rim when
+        // they carry no stroke. Primary filled buttons never reach here in
+        // glass (primary is not derived), so their solid face is untouched.
+        if (isGlass(active) && view instanceof MaterialButton button && button.getStrokeWidth() == 0) {
+            button.setStrokeWidth(rimWidthPx(view));
+            button.setStrokeColor(ColorStateList.valueOf(ThemeTokens.GLASS_OUTLINE));
+        }
         return true;
+    }
+
+    /** Glass-derived tokens carry the glass outline sentinel (see ThemeTokens.glass). */
+    private static boolean isGlass(ThemeTokens active) {
+        return active != null && active.colorOutline() == ThemeTokens.GLASS_OUTLINE;
+    }
+
+    private static int rimWidthPx(View owner) {
+        float density = owner != null
+                ? owner.getResources().getDisplayMetrics().density
+                : android.content.res.Resources.getSystem().getDisplayMetrics().density;
+        return Math.max(1, Math.round(density));
     }
 
     private static boolean bindBackground(View view, ThemeRole explicit, ThemeColorIndex index, ThemeTokens active) {
@@ -572,12 +601,23 @@ public final class ThemeBinder {
      * Rewrites the solid fill of a background drawable, unwrapping the transparent
      * wrappers Android and Material put around real panels.
      *
-     * <p>Two families are covered by the same exact-match rule as everything else:
-     * {@link GradientDrawable} (classic XML shapes) and
-     * {@link MaterialShapeDrawable} (Chip, text-input box, bottom sheet and the
-     * AlertDialog panel). Material's alert background is additionally wrapped in an
-     * {@link InsetDrawable} carrying the window insets, so wrappers are unwrapped
-     * recursively instead of being treated as an unknown drawable.
+     * <p>Every family is covered by the same exact-match rule: {@link GradientDrawable}
+     * (classic XML shapes), {@link MaterialShapeDrawable} (Chip, text-input box,
+     * bottom sheet, AlertDialog panel), {@link ColorDrawable}, and the containers
+     * Android/Material wrap them in — {@link StateListDrawable} children,
+     * {@link LayerDrawable} layers and {@link RippleDrawable} content layers
+     * (the ripple mask layer is never touched: it is a stencil, often white/black,
+     * and recolouring it would change the ripple shape, not a surface).
+     * Containers are mutated before any child is rewritten and children are
+     * re-fetched by index afterwards, so a shared ConstantState can never leak
+     * one host's rewrite into another.
+     *
+     * <p>Glass rim: when a fill is rewritten under glass tokens, a neutral
+     * exact-match stroke (surface/outline family) becomes {@code GLASS_OUTLINE}
+     * and a missing stroke gains a 1dp glass rim. Semantic strokes
+     * (focus/primary/error/...) and emphasis-state children
+     * (focused/selected/pressed/activated/checked) keep their stroke, so the
+     * focus/selection hierarchy is never flattened by the rim.
      */
     private static boolean bindDrawable(Drawable drawable, ThemeRole explicit, ThemeColorIndex index, ThemeTokens active) {
         return bindDrawable(drawable, explicit, index, active, null);
@@ -588,15 +628,32 @@ public final class ThemeBinder {
      * against that view's own theme.
      */
     private static boolean bindDrawable(Drawable drawable, ThemeRole explicit, ThemeColorIndex index, ThemeTokens active, View owner) {
+        return bindDrawable(drawable, explicit, index, active, owner, true, false);
+    }
+
+    private static boolean bindDrawable(Drawable drawable, ThemeRole explicit, ThemeColorIndex index,
+                                        ThemeTokens active, View owner, boolean allowRim, boolean skipOverlay) {
         if (drawable == null) return false;
         if (drawable instanceof InsetDrawable inset) {
-            return bindDrawable(inset.getDrawable(), explicit, index, active, owner);
+            return bindDrawable(inset.getDrawable(), explicit, index, active, owner, allowRim, skipOverlay);
         }
         if (drawable instanceof DrawableWrapper wrapper) {
-            return bindDrawable(wrapper.getDrawable(), explicit, index, active, owner);
+            return bindDrawable(wrapper.getDrawable(), explicit, index, active, owner, allowRim, skipOverlay);
         }
-        if (owner != null && drawable instanceof StateListDrawable states) {
-            return bindStateList(owner, states, explicit, active);
+        if (drawable instanceof StateListDrawable states) {
+            return bindStateList(owner, states, explicit, index, active, allowRim);
+        }
+        if (drawable instanceof LayerDrawable layers) {
+            // RippleDrawable is a LayerDrawable: content layers recurse, the
+            // mask layer (android.R.id.mask) is a stencil and is skipped.
+            if (!hasExactFill(layers, explicit, index, active, owner)) return false;
+            layers.mutate();
+            boolean changed = false;
+            for (int i = 0; i < layers.getNumberOfLayers(); i++) {
+                if (layers.getId(i) == android.R.id.mask) continue;
+                changed |= bindDrawable(layers.getDrawable(i), explicit, index, active, owner, allowRim, skipOverlay);
+            }
+            return changed;
         }
         if (drawable instanceof GradientDrawable shape) {
             // 条目遮罩白名单必须先判：成员完全由用户槽位拥有，不允许再落到「按基线色反查角色」
@@ -604,42 +661,185 @@ public final class ThemeBinder {
             if (owner != null) {
                 int weight = itemOverlayFillWeight(owner, shape);
                 if (weight != 0) {
-                    return setItemOverlayFill(shape, overlayFillColor(active.colorItemOverlay(), weight));
+                    return !skipOverlay
+                            && setItemOverlayFill(shape, overlayFillColor(active.colorItemOverlay(), weight));
                 }
             }
-            ColorStateList color = rewrite(shape.getColor(), explicit, index, active);
+            ColorStateList original = shape.getColor();
+            ColorStateList color = rewrite(original, explicit, index, active);
             if (color == null) return false;
+            boolean rim = allowRim && isGlass(active)
+                    && strokeReplaceable(shape, original, index);
+            shape.mutate();
             shape.setColor(color);
+            if (rim) shape.setStroke(rimWidthPx(owner), ThemeTokens.GLASS_OUTLINE);
             return true;
         }
         if (drawable instanceof MaterialShapeDrawable shape) {
             ColorStateList color = rewrite(shape.getFillColor(), explicit, index, active);
             if (color == null) return false;
+            shape.mutate();
             shape.setFillColor(color);
+            if (allowRim && isGlass(active)) {
+                ColorStateList stroke = shape.getStrokeColor();
+                int strokeColor = stroke == null ? 0 : stroke.getDefaultColor();
+                if (shape.getStrokeWidth() > 0 && neutralStroke(strokeColor, index)) {
+                    shape.setStrokeColor(ColorStateList.valueOf(ThemeTokens.GLASS_OUTLINE));
+                } else if (shape.getStrokeWidth() <= 0 || (strokeColor >>> 24) == 0) {
+                    shape.setStroke(rimWidthPx(owner), ThemeTokens.GLASS_OUTLINE);
+                }
+            }
+            return true;
+        }
+        if (drawable instanceof ColorDrawable solid) {
+            Integer replacement = singleColor(solid.getColor(), explicit, index, active);
+            if (replacement == null) return false;
+            solid.mutate();
+            solid.setColor(replacement);
             return true;
         }
         return false;
     }
 
+    /** Read-only pre-scan: would the generic pass rewrite anything inside? */
+    private static boolean hasExactFill(Drawable drawable, ThemeRole explicit, ThemeColorIndex index,
+                                        ThemeTokens active, View owner) {
+        if (drawable == null) return false;
+        if (drawable instanceof DrawableWrapper wrapper) {
+            return hasExactFill(wrapper.getDrawable(), explicit, index, active, owner);
+        }
+        if (drawable instanceof StateListDrawable states) {
+            for (int i = 0; i < states.getStateCount(); i++) {
+                if (hasExactFill(states.getStateDrawable(i), explicit, index, active, owner)) return true;
+            }
+            return false;
+        }
+        if (drawable instanceof LayerDrawable layers) {
+            for (int i = 0; i < layers.getNumberOfLayers(); i++) {
+                if (layers.getId(i) == android.R.id.mask) continue;
+                if (hasExactFill(layers.getDrawable(i), explicit, index, active, owner)) return true;
+            }
+            return false;
+        }
+        if (drawable instanceof GradientDrawable shape) {
+            if (owner != null && itemOverlayFillWeight(owner, shape) != 0) return false;
+            return rewrite(shape.getColor(), explicit, index, active) != null;
+        }
+        if (drawable instanceof MaterialShapeDrawable shape) {
+            return rewrite(shape.getFillColor(), explicit, index, active) != null;
+        }
+        if (drawable instanceof ColorDrawable solid) {
+            return singleColor(solid.getColor(), explicit, index, active) != null;
+        }
+        return false;
+    }
+
+    /** Neutral (surface/outline family) exact-match stroke, safe to turn into the glass rim. */
+    private static boolean neutralStroke(int strokeColor, ThemeColorIndex index) {
+        if (strokeColor == ThemeTokens.GLASS_OUTLINE) return true;
+        java.util.Set<ThemeRole> roles = index.rolesFor(strokeColor);
+        if (roles.isEmpty()) roles = index.rolesFor(strokeColor | 0xFF000000);
+        if (roles.isEmpty()) return false;
+        for (ThemeRole role : roles) {
+            switch (role) {
+                case SURFACE, SURFACE_CONTAINER, SURFACE_CONTAINER_HIGH,
+                     SURFACE_CONTAINER_LOWEST, SURFACE_CONTAINER_LOW, SURFACE_CONTAINER_HIGHEST,
+                     OUTLINE, OUTLINE_VARIANT, PRIMARY_CONTAINER, SECONDARY_CONTAINER -> {
+                }
+                default -> {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /**
-     * 一次状态列表上的两条白名单改写（焦点环 + 条目遮罩）。
+     * GradientDrawable has no stroke getter, so the border is sampled from a
+     * rasterised copy: the first opaque pixel on the top-centre and left-centre
+     * scanlines is the stroke when one exists, otherwise the fill edge. The rim
+     * is only written when both samples are the fill itself, a neutral
+     * exact-match stroke, or the glass outline already; a deliberate semantic
+     * stroke (focus/error/primary...) anywhere keeps the shape untouched.
+     */
+    private static boolean strokeReplaceable(GradientDrawable shape, ColorStateList fill, ThemeColorIndex index) {
+        int fillColor = fill == null ? 0 : fill.getDefaultColor();
+        Drawable.ConstantState state = shape.getConstantState();
+        Drawable copy = state == null ? shape : state.newDrawable();
+        if (copy == null) return false;
+        Rect originalBounds = new Rect(copy.getBounds());
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
+                64, 64, android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            copy.setBounds(0, 0, 64, 64);
+            copy.draw(new android.graphics.Canvas(bitmap));
+            return borderReplaceable(bitmap, 32, 0, 0, 1, fillColor, index)
+                    && borderReplaceable(bitmap, 0, 32, 1, 0, fillColor, index);
+        } catch (RuntimeException ignored) {
+            return false;
+        } finally {
+            copy.setBounds(originalBounds);
+            bitmap.recycle();
+        }
+    }
+
+    private static boolean borderReplaceable(android.graphics.Bitmap bitmap, int startX, int startY,
+                                             int stepX, int stepY, int fillColor, ThemeColorIndex index) {
+        for (int i = 0; i < 32; i++) {
+            int pixel = bitmap.getPixel(startX + stepX * i, startY + stepY * i);
+            if ((pixel >>> 24) <= 16) continue;
+            if (closeRgb(pixel, fillColor) || closeRgb(pixel, ThemeTokens.GLASS_OUTLINE)) return true;
+            return neutralStroke(pixel, index);
+        }
+        return true;
+    }
+
+    private static boolean closeRgb(int first, int second) {
+        return Math.abs(((first >> 16) & 0xFF) - ((second >> 16) & 0xFF)) <= 24
+                && Math.abs(((first >> 8) & 0xFF) - ((second >> 8) & 0xFF)) <= 24
+                && Math.abs((first & 0xFF) - (second & 0xFF)) <= 24;
+    }
+
+    private static boolean isEmphasisState(int[] stateSet) {
+        for (int state : stateSet) {
+            if (state == android.R.attr.state_focused || state == android.R.attr.state_selected
+                    || state == android.R.attr.state_pressed || state == android.R.attr.state_activated
+                    || state == android.R.attr.state_checked) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 一次状态列表上的改写：通用 exact-match 子项 + 两条白名单（焦点环 + 条目遮罩）。
      *
-     * <p>两条判定**都必须在本方法改写任何东西之前**完成，因为两者的身份判据都取自 drawable 的
+     * <p>两条白名单判定**都必须在本方法改写任何东西之前**完成，因为两者的身份判据都取自 drawable 的
      * 原始外观，而各自的改写会破坏对方的判据：
      * <ul>
      *   <li>焦点环改写 {@code setStroke} 会改掉描边色，而遮罩族的像素指纹里含描边；</li>
      *   <li>遮罩改写 {@code setColor} 会改掉填充，而环族的形状签名里含填充。</li>
      * </ul>
-     * 先判后改，两边结论就都与调用顺序无关。
+     * 通用子项改写同样会动填充/描边，所以顺序固定为：先判白名单，再通用子项，
+     * 最后焦点环与遮罩（后两者覆盖通用结果，层次不被玻璃 rim 抹平）。
+     * 强调态子项（focused/selected/pressed/activated/checked）只改填充、不加 rim。
      */
-    private static boolean bindStateList(View view, StateListDrawable states, ThemeRole explicit, ThemeTokens active) {
+    private static boolean bindStateList(View view, StateListDrawable states, ThemeRole explicit,
+                                         ThemeColorIndex index, ThemeTokens active, boolean allowRim) {
         int ringColor = active.colorFocus();
-        boolean ringMember = ringColor != 0
+        boolean ringMember = view != null && ringColor != 0
                 && (explicit == ThemeRole.FOCUS || isAppSurfaceFocusRing(view, states));
-        java.util.Map<Integer, Integer> overlays = active.colorItemOverlay() == 0
+        java.util.Map<Integer, Integer> overlays = view == null || active.colorItemOverlay() == 0
                 ? java.util.Map.of() : itemOverlayStates(view, states);
-        if (!ringMember && overlays.isEmpty()) return false;
+        boolean generic = hasExactFill(states, explicit, index, active, view);
+        if (!ringMember && overlays.isEmpty() && !generic) return false;
         boolean changed = false;
+        if (generic) {
+            states.mutate();
+            for (int i = 0; i < states.getStateCount(); i++) {
+                boolean childRim = allowRim && !isEmphasisState(states.getStateSet(i));
+                changed |= bindDrawable(states.getStateDrawable(i), explicit, index, active,
+                        view, childRim, true);
+            }
+        }
         if (ringMember) changed |= bindFocusRingStates(states, view, ringColor);
         changed |= applyItemOverlay(states, overlays, active.colorItemOverlay());
         return changed;

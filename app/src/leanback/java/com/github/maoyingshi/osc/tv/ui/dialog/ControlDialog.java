@@ -33,7 +33,9 @@ import com.github.maoyingshi.osc.tv.setting.PlayerButtonSetting;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.ui.adapter.ParseAdapter;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.custom.SpaceItemDecoration;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Timer;
 import com.github.maoyingshi.osc.tv.utils.Util;
@@ -267,6 +269,26 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
 
     private void setSheetBackground() {
         binding.sheetWall.setVisibility(View.GONE);
+        // Panel alpha/rim follow the glass parameters (PlaybackPanelTheme
+        // sheet gradient) instead of the fixed dark
+        // shape_dialog_control_glass_panel. Titles/chips were white-on-dark
+        // for that panel, so they are re-paired here: titles onSurface,
+        // chips the shared playback chip face (selected/focused hierarchy
+        // kept). Parse grid items keep their own adapter pairing.
+        ThemeTokens tokens = PlaybackPanelTheme.tokens(requireContext());
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
+        applyPanelColors(binding.getRoot(), tokens);
+    }
+
+    private void applyPanelColors(View view, ThemeTokens tokens) {
+        if (view instanceof androidx.recyclerview.widget.RecyclerView) return;
+        if (view instanceof TextView text) {
+            if (text.getBackground() != null) PlaybackPanelTheme.applyChip(text, tokens);
+            else PlaybackPanelTheme.applyTitle(text, tokens);
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) applyPanelColors(group.getChildAt(i), tokens);
+        }
     }
 
     private void setDisplaySettings() {

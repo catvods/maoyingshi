@@ -36,6 +36,12 @@ import 'package:material_ui/material_ui.dart';
 ///   is untouched).
 /// - The shell bottom bar reads it as a skin over whichever of
 ///   the seven presets is effective.
+/// Global-glass alpha mirrored from ui_glass.dart's UiConfig
+/// (set on every config load; 0 = switch off). Lets the custom
+/// switch and search-field faces in this file join the glass
+/// treatment without a circular import.
+double uiGlassAlpha = 0;
+
 enum UiStyle {
   current('current', '原生', '应用原来的样子，不做任何改变'),
   ios('ios', 'iOS', '分组列表、毛玻璃顶栏底栏、细分隔线'),
@@ -236,16 +242,27 @@ Future<void> pickUiStyle(UiStyle style) async {
 /// only) so the default look cannot drift. The other styles layer
 /// component themes on the same scheme — the palette is always the
 /// theme's, only shapes, sizes and treatments change.
-ThemeData uiStyleTheme(UiStyle style, ColorScheme scheme) {
+ThemeData uiStyleTheme(
+  UiStyle style,
+  ColorScheme scheme, {
+  double glassAlpha = 0,
+  Color? glassFrame,
+}) {
   if (style == UiStyle.current) {
-    return ThemeData(colorScheme: scheme);
+    final ThemeData base = ThemeData(colorScheme: scheme);
+    // Global glass on: even the native style's stock components
+    // join the glass treatment (user: 原生默认主题下所有控件加
+    // 玻璃特效). Off: the historical theme, byte-for-byte.
+    return glassAlpha > 0
+        ? _glassifyTheme(base, scheme, glassAlpha, glassFrame)
+        : base;
   }
   final UiStyleTokens t = style.tokens;
   final bool dark = scheme.brightness == Brightness.dark;
   final RoundedRectangleBorder buttonShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(t.buttonRadius),
   );
-  return ThemeData(
+  final ThemeData styled = ThemeData(
     colorScheme: scheme,
     // iOS grouped background / Harmony soft background, blended
     // toward the theme surface so a colored theme still reads as
@@ -470,6 +487,349 @@ ThemeData uiStyleTheme(UiStyle style, ColorScheme scheme) {
       color: scheme.primary,
     ),
   );
+  return glassAlpha > 0
+      ? _glassifyTheme(styled, scheme, glassAlpha, glassFrame)
+      : styled;
+}
+
+/// Global-glass component faces for every stock Material widget:
+/// translucent tint of the component's own scheme colour, the
+/// shared 1px highlight frame, soft shadow where the component
+/// floats. Selected states take the theme primary as a light
+/// glass face (reference panel's pale-blue selected capsule,
+/// recoloured by the theme). Applied only while the global
+/// glass switch is on; shapes/radii from the interface style
+/// are preserved by copying the existing component themes.
+BorderRadius _inputRadius(ThemeData base) {
+  final InputBorder? border = base.inputDecorationTheme.border;
+  if (border is OutlineInputBorder) return border.borderRadius;
+  return BorderRadius.circular(999);
+}
+
+ThemeData _glassifyTheme(
+  ThemeData base,
+  ColorScheme scheme,
+  double alpha,
+  Color? frame,
+) {
+  Color tint(Color c, [double? a]) =>
+      c.withAlpha(((a ?? alpha) * 255).round());
+  final BorderSide side = BorderSide(
+    color: frame ??
+        (scheme.brightness == Brightness.dark
+            ? Colors.white.withAlpha(88)
+            : Color.lerp(Colors.white, scheme.outlineVariant, 0.45)!
+                .withAlpha(210)),
+    width: 1,
+  );
+  RoundedRectangleBorder shapeOf(ShapeBorder? shape, double radius) {
+    if (shape is RoundedRectangleBorder) {
+      return RoundedRectangleBorder(
+        borderRadius: shape.borderRadius,
+        side: side,
+      );
+    }
+    return RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(radius),
+      side: side,
+    );
+  }
+
+  ButtonStyle glassButton(Color face, Color onFace, ShapeBorder? shape) {
+    return ButtonStyle(
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return tint(scheme.surfaceContainerHighest, 0.4);
+        }
+        if (states.contains(WidgetState.pressed) ||
+            states.contains(WidgetState.selected)) {
+          return tint(Color.lerp(face, scheme.primary, 0.18)!);
+        }
+        return tint(face);
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.disabled)
+              ? scheme.onSurfaceVariant.withAlpha(140)
+              : onFace),
+      side: WidgetStatePropertyAll<BorderSide>(side),
+      shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(shape, 999)),
+      elevation: const WidgetStatePropertyAll<double>(0),
+      shadowColor:
+          WidgetStatePropertyAll<Color>(Colors.black.withAlpha(40)),
+    );
+  }
+
+  return base.copyWith(
+    cardTheme: (base.cardTheme).copyWith(
+      color: tint(base.cardTheme.color ?? scheme.surfaceContainerLow),
+      shadowColor: Colors.black.withAlpha(36),
+      elevation: 1,
+      shape: shapeOf(base.cardTheme.shape, 16),
+    ),
+    chipTheme: (base.chipTheme).copyWith(
+      backgroundColor: tint(scheme.surfaceContainerHigh),
+      selectedColor: tint(
+        Color.lerp(scheme.primaryContainer, scheme.primary, 0.22)!,
+        alpha < 0.8 ? 0.8 : alpha,
+      ),
+      secondarySelectedColor: tint(scheme.secondaryContainer),
+      disabledColor: tint(scheme.surfaceContainerHighest, 0.4),
+      side: side,
+      shape: shapeOf(base.chipTheme.shape, 999),
+      elevation: 1,
+      pressElevation: 2,
+      shadowColor: Colors.black.withAlpha(36),
+      selectedShadowColor: Colors.black.withAlpha(36),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: glassButton(
+        scheme.primary,
+        scheme.onPrimary,
+        base.filledButtonTheme.style?.shape?.resolve(<WidgetState>{}),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: glassButton(
+        scheme.surfaceContainerLow,
+        scheme.primary,
+        base.elevatedButtonTheme.style?.shape?.resolve(<WidgetState>{}),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: glassButton(
+        scheme.surfaceContainerLow,
+        scheme.onSurface,
+        base.outlinedButtonTheme.style?.shape?.resolve(<WidgetState>{}),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ButtonStyle(
+        foregroundColor: WidgetStatePropertyAll<Color>(scheme.primary),
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.pressed)
+                ? tint(scheme.primaryContainer, 0.55)
+                : Colors.transparent),
+        shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(null, 999)),
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? tint(
+                    Color.lerp(
+                        scheme.primaryContainer, scheme.primary, 0.22)!,
+                    alpha < 0.8 ? 0.8 : alpha,
+                  )
+                : tint(scheme.surfaceContainerHigh)),
+        foregroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? scheme.onPrimaryContainer
+                : scheme.onSurface),
+        side: WidgetStatePropertyAll<BorderSide>(side),
+      ),
+    ),
+    floatingActionButtonTheme: (base.floatingActionButtonTheme).copyWith(
+      backgroundColor: tint(scheme.primaryContainer),
+      foregroundColor: scheme.onPrimaryContainer,
+      elevation: 3,
+      shape: shapeOf(base.floatingActionButtonTheme.shape, 16),
+    ),
+    dialogTheme: (base.dialogTheme).copyWith(
+      backgroundColor: tint(
+        base.dialogTheme.backgroundColor ?? scheme.surfaceContainerHigh,
+        0.92,
+      ),
+      shadowColor: Colors.black.withAlpha(60),
+      elevation: 6,
+      shape: shapeOf(base.dialogTheme.shape, 28),
+    ),
+    bottomSheetTheme: (base.bottomSheetTheme).copyWith(
+      backgroundColor: tint(
+        base.bottomSheetTheme.backgroundColor ??
+            scheme.surfaceContainerLow,
+        0.92,
+      ),
+      shadowColor: Colors.black.withAlpha(60),
+      elevation: 6,
+      shape: shapeOf(base.bottomSheetTheme.shape, 28),
+    ),
+    popupMenuTheme: (base.popupMenuTheme).copyWith(
+      color: tint(base.popupMenuTheme.color ?? scheme.surfaceContainer, 0.92),
+      shadowColor: Colors.black.withAlpha(60),
+      elevation: 6,
+      shape: shapeOf(base.popupMenuTheme.shape, 16),
+    ),
+    dropdownMenuTheme: DropdownMenuThemeData(
+      menuStyle: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll<Color>(
+          tint(scheme.surfaceContainer, 0.92),
+        ),
+        shadowColor:
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(60)),
+        elevation: const WidgetStatePropertyAll<double>(6),
+        shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(null, 16)),
+        side: WidgetStatePropertyAll<BorderSide>(side),
+      ),
+    ),
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll<Color>(
+          tint(scheme.surfaceContainer, 0.92),
+        ),
+        shadowColor:
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(60)),
+        elevation: const WidgetStatePropertyAll<double>(6),
+        shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(null, 16)),
+        side: WidgetStatePropertyAll<BorderSide>(side),
+      ),
+    ),
+    snackBarTheme: (base.snackBarTheme).copyWith(
+      backgroundColor: tint(scheme.inverseSurface, 0.9),
+      elevation: 6,
+      shape: shapeOf(base.snackBarTheme.shape, 16),
+    ),
+    inputDecorationTheme: (base.inputDecorationTheme).copyWith(
+      filled: true,
+      fillColor: tint(scheme.surfaceContainerHigh),
+      border: OutlineInputBorder(
+        borderRadius: _inputRadius(base),
+        borderSide: side,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: _inputRadius(base),
+        borderSide: side,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: _inputRadius(base),
+        borderSide: BorderSide(color: scheme.primary, width: 1.5),
+      ),
+    ),
+    searchBarTheme: SearchBarThemeData(
+      backgroundColor:
+          WidgetStatePropertyAll<Color>(tint(scheme.surfaceContainerHigh)),
+      shadowColor:
+          WidgetStatePropertyAll<Color>(Colors.black.withAlpha(36)),
+      elevation: const WidgetStatePropertyAll<double>(2),
+      side: WidgetStatePropertyAll<BorderSide>(side),
+      shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(null, 999)),
+    ),
+    searchViewTheme: SearchViewThemeData(
+      backgroundColor: tint(scheme.surfaceContainerLow, 0.94),
+      elevation: 6,
+      shape: shapeOf(null, 24),
+      side: side,
+    ),
+    listTileTheme: (base.listTileTheme).copyWith(
+      selectedTileColor: tint(scheme.primaryContainer, 0.8),
+    ),
+    expansionTileTheme: (base.expansionTileTheme).copyWith(
+      backgroundColor: tint(scheme.surfaceContainerLow),
+      collapsedBackgroundColor: tint(scheme.surfaceContainerLow),
+      shape: shapeOf(base.expansionTileTheme.shape, 16),
+      collapsedShape: shapeOf(base.expansionTileTheme.collapsedShape, 16),
+    ),
+    badgeTheme: (base.badgeTheme).copyWith(
+      backgroundColor: tint(scheme.error, 0.85),
+      textColor: scheme.onError,
+    ),
+    sliderTheme: (base.sliderTheme).copyWith(
+      inactiveTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
+      thumbColor: scheme.primary,
+      overlayColor: tint(scheme.primary, 0.16),
+    ),
+    progressIndicatorTheme: (base.progressIndicatorTheme).copyWith(
+      color: scheme.primary,
+      linearTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
+      circularTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
+    ),
+    tabBarTheme: (base.tabBarTheme).copyWith(
+      indicator: BoxDecoration(
+        color: tint(
+          Color.lerp(scheme.primaryContainer, scheme.primary, 0.22)!,
+          0.8,
+        ),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: side.color, width: 1),
+      ),
+      indicatorSize: TabBarIndicatorSize.tab,
+      labelColor: scheme.onPrimaryContainer,
+      unselectedLabelColor: scheme.onSurfaceVariant,
+      dividerColor: Colors.transparent,
+    ),
+    dividerTheme: (base.dividerTheme).copyWith(
+      color: tint(scheme.outlineVariant, 0.55),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.pressed)
+                ? tint(scheme.primaryContainer, 0.75)
+                : tint(scheme.surfaceContainerHigh, 0.62)),
+        foregroundColor: WidgetStatePropertyAll<Color>(scheme.onSurface),
+        side: WidgetStatePropertyAll<BorderSide>(side),
+        shape: const WidgetStatePropertyAll<ShapeBorder>(
+          CircleBorder(),
+        ),
+        elevation: const WidgetStatePropertyAll<double>(1),
+        shadowColor:
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(36)),
+      ),
+    ),
+    switchTheme: (base.switchTheme).copyWith(
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        final Color? c = base.switchTheme.trackColor?.resolve(states);
+        if (c == null) return null;
+        return c.withAlpha(states.contains(WidgetState.selected) ? 217 : 178);
+      }),
+      trackOutlineColor: WidgetStatePropertyAll<Color>(side.color),
+    ),
+    checkboxTheme: (base.checkboxTheme).copyWith(
+      fillColor: WidgetStateProperty.resolveWith((states) {
+        final Color? c = base.checkboxTheme.fillColor?.resolve(states);
+        if (c == null || c.a == 0) {
+          return tint(scheme.surfaceContainerHigh, 0.55);
+        }
+        return c.withAlpha(230);
+      }),
+      side: side,
+    ),
+    radioTheme: (base.radioTheme).copyWith(
+      fillColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected)
+              ? scheme.primary
+              : scheme.onSurfaceVariant),
+    ),
+    tooltipTheme: (base.tooltipTheme).copyWith(
+      decoration: BoxDecoration(
+        color: tint(scheme.inverseSurface, 0.9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: side.color, width: 1),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withAlpha(48),
+            offset: const Offset(0, 4),
+            blurRadius: 14,
+          ),
+        ],
+      ),
+      textStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 12),
+    ),
+    bannerTheme: (base.bannerTheme).copyWith(
+      backgroundColor: tint(scheme.surfaceContainerLow),
+      shadowColor: Colors.black.withAlpha(36),
+      elevation: 2,
+    ),
+    scrollbarTheme: (base.scrollbarTheme).copyWith(
+      thumbColor: WidgetStatePropertyAll<Color>(
+        tint(scheme.onSurfaceVariant, 0.45),
+      ),
+      trackColor: WidgetStatePropertyAll<Color>(
+        tint(scheme.surfaceContainerHighest, 0.35),
+      ),
+      radius: const Radius.circular(999),
+    ),
+  );
 }
 
 /// Per-style switch paint. Stock Material Switch geometry (52×32)
@@ -572,7 +932,7 @@ InputDecoration uiStyleSearchDecoration(
   required String hintText,
   String? counterText,
 }) {
-  if (style == UiStyle.current) {
+  if (style == UiStyle.current && uiGlassAlpha <= 0) {
     return InputDecoration(
       hintText: hintText,
       border: InputBorder.none,
@@ -584,15 +944,19 @@ InputDecoration uiStyleSearchDecoration(
   final double radius = switch (style) {
     UiStyle.ios => 10,
     UiStyle.harmony => 16,
-    _ => 24,
+    UiStyle.material => uiGlassAlpha > 0 ? 999 : 24,
+    _ => 999,
   };
-  final Color fill = switch (style) {
+  final Color fill = uiGlassAlpha > 0
+      ? scheme.surfaceContainerHigh
+          .withAlpha((uiGlassAlpha.clamp(0.68, 0.9) * 255).round())
+      : switch (style) {
     UiStyle.ios => dark
         ? const Color(0xFF1C1C1E)
         : const Color(0xFFE3E3E8).withAlpha(160),
-    UiStyle.harmony => scheme.surfaceContainerHighest.withAlpha(140),
-    _ => scheme.surfaceContainerHigh,
-  };
+          UiStyle.harmony => scheme.surfaceContainerHighest.withAlpha(140),
+          _ => scheme.surfaceContainerHigh,
+        };
   return InputDecoration(
     hintText: hintText,
     counterText: counterText,
@@ -608,7 +972,31 @@ InputDecoration uiStyleSearchDecoration(
     prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 32),
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(radius),
-      borderSide: BorderSide.none,
+      borderSide: uiGlassAlpha > 0
+          ? BorderSide(
+              color: scheme.brightness == Brightness.dark
+                  ? Colors.white.withAlpha(88)
+                  : Color.lerp(Colors.white, scheme.outlineVariant, 0.45)!
+                      .withAlpha(210),
+              width: 1,
+            )
+          : BorderSide.none,
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(radius),
+      borderSide: uiGlassAlpha > 0
+          ? BorderSide(
+              color: scheme.brightness == Brightness.dark
+                  ? Colors.white.withAlpha(88)
+                  : Color.lerp(Colors.white, scheme.outlineVariant, 0.45)!
+                      .withAlpha(210),
+              width: 1,
+            )
+          : BorderSide.none,
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(radius),
+      borderSide: BorderSide(color: scheme.primary, width: 1.5),
     ),
   );
 }
@@ -1091,7 +1479,7 @@ class UiStyleSwitch extends StatelessWidget {
           UiStyle.harmony => (54.0, 32.0, 26.0),
           _ => (52.0, 32.0, 24.0),
         };
-        final Color track = value
+        Color track = value
             ? switch (style) {
                 UiStyle.ios => const Color(0xFF34C759),
                 _ => scheme.primary,
@@ -1103,6 +1491,11 @@ class UiStyleSwitch extends StatelessWidget {
                   dark ? const Color(0xFF3A3F47) : const Color(0xFFD8DCE2),
                 _ => scheme.surfaceContainerHighest,
               };
+        if (uiGlassAlpha > 0) {
+          // Glass track: same style colour, translucent, with
+          // the highlight frame; thumb keeps its shadow.
+          track = track.withAlpha(value ? 217 : 178);
+        }
         final Color thumbColor = style == UiStyle.material
             ? (value ? scheme.onPrimary : scheme.outline)
             : Colors.white;
@@ -1120,7 +1513,27 @@ class UiStyleSwitch extends StatelessWidget {
               borderRadius: BorderRadius.circular(height / 2),
               border: style == UiStyle.material && !value
                   ? Border.all(color: scheme.outline, width: 2)
-                  : null,
+                  : uiGlassAlpha > 0
+                      ? Border.all(
+                          color: dark
+                              ? Colors.white.withAlpha(88)
+                              : Color.lerp(
+                                      Colors.white,
+                                      scheme.outlineVariant,
+                                      0.45)!
+                                  .withAlpha(210),
+                          width: 1,
+                        )
+                      : null,
+              boxShadow: uiGlassAlpha > 0
+                  ? <BoxShadow>[
+                      BoxShadow(
+                        color: Colors.black.withAlpha(dark ? 60 : 26),
+                        offset: const Offset(0, 2),
+                        blurRadius: 8,
+                      ),
+                    ]
+                  : const <BoxShadow>[],
             ),
             child: AnimatedAlign(
               duration: const Duration(milliseconds: 180),

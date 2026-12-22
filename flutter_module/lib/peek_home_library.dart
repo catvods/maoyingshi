@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rfw/rfw.dart';
 
 import 'theme_design.dart';
+import 'ui_glass.dart';
 
 /// The `peek.home` local widget library: the thirteen custom widgets
 /// the ported PeekPro home themes import next to `core.widgets`. The
@@ -185,6 +186,25 @@ LocalWidgetLibrary createPeekHomeWidgets() =>
         final Color border =
             ArgumentDecoders.color(source, <Object>['borderColor']) ??
                 const Color(0x22FFFFFF);
+        if (uiConfig.value.globalGlassActive) {
+          // Global glass owns the material: depth-aware tint
+          // floor, highlight rim, soft shadow, no per-row
+          // backdrop filter in the scrolling home. The theme's
+          // tint hue survives as the base colour.
+          final Color base = tint.a < 0.15
+              ? Theme.of(context).colorScheme.surfaceContainerLow
+              : tint.withAlpha(255);
+          return ListenableBuilder(
+            listenable: uiConfig,
+            builder: (BuildContext context, Widget? _) => GlassSurface(
+              borderRadius: BorderRadius.circular(radius),
+              solidColor: base,
+              tintColor: base,
+              child: source.optionalChild(<Object>['child']) ??
+                  const SizedBox.shrink(),
+            ),
+          );
+        }
         return ClipRRect(
           borderRadius: BorderRadius.circular(radius),
           child: BackdropFilter(

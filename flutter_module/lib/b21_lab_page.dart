@@ -1254,6 +1254,7 @@ class _B21LabListViewState extends State<_B21LabListView>
             ),
           Expanded(
             child: RefreshIndicator(
+              backgroundColor: glassRefreshBackgroundColor(context),
               onRefresh: _reload,
               child: Listener(
                 // Native content swipe switches groups (left = next,

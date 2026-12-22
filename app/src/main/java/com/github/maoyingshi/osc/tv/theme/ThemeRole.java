@@ -5,9 +5,10 @@ import java.util.Locale;
 /**
  * The bounded set of semantic roles the controlled binder may rewrite.
  *
- * <p>Only the 13 user-editable color slots and the six foreground roles the
- * resolver derives from them are listed. Player, media, logo, rating, health and
- * brand colors are intentionally absent so a profile can never reach them.
+ * <p>Only the 13 user-editable color slots, the six foreground roles the
+ * resolver derives from them, and the four derived surface/outline steps
+ * are listed. Player, media, logo, rating, health and brand colors are
+ * intentionally absent so a profile can never reach them.
  *
  * <p>{@link #ITEM_OVERLAY} / {@link #ON_ITEM_OVERLAY} 是条目遮罩族的两个角色：它们有独立的
  * 用户槽位，但不参与基线色改写（理由见 {@link #isUserSlot()}）。
@@ -32,6 +33,16 @@ public enum ThemeRole {
     ON_ERROR,
     ON_SUCCESS,
     ON_WARNING,
+    // Derived surface/outline steps: not user slots (ordinal past WARNING, so
+    // isUserSlot stays the original 13), but binder-rewritable so glass and
+    // custom themes reach lowest/low/highest/outlineVariant fills. Collision
+    // safety is in ThemeColorIndex: a derived step whose baseline value is
+    // already claimed by an earlier role is skipped for that palette (light
+    // SURFACE_CONTAINER_LOWEST is #FFFFFF, shared with the on-* whites).
+    SURFACE_CONTAINER_LOWEST,
+    SURFACE_CONTAINER_LOW,
+    SURFACE_CONTAINER_HIGHEST,
+    OUTLINE_VARIANT,
     /**
      * 条目遮罩底色（默认 {@code #66000000} = {@code @color/black_40}）。
      */
@@ -77,6 +88,10 @@ public enum ThemeRole {
             case ON_ERROR -> tokens.colorOnError();
             case ON_SUCCESS -> tokens.colorOnSuccess();
             case ON_WARNING -> tokens.colorOnWarning();
+            case SURFACE_CONTAINER_LOWEST -> tokens.colorSurfaceContainerLowest();
+            case SURFACE_CONTAINER_LOW -> tokens.colorSurfaceContainerLow();
+            case SURFACE_CONTAINER_HIGHEST -> tokens.colorSurfaceContainerHighest();
+            case OUTLINE_VARIANT -> tokens.colorOutlineVariant();
             case ITEM_OVERLAY -> tokens.colorItemOverlay();
             case ON_ITEM_OVERLAY -> tokens.colorOnItemOverlay();
         };
@@ -95,7 +110,13 @@ public enum ThemeRole {
         return ordinal() <= WARNING.ordinal();
     }
 
-    /** 是否参与「按基线色反查角色」的颜色改写；条目遮罩族不参与（理由见 {@link #isUserSlot()}）。 */
+    /** Derived surface/outline step: indexed only when its baseline value is unclaimed. */
+    public boolean isDerivedStep() {
+        return this == SURFACE_CONTAINER_LOWEST || this == SURFACE_CONTAINER_LOW
+                || this == SURFACE_CONTAINER_HIGHEST || this == OUTLINE_VARIANT;
+    }
+
+    /** Baseline-rewrite participation; item-overlay family excluded (see isUserSlot). */
     public boolean rewritesBaseline() {
         return this != ITEM_OVERLAY && this != ON_ITEM_OVERLAY;
     }

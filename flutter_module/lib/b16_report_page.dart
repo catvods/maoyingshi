@@ -237,6 +237,7 @@ class _B16ReportPageState extends State<B16ReportPage>
     // native has no pull-to-refresh, but plan §4.6 requires one and
     // the header refresh button is the native equivalent.
     return RefreshIndicator(
+      backgroundColor: glassRefreshBackgroundColor(context),
       onRefresh: () => _load(true),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),

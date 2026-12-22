@@ -2430,6 +2430,8 @@ class _B11ListRow extends StatelessWidget {
             ],
           ),
         ),
+          ),
+        ),
       ),
     );
   }

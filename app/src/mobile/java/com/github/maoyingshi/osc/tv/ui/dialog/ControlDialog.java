@@ -43,6 +43,7 @@ import com.github.maoyingshi.osc.tv.ui.activity.TmdbDetailActivity;
 import com.github.maoyingshi.osc.tv.ui.adapter.ParseAdapter;
 import com.github.maoyingshi.osc.tv.ui.base.ViewType;
 import com.github.maoyingshi.osc.tv.ui.custom.SpaceItemDecoration;
+import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Timer;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
@@ -438,8 +439,11 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         // （Activity 配置已反映强制 theme_mode）。详情页自己的亮/暗开关默认深色，
         // 不能再用它决定面板。
         boolean light = !ThemeController.isNight(getActivity());
-        PanelColors colors = PanelColors.fromTokens(detailThemeTokens(light));
-        applyControlPanelBackground(colors);
+        ThemeTokens tokens = detailThemeTokens(light);
+        PanelColors colors = PanelColors.fromTokens(tokens);
+        // Sheet gradient alpha/rim follow the glass slider (shared
+        // PlaybackPanelTheme), not the fixed E6/D6/CC ladder.
+        binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
         if (light) applyControlLightTextTheme(colors);
     }
 
@@ -520,16 +524,6 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
                 colors.onSurface(),
                 withAlpha(colors.onSurface(), 0xB3)};
         return new ColorStateList(states, textColors);
-    }
-
-    private void applyControlPanelBackground(PanelColors colors) {
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(colors.surfaceContainer(), 0xE6), withAlpha(colors.surface(), 0xD6), withAlpha(colors.surfaceContainer(), 0xCC)});
-        float radius = ResUtil.dp2px(22);
-        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
-        background.setStroke(ResUtil.dp2px(1), withAlpha(colors.outline(), 0x66));
-        binding.getRoot().setBackground(background);
     }
 
     private void setDisplaySettings() {

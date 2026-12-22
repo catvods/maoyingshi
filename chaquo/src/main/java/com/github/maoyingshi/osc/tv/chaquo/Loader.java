@@ -129,10 +129,12 @@ public class Loader {
     private Spider createSpider(String api, String source, String name, boolean trackVersion) {
         Spider spider;
         if (!trackVersion) {
-            try (PyObject opened = app.callAttr("spider", Path.py().getAbsolutePath(), source, name)) {
-                List<PyObject> entry = opened.asList();
-                spider = new Spider(app, entry.get(0), api, entry.get(1));
-            }
+            // 不 close 返回的 tuple：同一 Python 对象的 Java 引用是同一个 PyObject，
+            // close 连带失效其余引用（上游 2026-12-22 真机 PyObject is closed）；
+            // PyObject 由 GC 自动释放，无需手动关。
+            PyObject opened = app.callAttr("spider", Path.py().getAbsolutePath(), source, name);
+            List<PyObject> entry = opened.asList();
+            spider = new Spider(app, entry.get(0), api, entry.get(1));
         } else {
             var loaded = app.callAttr("spider_with_version", Path.py().getAbsolutePath(), source, name).asList();
             PyObject obj = loaded.get(0);

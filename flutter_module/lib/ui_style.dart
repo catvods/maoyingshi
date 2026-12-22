@@ -755,7 +755,6 @@ ThemeData glassifyTheme(
     bannerTheme: (base.bannerTheme).copyWith(
       backgroundColor: tint(scheme.error, 0.85),
       contentTextStyle: TextStyle(color: scheme.onError),
-      shape: shapeOf(base.bannerTheme.shape, 12),
     ),
     sliderTheme: (base.sliderTheme).copyWith(
       inactiveTrackColor: tint(scheme.surfaceContainerHighest, 0.7),

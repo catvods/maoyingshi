@@ -660,30 +660,6 @@ ThemeData _glassifyTheme(
       elevation: 6,
       shape: shapeOf(base.popupMenuTheme.shape, 16),
     ),
-    dropdownMenuTheme: DropdownMenuThemeData(
-      menuStyle: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll<Color>(
-          tint(scheme.surfaceContainer, 0.92),
-        ),
-        shadowColor:
-            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(60)),
-        elevation: const WidgetStatePropertyAll<double>(6),
-        shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(null, 16)),
-        side: WidgetStatePropertyAll<BorderSide>(side),
-      ),
-    ),
-    menuTheme: MenuThemeData(
-      style: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll<Color>(
-          tint(scheme.surfaceContainer, 0.92),
-        ),
-        shadowColor:
-            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(60)),
-        elevation: const WidgetStatePropertyAll<double>(6),
-        shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(null, 16)),
-        side: WidgetStatePropertyAll<BorderSide>(side),
-      ),
-    ),
     snackBarTheme: (base.snackBarTheme).copyWith(
       backgroundColor: tint(scheme.inverseSurface, 0.9),
       elevation: 6,
@@ -705,31 +681,16 @@ ThemeData _glassifyTheme(
         borderSide: BorderSide(color: scheme.primary, width: 1.5),
       ),
     ),
-    searchBarTheme: SearchBarThemeData(
-      backgroundColor:
-          WidgetStatePropertyAll<Color>(tint(scheme.surfaceContainerHigh)),
-      shadowColor:
-          WidgetStatePropertyAll<Color>(Colors.black.withAlpha(36)),
-      elevation: const WidgetStatePropertyAll<double>(2),
-      side: WidgetStatePropertyAll<BorderSide>(side),
-      shape: WidgetStatePropertyAll<ShapeBorder>(shapeOf(null, 999)),
-    ),
-    searchViewTheme: SearchViewThemeData(
-      backgroundColor: tint(scheme.surfaceContainerLow, 0.94),
-      elevation: 6,
-      shape: shapeOf(null, 24),
-      side: side,
-    ),
     listTileTheme: (base.listTileTheme).copyWith(
       selectedTileColor: tint(scheme.primaryContainer, 0.8),
     ),
-    expansionTileTheme: (base.expansionTileTheme).copyWith(
+.copyWith(
       backgroundColor: tint(scheme.surfaceContainerLow),
       collapsedBackgroundColor: tint(scheme.surfaceContainerLow),
       shape: shapeOf(base.expansionTileTheme.shape, 16),
       collapsedShape: shapeOf(base.expansionTileTheme.collapsedShape, 16),
     ),
-    badgeTheme: (base.badgeTheme).copyWith(
+.copyWith(
       backgroundColor: tint(scheme.error, 0.85),
       textColor: scheme.onError,
     ),
@@ -743,7 +704,7 @@ ThemeData _glassifyTheme(
       linearTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
       circularTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
     ),
-    tabBarTheme: (base.tabBarTheme).copyWith(
+.copyWith(
       indicator: BoxDecoration(
         color: tint(
           Color.lerp(scheme.primaryContainer, scheme.primary, 0.22)!,
@@ -800,7 +761,7 @@ ThemeData _glassifyTheme(
               ? scheme.primary
               : scheme.onSurfaceVariant),
     ),
-    tooltipTheme: (base.tooltipTheme).copyWith(
+.copyWith(
       decoration: BoxDecoration(
         color: tint(scheme.inverseSurface, 0.9),
         borderRadius: BorderRadius.circular(12),
@@ -815,12 +776,12 @@ ThemeData _glassifyTheme(
       ),
       textStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 12),
     ),
-    bannerTheme: (base.bannerTheme).copyWith(
+.copyWith(
       backgroundColor: tint(scheme.surfaceContainerLow),
       shadowColor: Colors.black.withAlpha(36),
       elevation: 2,
     ),
-    scrollbarTheme: (base.scrollbarTheme).copyWith(
+.copyWith(
       thumbColor: WidgetStatePropertyAll<Color>(
         tint(scheme.onSurfaceVariant, 0.45),
       ),

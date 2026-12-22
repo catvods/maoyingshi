@@ -475,7 +475,11 @@ class _B22TheaterPageState extends State<B22TheaterPage>
           )
         : RefreshIndicator(
             color: Colors.white,
-            backgroundColor: _dramaRefreshBackground,
+            backgroundColor: glassFaceColor(
+              context,
+              _dramaRefreshBackground,
+              minAlpha: 0.88,
+            ),
             onRefresh: () => _refresh(forceRetry: true),
             child: GridView.builder(
               controller: _gridController,

@@ -1934,6 +1934,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         setVideoView();
         setViewModel();
         initMetadataMatchAction();
+        applyDetailActionGlass();
         mMetadataSession = new DetailMetadataSession(this, this::applyMetadataOverlay);
         mMetadataSession.setContentRenderer(this::applyMetadataContent);
         initTmdbMode();
@@ -10236,10 +10237,60 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void refreshVideoDetailThemeIfChanged() {
         if (mBinding == null) return;
         ThemeController.applyFromPreferences(this);
+        applyDetailActionGlass();
         boolean freshLight = currentVideoDetailLight();
         ThemeColors fresh = currentVideoThemeColors(freshLight);
         if (freshLight != lastAppliedVideoLight || !fresh.equals(lastAppliedVideoThemeColors)) {
             applyVideoDetailTheme();
+        }
+    }
+
+    /**
+     * Detail action rows （短显/搜索/投屏/一起看/设置/匹配资料 and the audio
+     * rows): global glass on gives every cell a glass capsule face +
+     * rim instead of bare icon+label floating on the poster; off
+     * restores the borderless ripple. Face follows the detail
+     * light/dark (translucent white on the dark poster, translucent
+     * black on a light detail) so the existing paired text/icon
+     * colours stay readable in both.
+     */
+    private void applyDetailActionGlass() {
+        if (mBinding == null) return;
+        boolean glass = ThemeController.glassEnabled();
+        boolean light = currentVideoDetailLight();
+        android.view.ViewGroup[] rows = {mBinding.actionRow, mBinding.audioActionRow, mBinding.audioToolRow};
+        for (android.view.ViewGroup row : rows) {
+            if (row == null) continue;
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View child = row.getChildAt(i);
+                if (glass) {
+                    GradientDrawable capsule = new GradientDrawable();
+                    capsule.setColor(light ? 0x14000000 : 0x2EFFFFFF);
+                    capsule.setCornerRadius(ResUtil.dp2px(14));
+                    capsule.setStroke(ResUtil.dp2px(1), light ? 0x40000000 : 0x66FFFFFF);
+                    child.setBackground(capsule);
+                    child.setElevation(ResUtil.dp2px(2));
+                } else {
+                    android.util.TypedValue ripple = new android.util.TypedValue();
+                    getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
+                    child.setBackgroundResource(ripple.resourceId);
+                    child.setElevation(0);
+                }
+                if (child.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams margin) {
+                    // Remember stock margins once so glass off restores
+                    // the exact original spacing (audio rows carry 4dp).
+                    Object saved = child.getTag(R.id.actionRow);
+                    if (!(saved instanceof int[])) {
+                        saved = new int[]{margin.getMarginStart(), margin.getMarginEnd()};
+                        child.setTag(R.id.actionRow, saved);
+                    }
+                    int[] stock = (int[]) saved;
+                    int gap = ResUtil.dp2px(3);
+                    margin.setMarginStart(glass ? gap : stock[0]);
+                    margin.setMarginEnd(glass ? gap : stock[1]);
+                    child.setLayoutParams(margin);
+                }
+            }
         }
     }
 

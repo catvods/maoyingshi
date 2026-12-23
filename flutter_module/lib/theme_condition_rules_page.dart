@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'home_theme.dart';
@@ -23,8 +25,8 @@ class _ThemeConditionRulesPageState extends State<ThemeConditionRulesPage> {
   @override
   void initState() {
     super.initState();
-    loadThemeRules(force: true);
-    loadUserThemes();
+    unawaited(loadThemeRules(force: true));
+    unawaited(loadUserThemes());
   }
 
   ThemeRuleContext _ctx(BuildContext context) {

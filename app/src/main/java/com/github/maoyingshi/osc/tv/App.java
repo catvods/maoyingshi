@@ -240,6 +240,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
             warmMediaBadgePatterns();
             // 插件装载会读盘并初始化脚本引擎（阻塞），必须离开主线程；失败也已在本层吞掉。
             Task.execute(PluginBootstrap::installAndReloadQuietly);
+            Task.execute(() -> com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().start());
             post(() -> CacheScheduler.get().start(), 30_000L);
             startupOk = true;
         } finally {

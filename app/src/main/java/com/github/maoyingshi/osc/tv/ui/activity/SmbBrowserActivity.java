@@ -17,6 +17,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.ActivitySmbBrowserBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.smb.SmbClient;
 import com.github.maoyingshi.osc.tv.smb.SmbCredential;
 import com.github.maoyingshi.osc.tv.smb.SmbCredentialStore;
@@ -69,8 +70,12 @@ public class SmbBrowserActivity extends AppCompatActivity {
             finish();
             return;
         }
+        // 本页不走 BaseActivity：根面/字色已改基线 token attr，须自己
+        // apply+bind，全局玻璃开时根面才转玻璃面（关时实色），字色成对。
+        ThemeController.applyFromPreferences(this);
         binding = ActivitySmbBrowserBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        ThemeController.bindTheme(binding.getRoot());
         setTitle(R.string.smb_browser_title);
         binding.list.setAdapter(new RowAdapter());
         binding.host.setText(Prefers.getString("smb_last_host"));
@@ -288,7 +293,7 @@ public class SmbBrowserActivity extends AppCompatActivity {
             view.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setPadding(8, 24, 8, 24);
-            view.setTextColor(getColor(R.color.white));
+            view.setTextColor(ThemeController.current().colorOnSurface());
             view.setTextSize(16f);
             return view;
         }

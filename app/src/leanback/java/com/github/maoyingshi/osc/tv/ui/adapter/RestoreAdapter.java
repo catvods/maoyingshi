@@ -67,7 +67,7 @@ public class RestoreAdapter extends RecyclerView.Adapter<RestoreAdapter.ViewHold
 
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-        com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.applyInlineFocus(holder.binding.delete, com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.tokens());
+        com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.applyIconButton(holder.binding.delete, com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.tokens());
         File item = mItems.get(position);
         holder.binding.text.setText(item.getName() + " · " + FileUtil.byteCountToDisplaySize(item.length()));
         holder.binding.text.setOnClickListener(v -> listener.onItemClick(item));

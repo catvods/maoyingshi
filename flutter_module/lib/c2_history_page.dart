@@ -407,40 +407,51 @@ class _HistoryCard extends StatelessWidget {
                 SizedBox(
                   height: infoHeight,
                   width: double.infinity,
-                  child: GlassSurface(
-                    solidColor: const Color(0x66000000),
-                    // Twin of the VodCard info-strip floor:
-                    // white name over the wallpaper.
-                    minTintAlpha: 0.55,
-                    padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
-                    child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        item.vodName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
+                  // Twin of the VodCard info strip: glass on is a
+                  // theme glass face + paired text, off keeps the
+                  // stock black scrim + white text.
+                  child: ValueListenableBuilder<UiConfig>(
+                    listenable: uiConfig,
+                    builder: (BuildContext context, UiConfig cfg, Widget? _) {
+                      final bool glass = cfg.globalGlassActive;
+                      return GlassSurface(
+                        solidColor: glass
+                            ? scheme.surfaceContainer
+                            : const Color(0x66000000),
+                        minTintAlpha: 0.55,
+                        padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              item.vodName,
+                              style: TextStyle(
+                                color: glass ? scheme.onSurface : Colors.white,
+                                fontSize: 14,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              item.remarks,
+                              style: TextStyle(
+                                color: !item.remarksVisible
+                                    ? Colors.transparent
+                                    : glass
+                                        ? scheme.onSurfaceVariant
+                                        : Colors.white,
+                                fontSize: 12,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
                         ),
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.remarks,
-                        style: TextStyle(
-                          color: item.remarksVisible
-                              ? Colors.white
-                              : Colors.transparent,
-                          fontSize: 12,
-                        ),
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
+                      );
+                    },
                   ),
                 ),
               ],

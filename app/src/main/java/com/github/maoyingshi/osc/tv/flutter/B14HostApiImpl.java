@@ -16,6 +16,7 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.History;
 import com.github.maoyingshi.osc.tv.bean.TmdbItem;
 import com.github.maoyingshi.osc.tv.following.AlistSubscriptionImporter;
+import com.github.maoyingshi.osc.tv.following.TraktSync;
 import com.github.maoyingshi.osc.tv.following.Following;
 import com.github.maoyingshi.osc.tv.following.FollowingCalendarPolicy;
 import com.github.maoyingshi.osc.tv.following.FollowingCalendarPolicy.Entry;
@@ -425,6 +426,28 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
     }
 
     @Override
+    public void setTraktCredentials(String clientId, String clientSecret) {
+        TraktSync.putCredentials(clientId, clientSecret);
+    }
+
+    @Override
+    public void startTraktAuth(B14Messages.Result<String> result) {
+        new Thread(() -> {
+            try {
+                String code = TraktSync.startDeviceAuth();
+                activity.runOnUiThread(() -> result.success(code));
+            } catch (Throwable error) {
+                activity.runOnUiThread(() -> result.success("error:" + error.getMessage()));
+            }
+        }, "trakt-auth").start();
+    }
+
+    @Override
+    public void disconnectTrakt() {
+        TraktSync.disconnect();
+    }
+
+    @Override
     public void openCalendarEntry(String identityKey) {
         // Same chain as the native calendar tap
         // (FollowingCalendarActivity.onEntryIdentity): reconcile +
@@ -471,6 +494,14 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
                 .setTraktClientIdConfigured(!Setting.getTraktClientId().isEmpty())
                 .setTraktClientIdTitle(activity.getString(R.string.following_calendar_trakt_client_id_title))
                 .setTraktClientIdHint(activity.getString(R.string.following_calendar_trakt_client_id_hint))
+                .setTraktSecretConfigured(!TraktSync.clientSecret().isEmpty())
+                .setTraktAuthorized(TraktSync.isAuthorized())
+                .setTraktStatusLabel(TraktSync.isAuthorized()
+                        ? activity.getString(R.string.following_calendar_trakt_authorized, TraktSync.username())
+                        : activity.getString(R.string.following_calendar_trakt_unauthorized))
+                .setTraktSecretHint(activity.getString(R.string.following_calendar_trakt_client_secret_hint))
+                .setTraktAuthLabel(activity.getString(R.string.following_calendar_trakt_auth))
+                .setTraktDisconnectLabel(activity.getString(R.string.following_calendar_trakt_disconnect))
                 .setEmptyRangeNearestFormat(activity.getString(R.string.following_calendar_empty_range_nearest))
                 .setDetailOriginalFormat(activity.getString(R.string.following_calendar_detail_original))
                 .setDetailYearFormat(activity.getString(R.string.following_calendar_detail_year))
@@ -564,6 +595,14 @@ public class B14HostApiImpl implements B14Messages.B14HostApi {
                 .setTraktClientIdConfigured(!Setting.getTraktClientId().isEmpty())
                 .setTraktClientIdTitle(activity.getString(R.string.following_calendar_trakt_client_id_title))
                 .setTraktClientIdHint(activity.getString(R.string.following_calendar_trakt_client_id_hint))
+                .setTraktSecretConfigured(!TraktSync.clientSecret().isEmpty())
+                .setTraktAuthorized(TraktSync.isAuthorized())
+                .setTraktStatusLabel(TraktSync.isAuthorized()
+                        ? activity.getString(R.string.following_calendar_trakt_authorized, TraktSync.username())
+                        : activity.getString(R.string.following_calendar_trakt_unauthorized))
+                .setTraktSecretHint(activity.getString(R.string.following_calendar_trakt_client_secret_hint))
+                .setTraktAuthLabel(activity.getString(R.string.following_calendar_trakt_auth))
+                .setTraktDisconnectLabel(activity.getString(R.string.following_calendar_trakt_disconnect))
                 .setEmptyRangeNearestFormat(activity.getString(R.string.following_calendar_empty_range_nearest))
                 .setDetailOriginalFormat(activity.getString(R.string.following_calendar_detail_original))
                 .setDetailYearFormat(activity.getString(R.string.following_calendar_detail_year))

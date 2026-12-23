@@ -1935,6 +1935,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         setViewModel();
         initMetadataMatchAction();
         applyDetailActionGlass();
+        com.github.maoyingshi.osc.tv.vodplus.VpDetailSlots.mount(this, mBinding.actionRow, getKey(), getId(), getName(), getPic(), mVod);
         mMetadataSession = new DetailMetadataSession(this, this::applyMetadataOverlay);
         mMetadataSession.setContentRenderer(this::applyMetadataContent);
         initTmdbMode();

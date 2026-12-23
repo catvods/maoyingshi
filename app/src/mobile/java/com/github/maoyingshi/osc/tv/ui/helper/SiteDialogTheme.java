@@ -6,6 +6,8 @@ import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.view.View;
+import android.widget.EditText;
 import android.widget.ImageView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -102,5 +104,49 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
 
     public void tint(ImageView image) {
         image.setImageTintList(accent);
+    }
+
+    /**
+     * Icon action (hide/grid toggle, per-row search/change): glass on
+     * gives it a glass disc (panel-family face + 1dp rim + soft lift)
+     * instead of a bare icon floating on the panel; off keeps the
+     * borderless ripple exactly as before. The view keeps its layout
+     * size; padding insets the glyph inside the disc.
+     */
+    public void applyIcon(ImageView image) {
+        tint(image);
+        if (!glass) return;
+        GradientDrawable disc = new GradientDrawable();
+        disc.setShape(GradientDrawable.OVAL);
+        disc.setColor(withAlphaFloor(surface, 0xE6));
+        disc.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
+        image.setBackground(disc);
+        image.setElevation(ResUtil.dp2px(2));
+        int pad = ResUtil.dp2px(8);
+        image.setPadding(pad, pad, pad, pad);
+        // Square the disc: header icons are 24x48 and row icons
+        // wrap_content, both would stretch the oval.
+        android.view.ViewGroup.LayoutParams params = image.getLayoutParams();
+        if (params != null) {
+            params.width = ResUtil.dp2px(40);
+            params.height = ResUtil.dp2px(40);
+            image.setLayoutParams(params);
+        }
+    }
+
+    /**
+     * Search keyword field: glass on fills the capsule with the glass
+     * face + rim (the stock shape is transparent fill + outline, which
+     * read as no glass at all on the glass panel); off leaves the
+     * layout background untouched.
+     */
+    public void applySearch(EditText edit) {
+        if (!glass) return;
+        GradientDrawable capsule = new GradientDrawable();
+        capsule.setColor(withAlphaFloor(surface, 0xE6));
+        capsule.setCornerRadius(ResUtil.dp2px(28));
+        capsule.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
+        edit.setBackground(capsule);
+        edit.setElevation(ResUtil.dp2px(2));
     }
 }

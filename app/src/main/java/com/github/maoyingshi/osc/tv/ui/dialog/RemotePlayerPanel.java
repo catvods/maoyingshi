@@ -9,6 +9,7 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 
 import com.github.maoyingshi.osc.tv.App;
+import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.remote.RemoteClient;
 import com.github.maoyingshi.osc.tv.remote.RemoteModels.CommandResponse;
@@ -16,7 +17,6 @@ import com.github.maoyingshi.osc.tv.remote.RemoteModels.RemoteProfile;
 import com.github.maoyingshi.osc.tv.remote.RemotePlayerTargets;
 import com.github.maoyingshi.osc.tv.remote.RemoteStore;
 import com.github.maoyingshi.osc.tv.utils.Task;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.gson.JsonObject;
 
 import java.util.List;
@@ -85,7 +85,7 @@ public final class RemotePlayerPanel {
     private static void chooseTarget(Context context, RemoteProfile profile, List<RemotePlayerTargets.Target> targets) {
         String[] names = new String[targets.size()];
         for (int i = 0; i < names.length; i++) names[i] = RemotePlayerTargets.label(targets.get(i));
-        new MaterialAlertDialogBuilder(context)
+        new WebHtvAlertDialogBuilder(context)
                 .setTitle(R.string.remote_panel_title)
                 .setItems(names, (view, which) -> chooseAction(context, profile, targets.get(which)))
                 .setNegativeButton(android.R.string.cancel, null)
@@ -95,7 +95,7 @@ public final class RemotePlayerPanel {
     private static void chooseAction(Context context, RemoteProfile profile, RemotePlayerTargets.Target target) {
         String[] items = new String[LABELS.length];
         for (int i = 0; i < LABELS.length; i++) items[i] = context.getString(LABELS[i]);
-        AlertDialog dialog = new MaterialAlertDialogBuilder(context)
+        AlertDialog dialog = new WebHtvAlertDialogBuilder(context)
                 .setTitle(context.getString(R.string.remote_panel_title_target, RemotePlayerTargets.label(target)))
                 .setItems(items, (view, which) -> send(context, profile, target, items[which], ACTIONS[which]))
                 .setNegativeButton(android.R.string.cancel, null)

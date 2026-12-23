@@ -1,0 +1,228 @@
+package com.github.maoyingshi.osc.tv.vodplus;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * VodPlus 模块落盘与注册表：files/vodplus/modules/<id>/ 存包内容，
+ * registry.json 记启用状态与发布者指纹。同 ID 更新必须同密钥、版本不倒退；
+ * 卸载保留模块数据目录（data/），与协议一致。
+ */
+public final class VpStore {
+
+    public static final class Record {
+        public String id;
+        public boolean enabled = true;
+        public String fingerprint = "";
+        public int versionCode;
+        public String version = "";
+        public boolean defaultHome;
+        public VpManifest manifest;
+    }
+
+    private final Context context;
+    private final File root;
+    private final File registryFile;
+
+    public VpStore(Context context) {
+        this.context = context.getApplicationContext();
+        root = new File(this.context.getFilesDir(), "vodplus");
+        registryFile = new File(root, "registry.json");
+    }
+
+    public File moduleDir(String id) { return new File(new File(root, "modules"), id); }
+    public File packageDir(String id) { return new File(moduleDir(id), "package"); }
+    public File dataDir(String id) { return new File(moduleDir(id), "data"); }
+    public File assetsDir(String id) { return new File(packageDir(id), "assets"); }
+    public File nativeDir(String id) { return new File(packageDir(id), "lib"); }
+
+    public synchronized List<Record> records() {
+        List<Record> out = new ArrayList<>();
+        JSONObject registry = readRegistry();
+        JSONArray arr = registry.optJSONArray("modules");
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            Record r = new Record();
+            r.id = o.optString("id", "");
+            r.enabled = o.optBoolean("enabled", true);
+            r.fingerprint = o.optString("fingerprint", "");
+            r.versionCode = o.optInt("versionCode", 0);
+            r.version = o.optString("version", "");
+            r.defaultHome = o.optBoolean("defaultHome", false);
+            File manifestFile = new File(packageDir(r.id), "manifest.json");
+            if (!manifestFile.isFile()) continue;
+            try {
+                r.manifest = new VpManifest(new JSONObject(readText(manifestFile)));
+            } catch (Exception ignored) {
+                continue;
+            }
+            out.add(r);
+        }
+        return out;
+    }
+
+    public synchronized Record record(String id) {
+        for (Record r : records()) if (r.id.equals(id)) return r;
+        return null;
+    }
+
+    /** 安装已校验包。返回是否为更新。 */
+    public synchronized boolean install(VpPackage.Verified verified) throws Exception {
+        VpManifest manifest = verified.manifest;
+        Record existing = record(manifest.id);
+        boolean update = existing != null;
+        if (update) {
+            if (!existing.fingerprint.equals(verified.fingerprint)) {
+                throw new IOException("更新包发布者与已安装不一致，已拒绝（如需迁移发布者请先卸载）");
+            }
+            if (manifest.versionCode < existing.versionCode) {
+                throw new IOException("版本不得倒退：" + manifest.version + " < 已安装 " + existing.version);
+            }
+        }
+        File staging = new File(moduleDir(manifest.id), "package.tmp");
+        deleteTree(staging);
+        staging.mkdirs();
+        for (Map.Entry<String, byte[]> e : verified.entries.entrySet()) {
+            File target = new File(staging, e.getKey());
+            File parent = target.getParentFile();
+            if (parent != null) parent.mkdirs();
+            try (FileOutputStream out = new FileOutputStream(target)) {
+                out.write(e.getValue());
+            }
+            // dex 只读，避免被篡改后加载（Android 14+ 对可写 dex 有限制）
+            if (e.getKey().endsWith(".dex")) target.setReadOnly();
+        }
+        File packageDir = packageDir(manifest.id);
+        deleteTree(packageDir);
+        if (!staging.renameTo(packageDir)) throw new IOException("模块落盘失败");
+        dataDir(manifest.id).mkdirs();
+
+        JSONObject registry = readRegistry();
+        JSONArray arr = registry.optJSONArray("modules");
+        if (arr == null) arr = new JSONArray();
+        JSONArray next = new JSONArray();
+        boolean replaced = false;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && manifest.id.equals(o.optString("id", ""))) {
+                o.put("fingerprint", verified.fingerprint);
+                o.put("versionCode", manifest.versionCode);
+                o.put("version", manifest.version);
+                next.put(o);
+                replaced = true;
+            } else if (o != null) {
+                next.put(o);
+            }
+        }
+        if (!replaced) {
+            JSONObject o = new JSONObject();
+            o.put("id", manifest.id);
+            o.put("enabled", true);
+            o.put("fingerprint", verified.fingerprint);
+            o.put("versionCode", manifest.versionCode);
+            o.put("version", manifest.version);
+            next.put(o);
+        }
+        registry.put("modules", next);
+        writeRegistry(registry);
+        return update;
+    }
+
+    public synchronized void setEnabled(String id, boolean enabled) throws Exception {
+        updateRecord(id, o -> o.put("enabled", enabled));
+    }
+
+    public synchronized void setDefaultHome(String id, boolean value) throws Exception {
+        JSONObject registry = readRegistry();
+        JSONArray arr = registry.optJSONArray("modules");
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            o.put("defaultHome", value && id.equals(o.optString("id", "")));
+        }
+        writeRegistry(registry);
+    }
+
+    /** 卸载：删包与注册，保留 data/ 模块数据。 */
+    public synchronized void uninstall(String id) throws Exception {
+        deleteTree(packageDir(id));
+        JSONObject registry = readRegistry();
+        JSONArray arr = registry.optJSONArray("modules");
+        JSONArray next = new JSONArray();
+        if (arr != null) for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && !id.equals(o.optString("id", ""))) next.put(o);
+        }
+        registry.put("modules", next);
+        writeRegistry(registry);
+    }
+
+    private interface RecordEdit { void apply(JSONObject o) throws Exception; }
+
+    private void updateRecord(String id, RecordEdit edit) throws Exception {
+        JSONObject registry = readRegistry();
+        JSONArray arr = registry.optJSONArray("modules");
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o != null && id.equals(o.optString("id", ""))) edit.apply(o);
+        }
+        writeRegistry(registry);
+    }
+
+    private JSONObject readRegistry() {
+        try {
+            if (registryFile.isFile()) return new JSONObject(readText(registryFile));
+        } catch (Exception ignored) {
+        }
+        return new JSONObject();
+    }
+
+    private void writeRegistry(JSONObject registry) throws Exception {
+        root.mkdirs();
+        File tmp = new File(root, "registry.json.tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(registry.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        if (!tmp.renameTo(registryFile)) {
+            try (FileOutputStream out = new FileOutputStream(registryFile)) {
+                out.write(registry.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            tmp.delete();
+        }
+    }
+
+    static String readText(File file) throws IOException {
+        try (FileInputStream in = new FileInputStream(file)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            return out.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
+    static void deleteTree(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) for (File child : children) deleteTree(child);
+        }
+        file.setWritable(true);
+        file.delete();
+    }
+}

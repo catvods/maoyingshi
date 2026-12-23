@@ -27,7 +27,7 @@ import java.util.Locale;
 public class SiteAdapter extends RecyclerView.Adapter<SiteAdapter.ViewHolder> {
 
     private final OnClickListener listener;
-    private final SiteDialogTheme theme;
+    private SiteDialogTheme theme;
     private final List<Site> mAllItems;
     private final List<Site> mItems;
     private String group;
@@ -60,6 +60,12 @@ public class SiteAdapter extends RecyclerView.Adapter<SiteAdapter.ViewHolder> {
         boolean onSearchLongClick(Site item);
 
         boolean onChangeLongClick(Site item);
+    }
+
+    /** Glass/theme toggled while the dialog is open: swap palette and rebind rows. */
+    public void setTheme(SiteDialogTheme theme) {
+        this.theme = theme;
+        notifyDataSetChanged();
     }
 
     public SiteAdapter search(boolean search) {
@@ -157,14 +163,16 @@ public class SiteAdapter extends RecyclerView.Adapter<SiteAdapter.ViewHolder> {
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         AdapterSiteBinding binding = AdapterSiteBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false);
-        theme.apply(binding.text);
-        theme.applyIcon(binding.search);
-        theme.applyIcon(binding.change);
         return new ViewHolder(binding);
     }
 
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+        // Applied on bind (not create) so a glass/theme toggle while the
+        // dialog is open refreshes recycled rows via notifyDataSetChanged.
+        theme.apply(holder.binding.text);
+        theme.applyIcon(holder.binding.search);
+        theme.applyIcon(holder.binding.change);
         Site item = mItems.get(position);
         boolean blocked = SiteBlockSetting.isBlocked(item);
         boolean on = block || !search || change;

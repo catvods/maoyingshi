@@ -3680,6 +3680,11 @@
     <string name="following_calendar_trakt_client_id_title">Trakt Client ID</string>
     <string name="following_calendar_trakt_client_id_hint">Paste your Trakt API Client ID</string>
     <string name="following_calendar_trakt_client_id_required">Configure a Trakt Client ID to load Trakt schedules</string>
+    <string name="following_calendar_trakt_client_secret_hint">Paste your Trakt API Client Secret</string>
+    <string name="following_calendar_trakt_auth">Authorize Trakt</string>
+    <string name="following_calendar_trakt_disconnect">Disconnect</string>
+    <string name="following_calendar_trakt_authorized">Trakt authorized: %1$s</string>
+    <string name="following_calendar_trakt_unauthorized">Trakt not authorized. Fill Client ID/Secret, then authorize.</string>
     <string name="following_calendar_source_cache">Cached</string>
     <string name="following_calendar_source_stale">Stale cache</string>
     <string name="following_calendar_source_none">No schedule source</string>

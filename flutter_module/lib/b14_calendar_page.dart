@@ -32,6 +32,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
   final B14HostApi _b14Api = B14HostApi();
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _traktIdController = TextEditingController();
+  final TextEditingController _traktSecretController = TextEditingController();
   B14CalendarScreen? _screen;
   String? _error;
   bool _loading = false;
@@ -62,6 +63,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.dispose();
     _traktIdController.dispose();
+    _traktSecretController.dispose();
     super.dispose();
   }
 
@@ -174,14 +176,17 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     final B14CalendarScreen? screen = _screen;
     if (source == 'TRAKT' &&
         screen != null &&
-        !screen.traktClientIdConfigured) {
+        (!screen.traktClientIdConfigured ||
+            !screen.traktSecretConfigured ||
+            !screen.traktAuthorized)) {
       _promptTraktClientId();
     }
   }
 
   Future<void> _promptTraktClientId() async {
     _traktIdController.text = '';
-    final bool? save = await showDialog<bool>(
+    _traktSecretController.text = '';
+    final String? action = await showDialog<String>(
       context: context,
       builder: (BuildContext context) => glassDialog(
         context: context,
@@ -191,32 +196,88 @@ class _B14CalendarPageState extends State<B14CalendarPage>
           surfaceTintColor: Colors.transparent,
           insetPadding: EdgeInsets.zero,
           title: Text(_screen?.traktClientIdTitle ?? ''),
-          content: TextField(
-            controller: _traktIdController,
-            decoration: InputDecoration(
-              hintText: _screen?.traktClientIdHint ?? '',
-            ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_screen?.traktStatusLabel ?? ''),
+              TextField(
+                controller: _traktIdController,
+                decoration: InputDecoration(
+                  hintText: _screen?.traktClientIdHint ?? '',
+                ),
+              ),
+              TextField(
+                controller: _traktSecretController,
+                obscureText: true,
+                decoration: InputDecoration(
+                  hintText: _screen?.traktSecretHint ?? '',
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
+              onPressed: () => Navigator.of(context).pop('cancel'),
               child: Text(_screen?.cancelLabel ?? ''),
             ),
+            if (_screen?.traktAuthorized ?? false)
+              TextButton(
+                onPressed: () => Navigator.of(context).pop('disconnect'),
+                child: Text(_screen?.traktDisconnectLabel ?? ''),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop('auth'),
+              child: Text(_screen?.traktAuthLabel ?? ''),
+            ),
             FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
+              onPressed: () => Navigator.of(context).pop('save'),
               child: Text(_screen?.okLabel ?? ''),
             ),
           ],
         ),
       ),
     );
-    if (save != true || !mounted) return;
+    if (!mounted || action == null || action == 'cancel') return;
     try {
-      await _b14Api.setTraktClientId(_traktIdController.text.trim());
+      if (action == 'disconnect') {
+        await _b14Api.disconnectTrakt();
+      } else {
+        await _b14Api.setTraktCredentials(
+          _traktIdController.text.trim(),
+          _traktSecretController.text.trim(),
+        );
+        if (action == 'auth') {
+          final String result = await _b14Api.startTraktAuth();
+          if (!mounted) return;
+          final List<String> parts = result.split('|');
+          await showDialog<void>(
+            context: context,
+            builder: (BuildContext context) => glassDialog(
+              context: context,
+              child: AlertDialog(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
+                insetPadding: EdgeInsets.zero,
+                title: Text(_screen?.traktAuthLabel ?? ''),
+                content: Text(
+                  parts.length > 1 ? '${parts[1]}\n${parts[0]}' : result,
+                ),
+                actions: [
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(_screen?.okLabel ?? ''),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+      }
     } catch (_) {
-      // Fire-and-forget host call; the next load shows the result.
+      // Host call failed; the next load shows the state.
     }
-    _load(refresh: true);
+    if (mounted) _load(refresh: true);
   }
 
   void _selectDay(DateTime day) {

@@ -444,7 +444,14 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         // Sheet gradient alpha/rim follow the glass slider (shared
         // PlaybackPanelTheme), not the fixed E6/D6/CC ladder.
         binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
-        if (light) applyControlLightTextTheme(colors);
+        if (ThemeController.glassEnabled()) {
+            // Glass on: every chip gets the embossed glass face
+            // (floored tint + top light + shaded foot + rim), titles
+            // pair onSurface. The light-only path below left chips
+            // near-clear (0x0D fill) so detail text showed through.
+            for (TextView title : controlTitles()) title.setTextColor(colors.onSurface());
+            for (TextView chip : controlChips()) PlaybackPanelTheme.applyChip(chip, tokens);
+        } else if (light) applyControlLightTextTheme(colors);
     }
 
     /**

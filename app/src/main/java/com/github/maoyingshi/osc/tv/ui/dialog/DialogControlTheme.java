@@ -61,6 +61,11 @@ public final class DialogControlTheme {
     /** 勾选框/单选钮：勾选色、焦点底、字色成对走主题 token。 */
     public static void applyCheckBox(CompoundButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
+        // Paired checkbox colours: disabled was outlineVariant, which
+        // under glass tokens is translucent and on light surfaces
+        // near-invisible; disabled now takes onSurfaceVariant at 60%
+        // (still reads as disabled, still visible), unchecked/checked
+        // are forced opaque so the box and check never wash out.
         button.setButtonTintList(new ColorStateList(
                 new int[][]{
                         new int[]{-android.R.attr.state_enabled},
@@ -68,10 +73,10 @@ public final class DialogControlTheme {
                         new int[]{android.R.attr.state_focused},
                         new int[]{}},
                 new int[]{
-                        tokens.colorOutlineVariant(),
-                        tokens.colorPrimary(),
-                        tokens.colorPrimary(),
-                        tokens.colorOnSurfaceVariant()}));
+                        withAlpha(tokens.colorOnSurfaceVariant(), 0x99),
+                        opaque(tokens.colorPrimary()),
+                        opaque(tokens.colorPrimary()),
+                        opaque(tokens.colorOnSurfaceVariant())}));
         button.setTextColor(textColors(tokens));
         button.setBackground(focusBackground(tokens));
     }
@@ -111,6 +116,11 @@ public final class DialogControlTheme {
     /** 多选勾选框/单选钮：勾选色与字色走 token，背景保留行自带底。 */
     public static void applyCheckBoxTint(CompoundButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
+        // Paired checkbox colours: disabled was outlineVariant, which
+        // under glass tokens is translucent and on light surfaces
+        // near-invisible; disabled now takes onSurfaceVariant at 60%
+        // (still reads as disabled, still visible), unchecked/checked
+        // are forced opaque so the box and check never wash out.
         button.setButtonTintList(new ColorStateList(
                 new int[][]{
                         new int[]{-android.R.attr.state_enabled},
@@ -118,10 +128,10 @@ public final class DialogControlTheme {
                         new int[]{android.R.attr.state_focused},
                         new int[]{}},
                 new int[]{
-                        tokens.colorOutlineVariant(),
-                        tokens.colorPrimary(),
-                        tokens.colorPrimary(),
-                        tokens.colorOnSurfaceVariant()}));
+                        withAlpha(tokens.colorOnSurfaceVariant(), 0x99),
+                        opaque(tokens.colorPrimary()),
+                        opaque(tokens.colorPrimary()),
+                        opaque(tokens.colorOnSurfaceVariant())}));
         button.setTextColor(new ColorStateList(
                 new int[][]{
                         new int[]{-android.R.attr.state_enabled},
@@ -137,25 +147,25 @@ public final class DialogControlTheme {
         edit.setTextColor(tokens.colorOnSurface());
         edit.setHintTextColor(tokens.colorOnSurfaceVariant());
         if (edit.getParent() instanceof TextInputLayout layout) {
-            layout.setBoxBackgroundColor(tokens.colorSurfaceContainerHighest());
+            layout.setBoxBackgroundColor(face(tokens.colorSurfaceContainerHighest()));
             layout.setBoxStrokeColorStateList(new ColorStateList(
                     new int[][]{
                             new int[]{android.R.attr.state_focused},
                             new int[]{}},
-                    new int[]{tokens.colorPrimary(), tokens.colorOutline()}));
+                    new int[]{tokens.colorPrimary(), readableOutline(tokens)}));
             layout.setHintTextColor(ColorStateList.valueOf(tokens.colorOnSurfaceVariant()));
             layout.setDefaultHintTextColor(ColorStateList.valueOf(tokens.colorOnSurfaceVariant()));
             return;
         }
         float radius = ResUtil.dp2px(8);
         GradientDrawable focused = new GradientDrawable();
-        focused.setColor(tokens.colorSurfaceContainerHighest());
+        focused.setColor(face(tokens.colorSurfaceContainerHighest()));
         focused.setCornerRadius(radius);
         focused.setStroke(Math.max(1, Math.round(ResUtil.dp2px(1) * 1.5f)), tokens.colorPrimary());
         GradientDrawable normal = new GradientDrawable();
-        normal.setColor(tokens.colorSurfaceContainerHighest());
+        normal.setColor(face(tokens.colorSurfaceContainerHighest()));
         normal.setCornerRadius(radius);
-        normal.setStroke(ResUtil.dp2px(1), tokens.colorOutline());
+        normal.setStroke(ResUtil.dp2px(1), readableOutline(tokens));
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         states.addState(new int[]{}, normal);
@@ -223,15 +233,15 @@ public final class DialogControlTheme {
         if (view == null || tokens == null) return;
         float radius = ResUtil.dp2px(10);
         GradientDrawable focused = new GradientDrawable();
-        focused.setColor(tokens.colorPrimaryContainer());
+        focused.setColor(face(tokens.colorPrimaryContainer()));
         focused.setCornerRadius(radius);
         focused.setStroke(ResUtil.dp2px(2), tokens.colorFocus());
         GradientDrawable pressed = new GradientDrawable();
-        pressed.setColor(tokens.colorPrimaryContainer());
+        pressed.setColor(face(tokens.colorPrimaryContainer()));
         pressed.setCornerRadius(radius);
         pressed.setStroke(ResUtil.dp2px(1), tokens.colorPrimary());
         GradientDrawable normal = new GradientDrawable();
-        normal.setColor(muted ? tokens.colorSurfaceContainer() : tokens.colorSurface());
+        normal.setColor(face(muted ? tokens.colorSurfaceContainer() : tokens.colorSurface()));
         normal.setCornerRadius(radius);
         normal.setStroke(ResUtil.dp2px(1), tokens.colorOutlineVariant());
         StateListDrawable states = new StateListDrawable();
@@ -251,7 +261,7 @@ public final class DialogControlTheme {
         if (view == null || tokens == null) return;
         float radius = ResUtil.dp2px(8);
         GradientDrawable focused = new GradientDrawable();
-        focused.setColor(tokens.colorPrimaryContainer());
+        focused.setColor(face(tokens.colorPrimaryContainer()));
         focused.setCornerRadius(radius);
         focused.setStroke(ResUtil.dp2px(2), tokens.colorFocus());
         GradientDrawable normal = new GradientDrawable();
@@ -277,7 +287,7 @@ public final class DialogControlTheme {
     public static void applyBand(View view, ThemeTokens tokens) {
         if (view == null || tokens == null) return;
         GradientDrawable background = new GradientDrawable();
-        background.setColor(tokens.colorSurfaceContainer());
+        background.setColor(face(tokens.colorSurfaceContainer()));
         view.setBackground(background);
     }
 
@@ -285,7 +295,7 @@ public final class DialogControlTheme {
     public static void applySection(View section, ThemeTokens tokens) {
         if (section == null || tokens == null) return;
         GradientDrawable background = new GradientDrawable();
-        background.setColor(tokens.colorSurfaceContainer());
+        background.setColor(face(tokens.colorSurfaceContainer()));
         background.setCornerRadius(ResUtil.dp2px(12));
         section.setBackground(background);
     }
@@ -313,7 +323,7 @@ public final class DialogControlTheme {
     public static void applyPrimaryButton(MaterialButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
         boolean glass = ThemeController.glassEnabled();
-        button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
+        button.setBackgroundTintList(bgStates(tokens.colorSurfaceContainerHighest(),
                 tokens.colorPrimaryContainer(), tokens.colorPrimaryContainer(),
                 glass ? tokens.colorPrimaryContainer() : tokens.colorPrimary()));
         setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
@@ -345,7 +355,7 @@ public final class DialogControlTheme {
     /** tonal 按钮：常态 surfaceContainerHighest 底配 onSecondaryContainer 字，聚焦 secondaryContainer。 */
     public static void applyTonalButton(MaterialButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
-        button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
+        button.setBackgroundTintList(bgStates(tokens.colorSurfaceContainerHighest(),
                 tokens.colorSecondaryContainer(), tokens.colorSecondaryContainer(),
                 tokens.colorSurfaceContainerHighest()));
         setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
@@ -374,7 +384,7 @@ public final class DialogControlTheme {
     public static void applySegmentButton(MaterialButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
         boolean glass = ThemeController.glassEnabled();
-        button.setBackgroundTintList(checkedStates(
+        button.setBackgroundTintList(bgCheckedStates(
                 glass ? tokens.colorPrimaryContainer() : tokens.colorPrimary(),
                 tokens.colorSurfaceContainerHighest(), tokens.colorPrimaryContainer(),
                 tokens.colorSurface()));
@@ -383,14 +393,14 @@ public final class DialogControlTheme {
                 tokens.colorOnSurfaceVariant(), tokens.colorOnPrimaryContainer(),
                 tokens.colorOnSurface()));
         button.setStrokeColor(checkedStates(tokens.colorPrimary(),
-                tokens.colorOutlineVariant(), tokens.colorPrimary(),
-                tokens.colorOutlineVariant()));
+                opaque(tokens.colorOutlineVariant()), tokens.colorPrimary(),
+                opaque(tokens.colorOutlineVariant())));
     }
 
     /** danger 按钮：outlined 形态换 error 族，聚焦 errorContainer 底配 onErrorContainer 字。 */
     public static void applyDangerButton(MaterialButton button, ThemeTokens tokens) {
         if (button == null || tokens == null) return;
-        button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
+        button.setBackgroundTintList(bgStates(tokens.colorSurfaceContainerHighest(),
                 tokens.colorErrorContainer(), tokens.colorErrorContainer(),
                 ThemeController.glassEnabled() ? tokens.colorSurfaceContainer() : 0x00000000));
         setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
@@ -467,7 +477,7 @@ public final class DialogControlTheme {
                 stroke = tokens.colorOutlineVariant();
             }
         }
-        button.setBackgroundTintList(buttonStates(tokens.colorSurfaceContainerHighest(),
+        button.setBackgroundTintList(bgStates(tokens.colorSurfaceContainerHighest(),
                 focusedBg, focusedBg, normalBg));
         setButtonTextAndIcon(button, buttonStates(tokens.colorOnSurfaceVariant(),
                 focusedFg, focusedFg, normalFg));
@@ -510,7 +520,7 @@ public final class DialogControlTheme {
         // already glass-derived) instead of fully transparent, so the rim
         // reads as a glass capsule; off keeps the transparent outlined face.
         int normal = ThemeController.glassEnabled() ? tokens.colorSurfaceContainer() : 0x00000000;
-        return buttonStates(tokens.colorSurfaceContainerHighest(),
+        return bgStates(tokens.colorSurfaceContainerHighest(),
                 tokens.colorPrimaryContainer(), tokens.colorPrimaryContainer(), normal);
     }
 
@@ -565,7 +575,7 @@ public final class DialogControlTheme {
     private static StateListDrawable focusBackground(ThemeTokens tokens) {
         float radius = ResUtil.dp2px(7);
         GradientDrawable focused = new GradientDrawable();
-        focused.setColor(tokens.colorPrimaryContainer());
+        focused.setColor(face(tokens.colorPrimaryContainer()));
         focused.setCornerRadius(radius);
         focused.setStroke(ResUtil.dp2px(2), tokens.colorFocus());
         GradientDrawable normal = new GradientDrawable();
@@ -576,6 +586,40 @@ public final class DialogControlTheme {
         states.addState(new int[]{android.R.attr.state_pressed}, focused);
         states.addState(new int[]{}, normal);
         return states;
+    }
+
+    /**
+     * Control-face alpha floor: glass-derived container/surface tokens
+     * bottom out at 0.80 alpha, and a button/card/input face stacked
+     * on a glass panel showed the page through. Faces are floored at
+     * 0xE6 (0.90); a fully transparent colour stays transparent so
+     * outlined faces keep their see-through normal state.
+     */
+    private static int face(int color) {
+        int alpha = (color >>> 24) & 0xFF;
+        if (alpha == 0) return color;
+        return withAlpha(color, Math.max(alpha, 0xE6));
+    }
+
+    private static int opaque(int color) {
+        return color | 0xFF000000;
+    }
+
+    /** Outline that stays visible when the slot holds the glass sentinel. */
+    private static int readableOutline(ThemeTokens tokens) {
+        return (tokens.colorOutline() >>> 24) < 0xFF
+                ? withAlpha(tokens.colorOnSurfaceVariant(), 0x99)
+                : tokens.colorOutline();
+    }
+
+    /** buttonStates for background tints, with the face alpha floor. */
+    private static ColorStateList bgStates(int disabled, int focused, int pressed, int normal) {
+        return buttonStates(face(disabled), face(focused), face(pressed), face(normal));
+    }
+
+    /** checkedStates for background tints, with the face alpha floor. */
+    private static ColorStateList bgCheckedStates(int checked, int disabled, int focused, int normal) {
+        return checkedStates(face(checked), face(disabled), face(focused), face(normal));
     }
 
     private static int withAlpha(int color, int alpha) {

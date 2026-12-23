@@ -2411,7 +2411,10 @@ class _B11ListRow extends StatelessWidget {
                   children: [
                     Text(
                       item.nameVisible ? item.name : '',
-                      style: const TextStyle(fontSize: 14),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2419,7 +2422,11 @@ class _B11ListRow extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         item.remarks,
-                        style: const TextStyle(fontSize: 12),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

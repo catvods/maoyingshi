@@ -91,8 +91,9 @@ public class SiteDialog extends BaseAlertDialog implements SiteAdapter.OnClickLi
         binding.keyword.setTextColor(theme.onSurface());
         binding.keyword.setHintTextColor(theme.onSurfaceVariant());
         TextViewCompat.setCompoundDrawableTintList(binding.keyword, theme.accent());
-        theme.tint(binding.block);
-        theme.tint(binding.search);
+        theme.applySearch(binding.keyword);
+        theme.applyIcon(binding.block);
+        theme.applyIcon(binding.search);
         adapter = new SiteAdapter(this, theme);
         groupAdapter = new SiteGroupAdapter(this::onGroupClick, theme);
         groups = getGroups();

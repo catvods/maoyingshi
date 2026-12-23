@@ -151,6 +151,17 @@ abstract class B14HostApi {
   /// trakt_client_id). Fire-and-forget; Dart refetches after.
   void setTraktClientId(String clientId);
 
+  /// Persist user-supplied Trakt Client ID + Secret (device-local).
+  void setTraktCredentials(String clientId, String clientSecret);
+
+  /// Start device-code authorization; returns "user_code|url" or
+  /// "error:message". Host polls for the token in background.
+  @async
+  String startTraktAuth();
+
+  /// Clear Trakt tokens (credentials stay).
+  void disconnectTrakt();
+
   /// Open one calendar entry: the same chain as continuePlay
   /// (reconcile + history -> VideoActivity.startFromFollowingHistory,
   /// else TmdbDetailActivity). Fire-and-forget; Dart refetches on
@@ -318,6 +329,12 @@ class B14CalendarScreen {
     required this.traktClientIdConfigured,
     required this.traktClientIdTitle,
     required this.traktClientIdHint,
+    required this.traktSecretConfigured,
+    required this.traktAuthorized,
+    required this.traktStatusLabel,
+    required this.traktSecretHint,
+    required this.traktAuthLabel,
+    required this.traktDisconnectLabel,
     required this.emptyRangeNearestFormat,
     required this.detailOriginalFormat,
     required this.detailYearFormat,
@@ -405,6 +422,12 @@ class B14CalendarScreen {
   /// Trakt Client ID prompt shown when TRAKT is picked unconfigured.
   String traktClientIdTitle;
   String traktClientIdHint;
+  bool traktSecretConfigured;
+  bool traktAuthorized;
+  String traktStatusLabel;
+  String traktSecretHint;
+  String traktAuthLabel;
+  String traktDisconnectLabel;
 
   /// following_calendar_empty_range_nearest ("%1$s · 最近排期：%2$s…").
   /// Dart fills it with the empty-week/month label and the nearest

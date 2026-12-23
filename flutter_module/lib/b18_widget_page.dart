@@ -517,20 +517,28 @@ class _B18BrowsePageState extends State<B18BrowsePage>
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            item.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12),
-          ),
-          if (item.remarksVisible)
-            Text(
-              item.remarks,
+          SizedBox(
+            width: double.infinity,
+            child: Text(
+              item.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          if (item.remarksVisible)
+            SizedBox(
+              width: double.infinity,
+              child: Text(
+                item.remarks,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
         ],

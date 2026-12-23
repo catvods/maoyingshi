@@ -906,7 +906,9 @@ class _B8OvalCard extends StatelessWidget {
             item.nameVisible ? item.name : '',
             style: TextStyle(
               fontSize: 14,
-              color: Theme.of(context).colorScheme.onSurface,
+              // No plate under the oval caption: wallpaper colour
+              // like the home oval, not the surface pairing.
+              color: uiConfig.value.onWallpaper,
             ),
             textAlign: TextAlign.center,
             maxLines: 1,

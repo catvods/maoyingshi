@@ -1229,6 +1229,33 @@ class _B21LabListViewState extends State<_B21LabListView>
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
+          Card(
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            color: glassButtonColor(
+              context,
+              Theme.of(context).colorScheme.surfaceContainerLow,
+            ),
+            shape: glassFrameShape(context, 12),
+            child: ListTile(
+              leading: ValueListenableBuilder<UiStyle>(
+                valueListenable: uiStyle,
+                builder: (BuildContext context, UiStyle style, Widget? _) {
+                  return Icon(
+                    uiStyleIcon(Icons.extension_outlined, style,
+                        selected: true),
+                  );
+                },
+              ),
+              title: const Text('扩展模块'),
+              subtitle: const Text('VodPlus 模块导入与管理'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                try {
+                  _api.openVodPlusManager();
+                } catch (_) {}
+              },
+            ),
+          ),
           if (_groups.length > 1)
             SizedBox(
               height: 48,

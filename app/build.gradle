@@ -144,7 +144,7 @@ android {
         checkReleaseBuilds = !fastRelease
     }
 
-    // 模块化（单元⑤）：10 个模块的 .so/资产不再打进 APK，随模块 zip 分发。
+    // 模块化（单元⑤）：11 个模块的 .so/资产不再打进 APK，随模块 zip 分发。
     // 只排除下列文件（×2 ABI）：其余 .so（libexo_ass.so、FFmpeg、Node 等）留在基础包。
     // Python（上游 2026-12-20 拆为可选模块）：9 个 Chaquopy 原生库同样排除，
     // assets/chaquopy/ 整目录由下面的 ignoreAssetsPatterns 排除；numpy 等扩展
@@ -331,7 +331,7 @@ dependencies {
 }
 
 // ---- 模块打包（单元⑤）----
-// 把 10 个模块的 .so/资产移出 APK 后，按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
+// 把 11 个模块的 .so/资产移出 APK 后，按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
 // 再加一个总包 modules-all-<abi>-<versionCode>.zip（10 个分包 + total-manifest.json）。
 // 分包 zip 根目录：manifest.json + 模块文件（平铺，文件名与 ModuleDefinition.files 一致）；
 // 总包根目录：10 个分包 zip + total-manifest.json（{modules:[{file,module,size,sha256}]}，
@@ -346,7 +346,7 @@ dependencies {
 
 def moduleAbis = ["arm64-v8a": "arm64_v8a", "armeabi-v7a": "armeabi_v7a"]
 
-def moduleOrder = ["mpv", "vlc", "sherpa", "dovi", "ijk", "lut", "thunder", "fonts", "python", "python_ext"]
+def moduleOrder = ["mpv", "vlc", "sherpa", "dovi", "ijk", "lut", "thunder", "fonts", "python", "python_ext", "node"]
 
 def moduleUpstreamVersions = [
         mpv    : mpvSourceRevisions,
@@ -359,6 +359,7 @@ def moduleUpstreamVersions = [
         fonts  : "NotoSerifSC + LXGWWenKaiLite",
         python : "chaquopy 17.2.0 / python 3.10",
         python_ext: "numpy 1.26.2 + cryptography 50.0.2 + pywasm 1.0.8",
+        node   : "nodejs-mobile v18.20.4",
 ]
 
 // 文件名与 ModuleDefinition.files 逐项对应；顺序即 zip 内顺序。
@@ -384,6 +385,9 @@ def moduleFiles = [
         // python_ext 是整棵 site-packages 树，文件清单由 stagePythonExt 动态生成，
         // 这里只占位（与 ModuleDefinition.PYTHON_EXT.files 的预载库清单对应）。
         python_ext: [],
+        // Node 运行时：libnode.so 打包时从 nodejs-mobile 官方包抽取（见 stageNodeLib），
+        // libc++_shared.so 与 MPV 模块同一份（mpv-libs）。
+        node  : ["libc++_shared.so", "libnode.so"],
 ]
 
 def sha256Hex = { File file ->
@@ -834,6 +838,48 @@ def ensureModuleLibSoname = { File buildDir, File stagedLib ->
     return soname
 }
 
+
+// Node 模块收割：libnode.so 不在仓库里，打包时下载 nodejs-mobile 官方
+// v18.20.4 整包（57MB，含三架构）并验 SHA-256，只抽当前 ABI 的
+// bin/<abi>/libnode.so（arm64 约 62MB、v7 约 59MB，zip 后约 18MB）。
+// 与运行时 NodeLib 此前自下载的是同一官方包同一文件；收编模块后
+// 运行时不再自下载，未装走模块四态提示。下载失败/哈希不符 loud 中止。
+def stageNodeLib = { String abi, File stageRoot ->
+    def version = "v18.20.4"
+    def expectedSha256 = "bd7321eaa1a7602fbe0bb87302df2d79d87835cf4363fbdd17c350dbb485c2af"
+    def zipFile = new File(buildDir, "nodejs-mobile-${version}-android.zip")
+    if (!zipFile.isFile() || sha256Hex(zipFile) != expectedSha256) {
+        def url = "https://github.com/nodejs-mobile/nodejs-mobile/releases/download/${version}/nodejs-mobile-${version}-android.zip"
+        logger.lifecycle("下载 nodejs-mobile 官方包：${url}")
+        zipFile.parentFile.mkdirs()
+        new URL(url).openStream().withCloseable { input ->
+            new java.io.FileOutputStream(zipFile).withCloseable { output ->
+                byte[] buffer = new byte[65536]
+                int n
+                while ((n = input.read(buffer)) != -1) output.write(buffer, 0, n)
+            }
+        }
+        def actual = sha256Hex(zipFile)
+        if (actual != expectedSha256) {
+            throw new GradleException("nodejs-mobile 包 SHA-256 不符：期望 ${expectedSha256}，实际 ${actual}")
+        }
+    }
+    def target = new File(stageRoot, ".node/libnode.so")
+    target.parentFile.mkdirs()
+    new java.util.zip.ZipFile(zipFile).withCloseable { zip ->
+        def entry = zip.getEntry("bin/${abi}/libnode.so")
+        if (entry == null) throw new GradleException("nodejs-mobile 包里没有 bin/${abi}/libnode.so")
+        zip.getInputStream(entry).withCloseable { input ->
+            new java.io.FileOutputStream(target).withCloseable { output ->
+                byte[] buffer = new byte[65536]
+                int n
+                while ((n = input.read(buffer)) != -1) output.write(buffer, 0, n)
+            }
+        }
+    }
+    return target
+}
+
 def packageModulesAction = { String abi, String flavor ->
     def versionCode = android.defaultConfig.versionCode
     def buildDir = project.layout.buildDirectory.get().asFile
@@ -866,6 +912,7 @@ def packageModulesAction = { String abi, String flavor ->
     def doviRenderer = findCmakeDoviSo(abi, flavor)
 
     def pythonExtNames = stagePythonExt(abi, stageRoot)
+    def nodeLibFile = stageNodeLib(abi, stageRoot)
 
     // Python 模块收割（docs/python-module.md）：原生库与 chaquopy assets 都只存在于
     // AGP 中间产物（merged native libs / merged assets），布局随 AGP 版本变，
@@ -992,6 +1039,10 @@ def packageModulesAction = { String abi, String flavor ->
                 case "python_ext":
                     source = new File(stageRoot, ".python_ext_src/${name}")
                     break
+                case "node":
+                    source = name == "libnode.so" ? nodeLibFile
+                            : new File(projectDir, "src/${flavor}/mpv-libs/${abi}/${name}")
+                    break
                 case "fonts":
                     // 标题字体：Flutter 模块的 assets/fonts/，pubspec 不再注册为内置字体
                     //（否则仍会打进 FontManifest.json），只从这里取文件打模块 zip。
@@ -1050,7 +1101,7 @@ def packageModulesAction = { String abi, String flavor ->
         logger.lifecycle("模块分包：${zipFile} (${zipFile.length()} 字节)")
     }
 
-    // 总包：10 个分包 + total-manifest.json（只列分包，不重复放 .so）。
+    // 总包：11 个分包 + total-manifest.json（只列分包，不重复放 .so）。
     def totalManifest = [modules: subZips]
     def totalJson = new groovy.json.JsonBuilder(totalManifest).toPrettyString()
     def totalStage = new File(stageRoot, "all")
@@ -1068,7 +1119,7 @@ moduleAbis.each { abi, flavor ->
     def flavorCap = flavor == "arm64_v8a" ? "Arm64_v8a" : "Armeabi_v7a"
     tasks.register("packageModules${flavorCap}") {
         group = "build"
-        description = "打包 ${abi} 的 10 个模块分包 + 总包（app/build/outputs/modules/${abi}/）"
+        description = "打包 ${abi} 的 11 个模块分包 + 总包（app/build/outputs/modules/${abi}/）"
         // DV 的渲染器 .so 由 CMake 编出。CI 实测任务名是 buildCMakeRelWithDebInfo[arm64-v8a]
         //（按 CMake 构建类型 + ABI 命名，不含 variant 名）。只依赖 release 的 CMake 任务：
         // 旧的 startsWith("buildCMake") 还会匹配到 buildCMakeDebug，白白多编一次。

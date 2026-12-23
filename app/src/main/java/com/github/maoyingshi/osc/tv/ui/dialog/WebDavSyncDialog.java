@@ -95,6 +95,7 @@ public final class WebDavSyncDialog extends BaseBottomSheetDialog {
     @Override protected void initView() {
         // 勾选框勾选色/焦点底/字色按当前主题成对取色（静态 selector 不跟自定义主题）。
         DialogControlTheme.applyToTree(binding.getRoot(), false);
+        DialogControlTheme.applyOutlinedTree(binding.getRoot());
         viewGeneration++;
         if (com.github.maoyingshi.osc.tv.utils.Util.isLeanback()) configureTvFields(binding);
         binding.title.setTextSize(20);

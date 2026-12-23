@@ -265,13 +265,19 @@ public final class DialogControlTheme {
         focused.setCornerRadius(radius);
         focused.setStroke(ResUtil.dp2px(2), tokens.colorFocus());
         GradientDrawable normal = new GradientDrawable();
-        normal.setColor(0x00000000);
+        // Glass on: bare icon buttons get a glass disc (translucent
+        // surface face + 1dp rim) instead of floating icon-only;
+        // off keeps the transparent face exactly as before.
+        boolean glass = ThemeController.glassEnabled();
+        normal.setColor(glass ? face(tokens.colorSurfaceContainer()) : 0x00000000);
         normal.setCornerRadius(radius);
+        if (glass) normal.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         states.addState(new int[]{android.R.attr.state_pressed}, focused);
         states.addState(new int[]{}, normal);
         view.setBackground(states);
+        view.setElevation(glass ? ResUtil.dp2px(2) : 0);
         if (view instanceof android.widget.ImageView image) {
             image.setImageTintList(new ColorStateList(
                     new int[][]{
@@ -571,7 +577,8 @@ public final class DialogControlTheme {
                         tokens.colorOnSurface()});
     }
 
-    /** 与原 selector 同几何：聚焦/按下 primaryContainer 底 + 2dp focus 描边，常态透明。 */
+    /** 与原 selector 同几何：聚焦/按下 primaryContainer 底 + 2dp focus 描边；
+     *  常态玻璃开时玻璃面 + rim（裸输入框/勾选框/行内图标不再无底），关时透明。 */
     private static StateListDrawable focusBackground(ThemeTokens tokens) {
         float radius = ResUtil.dp2px(7);
         GradientDrawable focused = new GradientDrawable();
@@ -579,8 +586,10 @@ public final class DialogControlTheme {
         focused.setCornerRadius(radius);
         focused.setStroke(ResUtil.dp2px(2), tokens.colorFocus());
         GradientDrawable normal = new GradientDrawable();
-        normal.setColor(0x00000000);
+        boolean glass = ThemeController.glassEnabled();
+        normal.setColor(glass ? face(tokens.colorSurfaceContainer()) : 0x00000000);
         normal.setCornerRadius(radius);
+        if (glass) normal.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         states.addState(new int[]{android.R.attr.state_pressed}, focused);

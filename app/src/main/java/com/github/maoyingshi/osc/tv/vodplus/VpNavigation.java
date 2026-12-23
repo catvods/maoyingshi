@@ -2,7 +2,6 @@ package com.github.maoyingshi.osc.tv.vodplus;
 
 import android.app.Activity;
 
-import com.fongmi.vodplus.module.ModuleTab;
 import com.fongmi.vodplus.module.navigation.NavigationEntry;
 import com.fongmi.vodplus.module.navigation.NavigationHost;
 import com.github.maoyingshi.osc.tv.utils.Notify;
@@ -10,7 +9,7 @@ import com.github.maoyingshi.osc.tv.utils.Notify;
 import java.util.ArrayList;
 import java.util.List;
 
-/** NavigationHost：底栏条目读写以 registry defaultHome 承接；完整底栏接线见报告。 */
+/** NavigationHost：模块导航条目与默认首页标记（registry defaultHome）。 */
 public final class VpNavigation implements NavigationHost {
 
     private final Activity activity;
@@ -25,44 +24,40 @@ public final class VpNavigation implements NavigationHost {
         List<NavigationEntry> out = new ArrayList<>();
         for (VpStore.Record record : VpRuntime.get().store().records()) {
             if (record.manifest.navigationRoute.isEmpty()) continue;
-            out.add(new NavigationEntry(record.manifest.navigation, record.id,
-                    record.manifest.navigationTitle, record.manifest.navigationRoute,
-                    record.manifest.navigationDefaultHome, record.defaultHome));
+            out.add(new NavigationEntry(record.manifest.navigation,
+                    record.manifest.navigationTitle.isEmpty() ? record.manifest.name : record.manifest.navigationTitle,
+                    record.id, record.manifest.icon, record.defaultHome));
         }
         return out;
     }
 
-    @Override public void setEntries(List<NavigationEntry> entries) {
-        if (entries == null) return;
-        for (NavigationEntry entry : entries) {
-            if (entry.moduleId() != null) {
-                VpRuntime.get().store().setDefaultHome(entry.moduleId(), entry.defaultHome());
+    @Override public void open(String entryId) {
+        for (VpStore.Record record : VpRuntime.get().store().records()) {
+            if (entryId != null && entryId.equals(record.manifest.navigation)
+                    && !record.manifest.navigationRoute.isEmpty()) {
+                VpPageActivity.start(activity, record.id, record.manifest.navigationRoute, "", false);
+                return;
             }
         }
-        VpRuntime.get().fire("navigation");
+        Notify.show("导航入口不存在");
     }
 
-    @Override public void setDefaultHome(String moduleId, boolean value) {
-        VpRuntime.get().store().setDefaultHome(moduleId, value);
+    @Override public void openLive(String group, String channel) {
+        Notify.show("请在直播页打开频道");
+    }
+
+    @Override public void showAll() {
+        VpManagerActivity.start(activity);
+    }
+
+    @Override public boolean isDefaultHome() {
+        VpStore.Record record = VpRuntime.get().store().record(loaded.record.id);
+        return record != null && record.defaultHome;
+    }
+
+    @Override public void setDefaultHome(boolean value) {
+        try { VpRuntime.get().store().setDefaultHome(loaded.record.id, value); } catch (Exception ignored) {}
         VpRuntime.get().fire("navigation");
         VpRuntime.get().fire("home");
-    }
-
-    @Override public void open(String moduleId, String route) {
-        VpPageActivity.start(activity, moduleId, route, "", false);
-    }
-
-    @Override public void openTab(ModuleTab tab) {
-        if (tab == null) return;
-        VpPageActivity.start(activity, loaded.record.id, tab.route(), "", false);
-    }
-
-    @Override public void openRoute(String route) {
-        if (route == null) return;
-        if (route.startsWith("/")) {
-            Notify.show("请在应用内打开该页面");
-            return;
-        }
-        VpPageActivity.start(activity, loaded.record.id, route, "", false);
     }
 }

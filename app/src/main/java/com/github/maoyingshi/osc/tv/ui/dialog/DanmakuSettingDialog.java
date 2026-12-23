@@ -24,6 +24,7 @@ import androidx.fragment.app.FragmentManager;
 import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.databinding.DialogDanmakuSettingBinding;
 import com.github.maoyingshi.osc.tv.player.PlayerManager;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
@@ -281,6 +282,9 @@ public final class DanmakuSettingDialog {
         public void onStart() {
             super.onStart();
             configureWindow(getDialog());
+            // 侧栏不走 BaseSideSheetDialog：自己 bind，面板才带窗口背景
+            // 模糊（根面已由面板主题刷 token 渐变）。
+            ThemeController.bindDialog(getDialog());
             rebindPanel();
         }
 

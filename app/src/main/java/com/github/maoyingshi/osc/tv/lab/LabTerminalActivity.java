@@ -22,6 +22,9 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.ActivityLabTerminalBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -67,6 +70,7 @@ public class LabTerminalActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         mBinding = ActivityLabTerminalBinding.inflate(getLayoutInflater());
         setContentView(mBinding.getRoot());
+        applyGlassRoot();
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         String packageName = getIntent().getStringExtra(EXTRA_PACKAGE);
         if (!TextUtils.isEmpty(packageName)) {
@@ -317,5 +321,31 @@ public class LabTerminalActivity extends AppCompatActivity {
     protected void onDestroy() {
         stopProcess();
         super.onDestroy();
+    }
+
+    /**
+     * 整页根面接 token 玻璃：Theme.App.Lab 把 colorSurface 等覆写成固定
+     * 深色（#111318 系），与冻结基线不等，ThemeBinder 精确匹配改写不到，
+     * 全局玻璃开时整页仍是实色。终端是固定深色白字设计，故取深色槽
+     * token 直接刷根面与顶/底栏：玻璃开时 token 已是玻璃派生（半透明），
+     * 关时实色；成功绿字同步取深色槽，避免浅色表绿字压深面。
+     */
+    private void applyGlassRoot() {
+        ThemeController.applyFromPreferences(this);
+        ThemeTokens tokens = ThemeController.tokensForDetail(
+                ThemeController.activeProfile(), ThemeSeed.NONE, 0, 0, true);
+        mBinding.getRoot().setBackgroundColor(tokens.colorSurface());
+        // applyFromPreferences 会把状态/导航栏刷成当前（可能浅色）surface，
+        // 与本页固定深色面、白图标冲突，刷回深色槽实色。
+        getWindow().setStatusBarColor(tokens.colorSurface() | 0xFF000000);
+        getWindow().setNavigationBarColor(tokens.colorSurface() | 0xFF000000);
+        mBinding.headerBar.setBackgroundColor(tokens.colorSurfaceContainerHigh());
+        mBinding.historyScroll.setBackgroundColor(tokens.colorSurfaceContainerLowest());
+        mBinding.shortcutScroll.setBackgroundColor(tokens.colorSurfaceContainerHigh());
+        mBinding.inputBar.setBackgroundColor(tokens.colorSurfaceContainerHigh());
+        mBinding.termOutput.setTextColor(tokens.colorSuccess());
+        mBinding.termPrompt.setTextColor(tokens.colorSuccess());
+        mBinding.btnSend.setImageTintList(
+                android.content.res.ColorStateList.valueOf(tokens.colorSuccess()));
     }
 }

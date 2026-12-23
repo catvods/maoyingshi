@@ -15,7 +15,6 @@ import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.media3.common.MediaItem;
@@ -34,6 +33,7 @@ import androidx.viewpager2.widget.ViewPager2;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.api.SiteApi;
 import com.github.maoyingshi.osc.tv.api.loader.BaseLoader;
 import com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors;
@@ -470,7 +470,7 @@ public class ShortDramaActivity extends BaseActivity implements EpisodeAdapter.O
         String[] names = new String[sites.size()];
         for (int i = 0; i < sites.size(); i++) names[i] = sites.get(i).getDisplayName();
         int checked = Math.max(0, sites.indexOf(current));
-        new AlertDialog.Builder(this)
+        new WebHtvAlertDialogBuilder(this)
                 .setTitle(getString(R.string.drama_source_title) + " · " + getString(R.string.drama_source_count, sites.size()))
                 .setSingleChoiceItems(names, checked, (dialog, which) -> {
                     dialog.dismiss();

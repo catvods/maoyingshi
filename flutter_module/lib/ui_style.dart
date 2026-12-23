@@ -731,12 +731,21 @@ ThemeData glassifyTheme(
                 ? scheme.onPrimaryContainer
                 : scheme.onSurface),
         side: WidgetStatePropertyAll<BorderSide>(side),
+        elevation: WidgetStateProperty.resolveWith<double>((states) =>
+            states.contains(WidgetState.pressed) ? 1 : 3),
+        shadowColor:
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(72)),
       ),
     ),
     floatingActionButtonTheme: (base.floatingActionButtonTheme).copyWith(
       backgroundColor: tint(scheme.primaryContainer),
       foregroundColor: scheme.onPrimaryContainer,
       shape: shapeOf(base.floatingActionButtonTheme.shape, 16),
+      elevation: 5,
+      focusElevation: 6,
+      hoverElevation: 6,
+      highlightElevation: 3,
+      shadowColor: Colors.black.withAlpha(88),
     ),
     dialogTheme: (base.dialogTheme).copyWith(
       backgroundColor: tint(
@@ -822,6 +831,13 @@ ThemeData glassifyTheme(
         ),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: side.color, width: 1),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withAlpha(56),
+            offset: const Offset(0, 2),
+            blurRadius: 6,
+          ),
+        ],
       ),
       indicatorSize: TabBarIndicatorSize.tab,
       labelColor: scheme.onPrimaryContainer,
@@ -849,9 +865,10 @@ ThemeData glassifyTheme(
         shape: const WidgetStatePropertyAll<OutlinedBorder>(
           CircleBorder(),
         ),
-        elevation: const WidgetStatePropertyAll<double>(1),
+        elevation: WidgetStateProperty.resolveWith<double>((states) =>
+            states.contains(WidgetState.pressed) ? 1 : 3),
         shadowColor:
-            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(36)),
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(72)),
       ),
     ),
     // Switch: every state painted explicitly. The old copyWith

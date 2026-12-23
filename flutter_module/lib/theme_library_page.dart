@@ -14,6 +14,8 @@ import 'home_theme_editor_page.dart';
 import 'merged_theme.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'theme_code_editor_page.dart';
+import 'theme_condition_rules.dart';
+import 'theme_condition_rules_page.dart';
 import 'theme_editor_page.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
@@ -97,6 +99,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     unawaited(loadUserThemes());
     unawaited(loadUserGlobalThemes());
     unawaited(loadGlobalThemeId());
+    unawaited(loadThemeRules(force: true));
   }
 
   Future<void> _onBack() async {
@@ -1210,6 +1213,23 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
                 builder: (BuildContext routeContext) => BottomNavStylePage(
                   onBack: () => Navigator.of(routeContext).pop(),
                 ),
+              ),
+            ),
+          ),
+        ),
+        ValueListenableBuilder<List<ThemeConditionRule>>(
+          valueListenable: themeRules,
+          builder: (BuildContext context,
+                  List<ThemeConditionRule> rules, Widget? _) =>
+              SettingsRow(
+            icon: Icons.rule_outlined,
+            iconBackground: Colors.teal,
+            title: '条件生效规则',
+            value: rules.isEmpty ? '无' : '${rules.length} 条',
+            showChevron: true,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ThemeConditionRulesPage(),
               ),
             ),
           ),

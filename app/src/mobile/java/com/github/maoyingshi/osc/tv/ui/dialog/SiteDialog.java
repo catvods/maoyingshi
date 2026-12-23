@@ -180,6 +180,21 @@ public class SiteDialog extends BaseAlertDialog implements SiteAdapter.OnClickLi
     }
 
     @Override
+    protected void onThemeChanged() {
+        if (binding == null) return;
+        SiteDialogTheme theme = SiteDialogTheme.resolve(binding.getRoot().getContext(), Setting.getDynamicColor());
+        binding.getRoot().setBackground(theme.panelBackground());
+        binding.keyword.setTextColor(theme.onSurface());
+        binding.keyword.setHintTextColor(theme.onSurfaceVariant());
+        TextViewCompat.setCompoundDrawableTintList(binding.keyword, theme.accent());
+        theme.applySearch(binding.keyword);
+        theme.applyIcon(binding.block);
+        theme.applyIcon(binding.search);
+        if (adapter != null) adapter.setTheme(theme);
+        if (groupAdapter != null) groupAdapter.setTheme(theme);
+    }
+
+    @Override
     protected void initEvent() {
         binding.keyword.setOnEditorActionListener((textView, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) Util.hideKeyboard(binding.keyword);

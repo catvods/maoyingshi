@@ -83,7 +83,7 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
      */
     public Drawable panelBackground() {
         GradientDrawable background = new GradientDrawable();
-        background.setColor(surface);
+        emboss(background, surface);
         background.setCornerRadius(ResUtil.dp2px(22));
         background.setStroke(ResUtil.dp2px(1), glass ? ThemeTokens.GLASS_OUTLINE : outlineVariant);
         return background;
@@ -101,7 +101,7 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         button.setPaddingRelative(padH, button.getPaddingTop(), padH, button.getPaddingBottom());
         if (glass) {
             button.setStrokeWidth(ResUtil.dp2px(1));
-            button.setElevation(ResUtil.dp2px(2));
+            button.setElevation(ResUtil.dp2px(3));
         } else {
             button.setStrokeWidth(0);
             button.setElevation(0);
@@ -150,10 +150,10 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         }
         GradientDrawable disc = new GradientDrawable();
         disc.setShape(GradientDrawable.OVAL);
-        disc.setColor(withAlphaFloor(surface, 0xE6));
+        emboss(disc, withAlphaFloor(surface, 0xE6));
         disc.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         image.setBackground(disc);
-        image.setElevation(ResUtil.dp2px(2));
+        image.setElevation(ResUtil.dp2px(3));
         int pad = ResUtil.dp2px(6);
         image.setPadding(pad, pad, pad, pad);
         // Square the disc: header icons are 24x48 and row icons
@@ -165,6 +165,27 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
             params.height = ResUtil.dp2px(36);
             image.setLayoutParams(params);
         }
+    }
+
+    /** Embossed face: lit-top/shaded-foot micro-gradient, alpha preserved. */
+    private static void emboss(GradientDrawable drawable, int color) {
+        int alpha = (color >>> 24) & 0xFF;
+        if (alpha == 0) {
+            drawable.setColor(color);
+            return;
+        }
+        drawable.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+        drawable.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        drawable.setColors(new int[]{blend(color, 0xFFFFFFFF, 0.14f), color,
+                blend(color, 0xFF000000, 0.08f)});
+    }
+
+    private static int blend(int color, int toward, float fraction) {
+        int alpha = (color >>> 24) & 0xFF;
+        int r = Math.round(((color >> 16) & 0xFF) * (1 - fraction) + ((toward >> 16) & 0xFF) * fraction);
+        int g = Math.round(((color >> 8) & 0xFF) * (1 - fraction) + ((toward >> 8) & 0xFF) * fraction);
+        int b = Math.round((color & 0xFF) * (1 - fraction) + (toward & 0xFF) * fraction);
+        return (alpha << 24) | (r << 16) | (g << 8) | b;
     }
 
     /**
@@ -184,10 +205,10 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         }
         if (!(edit.getTag() instanceof Drawable)) edit.setTag(edit.getBackground());
         GradientDrawable capsule = new GradientDrawable();
-        capsule.setColor(withAlphaFloor(surface, 0xE6));
+        emboss(capsule, withAlphaFloor(surface, 0xE6));
         capsule.setCornerRadius(ResUtil.dp2px(28));
         capsule.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         edit.setBackground(capsule);
-        edit.setElevation(ResUtil.dp2px(2));
+        edit.setElevation(ResUtil.dp2px(3));
     }
 }

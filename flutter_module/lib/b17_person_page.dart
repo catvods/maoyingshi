@@ -752,6 +752,38 @@ class _PhotoViewerState extends State<_PhotoViewer> {
     }
   }
 
+  /// Rotate/save buttons over the black photo backdrop. The
+  /// glyph is fixed white (paired with the black viewer in
+  /// both brightnesses), so while the global glass is on the
+  /// disc under it must stay dark glass: the stock glass
+  /// icon-button theme paints a pale surfaceContainerHigh
+  /// circle in light themes, and the white glyph vanished on
+  /// it. Glass off keeps the historical bare white glyph
+  /// (no disc, zero change).
+  Widget _viewerIconButton(IconData icon, VoidCallback onPressed) {
+    return ListenableBuilder(
+      listenable: uiConfig,
+      builder: (BuildContext context, Widget? _) {
+        final bool glass = uiConfig.value.globalGlassActive;
+        return IconButton(
+          style: glass
+              ? IconButton.styleFrom(
+                  backgroundColor: Colors.black.withAlpha(140),
+                  foregroundColor: Colors.white,
+                  side: BorderSide(
+                    color: Colors.white.withAlpha(72),
+                    width: 1,
+                  ),
+                  shape: const CircleBorder(),
+                )
+              : null,
+          icon: Icon(icon, color: Colors.white),
+          onPressed: onPressed,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -805,18 +837,17 @@ class _PhotoViewerState extends State<_PhotoViewer> {
               Positioned(
                 top: 8,
                 left: 8,
-                child: IconButton(
-                  icon: const Icon(Icons.screen_rotation,
-                      color: Colors.white),
-                  onPressed: () => widget.api.togglePhotoOrientation(),
+                child: _viewerIconButton(
+                  Icons.screen_rotation,
+                  () => widget.api.togglePhotoOrientation(),
                 ),
               ),
               Positioned(
                 top: 8,
                 right: 8,
-                child: IconButton(
-                  icon: const Icon(Icons.save, color: Colors.white),
-                  onPressed: () => widget.api
+                child: _viewerIconButton(
+                  Icons.save,
+                  () => widget.api
                       .savePersonPhoto(widget.photos[_index].fullPicUrl),
                 ),
               ),

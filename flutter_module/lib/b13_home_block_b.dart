@@ -231,24 +231,32 @@ class _B13WidgetsWidgetState extends State<B13WidgetsWidget> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          item.title,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: uiConfig.value.onWallpaper,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (item.remarksVisible)
-                          Text(
-                            item.remarks,
+                        SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            item.title,
                             style: TextStyle(
                               fontSize: 12,
-                              color: uiConfig.value.onWallpaperVariant,
+                              color: uiConfig.value.onWallpaper,
                             ),
+                            textAlign: TextAlign.center,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (item.remarksVisible)
+                          SizedBox(
+                            width: double.infinity,
+                            child: Text(
+                              item.remarks,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: uiConfig.value.onWallpaperVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                       ],
                     ),

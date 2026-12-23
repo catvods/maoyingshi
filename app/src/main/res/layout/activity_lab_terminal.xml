@@ -6,6 +6,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
     <LinearLayout
+        android:id="@+id/headerBar"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:background="?attr/colorSurfaceContainerHigh"
@@ -100,6 +101,7 @@
             android:paddingEnd="4dp"/>
     </HorizontalScrollView>
     <LinearLayout
+        android:id="@+id/inputBar"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:background="?attr/colorSurfaceContainerHigh"

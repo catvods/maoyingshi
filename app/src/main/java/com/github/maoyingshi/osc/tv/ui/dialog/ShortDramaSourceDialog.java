@@ -52,6 +52,7 @@ public class ShortDramaSourceDialog {
 
     public void show() {
         View view = LayoutInflater.from(activity).inflate(R.layout.dialog_short_drama_source, null);
+        DialogControlTheme.applyOutlinedTree(view);
         enabledChips = view.findViewById(R.id.enabledChips);
         disabledChips = view.findViewById(R.id.disabledChips);
         disabledLabel = view.findViewById(R.id.disabledLabel);

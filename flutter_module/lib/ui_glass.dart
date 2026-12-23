@@ -602,6 +602,15 @@ class _GlassSurfaceState extends State<GlassSurface> {
         }
         _queueMeasure();
         final Color base = widget.tintColor ?? solid;
+        // A fully transparent face means "no plate" (the home
+        // sticky category bar at rest, floating over the
+        // wallpaper). Colors.transparent is black at alpha 0,
+        // so feeding it through withAlpha(tintAlpha) below
+        // painted a translucent BLACK band across the bar
+        // whenever the global glass was on — the category-bar
+        // black strip. A clear face stays clear: no tint, no
+        // brightness lift, no shadow of an invisible plate.
+        final bool clearFace = base.a == 0;
         // iOS chrome frost: a denser tint than the global glass
         // default (content under an iOS nav bar is a wash, not a
         // readable ghost) and no brightness lift.
@@ -636,10 +645,12 @@ class _GlassSurfaceState extends State<GlassSurface> {
           children: [
             Positioned.fill(
               child: Container(
-                color: base.withAlpha((tintAlpha * 255).round()),
+                color: clearFace
+                    ? Colors.transparent
+                    : base.withAlpha((tintAlpha * 255).round()),
               ),
             ),
-            if (brightness > 0.001)
+            if (!clearFace && brightness > 0.001)
               Positioned.fill(
                 child: Container(
                   color: Colors.white.withAlpha((brightness * 255).round()),
@@ -745,7 +756,11 @@ class _GlassSurfaceState extends State<GlassSurface> {
               // glass plate depth survives the change.
               boxShadow: _glassShadows(
                 cfg.darkMode,
-                cast: widget.shadow && !nested && !_belowBlurThreshold && !iosFrost,
+                cast: widget.shadow &&
+                    !clearFace &&
+                    !nested &&
+                    !_belowBlurThreshold &&
+                    !iosFrost,
               ),
             ),
             child: ClipRRect(

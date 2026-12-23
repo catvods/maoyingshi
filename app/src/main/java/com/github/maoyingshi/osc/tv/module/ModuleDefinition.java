@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 十个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
+ * 十一个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
  * 该文档尚未落盘，见 P6 瘦身报告 ~/workspace/slim40/REPORT.md）。
  *
  * <p>体积为 release 分包 zip 的实际字节数（2026.12.20-6，versionCode 560，
@@ -147,8 +147,23 @@ public final class ModuleDefinition {
                     "site-packages/chaquopy/lib/libffi.so",
                     "site-packages/chaquopy/lib/libopenblas.so"));
 
+    /**
+     * Node.js 运行时（nodejs-mobile v18.20.4）：猫源 index.js.md5 接口的
+     * libnode.so。此前由 NodeLib 首次用猫源时自下载到 filesDir（无校验、
+     * 不走模块页/开关/四态），2026-12-23 收编为第 11 模块随 release 分发；
+     * 老用户 filesDir 里的旧 libnode 在模块未装时仍可回落使用（开关关则不用）。
+     * libnode DT_NEEDED libc++_shared.so 而基础包已排除该库，故自带一份
+     * （与 MPV 模块同一 NDK 构建）并先预载；libnode 本身 SONAME=libnode.so。
+     * 未安装时 Node 源明确提示下载本模块，普通源照常。
+     */
+    public static final ModuleDefinition NODE = new ModuleDefinition(
+            "node", "Node",
+            18_600_000L, 18_200_000L,
+            Arrays.asList("libc++_shared.so", "libnode.so"),
+            Arrays.asList("libc++_shared.so", "libnode.so"));
+
     public static final List<ModuleDefinition> ALL = Collections.unmodifiableList(
-            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON, PYTHON_EXT));
+            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON, PYTHON_EXT, NODE));
 
     /** 模块 id：zip 文件名与私有目录名都用它（module-&lt;id&gt;-&lt;abi&gt;-&lt;versionCode&gt;.zip）。 */
     public final String id;

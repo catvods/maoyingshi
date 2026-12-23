@@ -172,11 +172,21 @@ public class UiStyleSwitchView extends View {
         trackRect.set(left, top, left + width, top + height);
         float radius = height / 2f;
 
-        int trackOn = STYLE_IOS.equals(styleId) ? 0xFF34C759 : tokens.colorPrimary();
+        // Paired, opaque colours only: under glass tokens colorOutline
+        // is the translucent GLASS_OUTLINE sentinel and the surface
+        // steps carry glass alpha, which left the off track / stroke /
+        // thumb near-invisible on light surfaces. The switch is a
+        // control, not a glass face: strip alpha, and when the outline
+        // slot holds the glass sentinel fall back to its paired
+        // on-surface-variant. Light iOS/Harmony off tracks are one
+        // step darker so they read on a white card.
+        int outline = opaque((tokens.colorOutline() >>> 24) < 0xFF
+                ? tokens.colorOnSurfaceVariant() : tokens.colorOutline());
+        int trackOn = STYLE_IOS.equals(styleId) ? 0xFF34C759 : opaque(tokens.colorPrimary());
         int trackOff = switch (styleId) {
-            case STYLE_IOS -> dark ? 0xFF39393D : 0xFFE9E9EA;
-            case STYLE_HARMONY -> dark ? 0xFF3A3F47 : 0xFFD8DCE2;
-            default -> tokens.colorSurfaceContainerHighest();
+            case STYLE_IOS -> dark ? 0xFF39393D : 0xFFDCDCE0;
+            case STYLE_HARMONY -> dark ? 0xFF3A3F47 : 0xFFC9CFD8;
+            default -> opaque(tokens.colorSurfaceContainerHighest());
         };
         paint.setStyle(Paint.Style.FILL);
         paint.clearShadowLayer();
@@ -188,7 +198,7 @@ public class UiStyleSwitchView extends View {
             float stroke = dp(2f);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(stroke);
-            paint.setColor(withAlpha(tokens.colorOutline(), 1f - fraction));
+            paint.setColor(withAlpha(outline, 1f - fraction));
             RectF border = new RectF(trackRect);
             border.inset(stroke / 2f, stroke / 2f);
             canvas.drawRoundRect(border, radius - stroke / 2f, radius - stroke / 2f, paint);
@@ -204,7 +214,7 @@ public class UiStyleSwitchView extends View {
         float cy = top + height / 2f;
 
         int thumbColor = materialLike
-                ? lerpColor(tokens.colorOutline(), tokens.colorOnPrimary(), fraction)
+                ? lerpColor(outline, opaque(tokens.colorOnPrimary()), fraction)
                 : Color.WHITE;
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(thumbColor);
@@ -228,7 +238,7 @@ public class UiStyleSwitchView extends View {
             paint.setStrokeWidth(dp(2f));
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setColor(withAlpha(tokens.colorPrimary(), fraction));
+            paint.setColor(withAlpha(opaque(tokens.colorPrimary()), fraction));
             canvas.drawPath(checkPath, paint);
         }
 
@@ -237,7 +247,7 @@ public class UiStyleSwitchView extends View {
             float stroke = dp(2f);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(stroke);
-            paint.setColor(tokens.colorPrimary());
+            paint.setColor(opaque(tokens.colorPrimary()));
             RectF ring = new RectF(trackRect);
             ring.inset(-stroke, -stroke);
             canvas.drawRoundRect(ring, radius + stroke, radius + stroke, paint);
@@ -250,6 +260,10 @@ public class UiStyleSwitchView extends View {
         int g = Math.round(Color.green(from) + (Color.green(to) - Color.green(from)) * fraction);
         int b = Math.round(Color.blue(from) + (Color.blue(to) - Color.blue(from)) * fraction);
         return Color.argb(a, r, g, b);
+    }
+
+    private static int opaque(int color) {
+        return color | 0xFF000000;
     }
 
     private static int withAlpha(int color, float fraction) {

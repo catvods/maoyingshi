@@ -114,6 +114,10 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
         // 侧栏不走 BaseSideSheetDialog：自己 bind，面板才带窗口背景模糊
         // （根面已由 PlaybackPanelTheme 刷 token 渐变）。
         ThemeController.bindDialog(getDialog());
+        if (getDialog() != null && getDialog().getWindow() != null) {
+            android.view.View decor = getDialog().getWindow().getDecorView();
+            decor.post(() -> com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.applyOutlinedTree(decor));
+        }
     }
 
     @Nullable

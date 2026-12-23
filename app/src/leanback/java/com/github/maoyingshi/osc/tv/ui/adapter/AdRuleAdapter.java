@@ -208,6 +208,7 @@ public class AdRuleAdapter extends RecyclerView.Adapter<AdRuleAdapter.ViewHolder
 
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+        com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.applyInlineFocus(holder.binding.delete, com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.tokens());
         RuleItem item = mItems.get(position);
         holder.binding.name.setText(item.getName());
         holder.binding.summary.setText(item.getSummary(holder.itemView.getContext()));

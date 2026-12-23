@@ -108,7 +108,12 @@ public final class VpDetailSlots {
                 DetailProvider provider = loaded.entry == null ? null : loaded.entry.detail();
                 if (provider == null) return;
                 VpPageHost host = new VpPageHost(activity, loaded, "", selection, null, null);
-                ModulePage page = provider.create(slot.position, slot.route);
+                ModulePage page = provider.create(slot.position, new com.fongmi.vodplus.module.detail.DetailHost() {
+                    @Override public org.json.JSONObject media() { return selection; }
+                    @Override public org.json.JSONObject playback() { return new org.json.JSONObject(); }
+                    @Override public void selectEpisode(int line, int episode) {}
+                    @Override public void control(String action, long value) {}
+                });
                 if (page == null) return;
                 View view = page.createView(host, null);
                 if (view == null) return;

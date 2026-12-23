@@ -18,7 +18,7 @@ import java.util.Objects;
 public class SiteGroupAdapter extends RecyclerView.Adapter<SiteGroupAdapter.ViewHolder> {
 
     private final OnClickListener listener;
-    private final SiteDialogTheme theme;
+    private SiteDialogTheme theme;
     private final List<String> items;
     private String selectedGroup;
 
@@ -46,6 +46,11 @@ public class SiteGroupAdapter extends RecyclerView.Adapter<SiteGroupAdapter.View
         if (Objects.equals(this.selectedGroup, value)) return;
         this.selectedGroup = value;
         notifyItemRangeChanged(0, getItemCount());
+    }
+
+    public void setTheme(SiteDialogTheme theme) {
+        this.theme = theme;
+        notifyDataSetChanged();
     }
 
     public boolean move(int from, int to) {
@@ -77,12 +82,13 @@ public class SiteGroupAdapter extends RecyclerView.Adapter<SiteGroupAdapter.View
         button.setInsetTop(0);
         button.setInsetBottom(0);
         button.setPadding(ResUtil.dp2px(14), ResUtil.dp2px(6), ResUtil.dp2px(14), ResUtil.dp2px(6));
-        theme.apply(button);
         return new ViewHolder(button);
     }
 
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+        theme.apply(holder.button);
+        holder.button.setPadding(ResUtil.dp2px(14), ResUtil.dp2px(6), ResUtil.dp2px(14), ResUtil.dp2px(6));
         String group = items.get(position);
         boolean selected = Objects.equals(group, selectedGroup);
         holder.button.setText(group);

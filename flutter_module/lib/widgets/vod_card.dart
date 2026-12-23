@@ -218,45 +218,64 @@ class VodCard extends StatelessWidget {
                 SizedBox(
                   height: infoHeight(twoLines: twoLines) * safeTextScale,
                   width: double.infinity,
-                  child: GlassSurface(
-                    solidColor: const Color(0x66000000),
-                    // White name/remarks on a black scrim over the
-                    // wallpaper: at translucency 100% the global
-                    // tint floor (0.45) alone gives ~3.4:1 over a
-                    // white wall; 0.55 holds ~4.8:1, so the name
-                    // never disappears into a light background.
-                    minTintAlpha: 0.55,
-                    padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          vodName,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                          ),
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (twoLines) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            remarks!,
-                            style: TextStyle(
-                              color: remarksVisible
-                                  ? Colors.white
-                                  : Colors.transparent,
-                              fontSize: 12,
+                  // Glass on: the info strip is a theme glass face
+                  // (surfaceContainer tint + rim) with paired
+                  // onSurface text, like every other glass control
+                  // -- the stock black scrim read as a solid black
+                  // block that clashed with the glass card. Glass
+                  // off keeps the stock translucent-black strip
+                  // with white text exactly.
+                  child: ValueListenableBuilder<UiConfig>(
+                    listenable: uiConfig,
+                    builder: (BuildContext context, UiConfig cfg, Widget? _) {
+                      final bool glass = cfg.globalGlassActive;
+                      return GlassSurface(
+                        solidColor: glass
+                            ? scheme.surfaceContainer
+                            : const Color(0x66000000),
+                        // White name/remarks on a black scrim over
+                        // the wallpaper: at translucency 100% the
+                        // global tint floor alone gives ~3.4:1 over
+                        // a white wall; 0.55 holds ~4.8:1, so the
+                        // name never disappears into a light
+                        // background. The glass face pairs with
+                        // onSurface, so the same floor is safe.
+                        minTintAlpha: 0.55,
+                        padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              vodName,
+                              style: TextStyle(
+                                color: glass ? scheme.onSurface : Colors.white,
+                                fontSize: 14,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ],
-                    ),
+                            if (twoLines) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                remarks!,
+                                style: TextStyle(
+                                  color: !remarksVisible
+                                      ? Colors.transparent
+                                      : glass
+                                          ? scheme.onSurfaceVariant
+                                          : Colors.white,
+                                  fontSize: 12,
+                                ),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],

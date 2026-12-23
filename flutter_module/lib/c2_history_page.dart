@@ -411,7 +411,7 @@ class _HistoryCard extends StatelessWidget {
                   // theme glass face + paired text, off keeps the
                   // stock black scrim + white text.
                   child: ValueListenableBuilder<UiConfig>(
-                    listenable: uiConfig,
+                    valueListenable: uiConfig,
                     builder: (BuildContext context, UiConfig cfg, Widget? _) {
                       final bool glass = cfg.globalGlassActive;
                       return GlassSurface(

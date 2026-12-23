@@ -563,17 +563,28 @@ ThemeData glassifyTheme(
     );
   }
 
-  final double scaffoldAlpha = alpha < 0.88 ? 0.88 : alpha;
+  // Chrome (bare app bars) keeps a translucent floor; the page
+  // face itself does not (see below).
+  final double chromeAlpha = alpha < 0.88 ? 0.88 : alpha;
   return base.copyWith(
-    // Page face: a glass tint at a 0.88 alpha floor — enough
-    // translucency for the wallpaper / window behind the route
-    // to give the page depth, never so clear that page text
-    // (paired with the solid scaffold colour) sits on the art
-    // itself. Canvas follows (dropdown-button menus and other
-    // canvas-coloured surfaces paint from it).
-    scaffoldBackgroundColor:
-        tint(base.scaffoldBackgroundColor, scaffoldAlpha),
-    canvasColor: tint(base.canvasColor, scaffoldAlpha),
+    // Page face: opaque, deliberately. The alpha argument is
+    // uiGlassAlpha, clamped 0.62–0.9 at load (ui_glass.dart), so
+    // even the old 0.88 scaffold floor left 12% of whatever sits
+    // behind the route — the black host window, the wallpaper,
+    // or the previous route's text — showing through the page
+    // bottom at translucency 100%, and page text (paired with
+    // the solid scaffold colour) collided with it. No floor
+    // short of opaque stops text ghosting through, so the
+    // page bottom is the solid scaffold colour and the glass lives on the
+    // components above it. Canvas follows the same rule
+    // (dropdown-button menus and other canvas-coloured surfaces
+    // paint from it, over the same backdrop).
+    scaffoldBackgroundColor: base.scaffoldBackgroundColor.a == 0
+        ? scheme.surface
+        : base.scaffoldBackgroundColor.withAlpha(255),
+    canvasColor: base.canvasColor.a == 0
+        ? scheme.surface
+        : base.canvasColor.withAlpha(255),
     // Bare app bars (no GlassSurface flexible space of their
     // own) get the same tint + a 1px frame on the bottom edge;
     // bars that paint their own glass set backgroundColor
@@ -581,7 +592,7 @@ ThemeData glassifyTheme(
     appBarTheme: (base.appBarTheme).copyWith(
       backgroundColor: tint(
         base.appBarTheme.backgroundColor ?? scheme.surface,
-        scaffoldAlpha,
+        chromeAlpha,
       ),
       foregroundColor:
           base.appBarTheme.foregroundColor ?? scheme.onSurface,
@@ -658,14 +669,41 @@ ThemeData glassifyTheme(
         base.outlinedButtonTheme.style?.shape?.resolve(<WidgetState>{}),
       ),
     ),
+    // Text buttons get a glass face too (dialog actions were
+    // the one stock control left transparent until pressed,
+    // floating bare on the dialog glass): a surface tint at
+    // rest, the primary-container tint pressed/selected, the
+    // shared rim, primary label paired against both faces.
+    // The style's own text size / padding / shape survive via
+    // copyWith on the base style instead of being rebuilt.
     textButtonTheme: TextButtonThemeData(
-      style: ButtonStyle(
-        foregroundColor: WidgetStatePropertyAll<Color>(scheme.primary),
-        backgroundColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.pressed)
-                ? tint(scheme.primaryContainer, 0.55)
-                : Colors.transparent),
-        shape: WidgetStatePropertyAll<OutlinedBorder>(shapeOf(null, 999)),
+      style: (base.textButtonTheme.style ?? const ButtonStyle()).copyWith(
+        foregroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.disabled)
+                ? scheme.onSurfaceVariant.withAlpha(140)
+                : scheme.primary),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return tint(scheme.surfaceContainerHighest, 0.4);
+          }
+          if (states.contains(WidgetState.pressed) ||
+              states.contains(WidgetState.selected)) {
+            return tint(
+              Color.lerp(scheme.primaryContainer, scheme.primary, 0.14)!,
+              alpha < 0.88 ? 0.88 : alpha,
+            );
+          }
+          return tint(
+            scheme.surfaceContainerHigh,
+            alpha < 0.72 ? 0.72 : alpha,
+          );
+        }),
+        side: WidgetStatePropertyAll<BorderSide>(side),
+        shape: base.textButtonTheme.style?.shape ??
+            WidgetStatePropertyAll<OutlinedBorder>(shapeOf(null, 999)),
+        elevation: const WidgetStatePropertyAll<double>(0),
+        shadowColor:
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(40)),
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
@@ -785,10 +823,17 @@ ThemeData glassifyTheme(
     ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
+        // Same face family as the text button above: a real
+        // tint + rim at rest (floor 0.72, not the old flat
+        // 0.62, so the onSurface glyph keeps its pairing over
+        // poster art), primary-container tint pressed.
         backgroundColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.pressed)
-                ? tint(scheme.primaryContainer, 0.75)
-                : tint(scheme.surfaceContainerHigh, 0.62)),
+                ? tint(scheme.primaryContainer, 0.88)
+                : tint(
+                    scheme.surfaceContainerHigh,
+                    alpha < 0.72 ? 0.72 : alpha,
+                  )),
         foregroundColor: WidgetStatePropertyAll<Color>(scheme.onSurface),
         side: WidgetStatePropertyAll<BorderSide>(side),
         shape: const WidgetStatePropertyAll<OutlinedBorder>(
@@ -799,21 +844,73 @@ ThemeData glassifyTheme(
             WidgetStatePropertyAll<Color>(Colors.black.withAlpha(36)),
       ),
     ),
+    // Switch: every state painted explicitly. The old copyWith
+    // only alpha-ed the base track colour and returned null
+    // when the base had none — which is exactly the native
+    // style (stock ThemeData, no _switchTheme), so native
+    // switches stayed solid M3 while everything around them
+    // went glass. Selected track = the style's own selected
+    // colour as glass (iOS green, Harmony/Material/native
+    // primary), unselected = the style's off colour or a
+    // surface glass, thumb = white glass (Material keeps its
+    // onPrimary/outline thumb colours, alpha-ed) with the
+    // shared rim as the track outline.
     switchTheme: (base.switchTheme).copyWith(
       trackColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return tint(scheme.surfaceContainerHighest, 0.4);
+        }
+        final bool selected = states.contains(WidgetState.selected);
         final Color? c = base.switchTheme.trackColor?.resolve(states);
-        if (c == null) return null;
-        return c.withAlpha(states.contains(WidgetState.selected) ? 217 : 178);
+        final Color face = (c == null || c.a == 0)
+            ? (selected
+                ? scheme.primary
+                : scheme.surfaceContainerHighest)
+            : c;
+        return tint(face, selected ? (alpha < 0.82 ? 0.82 : alpha) : 0.7);
       }),
-      trackOutlineColor: WidgetStatePropertyAll<Color>(side.color),
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return scheme.onSurfaceVariant.withAlpha(140);
+        }
+        final Color? c = base.switchTheme.thumbColor?.resolve(states);
+        // No base thumb (native): white glass, like iOS/Harmony.
+        return (c ?? Colors.white).withAlpha(242);
+      }),
+      trackOutlineColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected)
+              ? side.color
+              : Color.lerp(side.color, scheme.outline, 0.35)!
+                  .withAlpha(200)),
+      overlayColor:
+          WidgetStatePropertyAll<Color>(tint(scheme.primary, 0.16)),
     ),
+    // Checkbox: fill and check paired explicitly, same null-base
+    // trap as the switch — native selected used to fall into
+    // the pale surface tint while the check stayed the stock
+    // light onPrimary/white, i.e. an invisible tick on a pale
+    // plate in light themes. Selected fill is the style's
+    // selected colour (iOS green / primary) at a 0.88 floor,
+    // the check is the colour paired with that fill (the
+    // style's own check colour, else onPrimary for primary);
+    // unselected is a surface glass plate with a visible rim.
     checkboxTheme: (base.checkboxTheme).copyWith(
       fillColor: WidgetStateProperty.resolveWith((states) {
-        final Color? c = base.checkboxTheme.fillColor?.resolve(states);
-        if (c == null || c.a == 0) {
+        if (states.contains(WidgetState.disabled)) {
+          return tint(scheme.surfaceContainerHighest, 0.4);
+        }
+        if (!states.contains(WidgetState.selected)) {
           return tint(scheme.surfaceContainerHigh, 0.55);
         }
-        return c.withAlpha(230);
+        final Color? c = base.checkboxTheme.fillColor?.resolve(states);
+        final Color face =
+            (c == null || c.a == 0) ? scheme.primary : c;
+        return tint(face, alpha < 0.88 ? 0.88 : alpha);
+      }),
+      checkColor: WidgetStateProperty.resolveWith((states) {
+        final Color? c = base.checkboxTheme.checkColor?.resolve(states);
+        if (c != null && c.a != 0) return c;
+        return scheme.onPrimary;
       }),
       side: side,
     ),
@@ -1517,9 +1614,13 @@ class UiStyleSwitch extends StatelessWidget {
           // the highlight frame; thumb keeps its shadow.
           track = track.withAlpha(value ? 217 : 178);
         }
-        final Color thumbColor = style == UiStyle.material
+        final Color thumbBase = style == UiStyle.material
             ? (value ? scheme.onPrimary : scheme.outline)
             : Colors.white;
+        // Glass on: white-glass thumb (alpha-ed, rim below) to
+        // match the stock Switch theme; off: solid, unchanged.
+        final Color thumbColor =
+            uiGlassAlpha > 0 ? thumbBase.withAlpha(242) : thumbBase;
         final double thumbSize =
             style == UiStyle.material && !value ? 16 : thumb;
         return GestureDetector(
@@ -1570,6 +1671,18 @@ class UiStyleSwitch extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: thumbColor,
                   shape: BoxShape.circle,
+                  border: uiGlassAlpha > 0
+                      ? Border.all(
+                          color: dark
+                              ? Colors.white.withAlpha(88)
+                              : Color.lerp(
+                                      Colors.white,
+                                      scheme.outlineVariant,
+                                      0.45)!
+                                  .withAlpha(210),
+                          width: 1,
+                        )
+                      : null,
                   boxShadow: style == UiStyle.material
                       ? const <BoxShadow>[]
                       : <BoxShadow>[

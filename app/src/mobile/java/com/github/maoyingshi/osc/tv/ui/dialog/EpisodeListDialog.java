@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.bean.Episode;
 import com.github.maoyingshi.osc.tv.bean.Flag;
 import com.github.maoyingshi.osc.tv.databinding.DialogEpisodeListBinding;
@@ -110,6 +111,9 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
     public void onStart() {
         super.onStart();
         configureWindow(getDialog());
+        // 侧栏不走 BaseSideSheetDialog：自己 bind，面板才带窗口背景模糊
+        // （根面已由 PlaybackPanelTheme 刷 token 渐变）。
+        ThemeController.bindDialog(getDialog());
     }
 
     @Nullable

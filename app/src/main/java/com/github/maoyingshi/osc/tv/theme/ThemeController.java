@@ -244,37 +244,28 @@ public final class ThemeController {
     }
 
     /**
-     * Unified glass gate for native surfaces: global glass
-     * (glass_global, the all-components switch) and liquid glass
-     * (the bottom-bar chain) both turn native controls glassy.
-     * Global parameters win when both are on — it is the switch
-     * the user just dialled for controls; blur takes the larger
-     * of the enabled sets so a panel never loses its frost.
+     * Glass gate for native surfaces: ONLY global glass
+     * (glass_global, the all-components switch) turns native
+     * controls glassy. Liquid glass is the bottom bar's own
+     * independent gate (Flutter shell bar / fold button, reading
+     * liquid_glass_* directly) and must not leak into dialogs,
+     * detail or panels: global off means every native control
+     * returns to its solid face even while the bar stays glass.
      */
     public static boolean glassEnabled() {
-        return com.github.maoyingshi.osc.tv.setting.Setting.isGlassGlobal()
-                || com.github.maoyingshi.osc.tv.setting.Setting.isLiquidGlass();
+        return com.github.maoyingshi.osc.tv.setting.Setting.isGlassGlobal();
     }
 
-    /** Translucency 0..1 from the winning glass set. */
+    /** Translucency 0..1 from the global glass set (0 when off). */
     public static float glassTranslucency() {
-        if (com.github.maoyingshi.osc.tv.setting.Setting.isGlassGlobal()) {
-            return com.github.maoyingshi.osc.tv.setting.Setting.getGlassGlobalTranslucency() / 100f;
-        }
-        return com.github.maoyingshi.osc.tv.setting.Setting.getGlassTranslucency() / 100f;
+        if (!com.github.maoyingshi.osc.tv.setting.Setting.isGlassGlobal()) return 0f;
+        return com.github.maoyingshi.osc.tv.setting.Setting.getGlassGlobalTranslucency() / 100f;
     }
 
-    /** Blur radius dp from the enabled glass sets (larger wins). */
+    /** Blur radius dp from the global glass set (0 when off). */
     public static int glassBlurDp() {
-        // Same winning set as translucency: global glass on means
-        // its blur (0 = clear glass) decides, liquid otherwise.
-        if (com.github.maoyingshi.osc.tv.setting.Setting.isGlassGlobal()) {
-            return com.github.maoyingshi.osc.tv.setting.Setting.getGlassGlobalBlur();
-        }
-        if (com.github.maoyingshi.osc.tv.setting.Setting.isLiquidGlass()) {
-            return com.github.maoyingshi.osc.tv.setting.Setting.getGlassBlur();
-        }
-        return 0;
+        if (!com.github.maoyingshi.osc.tv.setting.Setting.isGlassGlobal()) return 0;
+        return com.github.maoyingshi.osc.tv.setting.Setting.getGlassGlobalBlur();
     }
 
     /**
@@ -487,9 +478,14 @@ public final class ThemeController {
      */
     private static void applyGlassWindowBlur(Dialog dialog) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
-        if (!glassEnabled()) return;
         android.view.Window window = dialog.getWindow();
         if (window == null) return;
+        // Explicitly clear, not just skip: a dialog window re-bound after
+        // global glass was toggled off in place must lose its blur too.
+        if (!glassEnabled()) {
+            window.setBackgroundBlurRadius(0);
+            return;
+        }
         float density = App.get().getResources().getDisplayMetrics().density;
         window.setBackgroundBlurRadius((int) (glassBlurDp() * density));
     }

@@ -197,6 +197,11 @@ public class BaseLoader {
             SpiderLoadErrors.clear(slot);
             return catSpiders.computeIfAbsent(slot, k -> new CatSpider(api));
         }
+        try {
+            com.github.catvod.crawler.Spider moduleSpider = com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get()
+                    .createSpider(new com.fongmi.vodplus.module.SourceRequest(key, api, ext, jar, ""));
+            if (moduleSpider != null) return moduleSpider;
+        } catch (Throwable ignored) {}
         OwnerSet current = owners;
         if (isPy(api)) return current.py().getSpider(namespace, key, api, ext);
         else if (isJs(api)) return current.js().getSpider(namespace, key, api, ext, jar);

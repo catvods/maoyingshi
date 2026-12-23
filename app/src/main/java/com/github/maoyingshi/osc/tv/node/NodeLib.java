@@ -2,31 +2,27 @@ package com.github.maoyingshi.osc.tv.node;
 
 import android.content.Context;
 import android.os.Build;
-import android.text.TextUtils;
 
+import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
+import com.github.maoyingshi.osc.tv.module.ModuleManager;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.nodejs.NodeBridge;
-import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.catvod.crawler.SpiderDebug;
-import com.github.catvod.net.OkHttp;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-
-import okhttp3.Response;
 
 /**
- * 管理 {@code libnode.so}（nodejs-mobile）的按需下载。
+ * {@code libnode.so}（nodejs-mobile v18.20.4）的就位判定。
  *
- * <p>单架构解压后约 60MB，打进 APK 不合适，所以只在用户真的要用猫源时才拉，
- * 且只拉当前设备架构那一份。非系统依赖只有 {@code libc++_shared.so}，APK 已自带。
+ * <p>2026-12-23 起收编为第 11 个可选模块（{@link ModuleDefinition#NODE}，
+ * 含自带 {@code libc++_shared.so} 先预载）：随 release 分包分发，走模块页
+ * 开关/四态/镜像下载/总包，安装有 manifest 哈希校验。未装/已关闭/损坏/
+ * 过期时返回四态明确文案（引导去模块页下载/开启/重新下载），不崩、
+ * 普通源照常。此前首次用猫源时自下载到 {@code filesDir/node/<abi>/}
+ * 的旧 libnode：模块未装且开关开着时仍回落使用，老用户不用重下；
+ * 开关关掉则旧文件也不用，语义与模块一致。
  */
 public final class NodeLib {
-
-    /** 官方预编译包（nodejs-mobile/nodejs-mobile），与 include/ 头文件同一 tag。 */
-    private static final String VERSION = "v18.20.4";
-    private static final String BASE = "https://github.com/nodejs-mobile/nodejs-mobile/releases/download/" + VERSION + "/";
 
     public interface Progress {
         void onProgress(long done, long total);
@@ -35,23 +31,19 @@ public final class NodeLib {
     private NodeLib() {
     }
 
+    /** 旧自下载路径（仅作老用户回落，新装走模块目录）。 */
     public static File file(Context context) {
         return new File(dir(context), "libnode.so");
     }
 
     private static File dir(Context context) {
-        File dir = new File(context.getFilesDir(), "node/" + abi());
-        dir.mkdirs();
-        return dir;
+        return new File(context.getFilesDir(), "node/" + abi());
     }
 
+    /** 旧自下载的 libnode 是否在（文件 + 版本标记齐）。 */
     public static boolean installed(Context context) {
         File file = file(context);
-        return file.exists() && file.length() > 0 && marker(context).exists();
-    }
-
-    private static File marker(Context context) {
-        return new File(dir(context), "version");
+        return file.exists() && file.length() > 0 && new File(dir(context), "version").exists();
     }
 
     /**
@@ -69,107 +61,36 @@ public final class NodeLib {
 
     /**
      * 确保 libnode.so 就位并 dlopen 成功。阻塞，调用方放后台线程。
+     * progress 为旧自下载进度回调，模块化后不再自下载，保留签名兼容调用方。
      *
-     * @return null 表示可用，否则是失败原因
+     * @return null 表示可用，否则是失败原因（四态文案或加载错误）
      */
     public static synchronized String ensure(Context context, Progress progress) {
         try {
-            if (!installed(context)) {
-                String error = fetch(context, progress);
-                if (error != null) return error;
-            }
             if (NodeBridge.isLoaded()) return null;
-            return NodeBridge.load(file(context));
+            ModuleManager manager = ModuleManager.getInstance(context);
+            ModuleUnavailableException.State state =
+                    manager.unavailableState(ModuleDefinition.NODE);
+            if (state == null) {
+                // 模块完好且开启：按 loadOrder 预载 libc++_shared + libnode，
+                // 再经桥接 dlopen 同一文件取 node::Start。
+                if (!manager.ensureLoaded(ModuleDefinition.NODE)) {
+                    Throwable error = manager.getLoadError(ModuleDefinition.NODE.id);
+                    return error == null ? "Node 模块加载失败"
+                            : "Node 模块加载失败: " + error.getMessage();
+                }
+                return NodeBridge.load(manager.moduleFile(ModuleDefinition.NODE.id, "libnode.so"));
+            }
+            // 老用户回落：模块未装但旧自下载 libnode 在、且开关没关。
+            if (state == ModuleUnavailableException.State.NOT_INSTALLED
+                    && manager.isEnabled(ModuleDefinition.NODE.id)
+                    && installed(context)) {
+                return NodeBridge.load(file(context));
+            }
+            return ModuleUnavailableException.message(ModuleDefinition.NODE, state);
         } catch (Throwable e) {
             SpiderDebug.log("node", e);
             return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-        }
-    }
-
-    /**
-     * 官方只发布含三个架构的整包（57MB），而我们只要其中一个 libnode.so。
-     * 先用 Range 只取需要的条目（省约三分之二流量）；服务端不支持时回退整包下载。
-     */
-    private static String fetch(Context context, Progress progress) {
-        String entry = "bin/" + abi() + "/libnode.so";
-        File out = file(context);
-        // 走镜像选择链：自动模式测速排名全部镜像（含直连），手动模式按配置
-        // 顺序；原先只拼首选镜像、失败只退直连，首选已死时其余镜像用不上。
-        java.util.List<String> candidates = GithubProxy.rankedCandidates(origin(), null);
-        String error = null;
-        // 先逐个候选试 Range 只取需要的条目（省流量），全失败再逐个整包回退，
-        // 避免某个镜像不支持 Range 时立刻白下 57MB 整包。
-        for (String url : candidates) {
-            error = NodeRangeZip.extract(url, entry, out,
-                    progress == null ? null : progress::onProgress);
-            if (error == null) {
-                try {
-                    writeMarker(context);
-                    return null;
-                } catch (IOException e) {
-                    return e.getMessage();
-                }
-            }
-            SpiderDebug.log("node", "range fetch failed (%s) via %s", error, url);
-        }
-        for (String url : candidates) {
-            error = fetchFull(context, url, entry, progress);
-            if (error == null) return null;
-            SpiderDebug.log("node", "full fetch failed (%s) via %s", error, url);
-        }
-        return error;
-    }
-
-    private static String origin() {
-        return BASE + "nodejs-mobile-" + VERSION + "-android.zip";
-    }
-
-    private static String fetchFull(Context context, String url, String entry, Progress progress) {
-        File zip = new File(dir(context), "nodejs-mobile.zip");
-        try {
-            String error = download(url, zip, progress);
-            if (error != null) return error;
-            if (!NodeZip.extract(zip, entry, file(context))) return "zip 内未找到 " + entry;
-            writeMarker(context);
-            return null;
-        } catch (Exception e) {
-            SpiderDebug.log("node", e);
-            return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-        } finally {
-            zip.delete();
-        }
-    }
-
-    private static void writeMarker(Context context) throws IOException {
-        try (FileOutputStream out = new FileOutputStream(marker(context))) {
-            out.write((VERSION + ":" + abi()).getBytes());
-        }
-    }
-
-    private static String download(String url, File target, Progress progress) {
-        try (Response res = OkHttp.newCall(OkHttp.client(NodeRuntime.LIB_TRANSFER_TIMEOUT_MS), url, "node-lib").execute()) {
-            if (!res.isSuccessful() || res.body() == null) return "下载失败 HTTP " + res.code();
-            long total = res.body().contentLength();
-            long done = 0;
-            try (InputStream in = res.body().byteStream(); FileOutputStream out = new FileOutputStream(target)) {
-                byte[] buf = new byte[65536];
-                int len;
-                long lastPost = 0;
-                while ((len = in.read(buf)) != -1) {
-                    out.write(buf, 0, len);
-                    done += len;
-                    if (progress != null && done - lastPost >= 1048576) {
-                        lastPost = done;
-                        progress.onProgress(done, total);
-                    }
-                }
-            }
-            if (progress != null) progress.onProgress(done, total);
-            return null;
-        } catch (Exception e) {
-            SpiderDebug.log("node", e);
-            String message = e.getMessage();
-            return TextUtils.isEmpty(message) ? e.getClass().getSimpleName() : message;
         }
     }
 }

@@ -103,9 +103,9 @@ public class VpPageActivity extends AppCompatActivity {
             return;
         }
         String contentHandler = getIntent().getStringExtra("vp_content_handler");
-        com.fongmi.vodplus.module.content.ContentHost content = contentHandler == null ? null
+        com.fongmi.vodplus.module.content.ContentHost contentHost = contentHandler == null ? null
                 : new VpContentHost(this, loaded, contentHandler, selection);
-        host = new VpPageHost(this, loaded, instanceId, selection, content, null);
+        host = new VpPageHost(this, loaded, instanceId, selection, contentHost, null);
         View content;
         try {
             content = page.createView(host, savedInstanceState);

@@ -226,7 +226,7 @@ class VodCard extends StatelessWidget {
                   // off keeps the stock translucent-black strip
                   // with white text exactly.
                   child: ValueListenableBuilder<UiConfig>(
-                    listenable: uiConfig,
+                    valueListenable: uiConfig,
                     builder: (BuildContext context, UiConfig cfg, Widget? _) {
                       final bool glass = cfg.globalGlassActive;
                       return GlassSurface(

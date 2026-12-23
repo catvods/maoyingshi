@@ -161,11 +161,11 @@ public final class DialogControlTheme {
         }
         float radius = ResUtil.dp2px(8);
         GradientDrawable focused = new GradientDrawable();
-        focused.setColor(face(tokens.colorSurfaceContainerHighest()));
+        emboss(focused, face(tokens.colorSurfaceContainerHighest()));
         focused.setCornerRadius(radius);
         focused.setStroke(Math.max(1, Math.round(ResUtil.dp2px(1) * 1.5f)), tokens.colorPrimary());
         GradientDrawable normal = new GradientDrawable();
-        normal.setColor(face(tokens.colorSurfaceContainerHighest()));
+        emboss(normal, face(tokens.colorSurfaceContainerHighest()));
         normal.setCornerRadius(radius);
         normal.setStroke(ResUtil.dp2px(1), readableOutline(tokens));
         StateListDrawable states = new StateListDrawable();
@@ -271,7 +271,7 @@ public final class DialogControlTheme {
         // surface face + 1dp rim) instead of floating icon-only;
         // off keeps the transparent face exactly as before.
         boolean glass = ThemeController.glassEnabled();
-        normal.setColor(glass ? face(tokens.colorSurfaceContainer()) : 0x00000000);
+        emboss(normal, glass ? face(tokens.colorSurfaceContainer()) : 0x00000000);
         normal.setCornerRadius(radius);
         if (glass) normal.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         StateListDrawable states = new StateListDrawable();
@@ -279,7 +279,7 @@ public final class DialogControlTheme {
         states.addState(new int[]{android.R.attr.state_pressed}, focused);
         states.addState(new int[]{}, normal);
         view.setBackground(states);
-        view.setElevation(glass ? ResUtil.dp2px(2) : 0);
+        view.setElevation(glass ? ResUtil.dp2px(3) : 0);
         if (view instanceof android.widget.ImageView image) {
             image.setImageTintList(new ColorStateList(
                     new int[][]{
@@ -609,7 +609,7 @@ public final class DialogControlTheme {
         focused.setStroke(ResUtil.dp2px(2), tokens.colorFocus());
         GradientDrawable normal = new GradientDrawable();
         boolean glass = ThemeController.glassEnabled();
-        normal.setColor(glass ? face(tokens.colorSurfaceContainer()) : 0x00000000);
+        emboss(normal, glass ? face(tokens.colorSurfaceContainer()) : 0x00000000);
         normal.setCornerRadius(radius);
         if (glass) normal.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         StateListDrawable states = new StateListDrawable();
@@ -617,6 +617,35 @@ public final class DialogControlTheme {
         states.addState(new int[]{android.R.attr.state_pressed}, focused);
         states.addState(new int[]{}, normal);
         return states;
+    }
+
+
+    /**
+     * Embossed glass face: vertical micro-gradient (lit top, shaded
+     * foot) over the same floored tint, so buttons/capsules/inputs
+     * read raised instead of flat. Alpha is preserved per stop; a
+     * transparent face stays transparent (glass off zero change).
+     */
+    private static void emboss(GradientDrawable drawable, int color) {
+        int alpha = (color >>> 24) & 0xFF;
+        if (alpha == 0) {
+            drawable.setColor(color);
+            return;
+        }
+        drawable.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+        drawable.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+        drawable.setColors(new int[]{
+                blend(color, 0xFFFFFFFF, 0.14f),
+                color,
+                blend(color, 0xFF000000, 0.08f)});
+    }
+
+    private static int blend(int color, int toward, float fraction) {
+        int alpha = (color >>> 24) & 0xFF;
+        int r = Math.round(((color >> 16) & 0xFF) * (1 - fraction) + ((toward >> 16) & 0xFF) * fraction);
+        int g = Math.round(((color >> 8) & 0xFF) * (1 - fraction) + ((toward >> 8) & 0xFF) * fraction);
+        int b = Math.round((color & 0xFF) * (1 - fraction) + (toward & 0xFF) * fraction);
+        return (alpha << 24) | (r << 16) | (g << 8) | b;
     }
 
     /**

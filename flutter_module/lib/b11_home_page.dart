@@ -188,7 +188,7 @@ class _B11HomePageState extends State<B11HomePage>
     });
     homeThemeId.addListener(_onHomeThemeChanged);
     themeRules.addListener(_onHomeThemeChanged);
-    loadThemeRules();
+    unawaited(loadThemeRules());
     // A 自定义结构 record renders on this built-in home: applying,
     // editing or deleting it changes the sections without
     // homeThemeId ever moving off ''.

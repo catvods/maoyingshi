@@ -745,7 +745,6 @@ ThemeData glassifyTheme(
       focusElevation: 6,
       hoverElevation: 6,
       highlightElevation: 3,
-      shadowColor: Colors.black.withAlpha(88),
     ),
     dialogTheme: (base.dialogTheme).copyWith(
       backgroundColor: tint(

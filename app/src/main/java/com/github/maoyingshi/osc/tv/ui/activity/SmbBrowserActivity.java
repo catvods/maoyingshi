@@ -76,6 +76,7 @@ public class SmbBrowserActivity extends AppCompatActivity {
         binding = ActivitySmbBrowserBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
         ThemeController.bindTheme(binding.getRoot());
+        com.github.maoyingshi.osc.tv.ui.dialog.DialogControlTheme.applyOutlinedTree(binding.getRoot());
         setTitle(R.string.smb_browser_title);
         binding.list.setAdapter(new RowAdapter());
         binding.host.setText(Prefers.getString("smb_last_host"));

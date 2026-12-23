@@ -1,0 +1,285 @@
+package com.github.maoyingshi.osc.tv.vodplus;
+
+import android.content.Context;
+import android.os.Build;
+import android.util.Log;
+
+import com.fongmi.vodplus.module.CrawlerEngine;
+import com.fongmi.vodplus.module.HostServices;
+import com.fongmi.vodplus.module.ModuleEntry;
+import com.fongmi.vodplus.module.ModuleEnvironment;
+import com.fongmi.vodplus.module.ModuleSource;
+import com.fongmi.vodplus.module.NativeLibraries;
+import com.fongmi.vodplus.module.SourceRequest;
+import com.github.catvod.crawler.Spider;
+import com.github.maoyingshi.osc.tv.App;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import dalvik.system.DexClassLoader;
+
+/**
+ * VodPlus 模块运行时：已启用模块按需 DexClassLoader 加载（父加载器共享宿主 SDK API、
+ * Spider 与 androidx），attach 后注册页面/引擎/详情插槽/站源。
+ * 模块在宿主进程运行、是受信任代码扩展不是沙箱（协议明示）；安装时已验签名并展示指纹。
+ */
+public final class VpRuntime {
+
+    private static final String TAG = "VodPlus";
+    private static volatile VpRuntime instance;
+
+    public static final class Loaded {
+        public VpStore.Record record;
+        public ModuleEntry entry;
+        public ModuleEnvironment environment;
+        public ClassLoader classLoader;
+        public String error;
+    }
+
+    private final Context context;
+    private final VpStore store;
+    private final Map<String, Loaded> loaded = new ConcurrentHashMap<>();
+    private final Map<String, List<Runnable>> listeners = new ConcurrentHashMap<>();
+    private final List<ModuleSource> sources = new CopyOnWriteArrayList<>();
+    private volatile boolean hostReadySent;
+
+    private VpRuntime(Context context) {
+        this.context = context.getApplicationContext();
+        this.store = new VpStore(this.context);
+        NativeLibraries.install(new NativeLibraries.Provider() {
+            @Override public boolean load(String name) throws Exception {
+                for (Loaded l : loaded.values()) {
+                    File dir = new File(store.nativeDir(l.record.id), abiDir());
+                    File so = new File(dir, "lib" + name + ".so");
+                    if (!so.isFile()) so = new File(dir, name);
+                    if (so.isFile()) { System.load(so.getAbsolutePath()); return true; }
+                }
+                return false;
+            }
+            @Override public File asset(String name) throws Exception {
+                for (Loaded l : loaded.values()) {
+                    File f = new File(store.assetsDir(l.record.id), name);
+                    if (f.isFile()) return f;
+                    File n = new File(new File(store.nativeDir(l.record.id), abiDir()), name);
+                    if (n.isFile()) return n;
+                }
+                throw new java.io.FileNotFoundException(name);
+            }
+        });
+    }
+
+    public static VpRuntime get() {
+        VpRuntime local = instance;
+        if (local == null) {
+            synchronized (VpRuntime.class) {
+                if (instance == null) instance = new VpRuntime(App.get());
+                local = instance;
+            }
+        }
+        return local;
+    }
+
+    public VpStore store() { return store; }
+
+    static String abiDir() {
+        for (String abi : Build.SUPPORTED_ABIS) return abi;
+        return "arm64-v8a";
+    }
+
+    /** 冷启动/宿主就绪：加载全部已启用模块并发 onHostReady（lifecycle 模块）。 */
+    public synchronized void start() {
+        for (VpStore.Record record : store.records()) {
+            if (record.enabled) load(record);
+        }
+        if (!hostReadySent) {
+            hostReadySent = true;
+            for (Loaded l : loaded.values()) {
+                if (l.entry != null && l.record.manifest.lifecycle) {
+                    runQuietly("onHostReady", l, () -> l.entry.onHostReady());
+                }
+            }
+        }
+    }
+
+    public synchronized Loaded load(VpStore.Record record) {
+        Loaded existing = loaded.get(record.id);
+        if (existing != null && existing.record.versionCode == record.versionCode) return existing;
+        if (existing != null) unload(record.id, false);
+        Loaded l = new Loaded();
+        l.record = record;
+        loaded.put(record.id, l);
+        try {
+            if (record.manifest.isFontOnly() || record.manifest.entry.isEmpty()) return l;
+            File packageDir = store.packageDir(record.id);
+            StringBuilder dexPath = new StringBuilder();
+            File[] files = packageDir.listFiles();
+            List<String> dexes = new ArrayList<>();
+            if (files != null) for (File f : files) {
+                if (f.getName().matches("classes\\d*\\.dex")) dexes.add(f.getAbsolutePath());
+            }
+            Collections.sort(dexes);
+            for (String dex : dexes) {
+                if (dexPath.length() > 0) dexPath.append(File.pathSeparator);
+                dexPath.append(dex);
+            }
+            File optimized = new File(store.moduleDir(record.id), "oat");
+            optimized.mkdirs();
+            String nativePath = new File(store.nativeDir(record.id), abiDir()).getAbsolutePath();
+            DexClassLoader loader = new DexClassLoader(dexPath.toString(), optimized.getAbsolutePath(),
+                    nativePath, VpRuntime.class.getClassLoader());
+            l.classLoader = loader;
+            Class<?> clazz = Class.forName(record.manifest.entry, true, loader);
+            Object obj = clazz.getDeclaredConstructor().newInstance();
+            if (!(obj instanceof ModuleEntry)) throw new IllegalStateException("入口未实现 ModuleEntry");
+            l.entry = (ModuleEntry) obj;
+            l.environment = new VpEnvironment(this, record);
+            l.entry.attach(l.environment);
+        } catch (Throwable e) {
+            l.error = String.valueOf(e.getMessage());
+            Log.e(TAG, "load " + record.id + " failed", e);
+        }
+        return l;
+    }
+
+    public synchronized void unload(String id, boolean lifecycleDisable) {
+        Loaded l = loaded.remove(id);
+        sources.removeIf(s -> id.equals(s.moduleId));
+        if (l == null || l.entry == null) return;
+        if (lifecycleDisable && l.record.manifest.lifecycle) {
+            runQuietly("onDisable", l, () -> l.entry.onDisable());
+        }
+        runQuietly("close", l, () -> l.entry.close());
+    }
+
+    public Loaded loaded(String id) {
+        Loaded l = loaded.get(id);
+        if (l != null) return l;
+        VpStore.Record record = store.record(id);
+        if (record == null || !record.enabled) return null;
+        return load(record);
+    }
+
+    public List<Loaded> enabledModules() {
+        List<Loaded> out = new ArrayList<>();
+        for (VpStore.Record record : store.records()) {
+            if (record.enabled) out.add(load(record));
+        }
+        return out;
+    }
+
+    // ---- 生命周期事件（安装/更新/启停/卸载后由管理页调用） ----
+    public void afterInstall(String id, boolean update, int previousVersionCode) {
+        VpStore.Record record = store.record(id);
+        if (record == null) return;
+        unload(id, false);
+        if (!record.enabled) return;
+        Loaded l = load(record);
+        if (l.entry == null || !record.manifest.lifecycle) return;
+        if (update) runQuietly("onUpdate", l, () -> l.entry.onUpdate(previousVersionCode));
+        else runQuietly("onInstall", l, () -> l.entry.onInstall());
+        runQuietly("onEnable", l, () -> l.entry.onEnable());
+        if (hostReadySent) runQuietly("onHostReady", l, () -> l.entry.onHostReady());
+    }
+
+    public void afterEnable(String id) {
+        VpStore.Record record = store.record(id);
+        if (record == null) return;
+        Loaded l = load(record);
+        if (l.entry != null && record.manifest.lifecycle) {
+            runQuietly("onEnable", l, () -> l.entry.onEnable());
+            if (hostReadySent) runQuietly("onHostReady", l, () -> l.entry.onHostReady());
+        }
+        fire("modules");
+    }
+
+    public void afterDisable(String id) {
+        unload(id, true);
+        fire("modules");
+    }
+
+    public void beforeUninstall(String id) {
+        Loaded l = loaded.get(id);
+        if (l != null && l.entry != null && l.record.manifest.lifecycle) {
+            runQuietly("onDisable", l, () -> l.entry.onDisable());
+            runQuietly("onUninstall", l, () -> l.entry.onUninstall());
+        }
+        unload(id, false);
+        fire("modules");
+    }
+
+    private interface ThrowingRunnable { void run() throws Exception; }
+
+    private void runQuietly(String what, Loaded l, ThrowingRunnable action) {
+        Thread thread = new Thread(() -> {
+            try { action.run(); } catch (Throwable e) { Log.e(TAG, what + " " + l.record.id, e); }
+        }, "vodplus-" + what);
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    // ---- 事件 ----
+    public AutoCloseable listen(String event, Runnable callback) {
+        List<Runnable> list = listeners.computeIfAbsent(event, k -> new CopyOnWriteArrayList<>());
+        list.add(callback);
+        return () -> list.remove(callback);
+    }
+
+    public void fire(String event) {
+        List<Runnable> list = listeners.get(event);
+        if (list == null) return;
+        App.post(() -> { for (Runnable r : list) { try { r.run(); } catch (Throwable ignored) {} } });
+    }
+
+    // ---- 站源注册 ----
+    void registerSource(ModuleSource source) {
+        sources.removeIf(s -> s.moduleId.equals(source.moduleId) && s.instanceId.equals(source.instanceId));
+        sources.add(source);
+    }
+
+    void removeSource(String moduleId, String instanceId) {
+        sources.removeIf(s -> s.moduleId.equals(moduleId) && s.instanceId.equals(instanceId));
+    }
+
+    public List<ModuleSource> sources() { return new ArrayList<>(sources); }
+
+    // ---- 引擎分发 ----
+    public String normalizeConfig(String content, String sourceUrl) {
+        for (Loaded l : enabledModules()) {
+            if (l.entry == null) continue;
+            try {
+                CrawlerEngine engine = l.entry.engine();
+                if (engine == null) continue;
+                String normalized = engine.normalizeConfig(content, sourceUrl);
+                if (normalized != null) return normalized;
+            } catch (Throwable e) {
+                Log.e(TAG, "normalizeConfig " + l.record.id, e);
+            }
+        }
+        return null;
+    }
+
+    public Spider createSpider(SourceRequest request) {
+        for (Loaded l : enabledModules()) {
+            if (l.entry == null) continue;
+            try {
+                CrawlerEngine engine = l.entry.engine();
+                if (engine == null || !engine.supports(request)) continue;
+                Spider spider = engine.create(request);
+                if (spider != null) return spider;
+            } catch (Throwable e) {
+                Log.e(TAG, "createSpider " + l.record.id, e);
+            }
+        }
+        return null;
+    }
+
+    HostServices hostServices(String moduleId) {
+        return new VpHostServices(this, moduleId);
+    }
+}

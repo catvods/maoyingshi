@@ -26,7 +26,6 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.App;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.Product;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.LiveConfig;
@@ -1386,7 +1385,7 @@ public class HomeActivity extends BaseActivity implements ExitConfirmDialog.List
     }
 
     private void confirmClearHistory() {
-        new MaterialAlertDialogBuilder(this)
+        new WebHtvAlertDialogBuilder(this)
                 .setTitle("清空观看记录")
                 .setMessage("确定要清空全部最近观看记录吗？")
                 .setNegativeButton(android.R.string.cancel, (d, w) -> setHistoryDelete(false))

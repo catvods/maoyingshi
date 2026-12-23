@@ -158,8 +158,8 @@ public class SiteAdapter extends RecyclerView.Adapter<SiteAdapter.ViewHolder> {
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         AdapterSiteBinding binding = AdapterSiteBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false);
         theme.apply(binding.text);
-        theme.tint(binding.search);
-        theme.tint(binding.change);
+        theme.applyIcon(binding.search);
+        theme.applyIcon(binding.change);
         return new ViewHolder(binding);
     }
 

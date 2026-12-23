@@ -108,6 +108,9 @@ public final class DialogControlTheme {
         else if (view instanceof CompoundButton button) applyCheckBoxTint(button, tokens);
         else if (view instanceof EditText edit) applyInputOutlined(edit, tokens);
         else if (view instanceof ImageView image && isBareIcon(image)) applyInlineFocus(image, tokens);
+        // Every button embossed: soft lift under glass, flat off.
+        if (view instanceof Button button)
+            button.setElevation(ThemeController.glassEnabled() ? ResUtil.dp2px(3) : 0);
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
                 applyOutlinedTree(group.getChildAt(i), tokens);
@@ -357,7 +360,7 @@ public final class DialogControlTheme {
                 : buttonStates(ThemeTokens.GLASS_OUTLINE, focusedStroke, focusedStroke,
                         ThemeTokens.GLASS_OUTLINE));
         button.setStrokeWidth(ResUtil.dp2px(1));
-        button.setElevation(ResUtil.dp2px(2));
+        button.setElevation(ResUtil.dp2px(3));
     }
 
     /** tonal 按钮：常态 surfaceContainerHighest 底配 onSecondaryContainer 字，聚焦 secondaryContainer。 */

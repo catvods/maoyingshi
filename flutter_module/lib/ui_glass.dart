@@ -1896,6 +1896,28 @@ class CategoryPillChip extends StatelessWidget {
             color: foreground,
           ),
         );
+        // Embossed face like every other button: top light, shaded
+        // foot, soft cast shadow. Flat fills read as stickers.
+        if (gradient == null && fill.a > 0.05) {
+          gradient = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[
+              Color.lerp(fill, Colors.white, 0.20)!,
+              fill,
+              Color.lerp(fill, Colors.black, 0.10)!,
+            ],
+          );
+          if (shadows.isEmpty) {
+            shadows = <BoxShadow>[
+              BoxShadow(
+                color: Colors.black.withAlpha(cfg.darkMode ? 70 : 32),
+                offset: const Offset(0, 3),
+                blurRadius: 9,
+              ),
+            ];
+          }
+        }
         final Widget pill = AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,

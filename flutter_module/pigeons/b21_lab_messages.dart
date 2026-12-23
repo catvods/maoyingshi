@@ -156,6 +156,11 @@ abstract class B21HostApi {
   /// on top of the Flutter lab page.
   void openLabLocalSourceDialog();
 
+  /// Opens the VodPlus extension-module manager (native
+  /// VpManagerActivity stacks on top of the Flutter lab page and
+  /// returns here). Fire-and-forget.
+  void openVodPlusManager();
+
   /// Flips the "本地源弹窗" switch (Setting key
   /// `local_source_dialog`, default on; same key the native
   /// LabActivity row and this page's entry-row/list branch read).

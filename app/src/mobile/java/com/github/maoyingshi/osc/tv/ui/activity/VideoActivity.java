@@ -10258,7 +10258,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mBinding == null) return;
         boolean glass = ThemeController.glassEnabled();
         boolean light = currentVideoDetailLight();
-        android.view.ViewGroup[] rows = {mBinding.actionRow, mBinding.audioActionRow, mBinding.audioToolRow};
+        android.view.ViewGroup[] rows = {mBinding.actionRow, mBinding.audioActionRow, mBinding.audioToolRow, mBinding.audioTransport};
         for (android.view.ViewGroup row : rows) {
             if (row == null) continue;
             for (int i = 0; i < row.getChildCount(); i++) {
@@ -10290,6 +10290,25 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                     margin.setMarginEnd(glass ? gap : stock[1]);
                     child.setLayoutParams(margin);
                 }
+            }
+        }
+        // Episode title-bar icon actions share the same capsule.
+        View[] episodeIcons = {mBinding.episodeDownload, mBinding.reverse,
+                mBinding.episodeFileName, mBinding.episodeViewMode, mBinding.more};
+        for (View icon : episodeIcons) {
+            if (icon == null) continue;
+            if (glass) {
+                GradientDrawable capsule = new GradientDrawable();
+                capsule.setColor(light ? 0x14000000 : 0x2EFFFFFF);
+                capsule.setCornerRadius(ResUtil.dp2px(14));
+                capsule.setStroke(ResUtil.dp2px(1), light ? 0x40000000 : 0x66FFFFFF);
+                icon.setBackground(capsule);
+                icon.setElevation(ResUtil.dp2px(2));
+            } else {
+                android.util.TypedValue ripple = new android.util.TypedValue();
+                getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
+                icon.setBackgroundResource(ripple.resourceId);
+                icon.setElevation(0);
             }
         }
     }

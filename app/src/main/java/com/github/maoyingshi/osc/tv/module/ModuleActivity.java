@@ -138,7 +138,6 @@ public class ModuleActivity extends AppCompatActivity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.menu_module, menu);
-        menu.add(0, 7302, 0, "扩展模块").setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER);
         return super.onCreateOptionsMenu(menu);
     }
 
@@ -152,10 +151,6 @@ public class ModuleActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == android.R.id.home) {
             finish();
-            return true;
-        }
-        if (item.getItemId() == 7302) {
-            com.github.maoyingshi.osc.tv.vodplus.VpManagerActivity.start(this);
             return true;
         }
         if (item.getItemId() == R.id.action_import) {

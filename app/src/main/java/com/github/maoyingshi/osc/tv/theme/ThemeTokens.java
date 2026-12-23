@@ -246,7 +246,7 @@ public record ThemeTokens(
         // text through at full translucency; panels that need the
         // station-panel 0.92 floor override alpha themselves
         // (PlaybackPanelTheme / DialogControlTheme).
-        float factor = 1f - 0.20f * Math.max(0f, Math.min(1f, translucency));
+        float factor = 1f - 0.06f * Math.max(0f, Math.min(1f, translucency));
         return new ThemeTokens(
                 colorPrimary(),
                 colorOnPrimary(),

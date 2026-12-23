@@ -51,7 +51,7 @@ public final class DialogControlTheme {
     private static void applyToTree(View view, ThemeTokens tokens, boolean inputs) {
         if (view instanceof MaterialCheckBox box) applyCheckBox(box, tokens);
         else if (inputs && view instanceof EditText edit) applyInput(edit, tokens);
-        else if (view instanceof ImageView image && isBareIcon(image)) applyInlineFocus(image, tokens);
+        else if (view instanceof ImageView image && isBareIcon(image)) applyIconButton(image, tokens);
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
                 applyToTree(group.getChildAt(i), tokens, inputs);
@@ -107,7 +107,7 @@ public final class DialogControlTheme {
         if (view instanceof UiStyleSwitchView switchView) switchView.refreshStyle();
         else if (view instanceof CompoundButton button) applyCheckBoxTint(button, tokens);
         else if (view instanceof EditText edit) applyInputOutlined(edit, tokens);
-        else if (view instanceof ImageView image && isBareIcon(image)) applyInlineFocus(image, tokens);
+        else if (view instanceof ImageView image && isBareIcon(image)) applyIconButton(image, tokens);
         // Every button embossed: soft lift under glass, flat off.
         if (view instanceof Button button)
             button.setElevation(ThemeController.glassEnabled() ? ResUtil.dp2px(3) : 0);
@@ -589,6 +589,13 @@ public final class DialogControlTheme {
      */
     private static boolean isBareIcon(ImageView image) {
         if (!image.isClickable() && !image.isFocusable()) return false;
+        // Leanback episode reverse sits on a fixed dark panel with a
+        // white glyph + white focus ring; recolouring it to the theme
+        // pair would vanish on that panel in light themes.
+        try {
+            if ("reverse".equals(image.getResources().getResourceEntryName(image.getId()))) return false;
+        } catch (RuntimeException ignored) {
+        }
         android.graphics.drawable.Drawable drawable = image.getDrawable();
         if (drawable == null) return false;
         int intrinsic = Math.max(drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight());

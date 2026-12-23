@@ -94,6 +94,11 @@ class PeekHomeHooks {
   /// openFavorite / showDisplayStylePicker): the bridge routes
   /// the action name to its _onEvent.
   static void Function(String name)? onFeatureAction;
+
+  /// Current carousel poster's extracted primary colour, set by
+  /// the bridge alongside the immersive palette; PeekSkin with
+  /// followPoster tints from it.
+  static Color? posterColor;
 }
 
 /// One item of the native-design recommend section: the B12
@@ -562,6 +567,99 @@ LocalWidgetLibrary createPeekHomeWidgets() =>
           children: source.childList(<Object>['children']),
         );
       },
+
+      'PeekState': (BuildContext context, DataSource source) => _PeekState(
+            child: source.optionalChild(<Object>['child']) ??
+                const SizedBox.shrink(),
+            altChild: source.optionalChild(<Object>['altChild']),
+            label: source.v<String>(<Object>['label']),
+            altLabel: source.v<String>(<Object>['altLabel']),
+          ),
+      'PeekMorphPanel': (BuildContext context, DataSource source) =>
+          _PeekMorphPanel(
+            collapsed: source.optionalChild(<Object>['collapsed']) ??
+                const SizedBox.shrink(),
+            expanded: source.optionalChild(<Object>['expanded']) ??
+                const SizedBox.shrink(),
+            radius: _decodeDouble(source, <Object>['radius']) ?? 20,
+          ),
+      'PeekDrawer': (BuildContext context, DataSource source) => _PeekDrawer(
+            header: source.optionalChild(<Object>['header']) ??
+                const SizedBox.shrink(),
+            body: source.optionalChild(<Object>['body']) ??
+                const SizedBox.shrink(),
+            initiallyOpen:
+                source.v<bool>(<Object>['initiallyOpen']) ?? false,
+          ),
+      'PeekCategoryPage': (BuildContext context, DataSource source) =>
+          _PeekCategoryPage(
+            title: source.v<String>(<Object>['title']) ?? '',
+            subtitle: source.v<String>(<Object>['subtitle']),
+            children: source.childList(<Object>['children']),
+          ),
+      'PeekSections': (BuildContext context, DataSource source) =>
+          _PeekSections(
+            titles: ArgumentDecoders.list<String>(
+                  source,
+                  <Object>['titles'],
+                  (DataSource s, List<Object> k) => s.v<String>(k) ?? '',
+                ) ??
+                const <String>[],
+            children: source.childList(<Object>['children']),
+          ),
+      'PeekSkin': (BuildContext context, DataSource source) => _PeekSkin(
+            child: source.optionalChild(<Object>['child']) ??
+                const SizedBox.shrink(),
+            colors: ArgumentDecoders.list<Color>(
+                  source,
+                  <Object>['colors'],
+                  (DataSource s, List<Object> k) =>
+                      ArgumentDecoders.color(s, k) ??
+                      const Color(0xFF455A64),
+                ) ??
+                const <Color>[],
+            index: source.v<int>(<Object>['index']) ?? 0,
+            followPoster:
+                source.v<bool>(<Object>['followPoster']) ?? false,
+            radius: _decodeDouble(source, <Object>['radius']) ?? 16,
+          ),
+      'PeekSkeleton': (BuildContext context, DataSource source) =>
+          _PeekSkeleton(
+            rows: source.v<int>(<Object>['rows']) ?? 3,
+            height: _decodeDouble(source, <Object>['height']) ?? 72,
+            radius: _decodeDouble(source, <Object>['radius']) ?? 14,
+          ),
+      'PeekFadeImage': (BuildContext context, DataSource source) =>
+          _PeekFadeImage(
+            url: source.v<String>(<Object>['url']) ?? '',
+            fit: _fit(source.v<String>(<Object>['fit']), BoxFit.cover),
+            kenBurns: source.v<bool>(<Object>['kenBurns']) ?? false,
+          ),
+      'PeekFullCarousel': (BuildContext context, DataSource source) =>
+          _PeekCarousel(
+            autoPlay: source.v<bool>(<Object>['autoPlay']) ?? true,
+            intervalMs: source.v<int>(<Object>['interval']) ?? 4000,
+            viewportFraction: 1.0,
+            activeColor:
+                ArgumentDecoders.color(source, <Object>['activeColor']) ??
+                    const Color(0xFFFFFFFF),
+            inactiveColor:
+                ArgumentDecoders.color(source, <Object>['inactiveColor']) ??
+                    const Color(0x66FFFFFF),
+            showIndicators:
+                source.v<bool>(<Object>['showIndicators']) ?? true,
+            indicatorAlignment: ArgumentDecoders.alignment(
+                    source, <Object>['indicatorAlignment']) ??
+                Alignment.bottomCenter,
+            style: source.v<String>(<Object>['style']),
+            stackScale: null,
+            stackOpacity: null,
+            stackOffset: null,
+            stackRotation: null,
+            syncImmersivePalette:
+                source.v<bool>(<Object>['syncImmersivePalette']) ?? true,
+            children: source.childList(<Object>['children']),
+          ),
       'ClipPath': (BuildContext context, DataSource source) {
         final Widget? child = source.optionalChild(<Object>['child']);
         if (child == null) {
@@ -5726,5 +5824,375 @@ class _PinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(_PinnedHeaderDelegate oldDelegate) {
     return oldDelegate.height != height || oldDelegate.child != child;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// RFW extension widgets (Koreplay-inspired, reimplemented): local
+// state, morph panel, drawer, category page, sections, skins,
+// skeleton, fade/ken-burns image, full-bleed carousel. Registered
+// in createPeekHomeWidgets and in the code editor's widget list.
+// ---------------------------------------------------------------------------
+
+/// PeekState: tap toggles between child and altChild (local state
+/// without a data round-trip); `label`/`altLabel` render a caption
+/// under the content when given.
+class _PeekState extends StatefulWidget {
+  const _PeekState(
+      {required this.child, this.altChild, this.label, this.altLabel});
+  final Widget child;
+  final Widget? altChild;
+  final String? label;
+  final String? altLabel;
+  @override
+  State<_PeekState> createState() => _PeekStateState();
+}
+
+class _PeekStateState extends State<_PeekState> {
+  bool _on = false;
+  @override
+  Widget build(BuildContext context) {
+    final String? caption = _on ? widget.altLabel : widget.label;
+    return GestureDetector(
+      onTap: () => setState(() => _on = !_on),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            child: KeyedSubtree(
+              key: ValueKey<bool>(_on),
+              child: _on ? (widget.altChild ?? widget.child) : widget.child,
+            ),
+          ),
+          if (caption != null && caption.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(caption,
+                  style: const TextStyle(
+                      fontSize: 12, decoration: TextDecoration.none)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// PeekMorphPanel: spring-animated glass panel that morphs between
+/// collapsed and expanded children in place.
+class _PeekMorphPanel extends StatefulWidget {
+  const _PeekMorphPanel(
+      {required this.collapsed, required this.expanded, this.radius = 20});
+  final Widget collapsed;
+  final Widget expanded;
+  final double radius;
+  @override
+  State<_PeekMorphPanel> createState() => _PeekMorphPanelState();
+}
+
+class _PeekMorphPanelState extends State<_PeekMorphPanel> {
+  bool _open = false;
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: () => setState(() => _open = !_open),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutBack,
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainer.withValues(alpha: 0.88),
+          borderRadius: BorderRadius.circular(widget.radius),
+          border: Border.all(color: scheme.outlineVariant),
+          boxShadow: const <BoxShadow>[
+            BoxShadow(color: Color(0x22000000), blurRadius: 18, offset: Offset(0, 6)),
+          ],
+        ),
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutBack,
+          alignment: Alignment.topCenter,
+          child: _open ? widget.expanded : widget.collapsed,
+        ),
+      ),
+    );
+  }
+}
+
+/// PeekDrawer: header row that slides its body open underneath.
+class _PeekDrawer extends StatefulWidget {
+  const _PeekDrawer(
+      {required this.header, required this.body, this.initiallyOpen = false});
+  final Widget header;
+  final Widget body;
+  final bool initiallyOpen;
+  @override
+  State<_PeekDrawer> createState() => _PeekDrawerState();
+}
+
+class _PeekDrawerState extends State<_PeekDrawer> {
+  late bool _open = widget.initiallyOpen;
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        GestureDetector(
+          onTap: () => setState(() => _open = !_open),
+          child: Row(
+            children: <Widget>[
+              Expanded(child: widget.header),
+              AnimatedRotation(
+                turns: _open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 240),
+                child: const Icon(Icons.expand_more),
+              ),
+            ],
+          ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _open ? widget.body : const SizedBox.shrink(),
+        ),
+      ],
+    );
+  }
+}
+
+/// PeekCategoryPage: a titled secondary category block — header
+/// with optional subtitle, then its children as a two-column wrap
+/// (the 二级分类页 shape inside the home scroll).
+class _PeekCategoryPage extends StatelessWidget {
+  const _PeekCategoryPage(
+      {required this.title, this.subtitle, required this.children});
+  final String title;
+  final String? subtitle;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(title,
+            style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurface,
+                decoration: TextDecoration.none)),
+        if (subtitle != null && subtitle!.isNotEmpty)
+          Text(subtitle!,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  color: scheme.onSurfaceVariant,
+                  decoration: TextDecoration.none)),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints c) {
+            final double w = c.hasBoundedWidth
+                ? (c.maxWidth - 8) / 2
+                : 160;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final Widget child in children)
+                  SizedBox(width: w, child: child),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// PeekSections: 分区首页 — titled sections stacked vertically;
+/// titles come from the `titles` string list, paired by index.
+class _PeekSections extends StatelessWidget {
+  const _PeekSections({required this.titles, required this.children});
+  final List<String> titles;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        for (int i = 0; i < children.length; i++) ...<Widget>[
+          if (i < titles.length && titles[i].isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+              child: Text(titles[i],
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                      decoration: TextDecoration.none)),
+            ),
+          children[i],
+        ],
+      ],
+    );
+  }
+}
+
+/// PeekSkin: one theme, several colour skins. `colors` is the skin
+/// palette list; `index` picks one, and with `followPoster: true`
+/// the current carousel poster's extracted colour
+/// (PeekHomeHooks.posterColor) tints the surface instead, so the
+/// skin follows the poster. Child renders over the tinted glass.
+class _PeekSkin extends StatelessWidget {
+  const _PeekSkin({
+    required this.child,
+    required this.colors,
+    this.index = 0,
+    this.followPoster = false,
+    this.radius = 16,
+  });
+  final Widget child;
+  final List<Color> colors;
+  final int index;
+  final bool followPoster;
+  final double radius;
+  @override
+  Widget build(BuildContext context) {
+    Color base = colors.isEmpty
+        ? Theme.of(context).colorScheme.surfaceContainer
+        : colors[index.clamp(0, colors.length - 1)];
+    if (followPoster && PeekHomeHooks.posterColor != null) {
+      base = PeekHomeHooks.posterColor!;
+    }
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 480),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            base.withValues(alpha: 0.92),
+            base.withValues(alpha: 0.72),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// PeekSkeleton: shimmering placeholder rows/cards while data loads.
+class _PeekSkeleton extends StatefulWidget {
+  const _PeekSkeleton({this.rows = 3, this.height = 72, this.radius = 14});
+  final int rows;
+  final double height;
+  final double radius;
+  @override
+  State<_PeekSkeleton> createState() => _PeekSkeletonState();
+}
+
+class _PeekSkeletonState extends State<_PeekSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1200))
+    ..repeat(reverse: true);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (BuildContext context, Widget? _) {
+        final double t = 0.35 + 0.4 * _c.value;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            for (int i = 0; i < widget.rows; i++)
+              Padding(
+                padding: EdgeInsets.only(bottom: i == widget.rows - 1 ? 0 : 10),
+                child: Container(
+                  height: widget.height,
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest
+                        .withValues(alpha: t),
+                    borderRadius: BorderRadius.circular(widget.radius),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// PeekFadeImage: image that fades in and slowly pushes in
+/// (ken-burns) when `kenBurns: true`.
+class _PeekFadeImage extends StatefulWidget {
+  const _PeekFadeImage(
+      {required this.url, this.fit = BoxFit.cover, this.kenBurns = false});
+  final String url;
+  final BoxFit fit;
+  final bool kenBurns;
+  @override
+  State<_PeekFadeImage> createState() => _PeekFadeImageState();
+}
+
+class _PeekFadeImageState extends State<_PeekFadeImage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(seconds: 14));
+  @override
+  void initState() {
+    super.initState();
+    if (widget.kenBurns) _c.forward();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget image = Image.network(
+      widget.url,
+      fit: widget.fit,
+      frameBuilder: (BuildContext context, Widget child, int? frame,
+          bool wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded) return child;
+        return AnimatedOpacity(
+          opacity: frame == null ? 0 : 1,
+          duration: const Duration(milliseconds: 520),
+          child: child,
+        );
+      },
+      errorBuilder:
+          (BuildContext context, Object error, StackTrace? stack) =>
+              const ColoredBox(color: Color(0xFF37474F)),
+    );
+    if (!widget.kenBurns) return image;
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (BuildContext context, Widget? child) => Transform.scale(
+          scale: 1.0 + 0.12 * Curves.easeOut.transform(_c.value),
+          child: child,
+        ),
+        child: image,
+      ),
+    );
   }
 }

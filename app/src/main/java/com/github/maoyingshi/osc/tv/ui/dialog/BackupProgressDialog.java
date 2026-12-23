@@ -16,6 +16,7 @@ import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 
 import com.github.maoyingshi.osc.tv.App;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.utils.FileUtil;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.textview.MaterialTextView;
@@ -77,6 +78,9 @@ public final class BackupProgressDialog extends DialogFragment {
     @Override
     public void onStart() {
         super.onStart();
+        // 原始 Dialog 不走基类/WebHtv builder：自己 bind，根面基线色才转
+        // token 玻璃面并带窗口背景模糊（玻璃关时 binder 实色改写）。
+        ThemeController.bindDialog(getDialog());
         Window window = getDialog() == null ? null : getDialog().getWindow();
         if (window == null) return;
         WindowManager.LayoutParams params = window.getAttributes();

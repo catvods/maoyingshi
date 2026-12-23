@@ -21,9 +21,9 @@ import java.util.Set;
 public final class VpEnvironment implements ModuleEnvironment {
 
     private static final Set<String> SUPPORTED = new HashSet<>(java.util.Arrays.asList(
-            "catalog", "catalog.live", "history", "favorites", "events", "menus",
-            "detail.slots", "detail.related.tabs", "content.handlers", "lifecycle",
-            "dialogs", "dialogs.catalog", "navigation", "home", "config", "settings", "theme", "fonts"));
+            "catalog", "catalog.live", "history", "favorites", "events",
+            "detail.slots", "content.handlers", "lifecycle",
+            "dialogs", "dialogs.catalog", "navigation", "config", "settings", "theme", "fonts"));
 
     private final VpRuntime runtime;
     private final VpStore.Record record;

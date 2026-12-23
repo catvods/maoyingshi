@@ -19,6 +19,7 @@ import android.widget.ListView;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.widget.TextViewCompat;
 
+import com.github.maoyingshi.osc.tv.event.RefreshEvent;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeEditorUi;
 import com.github.maoyingshi.osc.tv.ui.helper.TouchOptimizationHelper;
@@ -30,6 +31,41 @@ import com.google.android.material.textview.MaterialTextView;
 public final class LightDialog {
 
     private LightDialog() {
+    }
+
+    /** Dialogs already carrying a theme watcher (apply() may run more than once). */
+    private static final java.util.Set<Dialog> WATCHED =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    /**
+     * Glass/theme toggled while a plain Dialog is open: re-run the refresh
+     * (shell + binder) in place. Unregisters itself once the dialog is gone.
+     */
+    private static final class ThemeWatcher {
+        private final Dialog dialog;
+        private final Runnable refresh;
+
+        ThemeWatcher(Dialog dialog, Runnable refresh) {
+            this.dialog = dialog;
+            this.refresh = refresh;
+        }
+
+        @org.greenrobot.eventbus.Subscribe(threadMode = org.greenrobot.eventbus.ThreadMode.MAIN)
+        public void onThemeRefresh(Object event) {
+            if (!(event instanceof RefreshEvent refreshEvent)
+                    || refreshEvent.getType() != RefreshEvent.Type.THEME) return;
+            if (!dialog.isShowing()) {
+                org.greenrobot.eventbus.EventBus.getDefault().unregister(this);
+                WATCHED.remove(dialog);
+                return;
+            }
+            refresh.run();
+        }
+    }
+
+    private static void watchTheme(Dialog dialog, Runnable refresh) {
+        if (dialog == null || !WATCHED.add(dialog)) return;
+        org.greenrobot.eventbus.EventBus.getDefault().register(new ThemeWatcher(dialog, refresh));
     }
 
     public static void apply(AlertDialog dialog) {
@@ -50,6 +86,7 @@ public final class LightDialog {
         // binder root is registered here and re-walked by descendant-count changes.
         ThemeController.bindDialog(dialog);
         ThemeController.bindWindowBackground(background);
+        watchTheme(dialog, () -> apply(dialog));
     }
 
     /**
@@ -151,12 +188,17 @@ public final class LightDialog {
     private static Dialog createInternal(Context context, CharSequence title, View content, String positive, View.OnClickListener onPositive, String negative, View.OnClickListener onNegative, String neutral, View.OnClickListener onNeutral, float landFactor, float portFactor, int maxDp, int heightPx) {
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(root(context, title, content, positive, listener(dialog, onPositive), negative, listener(dialog, onNegative), neutral, listener(dialog, onNeutral), heightPx > 0));
+        View rootView = root(context, title, content, positive, listener(dialog, onPositive), negative, listener(dialog, onNegative), neutral, listener(dialog, onNeutral), heightPx > 0);
+        dialog.setContentView(rootView);
         dialog.setCanceledOnTouchOutside(true);
         dialog.setOnShowListener(d -> {
             applyWindow(dialog, context, landFactor, portFactor, maxDp, heightPx);
             TouchOptimizationHelper.sync(dialog);
             ThemeController.bindDialog(dialog);
+            watchTheme(dialog, () -> {
+                rootView.setBackground(shell(context));
+                ThemeController.bindDialog(dialog);
+            });
         });
         return dialog;
     }

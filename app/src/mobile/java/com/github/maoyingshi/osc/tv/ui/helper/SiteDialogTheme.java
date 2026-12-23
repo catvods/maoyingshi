@@ -94,10 +94,16 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         button.setBackgroundTintList(buttonBackground);
         button.setStrokeColor(buttonStroke);
         button.setRippleColor(accent.withAlpha(31));
+        // Narrower horizontal padding than the Material default (~24dp):
+        // long site names were ellipsising early once the row icons gained
+        // glass discs; reclaim the width for the label.
+        int padH = ResUtil.dp2px(16);
+        button.setPaddingRelative(padH, button.getPaddingTop(), padH, button.getPaddingBottom());
         if (glass) {
             button.setStrokeWidth(ResUtil.dp2px(1));
             button.setElevation(ResUtil.dp2px(2));
         } else {
+            button.setStrokeWidth(0);
             button.setElevation(0);
         }
     }
@@ -108,28 +114,55 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
 
     /**
      * Icon action (hide/grid toggle, per-row search/change): glass on
-     * gives it a glass disc (panel-family face + 1dp rim + soft lift)
-     * instead of a bare icon floating on the panel; off keeps the
-     * borderless ripple exactly as before. The view keeps its layout
-     * size; padding insets the glyph inside the disc.
+     * gives it a 36dp glass disc (panel-family face + 1dp rim + soft
+     * lift, glyph kept at 24dp by 6dp padding) instead of a bare icon
+     * floating on the panel; off restores the layout size/padding and
+     * borderless ripple exactly as before. The original geometry is
+     * stashed in the view tag on first glass apply so toggling glass
+     * while the dialog is open is reversible.
      */
     public void applyIcon(ImageView image) {
         tint(image);
-        if (!glass) return;
+        if (!glass) {
+            Object tag = image.getTag();
+            if (tag instanceof Object[] original && original[0] instanceof int[] geometry) {
+                android.view.ViewGroup.LayoutParams params = image.getLayoutParams();
+                if (params != null) {
+                    params.width = geometry[0];
+                    params.height = geometry[1];
+                    image.setLayoutParams(params);
+                }
+                image.setPadding(geometry[2], geometry[3], geometry[4], geometry[5]);
+                image.setBackground((Drawable) original[1]);
+                image.setTag(null);
+            }
+            image.setElevation(0);
+            return;
+        }
+        if (!(image.getTag() instanceof Object[])) {
+            android.view.ViewGroup.LayoutParams params = image.getLayoutParams();
+            image.setTag(new Object[]{new int[]{
+                    params == null ? android.view.ViewGroup.LayoutParams.WRAP_CONTENT : params.width,
+                    params == null ? android.view.ViewGroup.LayoutParams.WRAP_CONTENT : params.height,
+                    image.getPaddingLeft(), image.getPaddingTop(),
+                    image.getPaddingRight(), image.getPaddingBottom()},
+                    image.getBackground()});
+        }
         GradientDrawable disc = new GradientDrawable();
         disc.setShape(GradientDrawable.OVAL);
         disc.setColor(withAlphaFloor(surface, 0xE6));
         disc.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         image.setBackground(disc);
         image.setElevation(ResUtil.dp2px(2));
-        int pad = ResUtil.dp2px(8);
+        int pad = ResUtil.dp2px(6);
         image.setPadding(pad, pad, pad, pad);
         // Square the disc: header icons are 24x48 and row icons
-        // wrap_content, both would stretch the oval.
+        // wrap_content, both would stretch the oval. 36dp (not 40)
+        // keeps the weighted name capsule from ellipsising early.
         android.view.ViewGroup.LayoutParams params = image.getLayoutParams();
         if (params != null) {
-            params.width = ResUtil.dp2px(40);
-            params.height = ResUtil.dp2px(40);
+            params.width = ResUtil.dp2px(36);
+            params.height = ResUtil.dp2px(36);
             image.setLayoutParams(params);
         }
     }
@@ -141,7 +174,15 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
      * layout background untouched.
      */
     public void applySearch(EditText edit) {
-        if (!glass) return;
+        if (!glass) {
+            if (edit.getTag() instanceof Drawable original) {
+                edit.setBackground(original);
+                edit.setTag(null);
+            }
+            edit.setElevation(0);
+            return;
+        }
+        if (!(edit.getTag() instanceof Drawable)) edit.setTag(edit.getBackground());
         GradientDrawable capsule = new GradientDrawable();
         capsule.setColor(withAlphaFloor(surface, 0xE6));
         capsule.setCornerRadius(ResUtil.dp2px(28));

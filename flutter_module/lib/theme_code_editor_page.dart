@@ -245,6 +245,9 @@ const Set<String> _peekWidgets = <String>{
   'T4Image', 'PeekGlass', 'PeekCarousel', 'PeekImmersiveBackdrop',
   'PeekImmersiveHero', 'PeekImmersiveScaffold', 'PosterCaption',
   'HomeCaption', 'PeekStickyGrid', 'ClipPath', 'RotatedBox',
+  'PeekState', 'PeekMorphPanel', 'PeekDrawer', 'PeekCategoryPage',
+  'PeekSections', 'PeekSkin', 'PeekSkeleton', 'PeekFadeImage',
+  'PeekFullCarousel',
   'Transform', 'CustomPaint',
 };
 

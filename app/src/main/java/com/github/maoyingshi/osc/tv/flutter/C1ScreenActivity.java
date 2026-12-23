@@ -1700,6 +1700,11 @@ public class C1ScreenActivity extends AppCompatActivity {
             // SharedPreferences pattern as home_theme_id, so the
             // pick survives engine restarts. Dart validates the id
             // on load (unknown ids parse to null).
+            else if ("getThemeConditionRules".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("theme_condition_rules", ""));
+            else if ("setThemeConditionRules".equals(call.method)) {
+                getPreferences(MODE_PRIVATE).edit().putString("theme_condition_rules", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
+                result.success(null);
+            }
             else if ("getBottomNavStyle".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("bottom_nav_style", ""));
             else if ("setBottomNavStyle".equals(call.method)) {
                 getPreferences(MODE_PRIVATE).edit().putString("bottom_nav_style", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();

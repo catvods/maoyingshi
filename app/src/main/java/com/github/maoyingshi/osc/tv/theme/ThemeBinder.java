@@ -217,9 +217,66 @@ public final class ThemeBinder {
     }
     /** 指纹位图边长（px）：足够容纳描边差异，又足够便宜。 */
     private static final int FINGERPRINT_SIZE = 48;
-    private static final Map<RecyclerView, RecyclerView.OnChildAttachStateChangeListener> WATCHED = new WeakHashMap<>();
-    private static final Map<View, int[]> ROOTS = new WeakHashMap<>();
+    /**
+     * Mutable bind parameters shared with the root/recycler watchers.
+     * The watchers are registered once per root, so they must read the
+     * CURRENT parameters through this holder: capturing the first
+     * bind's index/active in the listener closure left every later
+     * attach/layout walk binding with stale tokens (glass toggled in
+     * place never reached recycled rows until the page was re-entered).
+     */
+    private static final class BindState {
+        ThemeColorIndex index;
+        ThemeTokens active;
+        long signature;
+        int overlayText;
+
+        BindState(ThemeColorIndex index, ThemeTokens active, long signature, int overlayText) {
+            update(index, active, signature, overlayText);
+        }
+
+        void update(ThemeColorIndex index, ThemeTokens active, long signature, int overlayText) {
+            this.index = index;
+            this.active = active;
+            this.signature = signature;
+            this.overlayText = overlayText;
+        }
+    }
+
+    private static final class RootState {
+        int count;
+        final BindState state;
+
+        RootState(int count, BindState state) {
+            this.count = count;
+            this.state = state;
+        }
+    }
+
+    private static final Map<RecyclerView, BindState> WATCHED = new WeakHashMap<>();
+    private static final Map<View, RootState> ROOTS = new WeakHashMap<>();
     private static final Map<ColorStateList, ColorStateList> REBUILT = new WeakHashMap<>();
+    /** Stateful lists proven unrewritable under the current signature. */
+    private static final Map<ColorStateList, Boolean> REBUILT_NULL = new WeakHashMap<>();
+    /** Per-shape glass-rim sampling verdict, keyed by the fill it was sampled with. */
+    private record RimDecision(int fillColor, boolean replaceable) {
+    }
+
+    private static final Map<GradientDrawable, RimDecision> RIM_DECIDED = new WeakHashMap<>();
+    /** Last focus-ring stroke written per shape: (width << 32) | colour. */
+    private static final Map<GradientDrawable, Long> RING_APPLIED = new WeakHashMap<>();
+    /** Previously applied palettes, for in-place signature changes. */
+    private static ThemeTokens lastBaseline;
+    private static ThemeTokens lastActive;
+    /** True only during a walk that moves glass faces back to solid. */
+    private static boolean restoringFromGlass;
+    /**
+     * Shared raster scratch for border sampling / fingerprints. Bind
+     * work is main-thread only, so one 64x64 bitmap serves every row
+     * instead of allocating (and recycling) one per shape per attach.
+     */
+    private static android.graphics.Bitmap scratchBitmap;
+    private static android.graphics.Canvas scratchCanvas;
 
     private static long cachedSignature;
 
@@ -243,26 +300,46 @@ public final class ThemeBinder {
     public static void bind(View root, ThemeTokens baseline, ThemeTokens active) {
         if (root == null || baseline == null || active == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) return;
-        if (baseline.equals(active)) {
+        long signature = signature(active);
+        // A signature change on the same baseline means already-inflated
+        // views may carry the previous active colours (glass toggled or
+        // translucency moved in place). Those views must be re-walked
+        // even when the new active equals the baseline (glass off,
+        // default profile), or the glass face sticks until re-entry.
+        boolean restoring = lastActive != null && baseline.equals(lastBaseline)
+                && signature(lastActive) != signature;
+        if (baseline.equals(active) && !restoring) {
             // Default profile: the static Layer 1 theme is already correct, so the
             // binder must cost nothing and change nothing.
+            lastBaseline = baseline;
+            lastActive = active;
             lastBindMillis = 0L;
             lastBoundViews = 0;
             return;
         }
         long started = SystemClock.elapsedRealtimeNanos();
-        long signature = signature(active);
         if (signature != cachedSignature) {
             REBUILT.clear();
+            REBUILT_NULL.clear();
             cachedSignature = signature;
         }
-        ThemeColorIndex index = ThemeColorIndex.of(baseline);
+        ThemeColorIndex index = restoring
+                ? ThemeColorIndex.of(baseline, lastActive)
+                : ThemeColorIndex.of(baseline);
         // 选中文字色只有「真的被档案改过」才往下传：空档案与只改了别的槽位的档案都必须
         // 逐位保持编译期文字色，否则夜间表（on_item_overlay = #062E6F，而条目宿主实际文字
         // 是 on_wallpaper = #FFFFFF）会在用户仅调整无关槽位时突然变深。
         int overlayText = active.colorOnItemOverlay() == baseline.colorOnItemOverlay() ? 0 : active.colorOnItemOverlay();
-        int bound = walk(root, index, active, signature, overlayText);
-        watchRoot(root, index, active, signature, overlayText);
+        restoringFromGlass = restoring && isGlass(lastActive) && !isGlass(active);
+        int bound;
+        try {
+            bound = walk(root, index, active, signature, overlayText);
+            watchRoot(root, index, active, signature, overlayText);
+        } finally {
+            restoringFromGlass = false;
+        }
+        lastBaseline = baseline;
+        lastActive = active;
         lastBoundViews = bound;
         lastBindMillis = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000L;
     }
@@ -295,13 +372,21 @@ public final class ThemeBinder {
      * scroll path free of repeated traversals.
      */
     private static void watchRoot(View root, ThemeColorIndex index, ThemeTokens active, long signature, int overlayText) {
-        if (ROOTS.containsKey(root)) return;
-        int[] state = {countDescendants(root)};
+        RootState existing = ROOTS.get(root);
+        if (existing != null) {
+            // Refresh the shared parameters; the listener reads them live.
+            existing.state.update(index, active, signature, overlayText);
+            existing.count = countDescendants(root);
+            return;
+        }
+        RootState state = new RootState(countDescendants(root),
+                new BindState(index, active, signature, overlayText));
         ROOTS.put(root, state);
         root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-            if (state[0] == countDescendants(view)) return;
-            state[0] = countDescendants(view);
-            walk(view, index, active, signature, overlayText);
+            if (state.count == countDescendants(view)) return;
+            state.count = countDescendants(view);
+            BindState current = state.state;
+            walk(view, current.index, current.active, current.signature, current.overlayText);
         });
     }
 
@@ -313,20 +398,37 @@ public final class ThemeBinder {
     }
 
     private static void watchChildren(RecyclerView recyclerView, ThemeColorIndex index, ThemeTokens active, long signature, int overlayText) {
-        if (WATCHED.containsKey(recyclerView)) return;
+        BindState existing = WATCHED.get(recyclerView);
+        if (existing != null) {
+            existing.update(index, active, signature, overlayText);
+            return;
+        }
+        BindState state = new BindState(index, active, signature, overlayText);
         RecyclerView.OnChildAttachStateChangeListener listener = new RecyclerView.OnChildAttachStateChangeListener() {
             @Override
             public void onChildViewAttachedToWindow(View view) {
-                walk(view, index, active, signature, overlayText);
+                walk(view, state.index, state.active, state.signature, state.overlayText);
             }
 
             @Override
             public void onChildViewDetachedFromWindow(View view) {
-                APPLIED.remove(view);
+                // Whole subtree: a recycled row may get fresh drawables /
+                // colours on any descendant before re-attach, and an
+                // APPLIED hit would skip theming them entirely.
+                clearApplied(view);
             }
         };
-        WATCHED.put(recyclerView, listener);
+        WATCHED.put(recyclerView, state);
         recyclerView.addOnChildAttachStateChangeListener(listener);
+    }
+
+    private static void clearApplied(View view) {
+        APPLIED.remove(view);
+        if (view instanceof ViewGroup group) {
+            for (int child = 0; child < group.getChildCount(); child++) {
+                clearApplied(group.getChildAt(child));
+            }
+        }
     }
 
     private static boolean bindView(View view, ThemeColorIndex index, ThemeTokens active, long signature, int overlayText) {
@@ -341,7 +443,11 @@ public final class ThemeBinder {
         changed |= bindBackgroundTint(view, explicit, index, active);
         changed |= bindBackground(view, explicit, index, active);
         changed |= bindForeground(view, explicit, index, active);
-        if (changed) APPLIED.put(view, signature);
+        // Cache negative results too: an unrewritable view otherwise
+        // re-runs every rewrite probe on every attach/layout walk,
+        // which is the scrolling hot path. Detach clears the subtree
+        // and a signature change rebinds, so staleness is bounded.
+        APPLIED.put(view, signature);
         return changed;
     }
 
@@ -546,11 +652,21 @@ public final class ThemeBinder {
     public static boolean bindWindowBackground(Drawable drawable, ThemeTokens baseline, ThemeTokens active) {
         if (drawable == null || baseline == null || active == null) return false;
         if (Looper.myLooper() != Looper.getMainLooper()) return false;
-        if (baseline.equals(active)) return false;
+        boolean restoring = lastActive != null && baseline.equals(lastBaseline)
+                && signature(lastActive) != signature(active);
+        if (baseline.equals(active) && !restoring) return false;
         // A window background belongs to no View, so there is no theme to resolve a ring
         // against; the 4-argument overload keeps the fill-only path this entry point has
         // always had.
-        boolean changed = bindDrawable(drawable, null, ThemeColorIndex.of(baseline), active);
+        restoringFromGlass = restoring && isGlass(lastActive) && !isGlass(active);
+        boolean changed;
+        try {
+            changed = bindDrawable(drawable, null,
+                    restoring ? ThemeColorIndex.of(baseline, lastActive)
+                            : ThemeColorIndex.of(baseline), active);
+        } finally {
+            restoringFromGlass = false;
+        }
         // dialogOpacity is documented as "the dialog/BottomSheet shell only, never the text
         // alpha", so it is applied to this window background and nowhere else. Without this
         // the editor's dialog-opacity slider changed only the preview swatch and the Web
@@ -667,27 +783,53 @@ public final class ThemeBinder {
             }
             ColorStateList original = shape.getColor();
             ColorStateList color = rewrite(original, explicit, index, active);
-            if (color == null) return false;
+            boolean removeRim = restoringFromGlass && allowRim && hasGlassRim(shape, original);
+            if (color == null) {
+                if (!removeRim) return false;
+                shape.mutate();
+                shape.setStroke(0, 0);
+                return true;
+            }
             boolean rim = allowRim && isGlass(active)
                     && strokeReplaceable(shape, original, index);
+            // Skip the mutate/setColor round-trip when the fill already
+            // holds the target colour (recycled rows rebind often);
+            // mutate clones the ConstantState and setColor invalidates.
+            boolean sameFill = original != null && !original.isStateful() && !color.isStateful()
+                    && original.getDefaultColor() == color.getDefaultColor();
+            if (sameFill && !rim && !removeRim) return false;
             shape.mutate();
-            shape.setColor(color);
+            if (!sameFill) shape.setColor(color);
             if (rim) shape.setStroke(rimWidthPx(owner), ThemeTokens.GLASS_OUTLINE);
+            else if (removeRim) shape.setStroke(0, 0);
             return true;
         }
         if (drawable instanceof MaterialShapeDrawable shape) {
-            ColorStateList color = rewrite(shape.getFillColor(), explicit, index, active);
-            if (color == null) return false;
+            ColorStateList originalFill = shape.getFillColor();
+            ColorStateList color = rewrite(originalFill, explicit, index, active);
+            ColorStateList stroke = shape.getStrokeColor();
+            int strokeColor = stroke == null ? 0 : stroke.getDefaultColor();
+            boolean removeRim = restoringFromGlass && allowRim
+                    && strokeColor == ThemeTokens.GLASS_OUTLINE;
+            if (color == null && !removeRim) return false;
+            boolean sameFill = color != null && originalFill != null
+                    && !originalFill.isStateful() && !color.isStateful()
+                    && originalFill.getDefaultColor() == color.getDefaultColor();
+            boolean rim = allowRim && isGlass(active)
+                    && strokeColor != ThemeTokens.GLASS_OUTLINE
+                    && ((shape.getStrokeWidth() > 0 && neutralStroke(strokeColor, index))
+                    || shape.getStrokeWidth() <= 0 || (strokeColor >>> 24) == 0);
+            if ((color == null || sameFill) && !rim && !removeRim) return false;
             shape.mutate();
-            shape.setFillColor(color);
-            if (allowRim && isGlass(active)) {
-                ColorStateList stroke = shape.getStrokeColor();
-                int strokeColor = stroke == null ? 0 : stroke.getDefaultColor();
+            if (color != null && !sameFill) shape.setFillColor(color);
+            if (rim) {
                 if (shape.getStrokeWidth() > 0 && neutralStroke(strokeColor, index)) {
                     shape.setStrokeColor(ColorStateList.valueOf(ThemeTokens.GLASS_OUTLINE));
-                } else if (shape.getStrokeWidth() <= 0 || (strokeColor >>> 24) == 0) {
+                } else {
                     shape.setStroke(rimWidthPx(owner), ThemeTokens.GLASS_OUTLINE);
                 }
+            } else if (removeRim) {
+                shape.setStroke(0, 0);
             }
             return true;
         }
@@ -764,22 +906,68 @@ public final class ThemeBinder {
      */
     private static boolean strokeReplaceable(GradientDrawable shape, ColorStateList fill, ThemeColorIndex index) {
         int fillColor = fill == null ? 0 : fill.getDefaultColor();
+        // Sampling rasterises the shape; cache the verdict per instance
+        // (keyed by the fill it was sampled with) so recycled rows do
+        // not re-rasterise on every attach. The stroke itself only
+        // changes through this class, which also changes the fill key.
+        RimDecision cached = RIM_DECIDED.get(shape);
+        if (cached != null && cached.fillColor() == fillColor) return cached.replaceable();
+        boolean result = sampleBorder(shape, fillColor, index, false);
+        RIM_DECIDED.put(shape, new RimDecision(fillColor, result));
+        return result;
+    }
+
+    /** True when the shape's border is the glass rim this class wrote. */
+    private static boolean hasGlassRim(GradientDrawable shape, ColorStateList fill) {
+        int fillColor = fill == null ? 0 : fill.getDefaultColor();
+        return sampleBorder(shape, fillColor, null, true);
+    }
+
+    private static boolean sampleBorder(GradientDrawable shape, int fillColor,
+                                        ThemeColorIndex index, boolean glassOnly) {
         Drawable.ConstantState state = shape.getConstantState();
         Drawable copy = state == null ? shape : state.newDrawable();
         if (copy == null) return false;
-        Rect originalBounds = new Rect(copy.getBounds());
-        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
-                64, 64, android.graphics.Bitmap.Config.ARGB_8888);
+        if (!rasterize(copy, 64)) return false;
+        if (glassOnly) {
+            return borderIsGlass(scratchBitmap, 32, 0, 0, 1, fillColor)
+                    || borderIsGlass(scratchBitmap, 0, 32, 1, 0, fillColor);
+        }
+        return borderReplaceable(scratchBitmap, 32, 0, 0, 1, fillColor, index)
+                && borderReplaceable(scratchBitmap, 0, 32, 1, 0, fillColor, index);
+    }
+
+    private static boolean borderIsGlass(android.graphics.Bitmap bitmap, int startX, int startY,
+                                         int stepX, int stepY, int fillColor) {
+        for (int i = 0; i < 32; i++) {
+            int pixel = bitmap.getPixel(startX + stepX * i, startY + stepY * i);
+            if ((pixel >>> 24) <= 16) continue;
+            return closeRgb(pixel, ThemeTokens.GLASS_OUTLINE) && !closeRgb(pixel, fillColor);
+        }
+        return false;
+    }
+
+    /**
+     * Draws {@code drawable} at {@code size}x{@code size} into the shared
+     * scratch bitmap (main thread only). Bounds are restored; the bitmap
+     * is erased first so no previous sample leaks into this one.
+     */
+    private static boolean rasterize(Drawable drawable, int size) {
+        if (scratchBitmap == null) {
+            scratchBitmap = android.graphics.Bitmap.createBitmap(
+                    64, 64, android.graphics.Bitmap.Config.ARGB_8888);
+            scratchCanvas = new android.graphics.Canvas(scratchBitmap);
+        }
+        Rect originalBounds = new Rect(drawable.getBounds());
         try {
-            copy.setBounds(0, 0, 64, 64);
-            copy.draw(new android.graphics.Canvas(bitmap));
-            return borderReplaceable(bitmap, 32, 0, 0, 1, fillColor, index)
-                    && borderReplaceable(bitmap, 0, 32, 1, 0, fillColor, index);
+            scratchBitmap.eraseColor(0);
+            drawable.setBounds(0, 0, size, size);
+            drawable.draw(scratchCanvas);
+            return true;
         } catch (RuntimeException ignored) {
             return false;
         } finally {
-            copy.setBounds(originalBounds);
-            bitmap.recycle();
+            drawable.setBounds(originalBounds);
         }
     }
 
@@ -1059,25 +1247,14 @@ public final class ThemeBinder {
     }
 
     private static Long fingerprint(Drawable drawable) {
-        Rect originalBounds = new Rect(drawable.getBounds());
-        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
-                FINGERPRINT_SIZE, FINGERPRINT_SIZE, android.graphics.Bitmap.Config.ARGB_8888);
-        try {
-            drawable.setBounds(0, 0, FINGERPRINT_SIZE, FINGERPRINT_SIZE);
-            drawable.draw(new android.graphics.Canvas(bitmap));
-            long hash = 1125899906842597L;
-            for (int y = 0; y < FINGERPRINT_SIZE; y++) {
-                for (int x = 0; x < FINGERPRINT_SIZE; x++) {
-                    hash = 31 * hash + bitmap.getPixel(x, y);
-                }
+        if (!rasterize(drawable, FINGERPRINT_SIZE)) return null;
+        long hash = 1125899906842597L;
+        for (int y = 0; y < FINGERPRINT_SIZE; y++) {
+            for (int x = 0; x < FINGERPRINT_SIZE; x++) {
+                hash = 31 * hash + scratchBitmap.getPixel(x, y);
             }
-            return hash;
-        } catch (RuntimeException ignored) {
-            return null;
-        } finally {
-            drawable.setBounds(originalBounds);
-            bitmap.recycle();
         }
+        return hash;
     }
 
     /**
@@ -1345,8 +1522,13 @@ public final class ThemeBinder {
     private static boolean setRingStroke(Drawable drawable, View view, int color) {
         if (drawable instanceof DrawableWrapper wrapper) return setRingStroke(wrapper.getDrawable(), view, color);
         if (drawable instanceof GradientDrawable shape) {
+            int width = focusRingWidthPx(view);
+            long applied = ((long) width << 32) | (color & 0xFFFFFFFFL);
+            Long previous = RING_APPLIED.get(shape);
+            if (previous != null && previous == applied) return false;
             shape.mutate();
-            shape.setStroke(focusRingWidthPx(view), color);
+            shape.setStroke(width, color);
+            RING_APPLIED.put(shape, applied);
             return true;
         }
         return false;
@@ -1373,6 +1555,7 @@ public final class ThemeBinder {
         }
         ColorStateList cached = REBUILT.get(source);
         if (cached != null) return cached;
+        if (REBUILT_NULL.containsKey(source)) return null;
         int[][] states = ThemeColorIndex.stateSkeleton();
         int[] colors = new int[states.length];
         boolean changed = false;
@@ -1390,7 +1573,10 @@ public final class ThemeBinder {
             colors[position] = replacement == null ? original : replacement;
             changed |= replacement != null;
         }
-        if (!changed) return null;
+        if (!changed) {
+            REBUILT_NULL.put(source, Boolean.TRUE);
+            return null;
+        }
         // ColorStateList exposes a public (int[][], int[]) constructor, so the list
         // can be rebuilt directly without XML inflation or hidden platform APIs.
         ColorStateList rebuilt = new ColorStateList(states, colors);
@@ -1414,9 +1600,11 @@ public final class ThemeBinder {
     private static Integer singleColor(int current, ThemeRole explicit, ThemeColorIndex index, ThemeTokens active) {
         if (explicit != null) {
             Integer baseline = index.baselineOf(explicit);
+            Integer previous = index.previousOf(explicit);
             int target = explicit.colorOf(active);
             if (target == 0 || target == current) return null;
-            if (baseline != null && baseline != current) return null;
+            if (baseline != null && baseline != current
+                    && (previous == null || previous != current)) return null;
             return target;
         }
         return index.replacementFor(current, active);

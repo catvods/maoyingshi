@@ -557,9 +557,12 @@ ThemeData glassifyTheme(
               : onFace),
       side: WidgetStatePropertyAll<BorderSide>(side),
       shape: WidgetStatePropertyAll<OutlinedBorder>(shapeOf(shape, 999)),
-      elevation: const WidgetStatePropertyAll<double>(0),
+      // Emboss lift: glass buttons float on a soft shadow and
+      // settle when pressed, instead of lying flat on the panel.
+      elevation: WidgetStateProperty.resolveWith<double>((states) =>
+          states.contains(WidgetState.pressed) ? 1 : 3),
       shadowColor:
-          WidgetStatePropertyAll<Color>(Colors.black.withAlpha(40)),
+          WidgetStatePropertyAll<Color>(Colors.black.withAlpha(72)),
     );
   }
 
@@ -626,6 +629,8 @@ ThemeData glassifyTheme(
     cardTheme: (base.cardTheme).copyWith(
       color: tint(base.cardTheme.color ?? scheme.surfaceContainerLow),
       shape: shapeOf(base.cardTheme.shape, 12),
+      elevation: 3,
+      shadowColor: Colors.black.withAlpha(64),
     ),
     chipTheme: (base.chipTheme).copyWith(
       backgroundColor: tint(scheme.surfaceContainerHigh),
@@ -647,6 +652,10 @@ ThemeData glassifyTheme(
       iconTheme: IconThemeData(color: scheme.onSurfaceVariant),
       side: side,
       shape: shapeOf(base.chipTheme.shape, 999),
+      elevation: 2,
+      pressElevation: 1,
+      shadowColor: Colors.black.withAlpha(64),
+      selectedShadowColor: Colors.black.withAlpha(72),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: glassButton(
@@ -701,9 +710,10 @@ ThemeData glassifyTheme(
         side: WidgetStatePropertyAll<BorderSide>(side),
         shape: base.textButtonTheme.style?.shape ??
             WidgetStatePropertyAll<OutlinedBorder>(shapeOf(null, 999)),
-        elevation: const WidgetStatePropertyAll<double>(0),
+        elevation: WidgetStateProperty.resolveWith<double>((states) =>
+            states.contains(WidgetState.pressed) ? 1 : 2),
         shadowColor:
-            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(40)),
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(64)),
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(

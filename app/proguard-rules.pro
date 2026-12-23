@@ -152,3 +152,7 @@
 
 # sherpa-onnx JNI resolves Java class and method names directly.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+
+# VodPlus external dex bridge
+-keep class com.fongmi.vodplus.** { *; }
+-keep interface com.fongmi.vodplus.** { *; }

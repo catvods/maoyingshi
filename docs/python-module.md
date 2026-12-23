@@ -180,3 +180,13 @@ categoryContent 走 callLogged 记返回/异常，SiteApi 记分类解析计数�
 guardDelivery 错误弹提示，与 fork 已有 emptySpiderHint（登记失败/自报 msg/
 空白/连续空抛明错、四面显示原因）重叠，无条件抛会误报合法空分类、弹提示会与
 空态原因双报，故不引入；分类真失败仍由 fork 明错链显示原因。
+
+## 同步上游 4eb08df6fc：Toast 入口统一切主线程（2026-12-23）
+
+上游真机：分类/详情错误文案没弹出来。代码对照：错误回调跑在后台执行器
+线程，Notify.show 直接弹 Toast，而 Toast 必须在主线程；首页与搜索路径
+都切了主线程，唯独这条没切，提示疑弹失败被吞（未真机证实）。修复在
+Notify.show(String) 入口统一判断：非主线程 App.post 切回（fork 的
+App.post 走主 Looper 的 Handler），全仓 Notify.show 调用一并受益，
+不再逐处切。接线测试 NotifyMainThreadWiringTest 钉住。fork 无合并
+取舍：与上游同形移植，仅包名适配；不记内容片段。

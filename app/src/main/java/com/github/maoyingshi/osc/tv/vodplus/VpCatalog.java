@@ -88,7 +88,7 @@ public final class VpCatalog implements CatalogHost {
             put(v, "value", value.getV());
             values.put(v);
         }
-        f.put("values", values);
+        try { f.put("values", values); } catch (Exception ignored) {}
         return f;
     }
 
@@ -239,7 +239,7 @@ public final class VpCatalog implements CatalogHost {
                         channels.put(c);
                     }
                 }
-                g.put("channels", channels);
+                try { g.put("channels", channels); } catch (Exception ignored) {}
                 out.put(g);
             }
         }
@@ -273,7 +273,7 @@ public final class VpCatalog implements CatalogHost {
             put(o, "year", vod.getYear());
             put(o, "type", vod.getTypeName());
             put(o, "remarks", vod.getRemarks());
-            o.put("folder", vod.isFolder());
+            try { o.put("folder", vod.isFolder()); } catch (Exception ignored) {}
             put(o, "action", vod.getAction());
             out.put(o);
         }

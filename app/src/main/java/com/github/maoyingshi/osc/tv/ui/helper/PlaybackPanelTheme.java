@@ -72,9 +72,9 @@ public final class PlaybackPanelTheme {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xF5 : 0xFF),
-                        withAlpha(tokens.colorSurface(), glassOn ? 0xEE : 0xFF),
-                        withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xEA : 0xFF)});
+                new int[]{withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xF8 : 0xFF),
+                        withAlpha(tokens.colorSurface(), glassOn ? 0xF6 : 0xFF),
+                        withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xF5 : 0xFF)});
         background.setCornerRadii(new float[]{radius, radius, radius, radius, 0f, 0f, 0f, 0f});
         background.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
         return background;
@@ -121,9 +121,9 @@ public final class PlaybackPanelTheme {
         // and page text showed through the selection panel. Glass off
         // is fully solid (global-off = solid controls), not the old
         // translucent E6/D6/CC ladder.
-        int hi = glass ? Math.max(0xEB, (int) (0xFF * (0.98f - 0.04f * t))) : 0xFF;
-        int mid = glass ? Math.max(0xEB, (int) (0xFF * (0.96f - 0.04f * t))) : 0xFF;
-        int lo = glass ? Math.max(0xEB, (int) (0xFF * (0.94f - 0.02f * t))) : 0xFF;
+        int hi = glass ? Math.max(0xF5, (int) (0xFF * (0.99f - 0.03f * t))) : 0xFF;
+        int mid = glass ? Math.max(0xF5, (int) (0xFF * (0.98f - 0.03f * t))) : 0xFF;
+        int lo = glass ? Math.max(0xF5, (int) (0xFF * (0.97f - 0.02f * t))) : 0xFF;
         GradientDrawable background = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{withAlpha(tokens.colorSurfaceContainer(), hi),
@@ -210,11 +210,12 @@ public final class PlaybackPanelTheme {
             // gradient, translucency-slider alpha with a readability floor,
             // 1dp glass rim. Tokens may already be glass-derived, so the
             // alpha is recomputed from the slider instead of stacked.
-            int alpha = Math.max(0xEB, (int) (0xFF * (1f - 0.08f * ThemeController.glassTranslucency())));
+            int alpha = Math.max(0xF5, (int) (0xFF * (1f - 0.04f * ThemeController.glassTranslucency())));
             int base = withAlpha(tokens.colorSurfaceContainer(), alpha);
-            int light = blend(base, 0xFFFFFFFF, 0.12f);
+            int light = blend(base, 0xFFFFFFFF, 0.22f);
+            int shade = blend(base, 0xFF000000, 0.10f);
             GradientDrawable glass = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR, new int[]{light, base});
+                    GradientDrawable.Orientation.TL_BR, new int[]{light, base, shade});
             glass.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
             return glass;
         }
@@ -262,7 +263,7 @@ public final class PlaybackPanelTheme {
             // translucent fill with a readability floor, 1dp
             // highlight rim. Selected faces keep their accent
             // stroke; neutral faces take the glass outline.
-            int alpha = Math.max(0xE6, (int) (0xFF * (1f - 0.10f * ThemeController.glassTranslucency())));
+            int alpha = Math.max(0xF0, (int) (0xFF * (1f - 0.05f * ThemeController.glassTranslucency())));
             int base = withAlpha(fill, alpha);
             int light = blend(base, 0xFFFFFFFF, 0.12f);
             GradientDrawable glass = new GradientDrawable(
@@ -292,7 +293,7 @@ public final class PlaybackPanelTheme {
 
     /** Soft lift for glass chips/rows (reference panel shadow). */
     private static void glassElevation(View view) {
-        view.setElevation(ThemeController.glassEnabled() ? ResUtil.dp2px(2) : 0);
+        view.setElevation(ThemeController.glassEnabled() ? ResUtil.dp2px(3) : 0);
     }
 
     private static int withAlpha(int color, int alpha) {

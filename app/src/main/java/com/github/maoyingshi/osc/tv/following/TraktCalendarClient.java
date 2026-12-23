@@ -45,18 +45,20 @@ public final class TraktCalendarClient {
         HttpUrl url = new HttpUrl.Builder()
                 .scheme("https")
                 .host("api.trakt.tv")
-                .addPathSegments("calendars/all/shows")
+                .addPathSegments(TraktSync.isAuthorized() ? "calendars/my/shows" : "calendars/all/shows")
                 .addPathSegment(start.minusDays(1).toString())
                 .addPathSegment("8")
                 .addQueryParameter("extended", "full")
                 .build();
-        return new Request.Builder()
+        Request.Builder builder = new Request.Builder()
                 .url(url)
                 .header("Content-Type", "application/json")
                 .header("User-Agent", "WebHTV/" + BuildConfig.VERSION_NAME)
                 .header("trakt-api-version", "2")
-                .header("trakt-api-key", clientId.trim())
-                .build();
+                .header("trakt-api-key", clientId.trim());
+        String token = TraktSync.isAuthorized() ? TraktSync.accessToken() : "";
+        if (!token.isEmpty()) builder.header("Authorization", "Bearer " + token);
+        return builder.build();
     }
 
     public static List<DiscoveryEntry> fetchWeek(LocalDate weekStart, String clientId) throws IOException {

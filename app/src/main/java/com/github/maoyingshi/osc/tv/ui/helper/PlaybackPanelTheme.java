@@ -187,10 +187,14 @@ public final class PlaybackPanelTheme {
         text.setTextColor(tokens.colorOnSurfaceVariant());
     }
 
-    /** 面板内裸图标（标题栏动作图标）：onSurface tint，不加底。 */
+    /** 面板内裸图标（标题栏动作图标）：onSurface tint；玻璃开时加玻璃圆盘底 + rim，关时不加底。 */
     public static void applyIcon(ImageView icon, ThemeTokens tokens) {
         if (icon == null || tokens == null) return;
         icon.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
+        if (ThemeController.glassEnabled()) {
+            icon.setBackground(chipBackground(icon.getContext(), tokens));
+            glassElevation(icon);
+        }
     }
 
     /** 输入框底：surfaceContainerHigh + outlineVariant 描边，圆角跟风格。 */

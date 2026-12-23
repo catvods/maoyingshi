@@ -19,6 +19,7 @@ import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.db.AppDatabase;
 import com.github.maoyingshi.osc.tv.event.RefreshEvent;
 import com.github.maoyingshi.osc.tv.following.FollowingStore;
+import com.github.maoyingshi.osc.tv.following.TraktSync;
 import com.github.maoyingshi.osc.tv.impl.Diffable;
 import com.github.maoyingshi.osc.tv.history.HistoryDisplayPolicy;
 import com.github.maoyingshi.osc.tv.player.VideoAspectMode;
@@ -1301,6 +1302,7 @@ public class History implements Diffable<History> {
             return null;
         });
         if (saved[0]) notifyChanged();
+        if (saved[0]) TraktSync.maybeMarkWatched(this);
         return this;
     }
     private void enrichTmdbId() {
@@ -1364,6 +1366,7 @@ public class History implements Diffable<History> {
         if (written != null) written[0] = saved[0];
         if (saved[0] && recommendationSignalsChanged(before[0], this)) notifyChanged();
         if (saved[0]) FollowingStore.project(this);
+        if (saved[0]) TraktSync.maybeMarkWatched(this);
         return this;
     }
 

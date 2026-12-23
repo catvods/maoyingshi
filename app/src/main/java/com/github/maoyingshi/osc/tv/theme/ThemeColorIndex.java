@@ -23,13 +23,34 @@ public final class ThemeColorIndex {
 
     private final Map<Integer, Set<ThemeRole>> rolesByColor;
     private final Map<ThemeRole, Integer> baselineByRole;
+    private final Map<ThemeRole, Integer> previousByRole;
 
-    private ThemeColorIndex(Map<Integer, Set<ThemeRole>> rolesByColor, Map<ThemeRole, Integer> baselineByRole) {
+    private ThemeColorIndex(Map<Integer, Set<ThemeRole>> rolesByColor,
+                            Map<ThemeRole, Integer> baselineByRole,
+                            Map<ThemeRole, Integer> previousByRole) {
         this.rolesByColor = rolesByColor;
         this.baselineByRole = baselineByRole;
+        this.previousByRole = previousByRole;
     }
 
     public static ThemeColorIndex of(ThemeTokens baseline) {
+        return of(baseline, null);
+    }
+
+    /**
+     * Baseline index plus the previously applied active palette.
+     *
+     * <p>Views already rewritten in place carry the previous active
+     * colours, not the baseline ones, so a signature change (glass
+     * toggled / translucency moved / theme edited while the screen
+     * stays inflated) could never match them again and the old face
+     * stuck until re-entry. Indexing the previous role values lets
+     * the same exact-match pass move those views to the new active
+     * palette. A previous value is only indexed when unclaimed (or
+     * claimed by the same role alone), so it can never block or
+     * hijack a baseline colour's rewrite.
+     */
+    public static ThemeColorIndex of(ThemeTokens baseline, ThemeTokens previous) {
         Map<Integer, Set<ThemeRole>> byColor = new LinkedHashMap<>();
         Map<ThemeRole, Integer> byRole = new EnumMap<>(ThemeRole.class);
         if (baseline != null) {
@@ -52,9 +73,28 @@ public final class ThemeColorIndex {
                 }
             }
         }
+        Map<ThemeRole, Integer> byPrevious = new EnumMap<>(ThemeRole.class);
+        if (previous != null && baseline != null) {
+            for (ThemeRole role : ThemeRole.values()) {
+                if (!role.rewritesBaseline()) continue;
+                int color = role.colorOf(previous);
+                if (color == 0) continue;
+                byPrevious.put(role, color);
+                if (color == role.colorOf(baseline)) continue;
+                Set<ThemeRole> claimed = byColor.get(color);
+                if (claimed == null) {
+                    byColor.computeIfAbsent(color, ignored -> new LinkedHashSet<>()).add(role);
+                } else if (claimed.size() == 1 && claimed.contains(role)) {
+                    // Same role already owns this value; nothing to add.
+                }
+                // Claimed by another role: leave the baseline mapping
+                // alone rather than making it ambiguous.
+            }
+        }
         Map<Integer, Set<ThemeRole>> frozen = new LinkedHashMap<>();
         byColor.forEach((color, roles) -> frozen.put(color, Collections.unmodifiableSet(roles)));
-        return new ThemeColorIndex(Collections.unmodifiableMap(frozen), Collections.unmodifiableMap(byRole));
+        return new ThemeColorIndex(Collections.unmodifiableMap(frozen),
+                Collections.unmodifiableMap(byRole), Collections.unmodifiableMap(byPrevious));
     }
 
     public boolean isEmpty() {
@@ -98,6 +138,11 @@ public final class ThemeColorIndex {
     /** Baseline value of a role, used for explicit role tags. */
     public Integer baselineOf(ThemeRole role) {
         return baselineByRole.get(role);
+    }
+
+    /** Previously applied value of a role, or null when not indexed. */
+    public Integer previousOf(ThemeRole role) {
+        return previousByRole.get(role);
     }
 
     /**

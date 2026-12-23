@@ -22,6 +22,7 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.DialogAboutBinding;
 import com.github.maoyingshi.osc.tv.databinding.DialogGithubProxyBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.adapter.GithubProxyAdapter;
 import com.github.maoyingshi.osc.tv.utils.AppVersion;
@@ -63,6 +64,9 @@ public final class AboutDialog {
         binding.confirm.setOnClickListener(v -> dialog.dismiss());
         binding.githubProxy.setOnClickListener(v -> showGithubProxy(activity));
         dialog.setCanceledOnTouchOutside(false);
+        // 原始 Dialog 不走基类/WebHtv builder：自己 bind，根面
+        // （shape_shell_proxy_dialog 基线色）才转 token 玻璃面+窗口模糊。
+        ThemeController.bindDialog(dialog);
         dialog.show();
         configureWindow(activity, dialog, binding);
         binding.confirm.requestFocus();

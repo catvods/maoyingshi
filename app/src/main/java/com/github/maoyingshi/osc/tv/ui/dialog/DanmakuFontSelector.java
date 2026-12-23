@@ -19,6 +19,7 @@ import androidx.fragment.app.Fragment;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.player.danmaku.DanmakuFonts;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
@@ -27,7 +28,6 @@ import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Task;
 import com.google.android.material.chip.ChipGroup;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.List;
 import java.util.concurrent.Future;
@@ -185,7 +185,7 @@ final class DanmakuFontSelector {
         long token = ++generation;
         DanmakuFonts.ImportCancellation cancellation = new DanmakuFonts.ImportCancellation();
         importCancellation = cancellation;
-        progressDialog = new MaterialAlertDialogBuilder(fragment.requireContext()).setMessage(R.string.danmaku_font_import).create();
+        progressDialog = new WebHtvAlertDialogBuilder(fragment.requireContext()).setMessage(R.string.danmaku_font_import).create();
         progressDialog.setOnCancelListener(dialog -> { cancelOperation(); if (!released) render(); });
         progressDialog.show();
         operation = Task.submit(() -> {

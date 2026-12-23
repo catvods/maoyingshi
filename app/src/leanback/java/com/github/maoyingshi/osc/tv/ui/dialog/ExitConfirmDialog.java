@@ -17,6 +17,7 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.databinding.DialogExitConfirmBinding;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 
@@ -74,6 +75,9 @@ public final class ExitConfirmDialog extends DialogFragment {
     @Override
     public void onStart() {
         super.onStart();
+        // 原始 Dialog 不走基类/WebHtv builder：自己 bind，根面基线色才转
+        // token 玻璃面并带窗口背景模糊（玻璃关时 binder 实色改写）。
+        ThemeController.bindDialog(getDialog());
         Dialog dialog = getDialog();
         Window window = dialog == null ? null : dialog.getWindow();
         if (window == null) return;

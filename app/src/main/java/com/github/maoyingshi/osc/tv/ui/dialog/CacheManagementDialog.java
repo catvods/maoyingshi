@@ -42,6 +42,8 @@ import com.github.maoyingshi.osc.tv.cache.CacheSnapshot;
 import com.github.maoyingshi.osc.tv.databinding.DialogCacheManagementBinding;
 import com.github.maoyingshi.osc.tv.player.exo.MediaSourceFactory;
 import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.utils.FileUtil;
 import com.github.maoyingshi.osc.tv.utils.Notify;
@@ -199,6 +201,9 @@ public class CacheManagementDialog extends DialogFragment {
     @Override
     public void onStart() {
         super.onStart();
+        // 原始 Dialog 不走基类/WebHtv builder：自己 bind，根面基线色才转
+        // token 玻璃面并带窗口背景模糊（玻璃关时 binder 实色改写）。
+        ThemeController.bindDialog(getDialog());
         applyWindowSize();
         DialogSafeArea.follow(requireActivity(), getDialog() == null ? null : getDialog().getWindow(), this::applyWindowSize);
     }
@@ -222,9 +227,14 @@ public class CacheManagementDialog extends DialogFragment {
         // the window size, which is what made the earlier TV dialog look too small.
         GradientDrawable surface = new GradientDrawable();
         surface.setShape(GradientDrawable.RECTANGLE);
-        surface.setColor(themeColor(android.R.attr.colorBackground, 0xFF1E1B22));
+        // 根面接 token：此前刷 ?attr/colorBackground 编译期实色，玻璃开时
+        // 整块面板仍实色。tokens 已含玻璃派生（开半透明/关实色），描边
+        // 玻璃开走玻璃亮边、关走 outlineVariant，与字色成对。
+        ThemeTokens tokens = DialogControlTheme.tokens();
+        surface.setColor(tokens.colorSurface());
         surface.setCornerRadius(ResUtil.dp2px(20));
-        surface.setStroke(ResUtil.dp2px(1), 0x33FFFFFF);
+        surface.setStroke(ResUtil.dp2px(1), ThemeController.glassEnabled()
+                ? ThemeTokens.GLASS_OUTLINE : tokens.colorOutlineVariant());
         binding.getRoot().setBackground(surface);
     }
 

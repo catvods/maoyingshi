@@ -240,10 +240,13 @@ public record ThemeTokens(
      * 所以保持原样；要动它就得改编译期颜色，那会连开关关掉时的外观一起改掉。
      */
     public ThemeTokens glass(float translucency) {
-        // Readability floor: translucency maps 0->1.0, 0.5->0.81,
-        // 1->0.62 alpha. The old 1-t mapping left text-bearing
-        // faces at 50% over poster art (see-through overlap).
-        float factor = 1f - 0.38f * Math.max(0f, Math.min(1f, translucency));
+        // Readability floor: translucency maps 0->1.0, 0.5->0.90,
+        // 1->0.80 alpha. The previous 0.62 floor let dialog/sheet
+        // shells (binder-rewritten surface tokens) show the page
+        // text through at full translucency; panels that need the
+        // station-panel 0.92 floor override alpha themselves
+        // (PlaybackPanelTheme / DialogControlTheme).
+        float factor = 1f - 0.20f * Math.max(0f, Math.min(1f, translucency));
         return new ThemeTokens(
                 colorPrimary(),
                 colorOnPrimary(),
@@ -278,7 +281,7 @@ public record ThemeTokens(
                 colorOnSurface(),
                 colorOnSurfaceVariant(),
                 GLASS_OUTLINE,
-                glassFill(colorOutlineVariant(), Math.max(factor, 0.75f)),
+                glassFill(colorOutlineVariant(), Math.max(factor, 0.85f)),
                 colorInverseSurface(),
                 colorInverseOnSurface(),
                 colorInversePrimary(),

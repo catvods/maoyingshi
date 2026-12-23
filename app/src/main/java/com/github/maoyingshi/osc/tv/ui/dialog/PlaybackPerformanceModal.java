@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
 import com.google.android.material.button.MaterialButton;
@@ -131,6 +132,9 @@ final class PlaybackPerformanceModal {
 
         dialog.setContentView(root);
         dialog.setCanceledOnTouchOutside(true);
+        // 原始 Dialog 不走基类/WebHtv builder：自己 bind，壳根面
+        // （shape_shell_proxy_dialog 基线色）才转 token 玻璃面+窗口模糊。
+        ThemeController.bindDialog(dialog);
         dialog.setOnShowListener(ignored -> resize(dialog, context));
         return new Shell(dialog, body, footer);
     }

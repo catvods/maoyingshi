@@ -698,7 +698,10 @@ class _B10ListRow extends StatelessWidget {
                     Expanded(
                       child: Text(
                         item.nameVisible ? item.name : '',
-                        style: const TextStyle(fontSize: 14),
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -707,7 +710,11 @@ class _B10ListRow extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         item.remarks,
-                        style: const TextStyle(fontSize: 12),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

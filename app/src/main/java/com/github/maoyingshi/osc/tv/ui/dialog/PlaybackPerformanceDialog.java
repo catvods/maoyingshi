@@ -86,6 +86,9 @@ public final class PlaybackPerformanceDialog extends DialogFragment {
     @Override
     public void onStart() {
         super.onStart();
+        // 原始 Dialog 不走基类/WebHtv builder：自己 bind，根面基线色才转
+        // token 玻璃面并带窗口背景模糊（玻璃关时 binder 实色改写）。
+        ThemeController.bindDialog(getDialog());
         Dialog dialog = getDialog();
         Window window = dialog == null ? null : dialog.getWindow();
         if (window == null) return;
@@ -216,6 +219,7 @@ public final class PlaybackPerformanceDialog extends DialogFragment {
             if (helpDialog == dialog) helpDialog = null;
         });
         helpDialog = dialog;
+        ThemeController.bindDialog(dialog);
         dialog.show();
     }
 

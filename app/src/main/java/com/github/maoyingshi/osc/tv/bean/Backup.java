@@ -457,7 +457,7 @@ public class Backup {
      * 覆盖本机 token 把中转打坏。webdav_ 前缀键与设备 id 同理只属于本机。
      */
     static boolean isDeviceLocalPref(String key) {
-        return key != null && (key.equals("ai_relay_token")
+        return key != null && (key.equals("ai_relay_token") || key.startsWith("trakt_")
                 || key.startsWith("webdav_") || key.startsWith("web_dav_")
                 || key.startsWith("remote_trust_")
                 || key.equals("android_id") || key.equals("device_id") || key.equals("device_uuid"));

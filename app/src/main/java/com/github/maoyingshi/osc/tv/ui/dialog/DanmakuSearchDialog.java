@@ -35,6 +35,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.api.DanmakuApi;
 import com.github.maoyingshi.osc.tv.bean.Danmaku;
 import com.github.maoyingshi.osc.tv.bean.DanmakuMatchCache;
@@ -195,6 +196,9 @@ public final class DanmakuSearchDialog extends DialogFragment implements Callbac
     @Override
     public void onStart() {
         super.onStart();
+        // 原始 Dialog 不走基类/WebHtv builder：自己 bind，根面基线色才转
+        // token 玻璃面并带窗口背景模糊（玻璃关时 binder 实色改写）。
+        ThemeController.bindDialog(getDialog());
         if (getActivity() instanceof DanmakuDialog.Host host) {
             onManualSelection = host::invalidateAutoDanmaku;
             player(host.currentDanmakuPlayer());

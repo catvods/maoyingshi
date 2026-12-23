@@ -40,11 +40,17 @@ class ThemedHomeView extends StatefulWidget {
   const ThemedHomeView({
     super.key,
     required this.screen,
+    required this.themeId,
     required this.epoch,
     required this.onReloadRequest,
   });
 
   final B11HomeScreen screen;
+
+  /// Effective theme id (manual selection or condition-rule
+  /// winner, decided by the B11 home); the manual selection
+  /// itself is never rewritten by a rule.
+  final String themeId;
 
   /// The B11 home-load epoch; a bump reloads banner + tab data.
   final int epoch;
@@ -218,7 +224,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     // only a theme that fails twice earns the recovery entry.
     for (int attempt = 0; attempt < 2; attempt++) {
       try {
-        final String text = await loadThemeText(homeThemeId.value);
+        final String text = await loadThemeText(widget.themeId);
         _readDesignParams(text);
         // 标题字体是模块资产：主题要衬线/文楷时先注册再首绘，
         // 未安装模块时直接回落系统字体（ensureTitleFontLoaded 返回 false）。
@@ -413,6 +419,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       return;
     }
     _immersivePrimary = palette[0];
+    PeekHomeHooks.posterColor = Color(palette[0]);
     _immersiveSecondary = palette[1];
     _immersiveBackground = palette[2];
     _pushData();
@@ -1070,7 +1077,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     return GuardedScope(
       // Re-arm on a new epoch or a new theme, so a latched
       // failure never outlives the switch that caused it.
-      resetKey: (widget.epoch, homeThemeId.value),
+      resetKey: (widget.epoch, widget.themeId),
       // A template throw during the switch (data still landing)
       // must not flash 主题加载失败; only a subtree that still
       // throws after the grace retry shows the recovery entry.

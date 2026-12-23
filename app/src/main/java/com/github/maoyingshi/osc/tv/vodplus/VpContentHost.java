@@ -3,12 +3,10 @@ package com.github.maoyingshi.osc.tv.vodplus;
 import android.app.Activity;
 
 import com.fongmi.vodplus.module.content.ContentHost;
+import com.fongmi.vodplus.module.content.MusicHost;
 import com.github.maoyingshi.osc.tv.ui.activity.VideoActivity;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
-
-import java.util.Map;
 
 /** ContentHost：当前内容条目与队列，进度经模块隔离存储。 */
 public final class VpContentHost implements ContentHost {
@@ -38,10 +36,17 @@ public final class VpContentHost implements ContentHost {
     @Override public String title() { return item.optString("title", ""); }
     @Override public String poster() { return item.optString("poster", ""); }
     @Override public JSONObject item() { return item; }
-    @Override public JSONArray queue() { return item.optJSONArray("queue") == null ? new JSONArray() : item.optJSONArray("queue"); }
+
+    @Override public JSONObject queue(int page, int size) {
+        JSONObject out = new JSONObject();
+        try { out.put("list", item.optJSONArray("queue") == null ? new org.json.JSONArray() : item.optJSONArray("queue")); }
+        catch (Exception ignored) {}
+        return out;
+    }
+
     @Override public JSONObject detail() { return item.optJSONObject("detail"); }
 
-    @Override public JSONObject resolve(String episodeUrl) throws Exception {
+    @Override public JSONObject resolve(String flag, String episodeUrl) throws Exception {
         JSONObject out = new JSONObject();
         out.put("url", episodeUrl);
         out.put("extra", item.optString("extra", ""));
@@ -49,25 +54,36 @@ public final class VpContentHost implements ContentHost {
         return out;
     }
 
-    @Override public void saveProgress(String episodeId, long position, long duration) {
-        loaded.environment.context().getSharedPreferences("content", 0).edit().putString("content_progress_" + id() + "_" + episodeId,
-                position + "/" + duration).apply();
+    @Override public void saveProgress(long position) {
+        loaded.environment.context().getSharedPreferences("content", 0).edit()
+                .putLong("content_progress_" + id(), position).apply();
     }
 
-    @Override public long progress(String episodeId) {
-        String value = loaded.environment.context().getSharedPreferences("content", 0).getString("content_progress_" + id() + "_" + episodeId, "");
-        int split = value.indexOf('/');
-        if (split <= 0) return 0;
-        try { return Long.parseLong(value.substring(0, split)); } catch (Exception e) { return 0; }
+    @Override public long progress() {
+        return loaded.environment.context().getSharedPreferences("content", 0)
+                .getLong("content_progress_" + id(), 0);
+    }
+
+    @Override public MusicHost music() {
+        return new MusicHost() {
+            @Override public boolean active() { return false; }
+            @Override public boolean playing() { return false; }
+            @Override public String title() { return ""; }
+            @Override public String artist() { return ""; }
+            @Override public String artwork() { return ""; }
+            @Override public int index() { return 0; }
+            @Override public long position() { return 0; }
+            @Override public long duration() { return 0; }
+            @Override public void toggle() {}
+            @Override public void previous() {}
+            @Override public void next() {}
+            @Override public void seek(long position) {}
+            @Override public void select(int index) {}
+            @Override public void stop() {}
+        };
     }
 
     @Override public void openOriginal() {
         VideoActivity.start(activity, site(), id(), title(), poster());
-    }
-
-    @Override public boolean playMusic(String url, String title, String artist, String artwork,
-                                       Map<String, String> headers) {
-        VideoActivity.start(activity, url);
-        return true;
     }
 }

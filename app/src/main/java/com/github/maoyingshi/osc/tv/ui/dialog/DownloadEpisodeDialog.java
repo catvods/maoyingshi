@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.bean.Episode;
 import com.github.maoyingshi.osc.tv.databinding.DialogDownloadEpisodeBinding;
 import com.github.maoyingshi.osc.tv.databinding.ItemDownloadSelectEpisodeBinding;
@@ -70,6 +71,9 @@ public final class DownloadEpisodeDialog {
             });
         });
         dialog.setCanceledOnTouchOutside(true);
+        // 原始 Dialog 不走基类/WebHtv builder：自己 bind，根面
+        // （shape_shell_proxy_dialog 基线色）才转 token 玻璃面+窗口模糊。
+        ThemeController.bindDialog(dialog);
         dialog.show();
         configureWindow(activity, dialog);
     }

@@ -50,6 +50,7 @@ public class AudioSourceDialog {
 
     public void show() {
         View view = LayoutInflater.from(activity).inflate(R.layout.dialog_audio_source, null);
+        DialogControlTheme.applyOutlinedTree(view);
         enabledChips = view.findViewById(R.id.enabledChips);
         RadioGroup playbackStyleGroup = view.findViewById(R.id.audioPlaybackStyle);
         EditText ruleInput = view.findViewById(R.id.ruleInput);

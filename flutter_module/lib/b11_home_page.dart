@@ -21,6 +21,7 @@ import 'merged_theme.dart';
 import 'poster_shape.dart';
 import 'title_font_loader.dart';
 import 'shell_glass_bar.dart' show shellBarFolded;
+import 'theme_condition_rules.dart';
 import 'themed_home.dart';
 import 'widgets/pic_image.dart';
 import 'widgets/vod_card.dart';
@@ -186,6 +187,8 @@ class _B11HomePageState extends State<B11HomePage>
       _swipeOffset.value = _settleAnimation.value;
     });
     homeThemeId.addListener(_onHomeThemeChanged);
+    themeRules.addListener(_onHomeThemeChanged);
+    loadThemeRules();
     // A 自定义结构 record renders on this built-in home: applying,
     // editing or deleting it changes the sections without
     // homeThemeId ever moving off ''.
@@ -229,6 +232,7 @@ class _B11HomePageState extends State<B11HomePage>
   @override
   void dispose() {
     homeThemeId.removeListener(_onHomeThemeChanged);
+    themeRules.removeListener(_onHomeThemeChanged);
     mergedThemeId.removeListener(_onHomeThemeChanged);
     mergedUserThemes.removeListener(_onHomeThemeChanged);
     _typeFilterPollTimer?.cancel();
@@ -810,7 +814,19 @@ class _B11HomePageState extends State<B11HomePage>
     // A ported PeekPro home theme replaces the whole built-in body
     // (its layouts carry their own headers and backgrounds); hk and
     // WebHome shells keep the built-in home, like the host diversion.
-    final bool themed = homeThemeId.value.isNotEmpty &&
+    final Size viewSize = MediaQuery.sizeOf(context);
+    final String effectiveThemeId = effectiveHomeThemeId(ThemeRuleContext(
+      config: screen.title,
+      site: screen.title,
+      category: screen.tabs.isEmpty
+          ? ''
+          : screen.tabs[_selectedTab.clamp(0, screen.tabs.length - 1)]
+              .typeName,
+      landscape: viewSize.width > viewSize.height,
+      width: viewSize.width,
+      dark: screen.darkMode,
+    ));
+    final bool themed = effectiveThemeId.isNotEmpty &&
         !screen.isHkHome &&
         !screen.isWebHome;
     return Stack(
@@ -822,8 +838,9 @@ class _B11HomePageState extends State<B11HomePage>
         SafeArea(
           child: themed
               ? ThemedHomeView(
-                  key: ValueKey<String>('themed-${homeThemeId.value}'),
+                  key: ValueKey<String>('themed-$effectiveThemeId'),
                   screen: screen,
+                  themeId: effectiveThemeId,
                   epoch: _homeLoadEpoch,
                   onReloadRequest: _load,
                 )

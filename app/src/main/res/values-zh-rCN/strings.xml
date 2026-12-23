@@ -3619,6 +3619,11 @@
     <string name="following_calendar_trakt_client_id_title">Trakt Client ID</string>
     <string name="following_calendar_trakt_client_id_hint">请输入 Trakt API Client ID</string>
     <string name="following_calendar_trakt_client_id_required">请先配置 Trakt Client ID 再加载 Trakt 排期</string>
+    <string name="following_calendar_trakt_client_secret_hint">请输入 Trakt API Client Secret</string>
+    <string name="following_calendar_trakt_auth">授权 Trakt</string>
+    <string name="following_calendar_trakt_disconnect">断开</string>
+    <string name="following_calendar_trakt_authorized">Trakt 已授权：%1$s</string>
+    <string name="following_calendar_trakt_unauthorized">Trakt 未授权。填 Client ID/Secret 后点授权。</string>
     <string name="following_calendar_source_cache">缓存</string>
     <string name="following_calendar_source_stale">旧缓存</string>
     <string name="following_calendar_source_none">无排期来源</string>

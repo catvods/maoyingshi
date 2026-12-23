@@ -15,6 +15,7 @@ import androidx.core.view.WindowCompat;
 import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.event.RefreshEvent;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.Util;
@@ -60,6 +61,31 @@ public abstract class BaseBottomSheetDialog extends BottomSheetDialogFragment {
         initView();
         bindDialogTheme();
         initEvent();
+        if (!org.greenrobot.eventbus.EventBus.getDefault().isRegistered(this))
+            org.greenrobot.eventbus.EventBus.getDefault().register(this);
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (org.greenrobot.eventbus.EventBus.getDefault().isRegistered(this))
+            org.greenrobot.eventbus.EventBus.getDefault().unregister(this);
+        super.onDestroyView();
+    }
+
+    /** Glass/theme toggled while open: re-bind in place (see BaseAlertDialog). */
+    @org.greenrobot.eventbus.Subscribe(threadMode = org.greenrobot.eventbus.ThreadMode.MAIN)
+    public void onThemeRefresh(Object event) {
+        if (!(event instanceof RefreshEvent refresh)
+                || refresh.getType() != RefreshEvent.Type.THEME) return;
+        Dialog dialog = getDialog();
+        if (dialog == null || !dialog.isShowing()) return;
+        bindDialogTheme();
+        if (dialog.getWindow() != null)
+            DialogControlTheme.applyOutlinedTree(dialog.getWindow().getDecorView());
+        onThemeChanged();
+    }
+
+    protected void onThemeChanged() {
     }
 
     private void bindDialogTheme() {
@@ -74,6 +100,11 @@ public abstract class BaseBottomSheetDialog extends BottomSheetDialogFragment {
         // Sheet container exists by now; re-bind so its themed background
         // (Widget.WebHTV.BottomSheet surfaceContainerHigh) turns glass too.
         bindDialogTheme();
+        Dialog dialog = getDialog();
+        if (dialog != null && dialog.getWindow() != null) {
+            android.view.View decor = dialog.getWindow().getDecorView();
+            decor.post(() -> DialogControlTheme.applyOutlinedTree(decor));
+        }
     }
 
     protected void initView() {

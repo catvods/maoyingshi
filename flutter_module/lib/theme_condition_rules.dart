@@ -136,8 +136,8 @@ class ThemeConditionRule {
       brightness:
           pick(s('brightness'), const <String>['any', 'light', 'dark']),
       weekdays: days,
-      startHour: n('startHour', -1).clamp(-1, 23),
-      endHour: n('endHour', -1).clamp(-1, 24),
+      startHour: n('startHour', -1).clamp(-1, 23).toInt(),
+      endHour: n('endHour', -1).clamp(-1, 24).toInt(),
     );
   }
 

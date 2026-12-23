@@ -1280,17 +1280,22 @@ class _B11HomePageState extends State<B11HomePage>
               ),
             ),
             if (screen.diceEntryVisible)
-              IconButton(
-                icon: const Icon(Icons.casino_outlined, size: 20),
-                onPressed: () => _b11Api.openDice(),
+              _searchIconDisc(
+                IconButton(
+                  icon: const Icon(Icons.casino_outlined, size: 20),
+                  onPressed: () => _b11Api.openDice(),
+                ),
               ),
-            IconButton(
-              icon: const Icon(Icons.history, size: 20),
-              tooltip: screen.historyTooltip,
-              onPressed: () => _b11Api.openHistory(),
+            _searchIconDisc(
+              IconButton(
+                icon: const Icon(Icons.history, size: 20),
+                tooltip: screen.historyTooltip,
+                onPressed: () => _b11Api.openHistory(),
+              ),
             ),
-            PopupMenuButton<B11MenuItem>(
-              icon: const Icon(Icons.more_vert, size: 20),
+            _searchIconDisc(
+              PopupMenuButton<B11MenuItem>(
+                icon: const Icon(Icons.more_vert, size: 20),
               tooltip: screen.moreTooltip,
               onSelected: _onMenuItem,
               itemBuilder: (BuildContext context) => screen.menuItems
@@ -1301,10 +1306,58 @@ class _B11HomePageState extends State<B11HomePage>
                     ),
                   )
                   .toList(),
+              ),
             ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// Embossed glass disc behind a search-pill icon button, same
+  /// face as every other button (top light, shaded foot, rim,
+  /// soft shadow). Glass off keeps the bare icon.
+  Widget _searchIconDisc(Widget child) {
+    if (!uiConfig.value.globalGlassActive) return child;
+    final Color base =
+        Theme.of(context).colorScheme.surfaceContainerHighest;
+    return Container(
+      width: 34,
+      height: 34,
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color.lerp(base, Colors.white, 0.22)!,
+            base,
+            Color.lerp(base, Colors.black, 0.10)!,
+          ],
+        ),
+        border: Border.all(
+          color: glassFrameSide(context)?.color ?? Colors.transparent,
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black
+                .withAlpha(uiConfig.value.darkMode ? 70 : 32),
+            offset: const Offset(0, 3),
+            blurRadius: 9,
+          ),
+        ],
+      ),
+      child: IconButtonTheme(
+        data: const IconButtonThemeData(
+          style: ButtonStyle(
+            padding: WidgetStatePropertyAll<EdgeInsets>(EdgeInsets.zero),
+            minimumSize: WidgetStatePropertyAll<Size>(Size(34, 34)),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+        child: child,
       ),
     );
   }

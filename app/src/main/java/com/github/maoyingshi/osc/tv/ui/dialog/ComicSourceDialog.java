@@ -49,6 +49,7 @@ public class ComicSourceDialog {
 
     public void show() {
         View view = LayoutInflater.from(activity).inflate(R.layout.dialog_comic_source, null);
+        DialogControlTheme.applyOutlinedTree(view);
         enabledChips = view.findViewById(R.id.enabledChips);
         EditText ruleInput = view.findViewById(R.id.ruleInput);
         View addBtn = view.findViewById(R.id.add);

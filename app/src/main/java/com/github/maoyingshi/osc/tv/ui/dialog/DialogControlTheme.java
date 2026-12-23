@@ -51,6 +51,7 @@ public final class DialogControlTheme {
     private static void applyToTree(View view, ThemeTokens tokens, boolean inputs) {
         if (view instanceof MaterialCheckBox box) applyCheckBox(box, tokens);
         else if (inputs && view instanceof EditText edit) applyInput(edit, tokens);
+        else if (view instanceof ImageView image && isBareIcon(image)) applyInlineFocus(image, tokens);
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
                 applyToTree(group.getChildAt(i), tokens, inputs);
@@ -106,6 +107,7 @@ public final class DialogControlTheme {
         if (view instanceof UiStyleSwitchView switchView) switchView.refreshStyle();
         else if (view instanceof CompoundButton button) applyCheckBoxTint(button, tokens);
         else if (view instanceof EditText edit) applyInputOutlined(edit, tokens);
+        else if (view instanceof ImageView image && isBareIcon(image)) applyInlineFocus(image, tokens);
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
                 applyOutlinedTree(group.getChildAt(i), tokens);
@@ -575,6 +577,26 @@ public final class DialogControlTheme {
                         tokens.colorOnPrimaryContainer(),
                         tokens.colorOnPrimaryContainer(),
                         tokens.colorOnSurface()});
+    }
+
+    /**
+     * Bare clickable icon (cast/episode/config/restore/ad-rule rows etc.):
+     * clickable or focusable, small (<=56dp) and vector-drawn, so posters
+     * and photos are never disc-backed or tinted by the tree walks above.
+     */
+    private static boolean isBareIcon(ImageView image) {
+        if (!image.isClickable() && !image.isFocusable()) return false;
+        android.graphics.drawable.Drawable drawable = image.getDrawable();
+        if (drawable == null) return false;
+        int intrinsic = Math.max(drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight());
+        if (intrinsic > ResUtil.dp2px(56)) return false;
+        android.view.ViewGroup.LayoutParams params = image.getLayoutParams();
+        if (params != null && (params.width > ResUtil.dp2px(56) || params.height > ResUtil.dp2px(72))) return false;
+        return drawable instanceof androidx.vectordrawable.graphics.drawable.VectorDrawableCompat
+                || drawable instanceof android.graphics.drawable.VectorDrawable
+                || drawable instanceof android.graphics.drawable.LayerDrawable
+                || drawable instanceof android.graphics.drawable.StateListDrawable
+                || drawable instanceof android.graphics.drawable.RippleDrawable;
     }
 
     /** 与原 selector 同几何：聚焦/按下 primaryContainer 底 + 2dp focus 描边；

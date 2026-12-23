@@ -1105,6 +1105,13 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
     }
 
     @Override
+    public void openVodPlusManager() {
+        AppCompatActivity act = activity;
+        if (act == null) return;
+        com.github.maoyingshi.osc.tv.vodplus.VpManagerActivity.start(act);
+    }
+
+    @Override
     public void openLabLocalSourceDialog() {
         AppCompatActivity act = activity;
         if (act == null) return;

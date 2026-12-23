@@ -722,24 +722,34 @@ class _B12ContinueWidgetState extends State<B12ContinueWidget> {
                           ),
                         ],
                         const SizedBox(height: 4),
-                        Text(
-                          item.displayName,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: uiConfig.value.onWallpaper,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (item.remarksVisible)
-                          Text(
-                            item.remarks,
+                        // Poster captions centre everywhere (native
+                        // adapter_vod precedent), matching VodCard.
+                        SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            item.displayName,
                             style: TextStyle(
                               fontSize: 12,
-                              color: uiConfig.value.onWallpaperVariant,
+                              color: uiConfig.value.onWallpaper,
                             ),
+                            textAlign: TextAlign.center,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (item.remarksVisible)
+                          SizedBox(
+                            width: double.infinity,
+                            child: Text(
+                              item.remarks,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: uiConfig.value.onWallpaperVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                       ],
                     ),
@@ -883,24 +893,32 @@ class _B12AiRecommendWidgetState extends State<B12AiRecommendWidget> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          item.title,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: uiConfig.value.onWallpaper,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (item.reasonVisible)
-                          Text(
-                            item.reason,
+                        SizedBox(
+                          width: double.infinity,
+                          child: Text(
+                            item.title,
                             style: TextStyle(
                               fontSize: 12,
-                              color: uiConfig.value.onWallpaperVariant,
+                              color: uiConfig.value.onWallpaper,
                             ),
-                            maxLines: 2,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (item.reasonVisible)
+                          SizedBox(
+                            width: double.infinity,
+                            child: Text(
+                              item.reason,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: uiConfig.value.onWallpaperVariant,
+                              ),
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                       ],
                     ),

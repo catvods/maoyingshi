@@ -645,9 +645,30 @@ class _GlassSurfaceState extends State<GlassSurface> {
           children: [
             Positioned.fill(
               child: Container(
-                color: clearFace
-                    ? Colors.transparent
-                    : base.withAlpha((tintAlpha * 255).round()),
+                // Embossed glass face: a whisper of vertical
+                // gradient (lit top, shaded foot) instead of a
+                // flat tint, so buttons/capsules/poster title
+                // strips read raised. Subtle enough to never
+                // read as a band; alpha floor unchanged.
+                decoration: clearFace
+                    ? null
+                    : BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: <Color>[
+                            Color.lerp(base, Colors.white,
+                                    cfg.darkMode ? 0.10 : 0.14)!
+                                .withAlpha((tintAlpha * 255).round()),
+                            base.withAlpha((tintAlpha * 255).round()),
+                            Color.lerp(base, Colors.black,
+                                    cfg.darkMode ? 0.12 : 0.07)!
+                                .withAlpha((tintAlpha * 255).round()),
+                          ],
+                          stops: const <double>[0.0, 0.45, 1.0],
+                        ),
+                      ),
+                color: clearFace ? Colors.transparent : null,
               ),
             ),
             if (!clearFace && brightness > 0.001)
@@ -668,15 +689,34 @@ class _GlassSurfaceState extends State<GlassSurface> {
                       borderRadius: radius.resolve(
                         Directionality.of(context),
                       ),
-                      border: Border.all(
-                        // The frame: a flat 1px hairline, no
-                        // gradient, in the shared frame color
-                        // (see _glassFrameColor).
-                        color: _glassFrameColor(
-                          cfg.darkMode,
-                          Theme.of(context).colorScheme,
+                      // Emboss rim: bright top edge catching the
+                      // light, shaded bottom edge, shared frame
+                      // colour on the sides.
+                      border: Border(
+                        top: BorderSide(
+                          color: Colors.white
+                              .withAlpha(cfg.darkMode ? 150 : 230),
+                          width: 1,
                         ),
-                        width: 1,
+                        bottom: BorderSide(
+                          color: Colors.black
+                              .withAlpha(cfg.darkMode ? 90 : 46),
+                          width: 1,
+                        ),
+                        left: BorderSide(
+                          color: _glassFrameColor(
+                            cfg.darkMode,
+                            Theme.of(context).colorScheme,
+                          ),
+                          width: 1,
+                        ),
+                        right: BorderSide(
+                          color: _glassFrameColor(
+                            cfg.darkMode,
+                            Theme.of(context).colorScheme,
+                          ),
+                          width: 1,
+                        ),
                       ),
                       // No sheen band across the face (user
                       // rejected it as a gray stripe); the only
@@ -698,8 +738,28 @@ class _GlassSurfaceState extends State<GlassSurface> {
                       gradient: LinearGradient(
                         colors: <Color>[
                           Colors.white.withAlpha(0),
-                          Colors.white.withAlpha(cfg.darkMode ? 70 : 150),
+                          Colors.white.withAlpha(cfg.darkMode ? 110 : 190),
                           Colors.white.withAlpha(0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (widget.showRim)
+              Positioned(
+                bottom: 1,
+                left: 12,
+                right: 12,
+                height: 1,
+                child: IgnorePointer(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: <Color>[
+                          Colors.black.withAlpha(0),
+                          Colors.black.withAlpha(cfg.darkMode ? 70 : 34),
+                          Colors.black.withAlpha(0),
                         ],
                       ),
                     ),
@@ -939,11 +999,11 @@ Color _glassFrameColor(bool darkMode, [ColorScheme? scheme]) {
 List<BoxShadow> _glassShadows(bool darkMode, {required bool cast}) {
   if (!cast) return const <BoxShadow>[];
   final Color contact =
-      darkMode ? Colors.black.withAlpha(64) : Colors.black.withAlpha(26);
+      darkMode ? Colors.black.withAlpha(96) : Colors.black.withAlpha(44);
   final Color ambient =
-      darkMode ? Colors.black.withAlpha(48) : Colors.black.withAlpha(16);
+      darkMode ? Colors.black.withAlpha(72) : Colors.black.withAlpha(30);
   return <BoxShadow>[
-    BoxShadow(color: contact, offset: const Offset(0, 2), blurRadius: 8),
+    BoxShadow(color: contact, offset: const Offset(0, 3), blurRadius: 9),
     BoxShadow(
       color: ambient,
       offset: const Offset(0, 12),

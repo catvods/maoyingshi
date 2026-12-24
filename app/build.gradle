@@ -96,6 +96,14 @@ android {
             systemProperty 'robolectric.conscryptMode', 'OFF'
             systemProperty 'robolectric.dependency.repo.url', System.getProperty('robolectric.dependency.repo.url',
                     'https://maven-central.storage-download.googleapis.com/maven2/')
+            // CI 日志里直接打出失败用例名与完整堆栈：此前 module 单测 job
+            // 只报 exit code 1，看不出哪条用例、什么异常，定位只能靠猜。
+            testLogging {
+                events 'failed'
+                exceptionFormat 'full'
+                showCauses true
+                showStackTraces true
+            }
         }
     }
 

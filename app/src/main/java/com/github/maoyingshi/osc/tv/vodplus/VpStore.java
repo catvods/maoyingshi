@@ -46,6 +46,8 @@ public final class VpStore {
     public File dataDir(String id) { return new File(moduleDir(id), "data"); }
     public File assetsDir(String id) { return new File(packageDir(id), "assets"); }
     public File nativeDir(String id) { return new File(packageDir(id), "lib"); }
+    /** 模块缓存根（宿主 cacheDir 下）：系统清缓存可清，模块卸载时删，不进 data/。 */
+    public File cacheDir(String id) { return new File(new File(context.getCacheDir(), "vodplus"), id); }
 
     public synchronized List<Record> records() {
         List<Record> out = new ArrayList<>();
@@ -157,9 +159,10 @@ public final class VpStore {
         writeRegistry(registry);
     }
 
-    /** 卸载：删包与注册，保留 data/ 模块数据。 */
+    /** 卸载：删包、缓存与注册，保留 data/ 模块数据（外部/noBackup 文件同样保留）。 */
     public synchronized void uninstall(String id) throws Exception {
         deleteTree(packageDir(id));
+        deleteTree(cacheDir(id));
         JSONObject registry = readRegistry();
         JSONArray arr = registry.optJSONArray("modules");
         JSONArray next = new JSONArray();

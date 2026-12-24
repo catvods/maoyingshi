@@ -12,6 +12,24 @@ import 'home_theme.dart';
 /// (homeThemeId) is never rewritten; a matching rule only decides
 /// what the home renders right now, so removing every rule returns
 /// exactly the manual theme.
+/// A half-set window (only start or only end) used to be stored
+/// as-is and then silently ignored by evaluate/summary — the
+/// user set 22:00 and the rule fired all day. Normalise on load:
+/// half-set = no window; equal start/end (empty [h, h) window,
+/// never fires) widens to that one hour.
+int _normStart(int start, int end) {
+  final int s = start.clamp(-1, 23).toInt();
+  final int e = end.clamp(-1, 24).toInt();
+  return (s < 0 || e < 0) ? -1 : s;
+}
+
+int _normEnd(int start, int end) {
+  final int s = start.clamp(-1, 23).toInt();
+  final int e = end.clamp(-1, 24).toInt();
+  if (s < 0 || e < 0) return -1;
+  return e == s ? s + 1 : e;
+}
+
 class ThemeConditionRule {
   const ThemeConditionRule({
     required this.id,
@@ -116,8 +134,11 @@ class ThemeConditionRule {
     final Object? wd = raw['weekdays'];
     if (wd is List) {
       for (final Object? v in wd) {
-        if (v is num && v >= 1 && v <= 7) days.add(v.toInt());
+        if (v is num && v >= 1 && v <= 7 && !days.contains(v.toInt())) {
+          days.add(v.toInt());
+        }
       }
+      days.sort();
     }
     String pick(String v, List<String> allowed) =>
         allowed.contains(v) ? v : 'any';
@@ -136,8 +157,8 @@ class ThemeConditionRule {
       brightness:
           pick(s('brightness'), const <String>['any', 'light', 'dark']),
       weekdays: days,
-      startHour: n('startHour', -1).clamp(-1, 23).toInt(),
-      endHour: n('endHour', -1).clamp(-1, 24).toInt(),
+      startHour: _normStart(n('startHour', -1), n('endHour', -1)),
+      endHour: _normEnd(n('startHour', -1), n('endHour', -1)),
     );
   }
 
@@ -157,7 +178,11 @@ class ThemeConditionRule {
       const List<String> names = <String>['一', '二', '三', '四', '五', '六', '日'];
       parts.add('周${weekdays.map((int d) => names[d - 1]).join('/')}');
     }
-    if (startHour >= 0 && endHour >= 0) parts.add('$startHour:00–$endHour:00');
+    if (startHour >= 0 && endHour > startHour) {
+      parts.add('$startHour:00–$endHour:00');
+    } else if (startHour >= 0 && endHour >= 0 && endHour < startHour) {
+      parts.add('$startHour:00–次日$endHour:00');
+    }
     return parts.isEmpty ? '无条件（总是生效）' : parts.join(' · ');
   }
 }
@@ -225,7 +250,9 @@ ThemeRuleVerdict evaluateThemeRule(
   if (rule.weekdays.isNotEmpty && !rule.weekdays.contains(now.weekday)) {
     reasons.add('今天周${now.weekday}不在规则星期内');
   }
-  if (rule.startHour >= 0 && rule.endHour >= 0) {
+  if (rule.startHour >= 0 && rule.endHour == rule.startHour) {
+    reasons.add('时段起止相同（${rule.startHour}:00–${rule.endHour}:00），永不命中，请改结束时间');
+  } else if (rule.startHour >= 0 && rule.endHour >= 0) {
     final int h = now.hour;
     final bool inside = rule.startHour <= rule.endHour
         ? (h >= rule.startHour && h < rule.endHour)
@@ -266,13 +293,22 @@ bool _rulesLoaded = false;
 /// stored value degrades to no rules (manual theme renders).
 Future<void> loadThemeRules({bool force = false}) async {
   if (_rulesLoaded && !force) return;
-  _rulesLoaded = true;
   try {
     final String? raw =
         await _rulesChannel.invokeMethod<String>('getThemeConditionRules');
-    if (raw == null || raw.isEmpty) return;
+    // Only latch on a successful read: a first call before the host
+    // channel is ready used to mark loaded forever, so stored rules
+    // never arrived until the library page force-reloaded them.
+    _rulesLoaded = true;
+    if (raw == null || raw.isEmpty) {
+      themeRules.value = const <ThemeConditionRule>[];
+      return;
+    }
     final Object? decoded = jsonDecode(raw);
-    if (decoded is! List) return;
+    if (decoded is! List) {
+      themeRules.value = const <ThemeConditionRule>[];
+      return;
+    }
     final List<ThemeConditionRule> rules = <ThemeConditionRule>[];
     for (final Object? item in decoded) {
       final ThemeConditionRule? rule = ThemeConditionRule.fromJson(item);
@@ -284,14 +320,19 @@ Future<void> loadThemeRules({bool force = false}) async {
   }
 }
 
-Future<void> saveThemeRules(List<ThemeConditionRule> rules) async {
+/// Applies in memory at once; returns whether the host persisted
+/// it, so the editor can warn instead of silently losing the rule
+/// on next launch when the channel write fails.
+Future<bool> saveThemeRules(List<ThemeConditionRule> rules) async {
   themeRules.value = List<ThemeConditionRule>.unmodifiable(rules);
   try {
     await _rulesChannel.invokeMethod<void>(
       'setThemeConditionRules',
       jsonEncode(rules.map((ThemeConditionRule r) => r.toJson()).toList()),
     );
+    _rulesLoaded = true;
+    return true;
   } catch (_) {
-    // In-memory value already applied for this session.
+    return false;
   }
 }

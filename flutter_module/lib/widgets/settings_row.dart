@@ -381,7 +381,7 @@ class SettingsGroup extends StatelessWidget {
                 child: Container(
                   height: style == UiStyle.material ? 1 : 0.5,
                   color: scheme.outlineVariant.withAlpha(
-                    style == UiStyle.harmony ? 90 : 140,
+                    style == UiStyle.harmony ? 90 : 90,
                   ),
                 ),
               ),
@@ -427,7 +427,13 @@ class SettingsGroup extends StatelessWidget {
             ),
             child: GlassSurface(
               borderRadius: BorderRadius.circular(radius),
-              solidColor: scheme.surfaceContainerLowest,
+              // Reference texture: pure-white card in light mode
+              // (the scheme's lowest container read gray over
+              // the warm page), no border/rim, whisper shadow.
+              showRim: false,
+              solidColor: dark
+                  ? scheme.surfaceContainerLowest
+                  : Colors.white,
               // iOS grouped glass card: frosts with the global
               // switch off (fixed GlassParams tint/sigma), and
               // really backdrop-blurs the soft page background

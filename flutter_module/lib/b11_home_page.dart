@@ -120,6 +120,11 @@ class _B11HomePageState extends State<B11HomePage>
   /// pending; _appliedTypeFilterVersion is the last state version
   /// applied to the tab/grid (host resets it to 0 on open).
   Timer? _typeFilterPollTimer;
+
+  /// Re-evaluates time/weekday condition rules while the home
+  /// stays open across an hour boundary (a 22:00 rule otherwise
+  /// only fires on the next rebuild/reload).
+  Timer? _ruleClockTimer;
   bool _typeFilterPolling = false;
   int _appliedTypeFilterVersion = 0;
 
@@ -189,6 +194,13 @@ class _B11HomePageState extends State<B11HomePage>
     homeThemeId.addListener(_onHomeThemeChanged);
     themeRules.addListener(_onHomeThemeChanged);
     unawaited(loadThemeRules());
+    _ruleClockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!mounted) return;
+      final bool timeBound = themeRules.value.any(
+          (ThemeConditionRule r) =>
+              r.enabled && (r.startHour >= 0 || r.weekdays.isNotEmpty));
+      if (timeBound) setState(() {});
+    });
     // A 自定义结构 record renders on this built-in home: applying,
     // editing or deleting it changes the sections without
     // homeThemeId ever moving off ''.
@@ -233,6 +245,7 @@ class _B11HomePageState extends State<B11HomePage>
   void dispose() {
     homeThemeId.removeListener(_onHomeThemeChanged);
     themeRules.removeListener(_onHomeThemeChanged);
+    _ruleClockTimer?.cancel();
     mergedThemeId.removeListener(_onHomeThemeChanged);
     mergedUserThemes.removeListener(_onHomeThemeChanged);
     _typeFilterPollTimer?.cancel();
@@ -816,8 +829,8 @@ class _B11HomePageState extends State<B11HomePage>
     // WebHome shells keep the built-in home, like the host diversion.
     final Size viewSize = MediaQuery.sizeOf(context);
     final String effectiveThemeId = effectiveHomeThemeId(ThemeRuleContext(
-      config: screen.title,
-      site: screen.title,
+      config: screen.configName,
+      site: screen.siteName,
       category: screen.tabs.isEmpty
           ? ''
           : screen.tabs[_selectedTab.clamp(0, screen.tabs.length - 1)]

@@ -42,6 +42,82 @@ import 'package:material_ui/material_ui.dart';
 /// treatment without a circular import.
 double uiGlassAlpha = 0;
 
+/// The shared glass parameters every glass surface in the app
+/// renders with (GlassSurface in ui_glass.dart, the settings
+/// grouped cards, the shell bottom bar, dialogs and chips), so
+/// the whole app speaks one glass language instead of each
+/// surface inventing its own radius / shadow / rim: a large
+/// 24dp card radius, a soft diffuse two-layer shadow, a fine
+/// bright top highlight edge, a near-white translucent face in
+/// light mode and a deep translucent face in dark mode, and a
+/// pale accent-tinted selected capsule. Modelled on the
+/// reference app the user recorded (soft page background, white
+/// glass grouped cards, colourful round icon badges, separated
+/// capsule bottom bar with a standalone search circle and a
+/// pale-blue selection) — texture only, never its layout.
+///
+/// The constants live in this file because ui_glass.dart
+/// imports ui_style.dart; the reverse import would be circular.
+abstract final class GlassParams {
+  /// Grouped-card / large glass card corner radius.
+  static const double groupRadius = 24;
+
+  /// Backdrop-blur sigma cap for a glass surface inside a
+  /// scrollable that opted into real blur (the settings grouped
+  /// card: one filter per group, never per row — per-row
+  /// filters ghosted and stuttered, run 116). Past ~14 the blur
+  /// behind the high tint floor is visually saturated while
+  /// the kernel cost keeps growing.
+  static const double scrollBlurSigma = 14;
+
+  /// Fixed frost sigma for a surface that frosts even with the
+  /// global glass switch off (iOS grouped card / chrome).
+  static const double frostSigma = 16;
+
+  /// Fixed frost tint alpha with the global switch off: white
+  /// glass over the soft page background in light mode, deep
+  /// glass in dark mode. High enough that scrolling neighbour
+  /// text never ghosts through the card face.
+  static const double frostTintLight = 0.82;
+  static const double frostTintDark = 0.74;
+
+  /// Tint floor for the grouped card while the global glass
+  /// sliders drive it, so translucency 100% still cannot turn
+  /// the card into a clear plate over moving list text.
+  static const double groupTintFloor = 0.78;
+}
+
+/// The one soft glass shadow: a faint contact layer grounding
+/// the plate plus a wide, very faint ambient layer for lift.
+/// Light mode stays whisper-faint (a stronger gray pool under
+/// light glass read as dirt, user-reported on the home bar);
+/// dark mode can afford more. Shared by GlassSurface, the
+/// settings grouped cards and the bottom-bar capsule so every
+/// floating glass plate casts the same shadow.
+List<BoxShadow> glassSoftShadow(bool dark) => <BoxShadow>[
+      BoxShadow(
+        color: Colors.black.withAlpha(dark ? 80 : 26),
+        offset: const Offset(0, 4),
+        blurRadius: 14,
+      ),
+      BoxShadow(
+        color: Colors.black.withAlpha(dark ? 56 : 16),
+        offset: const Offset(0, 14),
+        blurRadius: 36,
+        spreadRadius: -8,
+      ),
+    ];
+
+/// The pale selected-capsule face (reference: pale blue):
+/// the accent washed toward white — paler in light mode, a
+/// deeper wash in dark mode so the capsule still lifts off
+/// the dark glass bar — solid enough that the accent
+/// icon/label paired on it keeps its contrast. Shared by the
+/// bottom-bar pill, the separated buttons and the expanded
+/// label pill.
+Color glassSelectedTint(Color accent, bool dark) =>
+    Color.lerp(accent, Colors.white, dark ? 0.62 : 0.84)!;
+
 enum UiStyle {
   current('current', '原生', '应用原来的样子，不做任何改变'),
   ios('ios', 'iOS', '分组列表、毛玻璃顶栏底栏、细分隔线'),
@@ -86,26 +162,32 @@ enum UiStyle {
             chipRadius: 8,
             sheetRadius: 28,
           ),
-        // iOS grouped list: 10dp card radius, compact 52dp rows,
-        // 29dp rounded-square icon badges, 17pt title/value, small
-        // gray chevron; alerts are 14dp-radius.
+        // iOS grouped list, reference-app texture: one white
+        // glass grouped card at the shared 24dp radius over a
+        // soft page background, 56dp rows, colourful round
+        // 36dp icon badges with white glyphs, 17pt title/value,
+        // small gray chevron. rowRadius is the standalone-row
+        // radius (grouped rows are flat inside the card, whose
+        // radius the group container owns).
         UiStyle.ios => const UiStyleTokens(
-            rowRadius: 0,
-            rowMinHeight: 52,
-            rowTopMargin: 0,
+            rowRadius: GlassParams.groupRadius,
+            rowMinHeight: 56,
+            // Standalone rows only; grouped rows are flat
+            // inside the card and take no margin.
+            rowTopMargin: 8,
             rowPaddingH: 16,
-            rowPaddingV: 10,
-            iconBadgeSize: 29,
-            iconBadgeRadius: 7,
-            iconSize: 18,
+            rowPaddingV: 12,
+            iconBadgeSize: 36,
+            iconBadgeRadius: 18,
+            iconSize: 20,
             titleSize: 17,
             valueSize: 17,
             chevronSize: 14,
-            dialogRadius: 14,
-            cardRadius: 10,
-            buttonRadius: 10,
-            chipRadius: 8,
-            sheetRadius: 12,
+            dialogRadius: 20,
+            cardRadius: GlassParams.groupRadius,
+            buttonRadius: 14,
+            chipRadius: 10,
+            sheetRadius: 24,
           ),
         // HarmonyOS: big-radius cards (20dp rows, 24dp dialogs and
         // sheets), 40dp rounded-square icon badges, pill buttons.
@@ -249,7 +331,7 @@ Color uiStyleScaffoldColor(UiStyle style, ColorScheme scheme) {
     // style is the plain scheme surface (ThemeData's default).
     UiStyle.ios => Color.lerp(
         scheme.surface,
-        dark ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
+        dark ? const Color(0xFF0B0E14) : const Color(0xFFEDF0F5),
         0.92,
       )!,
     UiStyle.harmony => Color.lerp(
@@ -260,6 +342,43 @@ Color uiStyleScaffoldColor(UiStyle style, ColorScheme scheme) {
     UiStyle.material => scheme.surfaceContainerLowest,
     UiStyle.current => scheme.surface,
   };
+}
+
+/// The fixed page background painted behind the root Navigator
+/// (main.dart builder): under iOS a soft two-stop gradient —
+/// pale blue-gray in light mode, deep blue-black in dark mode,
+/// both blended toward the theme surface so a coloured theme
+/// still reads as itself — which the translucent white glass
+/// grouped cards float over (the reference app's soft base;
+/// a flat gray page under a flat white card is exactly what
+/// read as "no glass" next to it). The iOS scaffold colour is
+/// transparent (see [uiStyleTheme]) so this gradient is the
+/// page background; pages that paint their own background
+/// (home wallpaper, player) cover it. Other styles keep their
+/// solid scaffold colour, unchanged.
+BoxDecoration uiStylePageBackground(UiStyle style, ColorScheme scheme) {
+  if (style != UiStyle.ios) {
+    return BoxDecoration(color: uiStyleScaffoldColor(style, scheme));
+  }
+  final bool dark = scheme.brightness == Brightness.dark;
+  return BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: <Color>[
+        Color.lerp(
+          scheme.surface,
+          dark ? const Color(0xFF141926) : const Color(0xFFF5F7FB),
+          0.88,
+        )!,
+        Color.lerp(
+          scheme.surface,
+          dark ? const Color(0xFF05070C) : const Color(0xFFE4EAF3),
+          0.88,
+        )!,
+      ],
+    ),
+  );
 }
 
 /// System-bar style for a page whose background is [background]:
@@ -326,7 +445,14 @@ ThemeData uiStyleTheme(
     // iOS grouped background / Harmony soft background, blended
     // toward the theme surface so a colored theme still reads as
     // itself; M3 keeps the scheme surface.
-    scaffoldBackgroundColor: uiStyleScaffoldColor(style, scheme),
+    // iOS: transparent scaffold over the fixed soft gradient
+    // the shell paints behind the Navigator
+    // (uiStylePageBackground); the grouped glass cards need
+    // that soft base behind them to read as glass. Other
+    // styles keep their solid scaffold colour.
+    scaffoldBackgroundColor: style == UiStyle.ios
+        ? Colors.transparent
+        : uiStyleScaffoldColor(style, scheme),
     appBarTheme: switch (style) {
       // iOS nav bar: centered 17pt semibold title; the frosted
       // background comes from the pages' GlassSurface flexible
@@ -336,11 +462,14 @@ ThemeData uiStyleTheme(
       UiStyle.ios => AppBarTheme(
           systemOverlayStyle: uiStyleOverlayStyle(style, scheme),
           centerTitle: true,
+          // Bare iOS bars (no GlassSurface flexible space of
+          // their own): white glass at a high tint over the
+          // soft page gradient, not flat grouped gray.
           backgroundColor: Color.lerp(
             scheme.surface,
-            dark ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
-            0.92,
-          ),
+            dark ? const Color(0xFF14161C) : Colors.white,
+            0.9,
+          )!.withAlpha(dark ? 222 : 214),
           foregroundColor: scheme.onSurface,
               scrolledUnderElevation: 0,
           titleTextStyle: TextStyle(
@@ -571,8 +700,8 @@ ThemeData glassifyTheme(
   final BorderSide side = BorderSide(
     color: frame ??
         (scheme.brightness == Brightness.dark
-            ? Colors.white.withAlpha(88)
-            : Color.lerp(Colors.white, scheme.outlineVariant, 0.45)!
+            ? Colors.white.withAlpha(80)
+            : Color.lerp(Colors.white, scheme.outlineVariant, 0.35)!
                 .withAlpha(210)),
     width: 1,
   );
@@ -620,7 +749,12 @@ ThemeData glassifyTheme(
   // face itself does not (see below).
   final double chromeAlpha = alpha < 0.88 ? 0.88 : alpha;
   return base.copyWith(
-    // Page face: opaque, deliberately. The alpha argument is
+    // Page face: opaque, deliberately — except a base theme
+    // whose scaffold is fully transparent on purpose (iOS:
+    // the shell paints a fixed soft gradient behind the
+    // Navigator, uiStylePageBackground, so the page bottom
+    // shows that soft base, never the black window or a
+    // previous route's text). The alpha argument is
     // uiGlassAlpha, clamped 0.62–0.9 at load (ui_glass.dart), so
     // even the old 0.88 scaffold floor left 12% of whatever sits
     // behind the route — the black host window, the wallpaper,
@@ -633,7 +767,7 @@ ThemeData glassifyTheme(
     // (dropdown-button menus and other canvas-coloured surfaces
     // paint from it, over the same backdrop).
     scaffoldBackgroundColor: base.scaffoldBackgroundColor.a == 0
-        ? scheme.surface
+        ? Colors.transparent
         : base.scaffoldBackgroundColor.withAlpha(255),
     canvasColor: base.canvasColor.a == 0
         ? scheme.surface
@@ -1085,14 +1219,15 @@ SwitchThemeData _switchTheme(UiStyle style, ColorScheme scheme) {
 InputDecorationTheme _inputTheme(UiStyle style, ColorScheme scheme) {
   final bool dark = scheme.brightness == Brightness.dark;
   final double radius = switch (style) {
-    UiStyle.ios => 10,
+    UiStyle.ios => 14,
     UiStyle.harmony => 16,
     _ => 4,
   };
   final Color fill = switch (style) {
+    // iOS white-glass field over the soft page background.
     UiStyle.ios => dark
-        ? const Color(0xFF1C1C1E)
-        : const Color(0xFFE3E3E8).withAlpha(160),
+        ? const Color(0xFF1C1C1E).withAlpha(210)
+        : Colors.white.withAlpha(178),
     UiStyle.harmony => scheme.surfaceContainerHighest.withAlpha(140),
     _ => scheme.surfaceContainerHighest,
   };
@@ -1136,7 +1271,7 @@ InputDecoration uiStyleSearchDecoration(
   final ColorScheme scheme = Theme.of(context).colorScheme;
   final bool dark = scheme.brightness == Brightness.dark;
   final double radius = switch (style) {
-    UiStyle.ios => 10,
+    UiStyle.ios => 999,
     UiStyle.harmony => 16,
     UiStyle.material => uiGlassAlpha > 0 ? 999 : 24,
     _ => 999,
@@ -1146,8 +1281,8 @@ InputDecoration uiStyleSearchDecoration(
           .withAlpha((uiGlassAlpha.clamp(0.68, 0.9) * 255).round())
       : switch (style) {
     UiStyle.ios => dark
-        ? const Color(0xFF1C1C1E)
-        : const Color(0xFFE3E3E8).withAlpha(160),
+        ? const Color(0xFF1C1C1E).withAlpha(210)
+        : Colors.white.withAlpha(196),
           UiStyle.harmony => scheme.surfaceContainerHighest.withAlpha(140),
           _ => scheme.surfaceContainerHigh,
         };
@@ -1169,9 +1304,9 @@ InputDecoration uiStyleSearchDecoration(
       borderSide: uiGlassAlpha > 0
           ? BorderSide(
               color: scheme.brightness == Brightness.dark
-                  ? Colors.white.withAlpha(88)
-                  : Color.lerp(Colors.white, scheme.outlineVariant, 0.45)!
-                      .withAlpha(210),
+                  ? Colors.white.withAlpha(80)
+                  : Color.lerp(Colors.white, scheme.outlineVariant, 0.35)!
+                      .withAlpha(190),
               width: 1,
             )
           : BorderSide.none,
@@ -1181,9 +1316,9 @@ InputDecoration uiStyleSearchDecoration(
       borderSide: uiGlassAlpha > 0
           ? BorderSide(
               color: scheme.brightness == Brightness.dark
-                  ? Colors.white.withAlpha(88)
-                  : Color.lerp(Colors.white, scheme.outlineVariant, 0.45)!
-                      .withAlpha(210),
+                  ? Colors.white.withAlpha(80)
+                  : Color.lerp(Colors.white, scheme.outlineVariant, 0.35)!
+                      .withAlpha(190),
               width: 1,
             )
           : BorderSide.none,
@@ -1544,11 +1679,11 @@ Color _systemBadgeColor(IconData icon, Color fallback) {
 /// same icon language, copied from each system's own Settings
 /// app:
 /// - 原生: historical 48dp colored circle, white glyph, untouched.
-/// - iOS: 29dp rounded square in the item's fixed iOS Settings
-///   color (see [_systemBadgeColor]) with a subtle top-light
-///   vertical gradient and a solid white SF-style symbol — the
-///   iOS Settings badges carry filled white symbols, not line
-///   glyphs. Same colors in light and dark, like iOS.
+/// - iOS: 36dp round badge in the item's fixed vivid color
+///   (see [_systemBadgeColor]) with a top-light gradient, a
+///   fine bright edge, a soft shadow in the badge's own hue
+///   and a solid white SF-style symbol (reference app's
+///   colourful round icons). Same colors in light and dark.
 /// - HarmonyOS: 44dp gradient squircle (light top-left to deep
 ///   bottom-right in the item's hue) with a soft colored shadow
 ///   and a white filled glyph, like HarmonyOS Settings.
@@ -1591,15 +1726,15 @@ class UiStyleIconBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: style == UiStyle.material ? scheme.secondaryContainer : null,
         gradient: switch (style) {
-          // iOS Settings badge: near-flat vivid color with a
-          // whisper of top light, no shadow.
+          // iOS round badge: vivid colour lit from the top,
+          // like a glossy glass disc.
           UiStyle.ios => LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: <Color>[
-                Color.lerp(base, Colors.white, 0.16)!,
+                Color.lerp(base, Colors.white, 0.30)!,
                 base,
-                Color.lerp(base, Colors.black, 0.06)!,
+                Color.lerp(base, Colors.black, 0.10)!,
               ],
               stops: const <double>[0, 0.55, 1],
             ),
@@ -1618,15 +1753,30 @@ class UiStyleIconBadge extends StatelessWidget {
           _ => null,
         },
         borderRadius: BorderRadius.circular(t.iconBadgeRadius),
-        boxShadow: style == UiStyle.harmony
-            ? <BoxShadow>[
-                BoxShadow(
-                  color: base.withAlpha(89),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ]
+        // Fine bright edge on the iOS disc (the shared glass
+        // rim, badge-sized); other styles keep no border.
+        border: style == UiStyle.ios
+            ? Border.all(color: Colors.white.withAlpha(110), width: 1)
             : null,
+        boxShadow: switch (style) {
+          UiStyle.harmony => <BoxShadow>[
+              BoxShadow(
+                color: base.withAlpha(89),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          // Soft shadow in the badge's own hue, so the disc
+          // floats on the white glass card.
+          UiStyle.ios => <BoxShadow>[
+              BoxShadow(
+                color: base.withAlpha(72),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          _ => null,
+        },
       ),
       child: Icon(
         // Solid white symbol in the iOS/HarmonyOS badge and the
@@ -1714,12 +1864,12 @@ class UiStyleSwitch extends StatelessWidget {
                   : uiGlassAlpha > 0
                       ? Border.all(
                           color: dark
-                              ? Colors.white.withAlpha(88)
+                              ? Colors.white.withAlpha(80)
                               : Color.lerp(
                                       Colors.white,
                                       scheme.outlineVariant,
                                       0.45)!
-                                  .withAlpha(210),
+                                  .withAlpha(190),
                           width: 1,
                         )
                       : null,
@@ -1750,12 +1900,12 @@ class UiStyleSwitch extends StatelessWidget {
                   border: uiGlassAlpha > 0
                       ? Border.all(
                           color: dark
-                              ? Colors.white.withAlpha(88)
+                              ? Colors.white.withAlpha(80)
                               : Color.lerp(
                                       Colors.white,
                                       scheme.outlineVariant,
                                       0.45)!
-                                  .withAlpha(210),
+                                  .withAlpha(190),
                           width: 1,
                         )
                       : null,

@@ -10,11 +10,21 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.Locale;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 
 import okhttp3.Response;
 
 public class Download {
+
+    private static final AtomicLong TEMP_SEQ = new AtomicLong();
 
     private final File file;
     private final String url;
@@ -58,41 +68,92 @@ public class Download {
         if (future != null) future.cancel(true);
         OkHttp.cancel(tag);
         if (currentUrl != null) OkHttp.cancel(currentUrl);
-        Path.clear(new File(file.getPath() + ".download-part"));
         future = null;
         return this;
+    }
+
+    private File tempFile() {
+        File parent = file.getParentFile();
+        String name = file.getName() + ".tmp." + Thread.currentThread().getId() + "." + TEMP_SEQ.incrementAndGet();
+        return parent == null ? new File(name) : new File(parent, name);
+    }
+
+    public static void moveAtomically(File source, File target) throws IOException {
+        moveAtomically(source, target, isWindowsOs());
+    }
+
+    static void moveAtomically(File source, File target, boolean allowReadOnlyTargetFallback) throws IOException {
+        if (source == null || !source.exists()) throw new IOException("Source file missing: " + source);
+        File parent = target.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.isDirectory()) {
+            throw new IOException("Failed to create parent directory: " + parent);
+        }
+        try {
+            moveOnce(source, target);
+        } catch (AccessDeniedException e) {
+            if (!allowReadOnlyTargetFallback) throw e;
+            // Windows NTFS refuses replacing a read-only target; Android/Linux POSIX rename(2)
+            // replaces the directory entry without ever mutating an open read-only DEX inode.
+            if (target.exists()) target.setWritable(true);
+            moveOnce(source, target);
+        }
+    }
+
+    static boolean isWindowsOs() {
+        return isWindowsOs(System.getProperty("os.name"));
+    }
+
+    static boolean isWindowsOs(String osName) {
+        return osName != null && osName.trim().toLowerCase(Locale.ROOT).startsWith("win");
+    }
+
+    private static void moveOnce(File source, File target) throws IOException {
+        try {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     private void doInBackground() {
         // GitHub release/raw 下载：自动模式先测速排名镜像（含直连），失败逐个
         // 切换下一个镜像重下；非 GitHub 地址只有一个候选，行为不变。
-        // 先下到临时文件、内容嗅探通过才替换目标：镜像 200 错误页不能毒化
-        // 已有缓存（EPG/jar/壁纸/so），失败也不删旧的好缓存。
+        // 先下到唯一临时文件（上游 tempFile 防并发同名互踩）、内容嗅探通过
+        // 才原子替换目标：镜像 200 错误页不能毒化已有缓存（EPG/jar/壁纸/so），
+        // 失败也不删旧的好缓存。
         Exception lastError = null;
-        File temp = new File(file.getPath() + ".download-part");
         for (String candidate : GithubProxy.rankedCandidates(url, () -> canceled)) {
             if (canceled) break;
             currentUrl = candidate;
             int httpCode = 0;
+            File temp = tempFile();
             try (Response res = OkHttp.newCall(candidate, candidate).execute()) {
                 httpCode = res.code();
                 if (!res.isSuccessful()) throw new IOException("Download failed: HTTP " + res.code());
                 if (res.body() == null) throw new IOException("Download failed: empty response");
                 String contentType = res.header(HttpHeaders.CONTENT_TYPE, "");
+                // 内容嗅探只针对镜像候选（candidate != 源地址）：防镜像 200
+                // 错误页毒化缓存。直连响应不嗅探，避免误杀形态特殊的合法
+                // 内容（上游 DownloadAtomicTest 的直连取消用例亦依赖此口径）。
                 boolean completed = download(res.body().byteStream(), getLength(res),
-                        temp, contentType);
-                if (!completed || canceled) {
+                        temp, contentType, !candidate.equals(url));
+                if (!completed || canceled || Thread.currentThread().isInterrupted()) {
                     Path.clear(temp);
+                    if (callback == null) throw new InterruptedIOException("Download canceled");
                     return;
                 }
-                if (!replace(temp, file)) throw new IOException("Download failed: cannot save file");
+                moveAtomically(temp, file);
                 if (callback != null) App.post(() -> {
                     if (!canceled) callback.success(file);
                 });
                 return;
             } catch (Exception e) {
                 Path.clear(temp);
-                if (canceled || isCanceled(e)) return;
+                if (canceled || isCanceled(e)) {
+                    if (callback == null) throw new RuntimeException("Download canceled",
+                            new InterruptedIOException("Download canceled"));
+                    return;
+                }
                 // 404 等源站问题不冷却镜像；内容校验失败（200 错误页）
                 // 时 httpCode 是 200，按镜像问题记冷却。
                 GithubProxy.markCandidateFailed(candidate,
@@ -100,31 +161,18 @@ public class Download {
                 lastError = e;
             }
         }
-        if (canceled) return;
+        if (canceled) {
+            if (callback == null) throw new RuntimeException("Download canceled",
+                    new InterruptedIOException("Download canceled"));
+            return;
+        }
         String message = lastError == null ? "Download failed" : lastError.getMessage();
         if (callback != null) App.post(() -> callback.error(message));
         else throw new RuntimeException(message, lastError);
     }
 
-    private static boolean replace(File temp, File target) {
-        File parent = target.getParentFile();
-        if (parent != null && !parent.exists()) parent.mkdirs();
-        if (temp.renameTo(target)) return true;
-        // 跨文件系统等 rename 失败时复制兜底。
-        try (InputStream in = new java.io.FileInputStream(temp);
-             FileOutputStream out = new FileOutputStream(target)) {
-            byte[] buffer = new byte[16384];
-            int read;
-            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
-            Path.clear(temp);
-            return true;
-        } catch (IOException e) {
-            return false;
-        }
-    }
-
     private boolean download(InputStream is, long length, File temp,
-                             String contentType) throws IOException {
+                             String contentType, boolean sniff) throws IOException {
         try (BufferedInputStream input = new BufferedInputStream(is); FileOutputStream os = new FileOutputStream(Path.create(temp))) {
             byte[] buffer = new byte[16384];
             int readBytes;
@@ -145,7 +193,7 @@ public class Download {
                 if (canceled || Thread.currentThread().isInterrupted()) return false;
                 headLength += readBytes;
             }
-            if (headLength > 0
+            if (sniff && headLength > 0
                     && !GithubProxy.isPlausibleContent(url, head, headLength, contentType)
                     && !GithubProxy.isPlausibleContent(file.getName(), head, headLength,
                             contentType)) {
@@ -181,6 +229,9 @@ public class Download {
     }
 
     private boolean isCanceled(Exception e) {
+        if (Thread.currentThread().isInterrupted()) return true;
+        if (e instanceof SocketTimeoutException || e.getCause() instanceof SocketTimeoutException) return false;
+        if (e instanceof InterruptedIOException || e.getCause() instanceof InterruptedIOException) return true;
         String message = e.getMessage();
         return "Canceled".equals(message) || "Socket closed".equals(message);
     }

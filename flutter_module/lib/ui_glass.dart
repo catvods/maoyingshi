@@ -1070,15 +1070,20 @@ RoundedRectangleBorder? glassFrameShape(
   );
 }
 
-/// Wraps an [AlertDialog] / [SimpleDialog] so dialogs join the
-/// global glass treatment for real: with the switch on the face is
-/// a [GlassSurface] (backdrop blur + tint + rim, so the global
+/// Wraps a compact dialog body ([GlassDialogShell] for the
+/// title/content/actions dialogs, [GlassPickerShell] for the
+/// editor pickers) so dialogs join the global glass treatment
+/// for real: with the switch on the face is a [GlassSurface]
+/// (backdrop blur + tint + rim, so the global
 /// blur/translucency sliders drive dialogs like every other
 /// surface); with it off the face is the solid dialog colour with
-/// the usual dialog shadow. Callers pass the dialog with a
-/// transparent background, zero elevation and zero inset padding —
-/// this wrapper owns the face, the corner radius (interface style
-/// unless given; 当前 28, the historical default) and the inset.
+/// the usual dialog shadow. This wrapper owns the face, the
+/// corner radius (interface style unless given; 当前 28, the
+/// historical default) and the inset. Never pass an
+/// [AlertDialog] / [SimpleDialog] as [child]: each builds its
+/// own Dialog whose Center expands to the full inset area, so
+/// the glass face became a near full-screen empty slab with the
+/// content floating in the middle (the import-package dialog).
 /// [solidColor] is the face colour both ways; it defaults to the
 /// dialogTheme face for the style (surfaceContainerHigh under
 /// 当前/Material, surfaceContainerLowest under iOS/鸿蒙）.
@@ -1089,6 +1094,13 @@ Widget glassDialog({
   Color? solidColor,
   EdgeInsets? insetPadding,
 }) {
+  assert(
+    child is! AlertDialog && child is! SimpleDialog,
+    'glassDialog child must be a GlassDialogShell / '
+    'GlassPickerShell, not an AlertDialog / SimpleDialog: '
+    'their inner Dialog Center expands the glass face to '
+    'the full inset area.',
+  );
   final double r = radius ?? uiStyle.value.tokens.dialogRadius;
   final ColorScheme scheme = Theme.of(context).colorScheme;
   final Color face = solidColor ??
@@ -1120,6 +1132,116 @@ Widget glassDialog({
       child: child,
     ),
   );
+}
+
+/// Compact content-sized dialog body for the title / content /
+/// actions dialogs, to sit inside [glassDialog] instead of an
+/// [AlertDialog] (whose own Dialog Center expanded the glass
+/// face to a near full-screen empty slab — see [glassDialog]).
+/// The face is exactly as tall as title + content + actions,
+/// capped at 82% of the screen height with the content
+/// scrolling inside that cap: content that already scrolls
+/// (a [SingleChildScrollView] / [ListView]) is left as the
+/// scrollable, everything else is wrapped in one, so a tall
+/// form, a long message and a short confirm all shrink-wrap.
+/// Width keeps the historical AlertDialog measure (the stock
+/// 40dp inset each side, at least 280) capped at 420 so wide
+/// screens and TVs do not stretch the face either. Title and
+/// content text take the dialogTheme styles, so the interface
+/// style (iOS 17/13, Material 20/14, …) reads exactly as it
+/// did through AlertDialog, and a transparent [Material] above
+/// the glass face keeps ListTile / option ink visible instead
+/// of painting under the tint.
+class GlassDialogShell extends StatelessWidget {
+  const GlassDialogShell({
+    super.key,
+    this.title,
+    this.content,
+    this.actions = const <Widget>[],
+    this.contentPadding,
+  });
+
+  final Widget? title;
+  final Widget? content;
+  final List<Widget> actions;
+
+  /// Padding around [content]; defaults to the AlertDialog
+  /// measure. Option-list bodies (the old SimpleDialogs) pass
+  /// a vertical-only padding because each option carries its
+  /// own horizontal padding.
+  final EdgeInsets? contentPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final Size screen = MediaQuery.sizeOf(context);
+    final double width = (screen.width - 80).clamp(280.0, 420.0).toDouble();
+    final Widget? body = content;
+    final Widget? scrollableBody = body == null
+        ? null
+        : (body is SingleChildScrollView ||
+                body is ListView ||
+                body is GridView ||
+                body is CustomScrollView)
+            ? body
+            : SingleChildScrollView(child: body);
+    return SizedBox(
+      width: width,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: screen.height * 0.82),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (title != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+                  child: DefaultTextStyle(
+                    style: theme.dialogTheme.titleTextStyle ??
+                        theme.textTheme.headlineSmall ??
+                        const TextStyle(),
+                    child: title!,
+                  ),
+                ),
+              if (scrollableBody != null)
+                Flexible(
+                  child: Padding(
+                    padding: contentPadding ??
+                        EdgeInsets.fromLTRB(
+                          24,
+                          title == null ? 20 : 16,
+                          24,
+                          actions.isEmpty ? 20 : 8,
+                        ),
+                    child: DefaultTextStyle(
+                      style: theme.dialogTheme.contentTextStyle ??
+                          theme.textTheme.bodyMedium ??
+                          const TextStyle(),
+                      child: scrollableBody,
+                    ),
+                  ),
+                ),
+              if (actions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: actions,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The bottom-sheet twin of [glassDialog]: wraps sheet content in

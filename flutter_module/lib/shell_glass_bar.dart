@@ -563,8 +563,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     tween: Tween<double>(end: _pillTarget),
                     duration: _dragging
                         ? Duration.zero
-                        : const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
+                        : const Duration(milliseconds: 260),
+                    // Slight overshoot on release: the capsule
+                    // rebounds into its cell like liquid glass.
+                    curve: Curves.easeOutBack,
                     child: IgnorePointer(
                       child: Container(
                         decoration: BoxDecoration(
@@ -679,6 +681,103 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     },
                   ),
                 rowContent,
+                // Drag lens: while the finger drags, a liquid
+                // glass capsule rides OVER the icons — real
+                // backdrop blur smears the icon/label under it
+                // (the reference drag texture: content shows
+                // through, distorted at the rim), a translucent
+                // white face and bright rim sell the refraction,
+                // and the capsule stretches mid-cell and relaxes
+                // on a cell. On release it vanishes and the base
+                // pill settles with a slight overshoot (rebound).
+                // Geometry is the preset's own pill; only the
+                // drag texture is borrowed.
+                if (showPill && _dragging)
+                  TweenAnimationBuilder<double>(
+                    tween: Tween<double>(end: _pillTarget),
+                    duration: Duration.zero,
+                    builder: (BuildContext context, double pillIndex,
+                        Widget? _) {
+                      final double frac =
+                          pillIndex - pillIndex.floorToDouble();
+                      final double stretch =
+                          1 + 0.10 * (frac * (1 - frac) * 4);
+                      return Positioned(
+                        left:
+                            (pillIndex + 0.5) * cellWidth - pillWidth / 2,
+                        top: m3Indicator &&
+                                spec.labelMode ==
+                                    BottomNavLabelMode.all
+                            ? (barHeight -
+                                        (spec.iconSize + 2 + 2 + 15)) /
+                                    2 +
+                                (spec.iconSize + 2) / 2 -
+                                pillHeight / 2
+                            : (barHeight - pillHeight) / 2,
+                        width: pillWidth,
+                        height: pillHeight,
+                        child: IgnorePointer(
+                          child: Transform.scale(
+                            scaleX: stretch,
+                            scaleY: 2 - stretch > 1.04
+                                ? 1.04
+                                : 2 - stretch,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(
+                                    pillHeight / 2),
+                                boxShadow: <BoxShadow>[
+                                  BoxShadow(
+                                    color: Colors.black
+                                        .withAlpha(dark ? 70 : 28),
+                                    offset: const Offset(0, 4),
+                                    blurRadius: 16,
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                    pillHeight / 2),
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                      sigmaX: 5, sigmaY: 5),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: <Color>[
+                                          Colors.white.withAlpha(
+                                              dark ? 56 : 96),
+                                          Colors.white.withAlpha(
+                                              dark ? 18 : 36),
+                                          accent.withAlpha(
+                                              dark ? 40 : 30),
+                                        ],
+                                        stops: const <double>[
+                                          0.0,
+                                          0.55,
+                                          1.0
+                                        ],
+                                      ),
+                                      borderRadius:
+                                          BorderRadius.circular(
+                                              pillHeight / 2),
+                                      border: Border.all(
+                                        color: Colors.white.withAlpha(
+                                            dark ? 110 : 170),
+                                        width: 1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
               ],
             ),
           ),

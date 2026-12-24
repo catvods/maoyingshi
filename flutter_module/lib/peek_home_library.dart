@@ -7,7 +7,7 @@ import 'package:rfw/rfw.dart';
 import 'theme_design.dart';
 import 'ui_glass.dart';
 
-/// The `peek.home` local widget library: the thirteen custom widgets
+/// The `peek.home` local widget library: the twenty-two custom widgets
 /// the ported PeekPro home themes import next to `core.widgets`. The
 /// themes are declarative RFW text (assets/peek_home); everything
 /// stateful or platform-bound lives here, implemented against the
@@ -228,7 +228,7 @@ LocalWidgetLibrary createPeekHomeWidgets() =>
       'PeekCarousel': (BuildContext context, DataSource source) {
         return _PeekCarousel(
           autoPlay: source.v<bool>(<Object>['autoPlay']) ?? false,
-          intervalMs: source.v<int>(<Object>['interval']) ?? 4000,
+          intervalMs: (source.v<int>(<Object>['interval']) ?? 4000).clamp(500, 60000),
           viewportFraction:
               source.v<double>(<Object>['viewportFraction']) ?? 1.0,
           activeColor:
@@ -638,7 +638,7 @@ LocalWidgetLibrary createPeekHomeWidgets() =>
       'PeekFullCarousel': (BuildContext context, DataSource source) =>
           _PeekCarousel(
             autoPlay: source.v<bool>(<Object>['autoPlay']) ?? true,
-            intervalMs: source.v<int>(<Object>['interval']) ?? 4000,
+            intervalMs: (source.v<int>(<Object>['interval']) ?? 4000).clamp(500, 60000),
             viewportFraction: 1.0,
             activeColor:
                 ArgumentDecoders.color(source, <Object>['activeColor']) ??
@@ -5869,8 +5869,10 @@ class _PeekStateState extends State<_PeekState> {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(caption,
-                  style: const TextStyle(
-                      fontSize: 12, decoration: TextDecoration.none)),
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurface,
+                      decoration: TextDecoration.none)),
             ),
         ],
       ),
@@ -5901,7 +5903,7 @@ class _PeekMorphPanelState extends State<_PeekMorphPanel> {
         duration: const Duration(milliseconds: 420),
         curve: Curves.easeOutBack,
         decoration: BoxDecoration(
-          color: scheme.surfaceContainer.withValues(alpha: 0.88),
+          color: glassButtonColor(context, scheme.surfaceContainer),
           borderRadius: BorderRadius.circular(widget.radius),
           border: Border.all(color: scheme.outlineVariant),
           boxShadow: const <BoxShadow>[
@@ -5946,7 +5948,8 @@ class _PeekDrawerState extends State<_PeekDrawer> {
               AnimatedRotation(
                 turns: _open ? 0.5 : 0,
                 duration: const Duration(milliseconds: 240),
-                child: const Icon(Icons.expand_more),
+                child: Icon(Icons.expand_more,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
             ],
           ),
@@ -5994,7 +5997,7 @@ class _PeekCategoryPage extends StatelessWidget {
         LayoutBuilder(
           builder: (BuildContext context, BoxConstraints c) {
             final double w = c.hasBoundedWidth
-                ? (c.maxWidth - 8) / 2
+                ? ((c.maxWidth - 8) / 2).clamp(0.0, double.infinity)
                 : 160;
             return Wrap(
               spacing: 8,
@@ -6080,7 +6083,11 @@ class _PeekSkin extends StatelessWidget {
           ],
         ),
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+        border: Border.all(
+            color: (base.computeLuminance() > 0.5
+                    ? Colors.black
+                    : Colors.white)
+                .withValues(alpha: 0.25)),
       ),
       child: child,
     );
@@ -6111,6 +6118,15 @@ class _PeekSkeletonState extends State<_PeekSkeleton>
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    // Theme-supplied numbers are untrusted: negative rows/height
+    // or a huge row count must not throw or build forever.
+    final int rows = widget.rows.clamp(0, 50);
+    final double height = widget.height.isFinite
+        ? widget.height.clamp(0.0, 1000.0)
+        : 72;
+    final double radius = widget.radius.isFinite
+        ? widget.radius.clamp(0.0, 200.0)
+        : 14;
     return AnimatedBuilder(
       animation: _c,
       builder: (BuildContext context, Widget? _) {
@@ -6118,15 +6134,15 @@ class _PeekSkeletonState extends State<_PeekSkeleton>
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            for (int i = 0; i < widget.rows; i++)
+            for (int i = 0; i < rows; i++)
               Padding(
-                padding: EdgeInsets.only(bottom: i == widget.rows - 1 ? 0 : 10),
+                padding: EdgeInsets.only(bottom: i == rows - 1 ? 0 : 10),
                 child: Container(
-                  height: widget.height,
+                  height: height,
                   decoration: BoxDecoration(
                     color: scheme.surfaceContainerHighest
                         .withValues(alpha: t),
-                    borderRadius: BorderRadius.circular(widget.radius),
+                    borderRadius: BorderRadius.circular(radius),
                   ),
                 ),
               ),
@@ -6181,7 +6197,10 @@ class _PeekFadeImageState extends State<_PeekFadeImage>
       },
       errorBuilder:
           (BuildContext context, Object error, StackTrace? stack) =>
-              const ColoredBox(color: Color(0xFF37474F)),
+              ColoredBox(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .surfaceContainerHighest),
     );
     if (!widget.kenBurns) return image;
     return ClipRect(

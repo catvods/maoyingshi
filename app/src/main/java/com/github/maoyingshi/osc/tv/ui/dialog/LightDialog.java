@@ -203,10 +203,10 @@ public final class LightDialog {
             ThemeController.bindDialog(dialog);
             java.lang.ref.WeakReference<View> rootRef =
                     new java.lang.ref.WeakReference<>(rootView);
-            watchTheme(dialog, d -> {
+            watchTheme(dialog, watchedDialog -> {
                 View root = rootRef.get();
                 if (root != null) root.setBackground(shell(root.getContext()));
-                ThemeController.bindDialog(d);
+                ThemeController.bindDialog(watchedDialog);
             });
         });
         return dialog;

@@ -340,6 +340,15 @@ public final class LabConfig {
         }
     }
 
+    /** 移除导入包登记（模块市场卸载时调用），按包名删。 */
+    public void removeImported(String name) {
+        if (name == null || name.isEmpty()) return;
+        Map<String, String> map = importedMap();
+        if (map.remove(name) != null) {
+            sp().edit().putString(KEY_IMPORTED, gson.toJson(map)).apply();
+        }
+    }
+
     public List<LabModels.Item> loadImported() {
         List<LabModels.Item> list = new java.util.ArrayList<>();
         for (String json : importedMap().values()) {

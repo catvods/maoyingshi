@@ -686,9 +686,11 @@ class _GlassSurfaceState extends State<GlassSurface> {
                 child: IgnorePointer(
                   child: Container(
                     decoration: BoxDecoration(
-                      borderRadius: radius.resolve(
-                        Directionality.of(context),
-                      ),
+                      // No borderRadius here: the rim sides carry
+                      // different colours, and BoxDecoration asserts
+                      // a uniform border when a radius is given.
+                      // The ClipRRect around the stack already
+                      // rounds the corners.
                       // Emboss rim: bright top edge catching the
                       // light, shaded bottom edge, shared frame
                       // colour on the sides.

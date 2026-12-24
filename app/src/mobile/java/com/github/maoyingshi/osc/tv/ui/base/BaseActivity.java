@@ -135,6 +135,7 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     private void enableEdgeToEdge() {
         EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));
+        ThemeController.markEdgeToEdge(this);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             getWindow().setStatusBarContrastEnforced(false);
             getWindow().setNavigationBarContrastEnforced(false);

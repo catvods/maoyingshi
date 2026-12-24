@@ -155,7 +155,7 @@ class _StylePreview extends StatelessWidget {
     final Color page = switch (style) {
       UiStyle.ios => Color.lerp(
           scheme.surface,
-          dark ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
+          dark ? const Color(0xFF0B0E14) : const Color(0xFFEDF0F5),
           0.65,
         )!,
       UiStyle.harmony => Color.lerp(

@@ -118,14 +118,21 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
      * lift, glyph kept at 24dp by 6dp padding) instead of a bare icon
      * floating on the panel; off restores the layout size/padding and
      * borderless ripple exactly as before. The original geometry is
-     * stashed in the view tag on first glass apply so toggling glass
+     * stashed off-view on first glass apply so toggling glass
      * while the dialog is open is reversible.
      */
+    // Original geometry/background stashed off-view: the view tag
+    // belongs to adapters/callers and must not be clobbered (or
+    // read back as ours). Weak keys, entries die with the view.
+    private static final java.util.Map<android.view.View, Object[]> STASH =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final Object NO_BACKGROUND = new Object();
+
     public void applyIcon(ImageView image) {
         tint(image);
         if (!glass) {
-            Object tag = image.getTag();
-            if (tag instanceof Object[] original && original[0] instanceof int[] geometry) {
+            Object[] original = STASH.remove(image);
+            if (original != null && original[0] instanceof int[] geometry) {
                 android.view.ViewGroup.LayoutParams params = image.getLayoutParams();
                 if (params != null) {
                     params.width = geometry[0];
@@ -133,20 +140,21 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
                     image.setLayoutParams(params);
                 }
                 image.setPadding(geometry[2], geometry[3], geometry[4], geometry[5]);
-                image.setBackground((Drawable) original[1]);
-                image.setTag(null);
+                image.setBackground(original[1] == NO_BACKGROUND
+                        ? null : (Drawable) original[1]);
             }
             image.setElevation(0);
             return;
         }
-        if (!(image.getTag() instanceof Object[])) {
+        if (!STASH.containsKey(image)) {
             android.view.ViewGroup.LayoutParams params = image.getLayoutParams();
-            image.setTag(new Object[]{new int[]{
+            Drawable background = image.getBackground();
+            STASH.put(image, new Object[]{new int[]{
                     params == null ? android.view.ViewGroup.LayoutParams.WRAP_CONTENT : params.width,
                     params == null ? android.view.ViewGroup.LayoutParams.WRAP_CONTENT : params.height,
                     image.getPaddingLeft(), image.getPaddingTop(),
                     image.getPaddingRight(), image.getPaddingBottom()},
-                    image.getBackground()});
+                    background == null ? NO_BACKGROUND : background});
         }
         GradientDrawable disc = new GradientDrawable();
         disc.setShape(GradientDrawable.OVAL);
@@ -196,14 +204,19 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
      */
     public void applySearch(EditText edit) {
         if (!glass) {
-            if (edit.getTag() instanceof Drawable original) {
-                edit.setBackground(original);
-                edit.setTag(null);
+            Object[] original = STASH.remove(edit);
+            if (original != null) {
+                edit.setBackground(original[1] == NO_BACKGROUND
+                        ? null : (Drawable) original[1]);
             }
             edit.setElevation(0);
             return;
         }
-        if (!(edit.getTag() instanceof Drawable)) edit.setTag(edit.getBackground());
+        if (!STASH.containsKey(edit)) {
+            Drawable background = edit.getBackground();
+            STASH.put(edit, new Object[]{null,
+                    background == null ? NO_BACKGROUND : background});
+        }
         GradientDrawable capsule = new GradientDrawable();
         emboss(capsule, withAlphaFloor(surface, 0xE6));
         capsule.setCornerRadius(ResUtil.dp2px(28));

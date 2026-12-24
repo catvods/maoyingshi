@@ -732,17 +732,18 @@ class _PhotoViewerState extends State<_PhotoViewer> {
         return glassDialog(
           context: context,
           solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: SimpleDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
-            children: <Widget>[
-              SimpleDialogOption(
-                onPressed: () => Navigator.of(context).pop('save'),
-                child: Text(widget.saveLabel),
-              ),
-            ],
+          child: GlassDialogShell(
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                SimpleDialogOption(
+                  onPressed: () => Navigator.of(context).pop('save'),
+                  child: Text(widget.saveLabel),
+                ),
+              ],
+            ),
           ),
         );
       },

@@ -404,7 +404,7 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
                 : uiStyleScaffoldColor(style, scheme);
             final (double titleSize, FontWeight titleWeight) =
                 switch (style) {
-              UiStyle.ios => (34.0, FontWeight.w700),
+              UiStyle.ios => (34.0, FontWeight.w800),
               UiStyle.harmony => (28.0, FontWeight.w700),
               UiStyle.material => (28.0, FontWeight.w400),
               UiStyle.current => (30.0, FontWeight.bold),
@@ -443,6 +443,10 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
               // The home is the family root: no leading back button (native
               // has none either); the system back closes the screen.
               automaticallyImplyLeading: false,
+              // Reference texture: big bold title hard left in
+              // every style (the iOS theme's centered nav title
+              // must not pull the settings root title centre).
+              centerTitle: false,
               toolbarHeight: 64,
               title: Transform.scale(
                 scale: 1 - 0.4 * progress,

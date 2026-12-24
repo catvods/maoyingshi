@@ -236,11 +236,7 @@ class _B19PluginPageState extends State<B19PluginPage>
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(shell.remoteTitle),
                 content: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -360,11 +356,7 @@ class _B19PluginPageState extends State<B19PluginPage>
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 content: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -478,11 +470,7 @@ class _B19PluginPageState extends State<B19PluginPage>
         return glassDialog(
           context: context,
           solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
+          child: GlassDialogShell(
             title: Text(confirm.title),
             content: SingleChildScrollView(
               child: Column(
@@ -538,11 +526,7 @@ class _B19PluginPageState extends State<B19PluginPage>
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(screen.remoteResultTitle),
                 content: SingleChildScrollView(
                   child: Text(screen.remoteResultLines.join('\n')),
@@ -590,11 +574,7 @@ class _B19PluginPageState extends State<B19PluginPage>
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(params.title),
                 content: TextField(
                   controller: input,
@@ -665,11 +645,7 @@ class _B19PluginPageState extends State<B19PluginPage>
         return glassDialog(
           context: context,
           solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
+          child: GlassDialogShell(
             title: Text(confirm.title),
             content: Text(confirm.messageText),
             actions: [

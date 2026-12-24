@@ -1,6 +1,9 @@
 package com.github.maoyingshi.osc.tv.theme;
 
+import android.app.Activity;
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -12,6 +15,13 @@ import android.view.View;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
@@ -25,6 +35,24 @@ public final class ThemeController {
     private static volatile ThemeProfile profile = ThemeProfile.defaultProfile();
 
     private ThemeController() {
+    }
+
+    /**
+     * Activities that draw edge-to-edge under transparent system bars
+     * (mobile BaseActivity, the Flutter C1 host). Their bar area shows
+     * the page/wallpaper itself, so {@link #applyFromPreferences} must
+     * not re-derive the bar icon brightness from the surface colour:
+     * the wallpaper, not the surface, decides it there. Every other
+     * activity keeps its content below the bars, where the bar area
+     * shows the window background painted below, so its icons follow
+     * that colour. Weak keys: a finished activity drops out on its own.
+     */
+    private static final Set<Activity> EDGE_TO_EDGE =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    /** Records that {@code activity} enabled edge-to-edge transparent bars. */
+    public static void markEdgeToEdge(Activity activity) {
+        if (activity != null) EDGE_TO_EDGE.add(activity);
     }
 
     public static void apply(AppCompatActivity activity, ThemeTokens tokens) {
@@ -412,6 +440,16 @@ public final class ThemeController {
      * are updated solely when the window still owns an opaque bar; edge-to-edge
      * windows keep their transparent bars so this hook cannot regress the
      * existing immersive layouts.
+     *
+     * <p>The window background always follows the themed surface (forced
+     * opaque: glass tokens may carry alpha). It is what shows in the
+     * status/navigation bar area of a non-edge-to-edge window whose bars
+     * are transparent (the mobile theme declares them so), and behind
+     * edge-to-edge content while it loads; the compiled windowBackground
+     * is the frozen baseline surface, which read as a white strip over
+     * any custom/dark page background. Bar icon brightness follows the
+     * same colour except on edge-to-edge windows (see
+     * {@link #markEdgeToEdge}).
      */
     public static void applyFromPreferences(AppCompatActivity activity) {
         ThemeProfile stored = null;
@@ -427,11 +465,20 @@ public final class ThemeController {
         current = resolveWith(profile, activity);
         if (activity == null || activity.isFinishing()) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return;
-        if (activity.getWindow().getStatusBarColor() != android.graphics.Color.TRANSPARENT) {
-            activity.getWindow().setStatusBarColor(current.colorSurface());
+        int surface = current.colorSurface() | 0xFF000000;
+        activity.getWindow().setBackgroundDrawable(new ColorDrawable(surface));
+        if (activity.getWindow().getStatusBarColor() != Color.TRANSPARENT) {
+            activity.getWindow().setStatusBarColor(surface);
         }
-        if (activity.getWindow().getNavigationBarColor() != android.graphics.Color.TRANSPARENT) {
-            activity.getWindow().setNavigationBarColor(current.colorSurface());
+        if (activity.getWindow().getNavigationBarColor() != Color.TRANSPARENT) {
+            activity.getWindow().setNavigationBarColor(surface);
+        }
+        if (!EDGE_TO_EDGE.contains(activity)) {
+            boolean lightBars = ColorUtils.calculateLuminance(surface) >= 0.5;
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(
+                    activity.getWindow(), activity.getWindow().getDecorView());
+            controller.setAppearanceLightStatusBars(lightBars);
+            controller.setAppearanceLightNavigationBars(lightBars);
         }
     }
 

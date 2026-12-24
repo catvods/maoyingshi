@@ -374,6 +374,11 @@ public final class GithubProxy {
      * 开始下载。
      */
     public static List<String> rankedCandidates(String url, BooleanSupplier cancelled) {
+        // 非 GitHub/带敏感参数只有一个直连候选，不读设置（与 candidates(String)
+        // 同口径）：普通下载不该被镜像设置读取拖住，纯 JVM 单测里也没有
+        // SharedPreferences 可读（Setting 合并内置镜像时会写 Prefers）。
+        String direct = unwrap(url);
+        if (!isGithubDownload(direct) || hasSensitiveParams(direct)) return List.of(direct);
         String configured = Setting.getGithubProxy();
         String mode = Setting.getGithubProxyMode();
         List<String> candidates = candidates(url, configured,

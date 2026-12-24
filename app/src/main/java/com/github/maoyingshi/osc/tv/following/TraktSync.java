@@ -81,10 +81,30 @@ public final class TraktSync {
         Prefers.remove("trakt_refresh_token");
         Prefers.remove("trakt_token_expiry");
         Prefers.remove("trakt_username");
+        // 断开即清待发队列，避免换账号授权后把旧账号攒的记录补发过去。
+        synchronized (TraktSync.class) {
+            Prefers.remove("trakt_pending_queue");
+            Prefers.put("trakt_queue_v2", "1");
+        }
+    }
+
+    /**
+     * 旧版未授权时也会攒队列，授权后全量补发。升级后首次触达时：
+     * 当前未授权说明队列是未授权期攒的，直接清掉；已授权的保留
+     * （那是授权后离线攒的正常待发）。之后未授权不再入队。
+     */
+    private static void migrateLegacyQueue() {
+        synchronized (TraktSync.class) {
+            if (!Prefers.getString("trakt_queue_v2", "").isEmpty()) return;
+            Prefers.put("trakt_queue_v2", "1");
+            if (!isAuthorized()) Prefers.remove("trakt_pending_queue");
+        }
     }
 
     /** Starts device-code flow; returns "user_code|verification_url" or throws. */
     public static String startDeviceAuth() throws IOException {
+        // 授权完成前先清未授权期攒的旧队列，免得一授权全量补发。
+        migrateLegacyQueue();
         if (!hasCredentials()) throw new IOException("Trakt Client ID/Secret not configured");
         JsonObject body = new JsonObject();
         body.addProperty("client_id", Setting.getTraktClientId());
@@ -227,19 +247,32 @@ public final class TraktSync {
 
     // ---- watched marking + offline queue ----
 
-    /** 85% watched with a TMDB identity: enqueue once, flush when authorized. */
+    /**
+     * 标记键：只有明确是电影才标 movie；剧集（或类型未知）缺季/集号时
+     * 返回 null 不标，绝不把剧集误标成电影。季 0（特别篇）合法。
+     */
+    static String watchedKey(int tmdbId, String mediaType, int season, int episode) {
+        if (tmdbId <= 0) return null;
+        if ("movie".equalsIgnoreCase(mediaType == null ? "" : mediaType.trim())) {
+            return tmdbId + "|movie";
+        }
+        if (season < 0 || episode <= 0) return null;
+        return tmdbId + "|" + season + "x" + episode;
+    }
+
+    /** 85% watched with a TMDB identity: enqueue once (authorized only), flush. */
     public static void maybeMarkWatched(History history) {
         try {
+            migrateLegacyQueue();
+            // 未授权不入队：授权前看的不要在授权后全量补发到 Trakt。
+            if (!isAuthorized() || !hasCredentials()) return;
             if (history == null || history.getTmdbId() <= 0) return;
             long duration = history.getDuration();
             long position = history.getPosition();
             if (duration <= 0 || position * 100 < duration * 85) return;
-            boolean movie = "movie".equalsIgnoreCase(history.getMediaType())
-                    || history.getTmdbEpisodeNumber() <= 0;
-            int season = history.getTmdbSeasonNumber();
-            int episode = history.getTmdbEpisodeNumber();
-            if (!movie && (season < 0 || episode <= 0)) return;
-            String key = history.getTmdbId() + "|" + (movie ? "movie" : season + "x" + episode);
+            String key = watchedKey(history.getTmdbId(), history.getMediaType(),
+                    history.getTmdbSeasonNumber(), history.getTmdbEpisodeNumber());
+            if (key == null) return;
             synchronized (TraktSync.class) {
                 List<String> marked = readList("trakt_marked");
                 if (marked.contains(key)) return;
@@ -259,6 +292,7 @@ public final class TraktSync {
     }
 
     private static void flushQueue() {
+        migrateLegacyQueue();
         List<String> queue;
         synchronized (TraktSync.class) {
             queue = readList("trakt_pending_queue");
@@ -266,8 +300,13 @@ public final class TraktSync {
         if (queue.isEmpty() || !isAuthorized() || !hasCredentials()) return;
         List<String> done = new ArrayList<>();
         for (String key : queue) {
+            JsonObject body = historyBody(key);
+            if (body == null) {
+                done.add(key); // 坏键/缺集号的旧条目直接丢弃，不堵队列
+                continue;
+            }
             try {
-                postJson(API + "/sync/history", historyBody(key), true);
+                postJson(API + "/sync/history", body, true);
                 done.add(key);
             } catch (IOException e) {
                 break; // offline / auth issue: keep the rest queued
@@ -285,23 +324,42 @@ public final class TraktSync {
         }
     }
 
+    /** 队列键 -> 请求体；键不合法（缺集号/格式坏）返回 null 由调用方丢弃。 */
     static JsonObject historyBody(String key) {
+        if (key == null) return null;
         String[] parts = key.split("\\|", 2);
-        int tmdbId = Integer.parseInt(parts[0]);
+        if (parts.length < 2) return null;
+        int tmdbId;
+        try {
+            tmdbId = Integer.parseInt(parts[0]);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (tmdbId <= 0) return null;
         JsonObject ids = new JsonObject();
         ids.addProperty("tmdb", tmdbId);
         JsonObject item = new JsonObject();
         item.add("ids", ids);
         JsonObject body = new JsonObject();
         JsonArray items = new JsonArray();
-        if (parts.length > 1 && !"movie".equals(parts[1])) {
+        if (!"movie".equals(parts[1])) {
             String[] se = parts[1].split("x", 2);
+            if (se.length < 2) return null;
+            int seasonNumber;
+            int episodeNumber;
+            try {
+                seasonNumber = Integer.parseInt(se[0]);
+                episodeNumber = Integer.parseInt(se[1]);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            if (seasonNumber < 0 || episodeNumber <= 0) return null;
             JsonObject ep = new JsonObject();
-            ep.addProperty("number", Integer.parseInt(se[1]));
+            ep.addProperty("number", episodeNumber);
             JsonArray episodes = new JsonArray();
             episodes.add(ep);
             JsonObject season = new JsonObject();
-            season.addProperty("number", Integer.parseInt(se[0]));
+            season.addProperty("number", seasonNumber);
             season.add("episodes", episodes);
             JsonArray seasons = new JsonArray();
             seasons.add(season);

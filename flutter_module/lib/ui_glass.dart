@@ -414,7 +414,12 @@ class _GlassBlurScope extends InheritedWidget {
 ///   chips and badges pay no shadow raster at all.
 /// - A surface inside a scrollable never gets a
 ///   [BackdropFilter] at all — not while scrolling, not at
-///   rest. It paints tint + frame + shadow only. This is
+///   rest. It paints tint + frame + shadow only. The single
+///   bounded exception is a [GlassSurface.scrollBlur] opt-in:
+///   one large grouped card per settings group, sigma capped
+///   at [GlassParams.scrollBlurSigma] behind a high tint
+///   floor, so the card frosts the soft page background for
+///   real without a filter per row. This is
 ///   the third iteration of the scroll behaviour and the
 ///   first that is actually stable on device: per-row
 ///   backdrop filters ghosted neighbour text through the
@@ -449,6 +454,8 @@ class GlassSurface extends StatefulWidget {
     this.keepBlurWhileScrolling = false,
     this.minTintAlpha = 0,
     this.shadow = true,
+    this.frosted = false,
+    this.scrollBlur = false,
   });
 
   final Widget child;
@@ -481,6 +488,27 @@ class GlassSurface extends StatefulWidget {
   /// Cast the glass drop shadow (sticky bars that must sit
   /// flush turn this off while not overlapping content).
   final bool shadow;
+
+  /// Frost even while the global glass switch is off, with the
+  /// fixed [GlassParams] frost sigma/tint (white glass in
+  /// light mode, deep glass in dark mode). For surfaces whose
+  /// glass identity belongs to the interface style itself —
+  /// the iOS settings grouped card — the way the iOS chrome
+  /// already frosts with the switch off. With the switch on
+  /// the user's blur/translucency sliders drive it instead,
+  /// so the switch still governs strength, never existence.
+  final bool frosted;
+
+  /// Real backdrop blur even inside a scrollable, bounded to
+  /// [GlassParams.scrollBlurSigma]. Opt-in for ONE large
+  /// surface per group (the settings grouped card), never for
+  /// list rows: per-row filters sampled the moving list
+  /// itself and ghosted/stuttered (run 116), while one filter
+  /// per group over the soft page background at a capped
+  /// sigma and a high tint floor is the reference card's
+  /// actual frost. Every other in-scrollable surface keeps
+  /// the filterless tint+rim+shadow path.
+  final bool scrollBlur;
 
   @override
   State<GlassSurface> createState() => _GlassSurfaceState();
@@ -589,11 +617,17 @@ class _GlassSurfaceState extends State<GlassSurface> {
         final bool iosFrost = uiStyle.value == UiStyle.ios &&
             widget.keepBlurWhileScrolling &&
             !cfg.globalGlassEnabled;
+        // Style-owned frost (iOS grouped card): same fixed
+        // treatment as the iOS chrome frost, but the surface
+        // keeps its soft shadow and may sit in a scrollable.
+        final bool styleFrost =
+            widget.frosted && !cfg.globalGlassEnabled;
+        final bool fixedFrost = iosFrost || styleFrost;
         final BorderRadiusGeometry radius =
             widget.borderRadius ?? BorderRadius.zero;
         final Color solid =
             widget.solidColor ?? Theme.of(context).colorScheme.surface;
-        if (!cfg.globalGlassActive && !iosFrost) {
+        if (!cfg.globalGlassActive && !fixedFrost) {
           return Container(
             decoration: BoxDecoration(color: solid, borderRadius: radius),
             padding: widget.padding,
@@ -614,11 +648,17 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // iOS chrome frost: a denser tint than the global glass
         // default (content under an iOS nav bar is a wash, not a
         // readable ghost) and no brightness lift.
-        final double rawTintAlpha = iosFrost ? 0.72 : cfg.globalTintAlpha;
+        final double rawTintAlpha = iosFrost
+            ? 0.72
+            : styleFrost
+                ? (cfg.darkMode
+                    ? GlassParams.frostTintDark
+                    : GlassParams.frostTintLight)
+                : cfg.globalTintAlpha;
         double floor = widget.minTintAlpha.isFinite
             ? widget.minTintAlpha.clamp(0.0, 1.0).toDouble()
             : 0.0;
-        if (!iosFrost) {
+        if (!fixedFrost) {
           // Readability floors by stacking context. A surface in a
           // scrollable gets no backdrop blur, so its tint alone
           // must cover what is under it: floor 0.72. A surface
@@ -638,7 +678,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
         }
         final double tintAlpha =
             rawTintAlpha < floor ? floor : rawTintAlpha;
-        final double brightness = iosFrost
+        final double brightness = fixedFrost
             ? 0.0
             : (0.5 - cfg.globalTranslucency).clamp(0.0, 0.5) * 0.12;
         final Widget stack = Stack(
@@ -658,11 +698,11 @@ class _GlassSurfaceState extends State<GlassSurface> {
                           end: Alignment.bottomCenter,
                           colors: <Color>[
                             Color.lerp(base, Colors.white,
-                                    cfg.darkMode ? 0.10 : 0.14)!
+                                    cfg.darkMode ? 0.10 : 0.18)!
                                 .withAlpha((tintAlpha * 255).round()),
                             base.withAlpha((tintAlpha * 255).round()),
                             Color.lerp(base, Colors.black,
-                                    cfg.darkMode ? 0.12 : 0.07)!
+                                    cfg.darkMode ? 0.08 : 0.04)!
                                 .withAlpha((tintAlpha * 255).round()),
                           ],
                           stops: const <double>[0.0, 0.45, 1.0],
@@ -779,13 +819,27 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // surface never starts a second filter. A small tint-only
         // surface installs no scope, so its children still blur
         // if they need to.
-        final double sigma = iosFrost
-            ? 18.0
-            : cfg.globalBlur.clamp(0.0, _glassBlurMaxSigma);
+        final double sigma = fixedFrost
+            ? (widget.scrollBlur
+                ? GlassParams.scrollBlurSigma
+                : GlassParams.frostSigma)
+            : cfg.globalBlur.clamp(
+                0.0,
+                // In-scrollable opt-in blur stays bounded
+                // however high the slider sits (see
+                // [GlassParams.scrollBlurSigma]).
+                widget.scrollBlur && _inScrollable
+                    ? GlassParams.scrollBlurSigma
+                    : _glassBlurMaxSigma,
+              );
         // Blur 0: tint + rim + shadow only, no save-layer filter
-        // pass for a sigma that blurs nothing.
-        final bool wouldBlur =
-            sigma > 0 && !nested && !_belowBlurThreshold && !_inScrollable;
+        // pass for a sigma that blurs nothing. In a scrollable
+        // only a [GlassSurface.scrollBlur] opt-in (one grouped
+        // card per group) filters; rows never do (run 116).
+        final bool wouldBlur = sigma > 0 &&
+            !nested &&
+            !_belowBlurThreshold &&
+            (!_inScrollable || widget.scrollBlur);
         // No animation, no scroll listener, no mount/unmount
         // transitions: a surface either always filters (fixed
         // chrome, dialogs) or never does (anything in a
@@ -966,33 +1020,23 @@ Border? glassDesignFrameBorder() {
 /// invisible no matter the alpha, and a flat 1px hairline reads
 /// as an edge, never as a band.
 Color _glassFrameColor(bool darkMode, [ColorScheme? scheme]) {
-  if (darkMode) return Colors.white.withAlpha(88);
+  if (darkMode) return Colors.white.withAlpha(80);
   // Light glass (reference panel): the edge is a soft highlight,
   // not a dark hairline — white blended toward the scheme's
   // outline so it still separates from a light face, at an alpha
   // that reads over both dark wallpaper and light panels. A
   // black hairline read as a dirty edge on light glass.
   final Color outline = scheme?.outlineVariant ?? const Color(0xFFCAC4D0);
-  return Color.lerp(Colors.white, outline, 0.45)!.withAlpha(210);
+  return Color.lerp(Colors.white, outline, 0.35)!.withAlpha(190);
 }
 
-/// The drop shadow a blurring [GlassSurface] casts while the
-/// global glass switch is on — the surface's depth cue, the way
-/// a glass plate floats over the content under it. Two layers,
-/// both black and soft: a tight contact shadow (2dp down, 6dp
-/// blur) that grounds the plate's edge, and a wider ambient one
-/// (10dp down, 24dp blur, pulled in 4dp so it does not halo
-/// sideways) that reads as lift. Nothing is painted on the
-/// surface itself for depth — an interior sheen band was tried
-/// and rejected as a gray stripe; depth lives outside the rim.
-///
-/// Mode alphas follow the frame's lesson. Dark mode: contact
-/// alpha 64, ambient 48 — a black shadow on a dark backdrop
-/// only shows where the surface overlaps lighter content, so
-/// it can afford to be stronger. Light mode: contact 32,
-/// ambient 20 — on light glass any gray pooling reads as dirt
-/// (the home bar's light shadows were cut for exactly that),
-/// so the shadow stays faint and hugs the shape.
+/// The drop shadow a [GlassSurface] casts — the surface's
+/// depth cue, the way a glass plate floats over the content
+/// under it: the shared soft diffuse shadow
+/// (glassSoftShadow in ui_style.dart), faint in light mode
+/// (a stronger gray pool under light glass read as dirt),
+/// stronger in dark mode. Nothing is painted on the surface
+/// itself for depth beyond the fine top highlight edge.
 ///
 /// [cast] is false for surfaces that do not really blur
 /// (below the size threshold, or nested inside an already
@@ -1000,19 +1044,11 @@ Color _glassFrameColor(bool darkMode, [ColorScheme? scheme]) {
 /// lists of small surfaces free of shadow raster cost.
 List<BoxShadow> _glassShadows(bool darkMode, {required bool cast}) {
   if (!cast) return const <BoxShadow>[];
-  final Color contact =
-      darkMode ? Colors.black.withAlpha(96) : Colors.black.withAlpha(44);
-  final Color ambient =
-      darkMode ? Colors.black.withAlpha(72) : Colors.black.withAlpha(30);
-  return <BoxShadow>[
-    BoxShadow(color: contact, offset: const Offset(0, 3), blurRadius: 9),
-    BoxShadow(
-      color: ambient,
-      offset: const Offset(0, 12),
-      blurRadius: 28,
-      spreadRadius: -6,
-    ),
-  ];
+  // The shared soft diffuse shadow (ui_style.dart
+  // glassSoftShadow): the same shadow the grouped cards and
+  // the bottom-bar capsule cast, so every glass plate in the
+  // app floats at the same height.
+  return glassSoftShadow(darkMode);
 }
 
 /// The frame as a [BorderSide] for tint-only controls that have a

@@ -214,6 +214,8 @@ class B11HomeScreen {
     required this.tabPlaceholderEmptyText,
     required this.wallpaperPath,
     required this.wallpaperColor,
+    required this.configName,
+    required this.siteName,
   });
 
   /// Top bar title (AppBranding display name, host-resolved).
@@ -294,6 +296,12 @@ class B11HomeScreen {
   /// used on its own when wallpaperPath is empty: the built-in
   /// design's representative color, or the default dream purple.
   int wallpaperColor;
+
+  /// Current config (接口) display name and home site (站源)
+  /// display name + key, for theme condition rules. The top bar
+  /// title is the app branding name and must not double as either.
+  String configName;
+  String siteName;
 }
 
 /// One category tab. typeJson is the full Class JSON (B8 route input)

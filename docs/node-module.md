@@ -14,7 +14,8 @@
   v18.20.4 整包（57MB）验 SHA-256
   `bd7321eaa1a7602fbe0bb87302df2d79d87835cf4363fbdd17c350dbb485c2af`，
   只抽当前 ABI 的 `bin/<abi>/libnode.so`（arm64 62,475,584 字节 /
-  armeabi-v7a 58,720,948 字节，模块 zip 约 18MB）。SONAME 检查同其他模块。
+  armeabi-v7a 58,720,948 字节，模块 zip arm64 18,144,000 /
+  v7a 17,872,786 字节，2026.12.23-6 实测）。SONAME 检查同其他模块。
 - 运行时：`NodeLib.ensure` 走 `ModuleManager.unavailableState(NODE)` 四态，
   未装/已关闭/损坏/过期返回明确文案引导去模块页，不崩、普通源照常；
   完好开启时 `ensureLoaded` 预载后经 NodeBridge dlopen 模块目录 libnode。

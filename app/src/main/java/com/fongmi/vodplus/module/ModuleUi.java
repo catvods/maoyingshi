@@ -161,5 +161,10 @@ public final class ModuleUi {
         public final EditText editor;
         Input(LinearLayout view, EditText editor) { this.view = view; this.editor = editor; }
         public String text() { return editor.getText() == null ? "" : editor.getText().toString(); }
+        /** 回填已保存值：input() 第三参是 hint 不是初始值，恢复记忆须走这里。 */
+        public void setText(String value) {
+            editor.setText(value == null ? "" : value);
+            editor.setSelection(editor.getText() == null ? 0 : editor.getText().length());
+        }
     }
 }

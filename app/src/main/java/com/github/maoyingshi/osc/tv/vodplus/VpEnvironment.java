@@ -14,6 +14,9 @@ import com.fongmi.vodplus.module.settings.SettingsHost;
 import com.github.maoyingshi.osc.tv.App;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -81,6 +84,74 @@ public final class VpEnvironment implements ModuleEnvironment {
 
         @Override public SharedPreferences getSharedPreferences(String name, int mode) {
             return super.getSharedPreferences("vodplus_" + moduleId + "_" + name, mode);
+        }
+
+        // 以下入口若不重写会经 ContextWrapper 落到宿主应用目录：模块经
+        // getApplicationContext() 或文件 API 存的数据会与 env.context() 的
+        // 隔离目录分家（重进读不到、卸载不保留语义不一致）。全部收回模块
+        // 数据目录，与 getFilesDir/getSharedPreferences 同一持久位置，
+        // 重启/重进/更新保留，卸载按协议保留 data/。
+        @Override public Context getApplicationContext() {
+            return this;
+        }
+
+        @Override public File getNoBackupFilesDir() {
+            File dir = new File(store.dataDir(moduleId), "no_backup");
+            dir.mkdirs();
+            return dir;
+        }
+
+        @Override public File getCodeCacheDir() {
+            File dir = new File(store.dataDir(moduleId), "code_cache");
+            dir.mkdirs();
+            return dir;
+        }
+
+        @Override public File getExternalFilesDir(String type) {
+            File dir = new File(new File(store.dataDir(moduleId), "external_files"),
+                    type == null ? "" : type);
+            dir.mkdirs();
+            return dir;
+        }
+
+        @Override public File[] getExternalFilesDirs(String type) {
+            return new File[]{getExternalFilesDir(type)};
+        }
+
+        @Override public File getExternalCacheDir() {
+            File dir = new File(store.dataDir(moduleId), "external_cache");
+            dir.mkdirs();
+            return dir;
+        }
+
+        @Override public File[] getExternalCacheDirs() {
+            return new File[]{getExternalCacheDir()};
+        }
+
+        @Override public File getDatabasePath(String name) {
+            File dir = new File(store.dataDir(moduleId), "databases");
+            dir.mkdirs();
+            return new File(dir, name);
+        }
+
+        @Override public FileOutputStream openFileOutput(String name, int mode)
+                throws FileNotFoundException {
+            return new FileOutputStream(new File(getFilesDir(), name),
+                    (mode & Context.MODE_APPEND) != 0);
+        }
+
+        @Override public FileInputStream openFileInput(String name)
+                throws FileNotFoundException {
+            return new FileInputStream(new File(getFilesDir(), name));
+        }
+
+        @Override public boolean deleteFile(String name) {
+            return new File(getFilesDir(), name).delete();
+        }
+
+        @Override public String[] fileList() {
+            String[] names = getFilesDir().list();
+            return names == null ? new String[0] : names;
         }
     }
 }

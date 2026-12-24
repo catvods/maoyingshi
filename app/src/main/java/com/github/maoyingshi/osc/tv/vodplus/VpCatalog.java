@@ -169,6 +169,15 @@ public final class VpCatalog implements CatalogHost {
             put(o, "poster", h.getVodPic());
             put(o, "position", h.getPosition());
             put(o, "duration", h.getDuration());
+            // 时间字段（毫秒）：createTime 为落盘的最近观看时间，updateTime 为本次
+            // 会话内更新时间（瞬态，未更新时为 0）；time 取两者较大值供分周统计。
+            long updateTime = Math.max(h.getCreateTime(), h.getUpdateTime());
+            put(o, "createTime", h.getCreateTime());
+            put(o, "updateTime", updateTime);
+            put(o, "time", updateTime);
+            put(o, "opening", h.getOpening());
+            put(o, "ending", h.getEnding());
+            put(o, "remarks", h.getVodRemarks());
             out.put(o);
         }
         return out;
@@ -185,6 +194,10 @@ public final class VpCatalog implements CatalogHost {
             put(o, "id", keep.getVodId());
             put(o, "title", keep.getVodName());
             put(o, "poster", keep.getVodPic());
+            // 收藏时间（毫秒）：与历史同族字段名，time 为别名。
+            put(o, "createTime", keep.getCreateTime());
+            put(o, "updateTime", keep.getCreateTime());
+            put(o, "time", keep.getCreateTime());
             out.put(o);
         }
         return out;

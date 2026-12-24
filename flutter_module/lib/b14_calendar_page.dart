@@ -190,11 +190,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
       context: context,
       builder: (BuildContext context) => glassDialog(
         context: context,
-        child: AlertDialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          insetPadding: EdgeInsets.zero,
+        child: GlassDialogShell(
           title: Text(_screen?.traktClientIdTitle ?? ''),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -254,11 +250,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
             context: context,
             builder: (BuildContext context) => glassDialog(
               context: context,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(_screen?.traktAuthLabel ?? ''),
                 content: Text(
                   parts.length > 1 ? '${parts[1]}\n${parts[0]}' : result,
@@ -341,11 +333,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
       context: context,
       builder: (BuildContext context) => glassDialog(
         context: context,
-        child: AlertDialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          insetPadding: EdgeInsets.zero,
+        child: GlassDialogShell(
           title: Text(entry.title),
           content: Text(lines.join('\n')),
           actions: [

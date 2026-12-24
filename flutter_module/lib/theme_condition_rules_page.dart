@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'home_theme.dart';
 import 'theme_condition_rules.dart';
+import 'ui_glass.dart';
 import 'ui_style.dart';
 
 /// 条件生效规则 editor: visual rule list + per-rule form + a
@@ -58,8 +59,16 @@ class _ThemeConditionRulesPageState extends State<ThemeConditionRulesPage> {
     } else {
       rules.add(saved);
     }
-    await saveThemeRules(rules);
-    if (mounted) setState(() {});
+    final bool persisted = await saveThemeRules(rules);
+    if (!mounted) return;
+    if (!persisted) _warnNotPersisted();
+    setState(() {});
+  }
+
+  void _warnNotPersisted() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('规则已在本页生效，但保存失败，重启后可能丢失')),
+    );
   }
 
   @override
@@ -118,7 +127,9 @@ class _ThemeConditionRulesPageState extends State<ThemeConditionRulesPage> {
     final ThemeRuleVerdict verdict = evaluateThemeRule(rule, ctx);
     final bool isWinner = winner?.id == rule.id;
     return Card(
-      elevation: 0,
+      color: glassButtonColor(context, scheme.surfaceContainerLow),
+      elevation: uiConfig.value.globalGlassActive ? 3 : 0,
+      shadowColor: Colors.black.withAlpha(64),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
@@ -147,8 +158,10 @@ class _ThemeConditionRulesPageState extends State<ThemeConditionRulesPage> {
                     final int at = rules
                         .indexWhere((ThemeConditionRule r) => r.id == rule.id);
                     if (at >= 0) rules[at] = rule.copyWith(enabled: v);
-                    await saveThemeRules(rules);
-                    if (mounted) setState(() {});
+                    final bool persisted = await saveThemeRules(rules);
+                    if (!mounted) return;
+                    if (!persisted) _warnNotPersisted();
+                    setState(() {});
                   },
                 ),
               ],
@@ -174,10 +187,12 @@ class _ThemeConditionRulesPageState extends State<ThemeConditionRulesPage> {
                     onPressed: () => _edit(rule), child: const Text('编辑')),
                 TextButton(
                   onPressed: () async {
-                    await saveThemeRules(themeRules.value
+                    final bool persisted = await saveThemeRules(themeRules.value
                         .where((ThemeConditionRule r) => r.id != rule.id)
                         .toList());
-                    if (mounted) setState(() {});
+                    if (!mounted) return;
+                    if (!persisted) _warnNotPersisted();
+                    setState(() {});
                   },
                   child: const Text('删除'),
                 ),
@@ -317,12 +332,12 @@ class _RuleEditPageState extends State<_RuleEditPage> {
               const SizedBox(width: 64, child: Text('优先级')),
               IconButton(
                 icon: const Icon(Icons.remove),
-                onPressed: () => setState(() => _priority--),
+                onPressed: () => setState(() => _priority = (_priority - 1).clamp(-99, 99)),
               ),
               Text('$_priority'),
               IconButton(
                 icon: const Icon(Icons.add),
-                onPressed: () => setState(() => _priority++),
+                onPressed: () => setState(() => _priority = (_priority + 1).clamp(-99, 99)),
               ),
               const Text('（大者胜）'),
             ],
@@ -397,7 +412,17 @@ class _RuleEditPageState extends State<_RuleEditPage> {
                   for (int h = 0; h < 24; h++)
                     DropdownMenuItem<int>(value: h, child: Text('$h:00')),
                 ],
-                onChanged: (int? v) => setState(() => _startHour = v ?? -1),
+                onChanged: (int? v) => setState(() {
+                  _startHour = v ?? -1;
+                  // Half-set windows were silently ignored and an
+                  // equal start/end never fires: keep the pair a
+                  // real window (clearing either clears both).
+                  if (_startHour < 0) {
+                    _endHour = -1;
+                  } else if (_endHour < 0 || _endHour == _startHour) {
+                    _endHour = _startHour + 1;
+                  }
+                }),
               ),
               const Text(' 至 '),
               DropdownButton<int>(
@@ -407,7 +432,16 @@ class _RuleEditPageState extends State<_RuleEditPage> {
                   for (int h = 1; h <= 24; h++)
                     DropdownMenuItem<int>(value: h, child: Text('$h:00')),
                 ],
-                onChanged: (int? v) => setState(() => _endHour = v ?? -1),
+                onChanged: (int? v) => setState(() {
+                  _endHour = v ?? -1;
+                  if (_endHour < 0) {
+                    _startHour = -1;
+                  } else if (_startHour < 0) {
+                    _startHour = _endHour - 1;
+                  } else if (_endHour == _startHour) {
+                    _endHour = _startHour + 1;
+                  }
+                }),
               ),
             ],
           ),

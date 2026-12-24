@@ -1008,6 +1008,17 @@ class _B21LabListViewState extends State<_B21LabListView>
   // Layout
   // ----------------------------------------------------------------
 
+  Future<void> _openEntry(Future<void> Function() action, String label) async {
+    try {
+      await action();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$label打开失败：$e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // A group change from any path other than the swipe settle (chip
@@ -1229,12 +1240,13 @@ class _B21LabListViewState extends State<_B21LabListView>
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final bool narrow = constraints.maxWidth < 560;
+              final List<Widget> cards = <Widget>[
               Expanded(
                 child: Card(
-                  margin: const EdgeInsets.fromLTRB(12, 8, 6, 0),
+                  margin: EdgeInsets.fromLTRB(12, 8, narrow ? 12 : 6, 0),
                   color: glassButtonColor(
                     context,
                     Theme.of(context).colorScheme.surfaceContainerLow,
@@ -1254,17 +1266,16 @@ class _B21LabListViewState extends State<_B21LabListView>
                     title: const Text('扩展模块'),
                     subtitle: const Text('VodPlus 模块导入与管理'),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () {
-                      try {
-                        _api.openVodPlusManager();
-                      } catch (_) {}
-                    },
+                    onTap: () => _openEntry(
+                      () => _api.openVodPlusManager(),
+                      '扩展模块',
+                    ),
                   ),
                 ),
               ),
               Expanded(
                 child: Card(
-                  margin: const EdgeInsets.fromLTRB(6, 8, 12, 0),
+                  margin: EdgeInsets.fromLTRB(narrow ? 12 : 6, 8, 12, 0),
                   color: glassButtonColor(
                     context,
                     Theme.of(context).colorScheme.surfaceContainerLow,
@@ -1284,15 +1295,29 @@ class _B21LabListViewState extends State<_B21LabListView>
                     title: const Text('模块市场'),
                     subtitle: const Text('MuseTV 模块下载与安装'),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () {
-                      try {
-                        _api.openModuleMarket();
-                      } catch (_) {}
-                    },
+                    onTap: () => _openEntry(
+                      () => _api.openModuleMarket(),
+                      '模块市场',
+                    ),
                   ),
                 ),
               ),
-            ],
+              ];
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: cards
+                      .map((Widget card) => card is Expanded
+                          ? card.child
+                          : card)
+                      .toList(),
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: cards,
+              );
+            },
           ),
           if (_groups.length > 1)
             SizedBox(

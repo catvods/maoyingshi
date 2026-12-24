@@ -393,9 +393,15 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
             // HarmonyOS bold, M3 titleLarge-ish); 当前 keeps the
             // historical surface + 30sp bold exactly.
             final UiStyle style = uiStyle.value;
+            // uiStyleScaffoldColor, not the theme scaffold
+            // colour: under iOS the scaffold is transparent
+            // over the shell's soft gradient, and folding the
+            // header toward transparent-black would paint a
+            // black bar. The soft base colour is the fold
+            // target, matching the gradient's mid tone.
             final Color headerBg = style == UiStyle.current
                 ? scheme.surface
-                : Theme.of(context).scaffoldBackgroundColor;
+                : uiStyleScaffoldColor(style, scheme);
             final (double titleSize, FontWeight titleWeight) =
                 switch (style) {
               UiStyle.ios => (34.0, FontWeight.w700),
@@ -1229,15 +1235,15 @@ class _DownloadDramaCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: GlassSurface(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(GlassParams.groupRadius),
         solidColor: scheme.surfaceContainerLow,
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(GlassParams.groupRadius),
           child: InkWell(
             onTap: onTap,
             onLongPress: onLongPress,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(GlassParams.groupRadius),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Column(
@@ -1403,14 +1409,15 @@ class _SettingsSearchField extends StatelessWidget {
         final ColorScheme scheme = Theme.of(context).colorScheme;
         final bool dark = scheme.brightness == Brightness.dark;
         final double radius = switch (style) {
-          UiStyle.ios => 10,
+          // iOS white-glass search capsule (reference).
+          UiStyle.ios => 999,
           UiStyle.harmony => 20,
           _ => 28,
         };
         final Color styleFill = switch (style) {
           UiStyle.ios => dark
-              ? const Color(0xFF1C1C1E)
-              : const Color(0xFFE3E3E8).withAlpha(170),
+              ? const Color(0xFF1C1C1E).withAlpha(210)
+              : Colors.white.withAlpha(196),
           UiStyle.harmony =>
             scheme.surfaceContainerHighest.withAlpha(140),
           _ => scheme.surfaceContainerHigh,
@@ -1425,13 +1432,27 @@ class _SettingsSearchField extends StatelessWidget {
           color: fill,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(radius),
-            side: glassFrameSide(context) ?? BorderSide.none,
+            // Fine bright edge on the iOS capsule even with
+            // the global glass off; other styles keep the
+            // shared glass frame / no border as before.
+            side: glassFrameSide(context) ??
+                (style == UiStyle.ios
+                    ? BorderSide(
+                        color: Colors.white
+                            .withAlpha(dark ? 64 : 150),
+                        width: 1,
+                      )
+                    : BorderSide.none),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             child: SizedBox(
-              height: style == UiStyle.material ? 56 : 40,
+              height: style == UiStyle.material
+                ? 56
+                : style == UiStyle.ios
+                    ? 44
+                    : 40,
               child: Row(
                 children: [
                   const SizedBox(width: 14),

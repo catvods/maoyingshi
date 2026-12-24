@@ -86,13 +86,17 @@ class _GlobalThemePageState extends State<GlobalThemePage> {
         return glassDialog(
           context: context,
           solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
-            title: Text('删除「${entry.name}」？'),
-            content: const Text('删除后无法恢复。正在用这套配色的话，颜色会保留，但选中状态会变为自定义。'),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          // GlassPickerShell, not AlertDialog (full-height
+          // empty glass slab; see ui_glass).
+          child: GlassPickerShell(
+            title: '删除「${entry.name}」？',
+            showClose: false,
+            maxWidth: 340,
+            child: Text('删除后无法恢复。正在用这套配色的话，颜色会保留，但选中状态会变为自定义。',
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface)),
             actions: <Widget>[
               TextButton(
                 onPressed: () => Navigator.of(context).pop(false),

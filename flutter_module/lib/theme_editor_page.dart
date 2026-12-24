@@ -594,6 +594,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
   /// text/dialog/input/button colours in place, so under a
   /// non-native interface style the dialog title and body
   /// vanished into the editing-palette face.
+  /// [child] must be a [GlassPickerShell], never an
+  /// [AlertDialog]: an AlertDialog's own Dialog Center expands
+  /// to the full inset area, turning the glass face into a
+  /// full-height empty slab (the 布局 picker screenshot). The
+  /// shell shrink-wraps, so the face is only as tall as its
+  /// content; the tighter inset lets a 360-wide picker use a
+  /// phone's width instead of the stock 40dp margins.
   Widget _editingDialog(BuildContext context, Widget child) {
     final ColorScheme editing = _editingScheme();
     return Theme(
@@ -602,6 +609,8 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
         builder: (BuildContext context) => glassDialog(
           context: context,
           solidColor: editing.surfaceContainerHigh,
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           child: child,
         ),
       ),
@@ -622,48 +631,52 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
       context: context,
       builder: (BuildContext context) {
         final ColorScheme scheme = _editingScheme();
+        const double itemExtent = 60;
+        final double listHeight = (options.length * itemExtent - 8)
+            .clamp(0, MediaQuery.sizeOf(context).height * 0.5)
+            .toDouble();
         return _editingDialog(
           context,
-          AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
-            title: Text('代码编辑 · 选择起点模板',
-                style: TextStyle(color: scheme.onSurface)),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    intro,
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        color: scheme.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 8),
-                  for (final option in options)
-                    InkWell(
+          GlassPickerShell(
+            title: '代码编辑 · 选择起点模板',
+            subtitle: intro,
+            child: SizedBox(
+              width: 328,
+              height: listHeight,
+              child: ListView.builder(
+                itemExtent: itemExtent,
+                itemCount: options.length,
+                itemBuilder: (BuildContext context, int index) {
+                  final (String, String) option = options[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: GlassPickerOption(
+                      selected: false,
+                      showCheck: false,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
                       onTap: () => Navigator.of(context).pop(option.$1),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 4, vertical: 12),
-                        child: Row(
-                          children: <Widget>[
-                            Icon(uiStyleIcon(Icons.code_outlined, uiStyle.value),
-                                size: 18, color: scheme.primary),
-                            const SizedBox(width: 10),
-                            Expanded(
-                                child: Text(option.$2,
-                                    style:
-                                        TextStyle(color: scheme.onSurface))),
-                          ],
-                        ),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                              uiStyleIcon(
+                                  Icons.code_outlined, uiStyle.value),
+                              size: 18,
+                              color: scheme.primary),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              option.$2,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: scheme.onSurface),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                ],
+                  );
+                },
               ),
             ),
             actions: <Widget>[
@@ -765,14 +778,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
       builder: (BuildContext context) {
         return _editingDialog(
           context,
-          AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
-            title: Text('放弃未保存的主题修改？',
-                style: TextStyle(color: editing.onSurface)),
-            content: Text(
+          GlassPickerShell(
+            title: '放弃未保存的主题修改？',
+            showClose: false,
+            maxWidth: 340,
+            child: Text(
                 '主题定义（含已保存回编辑器的代码）已经改过，还没点「保存」。放弃后这些修改都会丢。',
                 style: TextStyle(color: editing.onSurface)),
             actions: <Widget>[
@@ -1014,14 +1024,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
         builder: (BuildContext context) {
           return _editingDialog(
             context,
-            AlertDialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              surfaceTintColor: Colors.transparent,
-              insetPadding: EdgeInsets.zero,
-              title: Text('放弃已编辑的代码？',
-                  style: TextStyle(color: editing.onSurface)),
-              content: Text(
+            GlassPickerShell(
+              title: '放弃已编辑的代码？',
+              showClose: false,
+              maxWidth: 340,
+              child: Text(
                   '将从模板重新复制一份源码。在代码页保存新代码后才替换，取消则保留现在的代码。',
                   style: TextStyle(color: editing.onSurface)),
               actions: <Widget>[
@@ -1185,11 +1192,17 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     );
   }
 
-  /// Shared choice dialog for every dropdown on this page. Face
-  /// and text follow the editing palette, long lists （主题结构
-  /// 44 项 / 配色约 50 项） open scrolled to the current item with
-  /// it highlighted, and [swatches] adds a colour-dot preview per
-  /// row （配色 presets).
+  /// Shared choice dialog for every dropdown on this page
+  /// （配色 / 主题结构 / 标题字体 / 布局 / 列数 / 圆角 / 底栏
+  /// 透明度 / 底部导航栏样式 / 阴影 / 字号 / 间距 / chip 形状 /
+  /// 海报列数 / 海报比例 / 主视觉高度）. Face and text follow
+  /// the editing palette through the glass [GlassPickerShell]:
+  /// the dialog is exactly as tall as its options (3 项布局 is
+  /// a short card, not a full-screen slab), long lists （主题
+  /// 结构 44 项 / 配色约 50 项） cap at 55% of the screen, open
+  /// scrolled to the current item, and every option is the same
+  /// embossed capsule with the same selected treatment.
+  /// [swatches] adds a colour-dot preview per row （配色 presets).
   Future<void> _pick(
     String title,
     List<(String, String)> options,
@@ -1199,24 +1212,20 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
   }) async {
     final int currentIndex =
         options.indexWhere(((String, String) o) => o.$1 == current);
-    const double itemExtent = 52;
+    const double itemExtent = 60;
     final String? picked = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
         final ColorScheme scheme = _editingScheme();
-        final double listHeight = (options.length * itemExtent)
+        final double listHeight = (options.length * itemExtent - 8)
             .clamp(0, MediaQuery.sizeOf(context).height * 0.55)
             .toDouble();
         return _editingDialog(
           context,
-          AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
-            title: Text(title, style: TextStyle(color: scheme.onSurface)),
-            content: SizedBox(
-              width: 320,
+          GlassPickerShell(
+            title: title,
+            child: SizedBox(
+              width: 328,
               height: listHeight,
               child: ListView.builder(
                 itemExtent: itemExtent,
@@ -1230,20 +1239,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
                   final (String, String) option = options[index];
                   final bool selected = option.$1 == current;
                   final List<Color>? dots = swatches?[option.$1];
-                  return InkWell(
-                    onTap: () => Navigator.of(context).pop(option.$1),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      decoration: selected
-                          ? BoxDecoration(
-                              color: glassSelectedColor(
-                                  context, scheme.primaryContainer),
-                              borderRadius: BorderRadius.circular(12),
-                              border: glassFrameBoxBorder(context),
-                            )
-                          : null,
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 10),
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: GlassPickerOption(
+                      selected: selected,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                      onTap: () => Navigator.of(context).pop(option.$1),
                       child: Row(
                         children: <Widget>[
                           if (dots != null) ...<Widget>[
@@ -1276,9 +1278,6 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
                               ),
                             ),
                           ),
-                          if (selected)
-                            Icon(Icons.check,
-                                size: 18, color: scheme.primary),
                         ],
                       ),
                     ),
@@ -1296,13 +1295,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
   /// The 海报形状 picker: a compact visual grid instead of the
   /// generic text list — every shape previews itself (sample
   /// gradient clipped at its true effective ratio under the
-  /// current 海报比例）, the selected cell carries the theme's
-  /// primary-container face + border + check badge, and a tap
-  /// picks and closes at once. The face is glassDialog, so the
-  /// global-glass switch gives it the real backdrop blur/tint and
-  /// the interface style sets its corner radius; cell radius
-  /// follows the style tokens too. Sized to its content (no
-  /// full-width white slab): five columns, two rows.
+  /// current 海报比例）, and a tap picks and closes at once.
+  /// Same [GlassPickerShell] + embossed [GlassPickerOption]
+  /// treatment as every other editor picker (selected =
+  /// primary-container face, primary edge, check badge); only
+  /// the cell radius follows the interface-style tokens instead
+  /// of the capsule radius. Sized to its content: five columns,
+  /// two rows.
   Future<void> _pickPosterShape() async {
     final String? picked = await showDialog<String>(
       context: context,
@@ -1311,141 +1310,88 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
         final double cellRadius = uiStyle.value.tokens.cardRadius;
         Widget cell((String, String) option) {
           final bool selected = option.$1 == _custom.posterShape;
-          return InkWell(
+          return GlassPickerOption(
+            selected: selected,
+            showCheck: false,
+            radius: cellRadius,
+            padding: const EdgeInsets.fromLTRB(2, 8, 2, 6),
             onTap: () => Navigator.of(context).pop(option.$1),
-            borderRadius: BorderRadius.circular(cellRadius),
-            child: Container(
-              decoration: BoxDecoration(
-                color: selected
-                    ? glassSelectedColor(context, scheme.primaryContainer)
-                    : glassFaceColor(
-                        context,
-                        scheme.surfaceContainerHighest.withAlpha(150),
-                      ),
-                borderRadius: BorderRadius.circular(cellRadius),
-                border: Border.all(
-                  color: selected ? scheme.primary : scheme.outlineVariant,
-                  width: selected ? 1.5 : 1,
-                ),
-              ),
-              padding: const EdgeInsets.fromLTRB(2, 8, 2, 6),
-              child: Stack(
-                children: <Widget>[
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      SizedBox(
-                        height: 42,
-                        child: Center(
-                          child: PosterShapePreview(
-                            shape: option.$1,
-                            ratio: _custom.posterRatio,
-                            maxWidth: 44,
-                            maxHeight: 42,
-                            radius: _cardRadius.clamp(0.0, 16.0).toDouble(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        option.$2,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.normal,
-                          color: selected
-                              ? scheme.onPrimaryContainer
-                              : scheme.onSurface,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                  if (selected)
-                    Positioned(
-                      top: 0,
-                      right: 2,
-                      child: Container(
-                        width: 16,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: scheme.primary,
-                        ),
-                        child: Icon(
-                          Icons.check,
-                          size: 11,
-                          color: scheme.onPrimary,
+            child: Stack(
+              children: <Widget>[
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    SizedBox(
+                      height: 42,
+                      child: Center(
+                        child: PosterShapePreview(
+                          shape: option.$1,
+                          ratio: _custom.posterRatio,
+                          maxWidth: 44,
+                          maxHeight: 42,
+                          radius: _cardRadius.clamp(0.0, 16.0).toDouble(),
                         ),
                       ),
                     ),
-                ],
-              ),
+                    const SizedBox(height: 4),
+                    Text(
+                      option.$2,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.normal,
+                        color: selected
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurface,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+                if (selected)
+                  Positioned(
+                    top: 0,
+                    right: 2,
+                    child: Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: scheme.primary,
+                      ),
+                      child: Icon(
+                        Icons.check,
+                        size: 12,
+                        color: scheme.onPrimary,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           );
         }
 
         return _editingDialog(
           context,
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+          GlassPickerShell(
+            title: '海报形状',
+            subtitle: '预览按当前海报比例显示；固有比例形状（圆盘/椭圆/心形/星形/六边形）不变形。',
+            child: SizedBox(
+              width: 328,
+              child: GridView.count(
+                crossAxisCount: 5,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                clipBehavior: Clip.none,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 0.66,
                 children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          '海报形状',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurface,
-                          ),
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () => Navigator.of(context).pop(),
-                        borderRadius: BorderRadius.circular(16),
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.close,
-                            size: 18,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '预览按当前海报比例显示；固有比例形状（圆盘/椭圆/心形/星形/六边形）不变形。',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  GridView.count(
-                    crossAxisCount: 5,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                    childAspectRatio: 0.66,
-                    children: <Widget>[
-                      for (final (String, String) option
-                          in CustomHomeDefinition.shapeCatalog)
-                        cell(option),
-                    ],
-                  ),
+                  for (final (String, String) option
+                      in CustomHomeDefinition.shapeCatalog)
+                    cell(option),
                 ],
               ),
             ),

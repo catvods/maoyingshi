@@ -1040,14 +1040,17 @@ class _ThemeCodePageState extends State<_ThemeCodePage> {
             builder: (BuildContext context) => glassDialog(
               context: context,
               solidColor: scheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
-                title: Text('放弃代码修改？',
-                    style: TextStyle(color: scheme.onSurface)),
-                content: Text('代码已经改过，还没保存。放弃后原来的主题定义不变。',
+              insetPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              // GlassPickerShell, not AlertDialog: an
+              // AlertDialog's own Dialog Center expands to the
+              // full inset area and the glass face became a
+              // full-height empty slab.
+              child: GlassPickerShell(
+                title: '放弃代码修改？',
+                showClose: false,
+                maxWidth: 340,
+                child: Text('代码已经改过，还没保存。放弃后原来的主题定义不变。',
                     style: TextStyle(color: scheme.onSurface)),
                 actions: <Widget>[
                   TextButton(

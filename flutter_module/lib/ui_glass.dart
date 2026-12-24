@@ -1146,6 +1146,220 @@ Widget glassSheet({
   );
 }
 
+/// Compact content-sized dialog body for the theme-editor picker
+/// family, to sit inside [glassDialog] instead of an
+/// [AlertDialog]. An AlertDialog builds its own Dialog whose
+/// Center expands to the full inset area, so the glass face
+/// became a full-height (near full-screen) empty slab with the
+/// options floating in the middle. This shell is a plain
+/// shrink-wrapping column: the face is exactly as tall as the
+/// title + content + actions, capped at 82% of the screen with
+/// the content scrolling inside that cap. Width caps at
+/// [maxWidth] (and the glassDialog inset), never the screen.
+/// Colours come from the ambient scheme, so under the editors'
+/// derived editing-palette theme the shell follows the palette
+/// being edited, glass face included.
+class GlassPickerShell extends StatelessWidget {
+  const GlassPickerShell({
+    super.key,
+    required this.title,
+    required this.child,
+    this.subtitle,
+    this.actions = const <Widget>[],
+    this.maxWidth = 360,
+    this.showClose = true,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget child;
+  final List<Widget> actions;
+  final double maxWidth;
+  final bool showClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Size screen = MediaQuery.sizeOf(context);
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: maxWidth,
+        maxHeight: screen.height * 0.82,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+                if (showClose)
+                  InkWell(
+                    onTap: () => Navigator.of(context).pop(),
+                    borderRadius: BorderRadius.circular(16),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.close,
+                        size: 18,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (subtitle != null) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                subtitle!,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Flexible(child: child),
+            if (actions.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: <Widget>[
+                  for (int i = 0; i < actions.length; i++) ...<Widget>[
+                    if (i > 0) const SizedBox(width: 8),
+                    actions[i],
+                  ],
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One embossed capsule option inside a [GlassPickerShell]: the
+/// single selected/unselected treatment every editor picker
+/// shares （布局 / 结构 / 底栏样式 / 字体 / 海报形状 cells /
+/// 模板 / 配色 rows). Emboss is the GlassSurface language in
+/// miniature — vertical gradient (lit top, shaded foot), a
+/// framed edge and a soft drop shadow — over the glass tint
+/// floors, so the capsule reads raised with the global glass on
+/// and stays a solid raised capsule with it off. Selected takes
+/// the primary-container face, a primary edge and the check
+/// badge; unselected takes the highest surface container at a
+/// translucent alpha over the dialog face. [radius] defaults to
+/// a full capsule; grid cells pass their card radius and keep
+/// every other part of the treatment identical.
+class GlassPickerOption extends StatelessWidget {
+  const GlassPickerOption({
+    super.key,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+    this.radius = 999,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    this.showCheck = true,
+  });
+
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+  final bool showCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool dark = scheme.brightness == Brightness.dark;
+    final Color base = selected
+        ? glassSelectedColor(context, scheme.primaryContainer)
+        : glassFaceColor(
+            context,
+            scheme.surfaceContainerHighest.withAlpha(150),
+          );
+    final BorderRadius borderRadius = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color.lerp(base, Colors.white, dark ? 0.10 : 0.14)!,
+            base,
+            Color.lerp(base, Colors.black, dark ? 0.12 : 0.07)!,
+          ],
+          stops: const <double>[0.0, 0.45, 1.0],
+        ),
+        border: Border.all(
+          color: selected ? scheme.primary : scheme.outlineVariant,
+          width: selected ? 1.5 : 1,
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withAlpha(dark ? 72 : 36),
+            offset: const Offset(0, 2),
+            blurRadius: 6,
+          ),
+          if (selected)
+            BoxShadow(
+              color: scheme.primary.withAlpha(dark ? 56 : 40),
+              offset: const Offset(0, 4),
+              blurRadius: 12,
+              spreadRadius: -4,
+            ),
+        ],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: borderRadius,
+          child: Padding(
+            padding: padding,
+            child: Row(
+              children: <Widget>[
+                Expanded(child: child),
+                if (selected && showCheck) ...<Widget>[
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: scheme.primary,
+                    ),
+                    child: Icon(
+                      Icons.check,
+                      size: 13,
+                      color: scheme.onPrimary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Shared floating chrome: the fold-restore button, the home/lab
 /// FABs and the back-to-top pills. One treatment per interface
 /// style, colours always from the live theme scheme, so these

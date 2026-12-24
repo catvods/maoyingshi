@@ -289,13 +289,16 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
         return glassDialog(
           context: context,
           solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
-            title: Text(title),
-            content: ConstrainedBox(
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          // GlassPickerShell, not AlertDialog: an
+          // AlertDialog's own Dialog Center expands to the
+          // full inset area and the glass face became a
+          // full-height empty slab.
+          child: GlassPickerShell(
+            title: title,
+            showClose: false,
+            child: ConstrainedBox(
               constraints: BoxConstraints(
                   maxHeight: MediaQuery.sizeOf(context).height * 0.55),
               child: SingleChildScrollView(
@@ -880,13 +883,15 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
         return glassDialog(
           context: context,
           solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
-            title: Text(title),
-            content: Text(body),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: GlassPickerShell(
+            title: title,
+            showClose: false,
+            maxWidth: 340,
+            child: Text(body,
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface)),
             actions: <Widget>[
               TextButton(
                 onPressed: () => Navigator.of(context).pop(false),

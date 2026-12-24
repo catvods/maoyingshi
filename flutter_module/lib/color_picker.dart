@@ -431,6 +431,22 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
             color: selected ? scheme.primary : scheme.outlineVariant,
             width: selected ? 2.5 : 1,
           ),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: Colors.black.withAlpha(
+                  scheme.brightness == Brightness.dark ? 72 : 36),
+              offset: const Offset(0, 2),
+              blurRadius: 6,
+            ),
+            if (selected)
+              BoxShadow(
+                color: scheme.primary.withAlpha(
+                    scheme.brightness == Brightness.dark ? 56 : 40),
+                offset: const Offset(0, 4),
+                blurRadius: 12,
+                spreadRadius: -4,
+              ),
+          ],
         ),
         child: selected
             ? Icon(
@@ -504,14 +520,17 @@ class _ColorPickerDialogState extends State<_ColorPickerDialog> {
         builder: (BuildContext context) => glassDialog(
           context: context,
           solidColor: scheme.surfaceContainerHigh,
-          child: AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
-            title: Text(widget.title,
-                style: TextStyle(color: scheme.onSurface)),
-            content: SizedBox(
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          // GlassPickerShell, not AlertDialog: an AlertDialog's
+          // own Dialog Center expands to the full inset area and
+          // the glass face became a full-height empty slab. The
+          // shell shrink-wraps to the picker content (scrolling
+          // inside the 82% cap on short screens).
+          child: GlassPickerShell(
+            title: widget.title,
+            showClose: false,
+            child: SizedBox(
               width: 300,
               child: SingleChildScrollView(
                 child: Column(

@@ -225,11 +225,7 @@ class _B18BrowsePageState extends State<B18BrowsePage>
           return glassDialog(
             context: context,
             solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-            child: AlertDialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              surfaceTintColor: Colors.transparent,
-              insetPadding: EdgeInsets.zero,
+            child: GlassDialogShell(
               title: Text(param.title),
               content: SingleChildScrollView(
                 child: RadioGroup<String>(
@@ -276,11 +272,7 @@ class _B18BrowsePageState extends State<B18BrowsePage>
           return glassDialog(
             context: context,
             solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-            child: AlertDialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              surfaceTintColor: Colors.transparent,
-              insetPadding: EdgeInsets.zero,
+            child: GlassDialogShell(
               title: Text(param.title),
               content: TextField(
                 controller: controller,

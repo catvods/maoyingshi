@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import okhttp3.OkHttpClient;
 import okhttp3.Response;
 
 /**
@@ -66,17 +67,24 @@ public final class ModuleDownloader {
         List<String> ranked = GithubProxy.rankedCandidates(originUrl,
                 () -> cancel != null && cancel.isCancelled());
         if (cancel != null && cancel.isCancelled()) return "已取消下载";
-        return downloadFromCandidates(ranked, target, progress, cancel);
+        return downloadFromCandidates(ranked, target, progress, cancel, null);
     }
 
-    /** 代理优先、失败回退直连（包内可见，供 MockWebServer 单元测试）。 */
+    /**
+     * 代理优先、失败回退直连（包内可见，供 MockWebServer 单元测试）。
+     * client 为 null 时走应用全局 OkHttp（代理规则/拦截器/DoH 全套）；
+     * 单测注入直连 plain client，把下载逻辑与应用网络栈、系统代理选择器、
+     * Android stub 环境隔开——纯 JVM 单测里全局栈的任一环（系统代理回退、
+     * 拦截器、平台 TLS）挂掉都会让全部下载用例陪绑，且与被测逻辑无关。
+     */
     static String downloadWithFallback(String firstUrl, String fallbackUrl, File target,
                                        ModuleProgress.Listener progress,
-                                       ModuleProgress.CancellationToken cancel) {
+                                       ModuleProgress.CancellationToken cancel,
+                                       OkHttpClient client) {
         List<String> candidates = new ArrayList<>();
         candidates.add(firstUrl);
         if (fallbackUrl != null && !fallbackUrl.equals(firstUrl)) candidates.add(fallbackUrl);
-        return downloadFromCandidates(candidates, target, progress, cancel);
+        return downloadFromCandidates(candidates, target, progress, cancel, client);
     }
 
     /**
@@ -85,10 +93,11 @@ public final class ModuleDownloader {
      */
     private static String downloadFromCandidates(List<String> candidates, File target,
                                                  ModuleProgress.Listener progress,
-                                                 ModuleProgress.CancellationToken cancel) {
+                                                 ModuleProgress.CancellationToken cancel,
+                                                 OkHttpClient client) {
         String lastError = null;
         for (String url : candidates) {
-            lastError = downloadWithRetries(url, target, progress, cancel);
+            lastError = downloadWithRetries(url, target, progress, cancel, client);
             if (lastError == null) return null;
             if (cancel != null && cancel.isCancelled()) return "已取消下载";
         }
@@ -102,7 +111,8 @@ public final class ModuleDownloader {
      */
     private static String downloadWithRetries(String url, File target,
                                               ModuleProgress.Listener progress,
-                                              ModuleProgress.CancellationToken cancel) {
+                                              ModuleProgress.CancellationToken cancel,
+                                              OkHttpClient client) {
         String error = null;
         int maxAttempts = MAX_RETRIES_PER_URL + 1;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -114,7 +124,7 @@ public final class ModuleDownloader {
                 }
             }
             reportStage(progress, url, attempt, maxAttempts);
-            error = downloadWithResume(url, target, progress, cancel);
+            error = downloadWithResume(url, target, progress, cancel, client);
             if (error == null) return null;
             if (cancel != null && cancel.isCancelled()) return "已取消下载";
             if (isHttpError(error)) return error;
@@ -172,14 +182,19 @@ public final class ModuleDownloader {
     /** 单次下载：支持 Range 断点续传（包内可见，供 MockWebServer 单元测试）。 */
     static String downloadWithResume(String url, File target,
                                      ModuleProgress.Listener progress,
-                                     ModuleProgress.CancellationToken cancel) {
-        return downloadWithResume(url, target, progress, cancel, false);
+                                     ModuleProgress.CancellationToken cancel,
+                                     OkHttpClient client) {
+        return downloadWithResume(url, target, progress, cancel, client, false);
     }
 
     private static String downloadWithResume(String url, File target,
                                              ModuleProgress.Listener progress,
                                              ModuleProgress.CancellationToken cancel,
+                                             OkHttpClient client,
                                              boolean retried416) {
+        // 已取消就不要再发请求/建文件：此前只在读循环里查取消，取消后仍会
+        // 真连一次服务端，服务端慢/无正文时取消语义还取决于响应形态。
+        if (cancel != null && cancel.isCancelled()) return "已取消下载";
         // 旧半截文件若不是 zip 头（此前镜像 200 错误页被当成功写下的毒化
         // 残留），删掉重下，否则断点续传会把 zip 字节拼在错误页后面。
         if (target.exists() && target.length() > 0 && !hasZipHeader(target)) {
@@ -188,11 +203,12 @@ public final class ModuleDownloader {
         long done = target.exists() ? target.length() : 0L;
         Map<String, String> headers = new HashMap<>();
         if (done > 0) headers.put("Range", "bytes=" + done + "-");
-        try (Response response = OkHttp.newCall(OkHttp.client(TIMEOUT_MS), url, headers).execute()) {
+        try (Response response = OkHttp.newCall(
+                client != null ? client : OkHttp.client(TIMEOUT_MS), url, headers).execute()) {
             if (response.code() == 416 && !retried416) {
                 // 服务端认为已传范围无效（如文件已换新），删半截文件从头下（只重试一次）。
                 if (!target.delete()) return "断点续传失败，无法清理旧文件";
-                return downloadWithResume(url, target, progress, cancel, true);
+                return downloadWithResume(url, target, progress, cancel, client, true);
             }
             if (!response.isSuccessful() || response.body() == null) {
                 // 404 等源站问题不冷却镜像（死链接不能连累全部镜像）。

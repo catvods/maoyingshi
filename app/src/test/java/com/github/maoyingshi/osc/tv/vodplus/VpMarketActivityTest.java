@@ -6,6 +6,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -120,5 +121,38 @@ public final class VpMarketActivityTest {
         assertFalse(inside.exists());
         root.delete();
         outside.delete();
+    }
+
+    @Test
+    public void parseContentRangeForResume() {
+        assertArrayEquals(new long[]{1024L, 2047L, 4096L},
+                VpMarketActivity.parseContentRange("bytes 1024-2047/4096"));
+        assertArrayEquals(new long[]{-1L, -1L, 4096L},
+                VpMarketActivity.parseContentRange("bytes */4096"));
+        assertArrayEquals(new long[]{1024L, 2047L, -1L},
+                VpMarketActivity.parseContentRange("bytes 1024-2047/*"));
+        assertArrayEquals(new long[]{-1L, -1L, -1L},
+                VpMarketActivity.parseContentRange(null));
+        assertArrayEquals(new long[]{-1L, -1L, -1L},
+                VpMarketActivity.parseContentRange("bytes abc-def/ghi"));
+    }
+
+    @Test
+    public void downloadProgressTextShowsBytesAndSource() {
+        assertEquals("正在下载 聚多星 … 10% · 480.0 KB / 4.7 MB · 源 2/6",
+                VpMarketActivity.downloadProgressText(
+                        "聚多星", 491520L, 4915200L, 2, 6, ""));
+        assertEquals("源1失败（下载无进展），已切换 · 正在下载 聚多星 … 480.0 KB · 源 2/6",
+                VpMarketActivity.downloadProgressText("聚多星", 491520L, -1L, 2, 6,
+                        "源1失败（下载无进展），已切换"));
+    }
+
+    @Test
+    public void shortDownloadReasonStripsUrls() {
+        assertEquals("Failed to connect to [地址]",
+                VpMarketActivity.shortDownloadReason(
+                        "Failed to connect to https://mirror.example/x.apk?token=1"));
+        assertEquals("网络错误", VpMarketActivity.shortDownloadReason(null));
+        assertEquals("HTTP 404", VpMarketActivity.shortDownloadReason(" HTTP 404 "));
     }
 }

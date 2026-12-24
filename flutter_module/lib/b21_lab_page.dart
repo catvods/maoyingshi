@@ -569,11 +569,7 @@ class _B21LabListViewState extends State<_B21LabListView>
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(shell.importTitle),
                 content: SingleChildScrollView(
                   child: Column(
@@ -717,11 +713,7 @@ class _B21LabListViewState extends State<_B21LabListView>
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(settings.title),
                 content: SingleChildScrollView(
                   child: Column(
@@ -1662,11 +1654,7 @@ class _B21LabDetailViewState extends State<_B21LabDetailView>
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(form.title),
                 content: SingleChildScrollView(
                   child: Column(

@@ -155,6 +155,10 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".vodplus.VpMarketActivity"
+            android:exported="false"
+            android:label="模块市场" />
+        <activity
             android:name=".vodplus.VpPageActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

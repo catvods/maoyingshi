@@ -339,7 +339,7 @@ public class VpManagerActivity extends AppCompatActivity {
             return;
         }
         boolean sheet = loaded.entry.pages().settingsAsSheet()
-                || record.manifest.compactSheets.contains(route);
+                || VpDetailSlots.opensAsSheet(loaded, route);
         VpPageActivity.start(this, record.id, route, "", sheet);
     }
 

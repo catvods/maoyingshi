@@ -1019,50 +1019,84 @@ class _B21LabListViewState extends State<_B21LabListView>
     }
   }
 
-  /// Full-width horizontal entry row (local-source style): icon
-  /// left, title + subtitle in one horizontal block, chevron
-  /// right. Title/subtitle are single-line with ellipsis so they
-  /// can never wrap into vertical per-character columns, however
-  /// narrow the screen or large the font scale.
-  Widget _labEntryRow({
-    required IconData icon,
+  /// The one lab card: package rows and the extension-module /
+  /// module-market entries at the top all render through this, so
+  /// size, corner radius, icon slot, title/subtitle block and the
+  /// status capsule at the subtitle row's end are identical by
+  /// construction (margin 12x6, glass surfaceContainerLow face,
+  /// glassFrameShape 12, ListTile with the package icon slot).
+  /// Do not hand-roll a lookalike row for a new entry; call this.
+  Widget _labCard({
+    required Widget leading,
     required String title,
-    required String subtitle,
-    required double topMargin,
+    required String info,
+    required String metaText,
+    required String statusText,
+    required String statusKind,
+    bool hasUpdate = false,
     required VoidCallback onTap,
+    VoidCallback? onLongPress,
   }) {
-    return SizedBox(
-      width: double.infinity,
-      child: Card(
-        margin: EdgeInsets.fromLTRB(12, topMargin, 12, 0),
-        color: glassButtonColor(
-          context,
-          Theme.of(context).colorScheme.surfaceContainerLow,
-        ),
-        shape: glassFrameShape(context, 12),
-        child: ListTile(
-          leading: ValueListenableBuilder<UiStyle>(
-            valueListenable: uiStyle,
-            builder: (BuildContext context, UiStyle style, Widget? _) {
-              return Icon(uiStyleIcon(icon, style, selected: true));
-            },
-          ),
-          title: Text(
-            title,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Text(
-            subtitle,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.ellipsis,
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: onTap,
-        ),
+    return Card(
+      margin: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 6,
       ),
+      color: glassButtonColor(
+        context,
+        Theme.of(context).colorScheme.surfaceContainerLow,
+      ),
+      shape: glassFrameShape(context, 12),
+      child: ListTile(
+        leading: leading,
+        title: Text(title),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (info.isNotEmpty) Text(info),
+            Row(
+              children: [
+                Text(metaText),
+                const Spacer(),
+                Chip(
+                  label: Text(statusText),
+                  // Semantic status colour stays solid with
+                  // white text paired, glass or not: a tinted
+                  // alpha face left the default label colour
+                  // unpaired on green/blue/orange.
+                  labelStyle: const TextStyle(color: Colors.white),
+                  backgroundColor: _statusColor(statusKind),
+                  side: glassFrameSide(context),
+                ),
+                if (hasUpdate)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: Icon(
+                      Icons.arrow_circle_up,
+                      size: 18,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        onTap: onTap,
+        onLongPress: onLongPress,
+      ),
+    );
+  }
+
+  /// Entry icon in the package card's icon slot: the same
+  /// CircleAvatar placeholder _packageIcon falls back to, with the
+  /// entry glyph in the current interface style.
+  Widget _labEntryIcon(IconData icon) {
+    return ValueListenableBuilder<UiStyle>(
+      valueListenable: uiStyle,
+      builder: (BuildContext context, UiStyle style, Widget? _) {
+        return CircleAvatar(
+          child: Icon(uiStyleIcon(icon, style, selected: true)),
+        );
+      },
     );
   }
 
@@ -1194,56 +1228,18 @@ class _B21LabListViewState extends State<_B21LabListView>
               itemCount: visible.length,
               itemBuilder: (BuildContext context, int index) {
                 final B21LabPackage package = visible[index];
-                return Card(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  color: glassButtonColor(
-                    context,
-                    Theme.of(context).colorScheme.surfaceContainerLow,
-                  ),
-                  shape: glassFrameShape(context, 12),
-                  child: ListTile(
-                    leading: _packageIcon(package.iconUrl),
-                    title: Text(package.titleText),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (package.info.isNotEmpty) Text(package.info),
-                        Row(
-                          children: [
-                            Text(package.versionText),
-                            if (package.sizeText.isNotEmpty) ...[
-                              const Text(' · '),
-                              Text(package.sizeText),
-                            ],
-                            const Spacer(),
-                            Chip(
-                              label: Text(package.statusText),
-                              // Semantic status colour stays solid with
-                              // white text paired, glass or not: a tinted
-                              // alpha face left the default label colour
-                              // unpaired on green/blue/orange.
-                              labelStyle: const TextStyle(color: Colors.white),
-                              backgroundColor: _statusColor(package.statusKind),
-                              side: glassFrameSide(context),
-                            ),
-                            if (package.hasUpdate)
-                              const Padding(
-                                padding: EdgeInsets.only(left: 4),
-                                child: Icon(
-                                  Icons.arrow_circle_up,
-                                  size: 18,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    onTap: () => _openPackage(package),
-                    onLongPress: () => _openPackage(package),
-                  ),
+                return _labCard(
+                  leading: _packageIcon(package.iconUrl),
+                  title: package.titleText,
+                  info: package.info,
+                  metaText: package.sizeText.isEmpty
+                      ? package.versionText
+                      : '${package.versionText} · ${package.sizeText}',
+                  statusText: package.statusText,
+                  statusKind: package.statusKind,
+                  hasUpdate: package.hasUpdate,
+                  onTap: () => _openPackage(package),
+                  onLongPress: () => _openPackage(package),
                 );
               },
             );
@@ -1287,26 +1283,29 @@ class _B21LabListViewState extends State<_B21LabListView>
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
-          // 扩展模块 / 模块市场入口：与本地源入口同款横向行卡
-          // （图标左、标题+副标题横排、箭头右），上下两行全宽。
-          // 此前半宽双卡在中等宽度下把标题/副标题挤成竖排断字；
-          // 全宽行 + 单行省略保证文字始终横排，玻璃面与图标
-          // 仍跟随主题 / 界面风格（glassButtonColor / uiStyleIcon）。
-          _labEntryRow(
-            icon: Icons.extension_outlined,
+          // 扩展模块 / 模块市场入口：与下方实验室卡片（本地源等
+          // 包卡）共用 _labCard 同一组件——同尺寸/圆角/图标位/
+          // 标题副标题/状态胶囊排布，不再自创行卡。此前自创的
+          // 横向行卡图标位小一号、无状态胶囊、间距也不同。
+          _labCard(
+            leading: _labEntryIcon(Icons.extension_outlined),
             title: '扩展模块',
-            subtitle: 'VodPlus 模块导入与管理',
-            topMargin: 8,
+            info: 'VodPlus 模块导入与管理',
+            metaText: '',
+            statusText: '进入',
+            statusKind: 'installed',
             onTap: () => _openEntry(
               () => _api.openVodPlusManager(),
               '扩展模块',
             ),
           ),
-          _labEntryRow(
-            icon: Icons.storefront_outlined,
+          _labCard(
+            leading: _labEntryIcon(Icons.storefront_outlined),
             title: '模块市场',
-            subtitle: 'MuseTV 模块下载与安装',
-            topMargin: 8,
+            info: 'MuseTV 模块下载与安装',
+            metaText: '',
+            statusText: '进入',
+            statusKind: 'installed',
             onTap: () => _openEntry(
               () => _api.openModuleMarket(),
               '模块市场',

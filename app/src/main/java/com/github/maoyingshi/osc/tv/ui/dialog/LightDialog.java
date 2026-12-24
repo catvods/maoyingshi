@@ -42,11 +42,15 @@ public final class LightDialog {
      * (shell + binder) in place. Unregisters itself once the dialog is gone.
      */
     private static final class ThemeWatcher {
-        private final Dialog dialog;
-        private final Runnable refresh;
+        // Weak: EventBus holds the watcher until the next THEME
+        // event, so a strong dialog (and its Activity context)
+        // would leak for every dialog ever shown. The refresh
+        // likewise receives the dialog instead of capturing it.
+        private final java.lang.ref.WeakReference<Dialog> dialogRef;
+        private final java.util.function.Consumer<Dialog> refresh;
 
-        ThemeWatcher(Dialog dialog, Runnable refresh) {
-            this.dialog = dialog;
+        ThemeWatcher(Dialog dialog, java.util.function.Consumer<Dialog> refresh) {
+            this.dialogRef = new java.lang.ref.WeakReference<>(dialog);
             this.refresh = refresh;
         }
 
@@ -54,16 +58,18 @@ public final class LightDialog {
         public void onThemeRefresh(Object event) {
             if (!(event instanceof RefreshEvent refreshEvent)
                     || refreshEvent.getType() != RefreshEvent.Type.THEME) return;
-            if (!dialog.isShowing()) {
+            Dialog dialog = dialogRef.get();
+            if (dialog == null || !dialog.isShowing()) {
                 org.greenrobot.eventbus.EventBus.getDefault().unregister(this);
-                WATCHED.remove(dialog);
+                if (dialog != null) WATCHED.remove(dialog);
                 return;
             }
-            refresh.run();
+            refresh.accept(dialog);
         }
     }
 
-    private static void watchTheme(Dialog dialog, Runnable refresh) {
+    private static void watchTheme(Dialog dialog,
+                                   java.util.function.Consumer<Dialog> refresh) {
         if (dialog == null || !WATCHED.add(dialog)) return;
         org.greenrobot.eventbus.EventBus.getDefault().register(new ThemeWatcher(dialog, refresh));
     }
@@ -86,7 +92,7 @@ public final class LightDialog {
         // binder root is registered here and re-walked by descendant-count changes.
         ThemeController.bindDialog(dialog);
         ThemeController.bindWindowBackground(background);
-        watchTheme(dialog, () -> apply(dialog));
+        watchTheme(dialog, d -> { if (d instanceof AlertDialog alert) apply(alert); });
     }
 
     /**
@@ -195,9 +201,12 @@ public final class LightDialog {
             applyWindow(dialog, context, landFactor, portFactor, maxDp, heightPx);
             TouchOptimizationHelper.sync(dialog);
             ThemeController.bindDialog(dialog);
-            watchTheme(dialog, () -> {
-                rootView.setBackground(shell(context));
-                ThemeController.bindDialog(dialog);
+            java.lang.ref.WeakReference<View> rootRef =
+                    new java.lang.ref.WeakReference<>(rootView);
+            watchTheme(dialog, d -> {
+                View root = rootRef.get();
+                if (root != null) root.setBackground(shell(root.getContext()));
+                ThemeController.bindDialog(d);
             });
         });
         return dialog;

@@ -1019,6 +1019,53 @@ class _B21LabListViewState extends State<_B21LabListView>
     }
   }
 
+  /// Full-width horizontal entry row (local-source style): icon
+  /// left, title + subtitle in one horizontal block, chevron
+  /// right. Title/subtitle are single-line with ellipsis so they
+  /// can never wrap into vertical per-character columns, however
+  /// narrow the screen or large the font scale.
+  Widget _labEntryRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required double topMargin,
+    required VoidCallback onTap,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      child: Card(
+        margin: EdgeInsets.fromLTRB(12, topMargin, 12, 0),
+        color: glassButtonColor(
+          context,
+          Theme.of(context).colorScheme.surfaceContainerLow,
+        ),
+        shape: glassFrameShape(context, 12),
+        child: ListTile(
+          leading: ValueListenableBuilder<UiStyle>(
+            valueListenable: uiStyle,
+            builder: (BuildContext context, UiStyle style, Widget? _) {
+              return Icon(uiStyleIcon(icon, style, selected: true));
+            },
+          ),
+          title: Text(
+            title,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            subtitle,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: onTap,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // A group change from any path other than the swipe settle (chip
@@ -1240,84 +1287,30 @@ class _B21LabListViewState extends State<_B21LabListView>
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
-          LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              final bool narrow = constraints.maxWidth < 560;
-              final List<Widget> cards = <Widget>[
-              Expanded(
-                child: Card(
-                  margin: EdgeInsets.fromLTRB(12, 8, narrow ? 12 : 6, 0),
-                  color: glassButtonColor(
-                    context,
-                    Theme.of(context).colorScheme.surfaceContainerLow,
-                  ),
-                  shape: glassFrameShape(context, 12),
-                  child: ListTile(
-                    leading: ValueListenableBuilder<UiStyle>(
-                      valueListenable: uiStyle,
-                      builder: (BuildContext context, UiStyle style,
-                          Widget? _) {
-                        return Icon(
-                          uiStyleIcon(Icons.extension_outlined, style,
-                              selected: true),
-                        );
-                      },
-                    ),
-                    title: const Text('扩展模块'),
-                    subtitle: const Text('VodPlus 模块导入与管理'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _openEntry(
-                      () => _api.openVodPlusManager(),
-                      '扩展模块',
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Card(
-                  margin: EdgeInsets.fromLTRB(narrow ? 12 : 6, 8, 12, 0),
-                  color: glassButtonColor(
-                    context,
-                    Theme.of(context).colorScheme.surfaceContainerLow,
-                  ),
-                  shape: glassFrameShape(context, 12),
-                  child: ListTile(
-                    leading: ValueListenableBuilder<UiStyle>(
-                      valueListenable: uiStyle,
-                      builder: (BuildContext context, UiStyle style,
-                          Widget? _) {
-                        return Icon(
-                          uiStyleIcon(Icons.storefront_outlined, style,
-                              selected: true),
-                        );
-                      },
-                    ),
-                    title: const Text('模块市场'),
-                    subtitle: const Text('MuseTV 模块下载与安装'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _openEntry(
-                      () => _api.openModuleMarket(),
-                      '模块市场',
-                    ),
-                  ),
-                ),
-              ),
-              ];
-              if (narrow) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: cards
-                      .map((Widget card) => card is Expanded
-                          ? card.child
-                          : card)
-                      .toList(),
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: cards,
-              );
-            },
+          // 扩展模块 / 模块市场入口：与本地源入口同款横向行卡
+          // （图标左、标题+副标题横排、箭头右），上下两行全宽。
+          // 此前半宽双卡在中等宽度下把标题/副标题挤成竖排断字；
+          // 全宽行 + 单行省略保证文字始终横排，玻璃面与图标
+          // 仍跟随主题 / 界面风格（glassButtonColor / uiStyleIcon）。
+          _labEntryRow(
+            icon: Icons.extension_outlined,
+            title: '扩展模块',
+            subtitle: 'VodPlus 模块导入与管理',
+            topMargin: 8,
+            onTap: () => _openEntry(
+              () => _api.openVodPlusManager(),
+              '扩展模块',
+            ),
+          ),
+          _labEntryRow(
+            icon: Icons.storefront_outlined,
+            title: '模块市场',
+            subtitle: 'MuseTV 模块下载与安装',
+            topMargin: 8,
+            onTap: () => _openEntry(
+              () => _api.openModuleMarket(),
+              '模块市场',
+            ),
           ),
           if (_groups.length > 1)
             SizedBox(

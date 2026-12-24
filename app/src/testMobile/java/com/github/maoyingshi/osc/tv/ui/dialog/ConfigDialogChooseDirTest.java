@@ -1,5 +1,6 @@
 package com.github.maoyingshi.osc.tv.ui.dialog;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -9,8 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * 猫源本地包是一整个文件夹（{@code index.js} + {@code index.config.js}），系统文件选择器
- * 选不到目录——两个 flavor 都必须另有「选目录」入口，否则这个功能从界面上根本用不了。
+ * 配置弹窗的文件选择入口：手机端地址框只留右侧一个文件夹按钮选文件，左侧曾另有
+ * 一个选目录的文件夹图标，与右侧长得一样像重复按钮，用户要求去掉、只留右钮；
+ * TV 端是两个带文字的按钮（选择 / 选择文件夹），不重复，选目录入口保留。
  *
  * <p>按本仓库既有做法断言源码文本：这两处是纯 UI 接线，起 Activity 才能验证的成本远高于收益。
  */
@@ -20,13 +22,14 @@ public class ConfigDialogChooseDirTest {
     private static final String LEANBACK = "app/src/leanback/java/com/github/maoyingshi/osc/tv/ui/dialog/ConfigDialog.java";
 
     @Test
-    public void bothFlavorsExposeDirectoryChooser() throws Exception {
-        for (String file : new String[]{MOBILE, LEANBACK}) {
-            String source = read(file);
-            assertTrue(file + " 必须有选目录的处理方法", source.contains("private void onChooseDir(View view)"));
-            assertTrue(file + " 选目录必须走 showDirectory()，show() 选不到文件夹",
-                    source.contains("FileChooser.from(launcher).showDirectory();"));
-        }
+    public void leanbackExposesDirectoryChooserAndMobileDoesNot() throws Exception {
+        String leanback = read(LEANBACK);
+        assertTrue("leanback 必须有选目录的处理方法", leanback.contains("private void onChooseDir(View view)"));
+        assertTrue("leanback 选目录必须走 showDirectory()，show() 选不到文件夹",
+                leanback.contains("FileChooser.from(launcher).showDirectory();"));
+        String mobile = read(MOBILE);
+        assertFalse("mobile 左侧重复文件夹按钮已去掉，不该再留选目录处理方法",
+                mobile.contains("onChooseDir") || mobile.contains("showDirectory()"));
     }
 
     /** 入口只写方法不接线等于没有，所以单独钉住监听器注册。 */
@@ -34,9 +37,8 @@ public class ConfigDialogChooseDirTest {
     public void directoryChooserIsWiredToAControl() throws Exception {
         String mobile = read(MOBILE);
         String leanback = read(LEANBACK);
-        assertTrue("mobile 只有点播配置显示目录入口，避免给直播/壁纸保存无效路径",
-                mobile.contains("binding.choose.setStartIconVisible(type == 0);")
-                        && mobile.contains("if (type == 0) binding.choose.setStartIconOnClickListener(this::onChooseDir);"));
+        assertFalse("mobile 地址框不该再有左侧 startIcon 按钮，只留右侧文件夹按钮",
+                mobile.contains("setStartIcon"));
         assertTrue("leanback 要把选目录挂到独立按钮",
                 leanback.contains("binding.chooseDir.setOnClickListener(this::onChooseDir);"));
         assertTrue("leanback 只有点播配置显示目录入口，避免给直播/壁纸保存无效路径",
@@ -53,9 +55,10 @@ public class ConfigDialogChooseDirTest {
     @Test
     public void layoutsProvideTheControlsThoseListenersBindTo() throws Exception {
         String mobile = read("app/src/mobile/res/layout/dialog_config.xml");
-        assertTrue("mobile 布局要有 startIcon，否则 setStartIconOnClickListener 点不到",
+        assertFalse("mobile 布局不该再有左侧 startIcon 文件夹图标",
                 mobile.contains("app:startIconDrawable="));
-        assertTrue("startIcon 要有无障碍描述", mobile.contains("app:startIconContentDescription="));
+        assertTrue("mobile 布局要留右侧 endIcon 文件夹按钮",
+                mobile.contains("app:endIconDrawable=\"@drawable/ic_action_choose\""));
         assertTrue("leanback 布局要有 chooseDir 按钮，否则 binding.chooseDir 编译不过",
                 read("app/src/leanback/res/layout/dialog_config.xml").contains("android:id=\"@+id/chooseDir\""));
     }

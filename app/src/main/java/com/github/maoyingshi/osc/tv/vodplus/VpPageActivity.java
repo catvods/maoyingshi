@@ -80,7 +80,8 @@ public class VpPageActivity extends AppCompatActivity {
         String instanceId = getIntent().getStringExtra(EXTRA_INSTANCE);
         boolean sheet = getIntent().getBooleanExtra(EXTRA_SHEET, false);
         VpRuntime.Loaded loaded = moduleId == null ? null : VpRuntime.get().loaded(moduleId);
-        if (loaded == null || loaded.entry == null || loaded.entry.pages() == null) {
+        if (loaded == null || loaded.entry == null
+                || (loaded.entry.pages() == null && loaded.entry.detail() == null)) {
             Notify.show(loaded != null && loaded.error != null ? "模块加载失败：" + loaded.error : "模块不可用");
             finish();
             return;
@@ -91,7 +92,16 @@ public class VpPageActivity extends AppCompatActivity {
             try { selection = new JSONObject(selectionText); } catch (Exception ignored) {}
         }
         try {
-            page = loaded.entry.pages().create(route == null ? "" : route, instanceId == null ? "" : instanceId);
+            String routeName = route == null ? "" : route;
+            if (loaded.entry.pages() != null) {
+                page = loaded.entry.pages().create(routeName, instanceId == null ? "" : instanceId);
+            }
+            // 只实现 DetailProvider 的模块（或 pages 不认该 route）走详情提供者，
+            // route 原样传，playback/control 用全局播放器兜底。
+            if (page == null && loaded.entry.detail() != null) {
+                page = loaded.entry.detail().create(routeName,
+                        VpDetailSlots.detailHost(selection, null));
+            }
         } catch (Throwable e) {
             Notify.show("模块页面创建失败：" + e.getMessage());
             finish();

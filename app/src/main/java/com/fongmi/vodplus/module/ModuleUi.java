@@ -161,9 +161,17 @@ public final class ModuleUi {
         public final EditText editor;
         Input(LinearLayout view, EditText editor) { this.view = view; this.editor = editor; }
         public String text() { return editor.getText() == null ? "" : editor.getText().toString(); }
-        /** 回填已保存值：input() 第三参是 hint 不是初始值，恢复记忆须走这里。 */
+        /**
+         * 回填已保存值：input() 第三参是 hint 不是初始值，恢复记忆须走这里。
+         * 与当前文本相同则 no-op，避免在 TextWatcher 里回填造成递归触发；
+         * 光标移到末尾。watcher 仍会收到一次正常变更通知，模块若在
+         * watcher 里再 setText 同值会被上面的 no-op 挡住。
+         */
         public void setText(String value) {
-            editor.setText(value == null ? "" : value);
+            String next = value == null ? "" : value;
+            CharSequence current = editor.getText();
+            if (current != null && next.equals(current.toString())) return;
+            editor.setText(next);
             editor.setSelection(editor.getText() == null ? 0 : editor.getText().length());
         }
     }

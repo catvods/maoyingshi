@@ -6,6 +6,7 @@ import 'dart:ui' show ImageFilter, Offset, PointerDeviceKind;
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/gestures.dart'
     show Velocity, VelocityTracker, kTouchSlop;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import 'pigeon/b11_home_messages.g.dart';
@@ -842,7 +843,25 @@ class _B11HomePageState extends State<B11HomePage>
     final bool themed = effectiveThemeId.isNotEmpty &&
         !screen.isHkHome &&
         !screen.isWebHome;
-    return Stack(
+    // Edge-to-edge host: the wallpaper (or, for a themed home, the
+    // window background in the themed surface colour) shows under
+    // the transparent system bars, so the bar icons follow that
+    // background — onWallpaper for the built-in home, the scheme
+    // surface for a themed one — not the scaffold colour the shell
+    // fallback in main.dart keys off.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyleForBackground(
+        themed
+            ? Theme.of(context).colorScheme.surface
+            // onWallpaper is the foreground paired with the wall:
+            // a light foreground means a dark wall behind the bars.
+            : (ThemeData.estimateBrightnessForColor(
+                        uiConfig.value.onWallpaper) ==
+                    Brightness.light
+                ? Colors.black
+                : Colors.white),
+      ),
+      child: Stack(
       children: [
         if (!themed)
           Positioned.fill(
@@ -898,6 +917,7 @@ class _B11HomePageState extends State<B11HomePage>
             },
           ),
       ],
+      ),
     );
   }
 

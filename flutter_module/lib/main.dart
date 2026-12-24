@@ -510,10 +510,24 @@ class _C0ShellAppState extends State<C0ShellApp>
               cfg.scheme ??
                   ColorScheme.fromSeed(seedColor: const Color(0xFF0B57D0)),
             ),
-            child: ShellGlassBarHost(
-              routeListenable: shellRoute,
-              modalListenable: shellModalDepth,
-              child: child ?? const SizedBox.shrink(),
+            // Fixed page background behind the Navigator: the
+            // iOS soft gradient the white glass grouped cards
+            // float over (uiStylePageBackground; the iOS
+            // scaffold is transparent so it shows through),
+            // other styles their solid scaffold colour. Pages
+            // painting their own background cover it.
+            child: DecoratedBox(
+              decoration: uiStylePageBackground(
+                uiStyle.value,
+                cfg.scheme ??
+                    ColorScheme.fromSeed(
+                        seedColor: const Color(0xFF0B57D0)),
+              ),
+              child: ShellGlassBarHost(
+                routeListenable: shellRoute,
+                modalListenable: shellModalDepth,
+                child: child ?? const SizedBox.shrink(),
+              ),
             ),
           ),
           // B8 relaunch: the root navigator key lets the host-driven

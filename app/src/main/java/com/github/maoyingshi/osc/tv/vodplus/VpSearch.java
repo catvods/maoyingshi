@@ -16,7 +16,7 @@ public final class VpSearch {
     private VpSearch() {}
 
     public static void open(Activity activity, String keyword) {
-        if (keyword == null || keyword.isEmpty()) return;
+        if (activity == null || keyword == null || keyword.isEmpty()) return;
         Notify.show("正在搜索：" + keyword);
         Task.execute(() -> {
             try {
@@ -25,9 +25,16 @@ public final class VpSearch {
                 JSONArray list = result.optJSONArray("list");
                 if (list != null && list.length() > 0) {
                     JSONObject first = list.optJSONObject(0);
-                    App.post(() -> VideoActivity.start(activity,
-                            first.optString("site", ""), first.optString("id", ""),
-                            first.optString("title", keyword), first.optString("poster", "")));
+                    App.post(() -> {
+                        // 搜索回来页面已销毁：不再拉起详情，避免已销毁 Activity 启动崩溃。
+                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                        try {
+                            VideoActivity.start(activity,
+                                    first.optString("site", ""), first.optString("id", ""),
+                                    first.optString("title", keyword), first.optString("poster", ""));
+                        } catch (RuntimeException ignored) {
+                        }
+                    });
                     return;
                 }
                 App.post(() -> Notify.show("当前站源没搜到《" + keyword + "》"));

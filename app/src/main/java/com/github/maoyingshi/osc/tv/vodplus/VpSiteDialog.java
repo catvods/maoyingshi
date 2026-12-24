@@ -19,6 +19,7 @@ public final class VpSiteDialog {
     private VpSiteDialog() {}
 
     public static boolean show(Activity activity, String dialog) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return false;
         if (HostDialog.VOD_SITES.equals(dialog)) {
             List<Site> sites = new ArrayList<>();
             for (Site site : VodConfig.get().getSites()) if (!site.isHide()) sites.add(site);
@@ -33,16 +34,25 @@ public final class VpSiteDialog {
                 labels[i] = sites.get(i).getDisplayName();
                 if (home != null && sites.get(i).getKey().equals(home.getKey())) current = i;
             }
-            AlertDialog alert = new AlertDialog.Builder(activity)
-                    .setTitle("切换站源")
-                    .setSingleChoiceItems(labels, current, (d, which) -> {
-                        VodConfig.get().setHome(sites.get(which));
-                        VpRuntime.get().fire("site");
-                        d.dismiss();
-                    })
-                    .create();
-            alert.show();
-            ThemeController.bindDialog(alert);
+            AlertDialog alert;
+            try {
+                alert = new AlertDialog.Builder(activity)
+                        .setTitle("切换站源")
+                        .setSingleChoiceItems(labels, current, (d, which) -> {
+                            VodConfig.get().setHome(sites.get(which));
+                            VpRuntime.get().fire("site");
+                            d.dismiss();
+                        })
+                        .create();
+                if (activity.isFinishing() || activity.isDestroyed()) return false;
+                alert.show();
+            } catch (RuntimeException e) {
+                return false;
+            }
+            try {
+                ThemeController.bindDialog(alert);
+            } catch (RuntimeException ignored) {
+            }
             return true;
         }
         Notify.show("请在设置中管理配置");

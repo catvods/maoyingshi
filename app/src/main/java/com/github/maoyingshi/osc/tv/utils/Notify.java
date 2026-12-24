@@ -1,8 +1,10 @@
 package com.github.maoyingshi.osc.tv.utils;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.Notification;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.pm.PackageManager;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -78,8 +80,22 @@ public class Notify {
     }
 
     public static void progress(Context context) {
+        if (context == null) return;
+        // 异步回调回来时 Activity 可能已销毁：此时 show() 抛 BadTokenException 崩溃，
+        // 进度框直接不弹（结果提示走 Toast，不受影响）。
+        Activity activity = findActivity(context);
+        if (activity != null && (activity.isFinishing() || activity.isDestroyed())) return;
         dismiss();
         get().create(context);
+    }
+
+    private static Activity findActivity(Context context) {
+        Context cursor = context;
+        while (cursor != null) {
+            if (cursor instanceof Activity activity) return activity;
+            cursor = cursor instanceof ContextWrapper wrapper ? wrapper.getBaseContext() : null;
+        }
+        return null;
     }
 
     public static void dismiss() {
@@ -97,15 +113,25 @@ public class Notify {
     }
 
     private void create(Context context) {
-        ViewProgressBinding binding = ViewProgressBinding.inflate(LayoutInflater.from(context));
-        mDialog = new WebHtvAlertDialogBuilder(context).setView(binding.getRoot()).create();
-        mDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-        mDialog.show();
+        try {
+            ViewProgressBinding binding = ViewProgressBinding.inflate(LayoutInflater.from(context));
+            mDialog = new WebHtvAlertDialogBuilder(context).setView(binding.getRoot()).create();
+            if (mDialog.getWindow() != null) {
+                mDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            }
+            mDialog.show();
+        } catch (RuntimeException e) {
+            // 含 BadTokenException：检查与 show 之间 Activity 被销毁的竞态，吞掉不崩。
+            mDialog = null;
+        }
     }
 
     private void makeText(String text) {
-        if (mToast != null) mToast.cancel();
-        mToast = Toast.makeText(App.get(), text, Toast.LENGTH_LONG);
-        mToast.show();
+        try {
+            if (mToast != null) mToast.cancel();
+            mToast = Toast.makeText(App.get(), text, Toast.LENGTH_LONG);
+            mToast.show();
+        } catch (RuntimeException ignored) {
+        }
     }
 }

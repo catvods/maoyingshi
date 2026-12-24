@@ -18,6 +18,7 @@ import android.os.Bundle;
 import android.system.Os;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.view.ViewGroup;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -296,7 +297,10 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     @Override protected void onDestroy() {
-        if (currentDialog != null && currentDialog.isShowing()) currentDialog.dismiss();
+        try {
+            if (currentDialog != null && currentDialog.isShowing()) currentDialog.dismiss();
+        } catch (RuntimeException ignored) {
+        }
         currentDialog = null;
         dialogShowing = false;
         Notify.dismiss();
@@ -310,7 +314,27 @@ public class VpMarketActivity extends AppCompatActivity {
     /** 回主线程且 Activity 还活着才跑，避免 BadToken / 已销毁回调。 */
     private void postUi(Runnable runnable) {
         App.post(() -> {
-            if (alive()) runnable.run();
+            if (!alive()) return;
+            try {
+                runnable.run();
+            } catch (WindowManager.BadTokenException ignored) {
+                // 检查与弹窗之间 Activity 被销毁的竞态：吞掉，不崩。
+            }
+        });
+    }
+
+    /**
+     * 异步结果回主线程：cleanup（释放 busy 等）无论死活都跑，
+     * UI（弹窗/Toast/进度/渲染）只在 Activity 还活着时跑并兜 BadToken。
+     */
+    private void postResult(Runnable cleanup, Runnable ui) {
+        App.post(() -> {
+            if (cleanup != null) cleanup.run();
+            if (!alive()) return;
+            try {
+                ui.run();
+            } catch (WindowManager.BadTokenException ignored) {
+            }
         });
     }
 
@@ -406,7 +430,12 @@ public class VpMarketActivity extends AppCompatActivity {
             Notify.show("已有弹窗打开，请先处理当前弹窗");
             return;
         }
-        AlertDialog dialog = builder.create();
+        AlertDialog dialog;
+        try {
+            dialog = builder.create();
+        } catch (Throwable e) {
+            return;
+        }
         dialog.setOnDismissListener(d -> {
             dialogShowing = false;
             if (currentDialog == dialog) currentDialog = null;
@@ -414,17 +443,23 @@ public class VpMarketActivity extends AppCompatActivity {
         dialogShowing = true;
         currentDialog = dialog;
         try {
+            if (!alive()) throw new WindowManager.BadTokenException("activity gone");
             dialog.show();
-            if (neutralAction != null) {
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
-                        .setOnClickListener(v -> neutralAction.run());
-            }
         } catch (Throwable e) {
+            // 含 BadTokenException：异步回来 Activity 已 destroyed 时不崩、不留假状态。
             dialogShowing = false;
             currentDialog = null;
             return;
         }
-        ThemeController.bindDialog(dialog);
+        try {
+            if (neutralAction != null && dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                        .setOnClickListener(v -> neutralAction.run());
+            }
+            ThemeController.bindDialog(dialog);
+        } catch (Throwable ignored) {
+            // 弹窗已显示，绑定失败不回滚状态。
+        }
     }
 
     private void copyText(String label, String text) {
@@ -1247,7 +1282,7 @@ public class VpMarketActivity extends AppCompatActivity {
             return;
         }
         renderRows();
-        Notify.progress(this);
+        if (alive()) Notify.progress(this);
         Task.execute(() -> {
             File file = null;
             boolean keepCache = false;
@@ -1269,15 +1304,12 @@ public class VpMarketActivity extends AppCompatActivity {
             } catch (Throwable ex) {
                 if (file != null && !e.isApk()) file.delete();
                 final String message = ex.getMessage();
-                App.post(() -> {
-                    releaseBusy(e.id);
-                    if (alive()) {
-                        Notify.dismiss();
-                        Notify.show("安装失败：" + message);
-                        status.setText(defaultStatus);
-                        renderRows();
-                        refreshStates();
-                    }
+                postResult(() -> releaseBusy(e.id), () -> {
+                    Notify.dismiss();
+                    Notify.show("安装失败：" + message);
+                    status.setText(defaultStatus);
+                    renderRows();
+                    refreshStates();
                 });
             } finally {
                 if (file != null && !keepCache) file.delete();
@@ -1296,15 +1328,12 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     private void finishOk(Entry e, String message) {
-        App.post(() -> {
-            releaseBusy(e.id);
-            if (alive()) {
-                Notify.dismiss();
-                Notify.show(message);
-                status.setText(defaultStatus); // 进度状态行恢复
-                renderRows();
-                refreshStates();
-            }
+        postResult(() -> releaseBusy(e.id), () -> {
+            Notify.dismiss();
+            Notify.show(message);
+            status.setText(defaultStatus); // 进度状态行恢复
+            renderRows();
+            refreshStates();
         });
     }
 
@@ -1439,6 +1468,7 @@ public class VpMarketActivity extends AppCompatActivity {
                 file.delete();
                 return;
             }
+            try {
             Notify.dismiss();
             status.setText(defaultStatus);
             StringBuilder message = new StringBuilder();
@@ -1465,6 +1495,10 @@ public class VpMarketActivity extends AppCompatActivity {
                     () -> copyText("发布者指纹", verified.fingerprint));
             // 双弹窗被拒时 showDialog 已提示，这里必须释放 busy 防卡死。
             if (!dialogShowing) cancelVpm(e, file);
+            } catch (WindowManager.BadTokenException ex) {
+                // 验签回来 Activity 已 destroyed：不弹窗，释放 busy 并删缓存包。
+                cancelVpm(e, file);
+            }
         });
     }
 
@@ -1475,7 +1509,7 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     private void installVpm(Entry e, VpPackage.Verified verified, int previousVersion, File file) {
-        Notify.progress(this);
+        if (alive()) Notify.progress(this);
         Task.execute(() -> {
             try {
                 boolean update = VpRuntime.get().store().install(verified);
@@ -1484,15 +1518,12 @@ public class VpMarketActivity extends AppCompatActivity {
             } catch (Throwable ex) {
                 if (file != null && !e.isApk()) file.delete();
                 final String message = ex.getMessage();
-                App.post(() -> {
-                    releaseBusy(e.id);
-                    if (alive()) {
-                        Notify.dismiss();
-                        Notify.show("安装失败：" + message);
-                        status.setText(defaultStatus);
-                        renderRows();
-                        refreshStates();
-                    }
+                postResult(() -> releaseBusy(e.id), () -> {
+                    Notify.dismiss();
+                    Notify.show("安装失败：" + message);
+                    status.setText(defaultStatus);
+                    renderRows();
+                    refreshStates();
                 });
             } finally {
                 if (file != null) file.delete();
@@ -1808,9 +1839,7 @@ public class VpMarketActivity extends AppCompatActivity {
         File dest = entryDir(e);
         if (!dest.exists()) dest.mkdirs();
         writeMarketRecord(dest, e, false, "", "", archive.packageName);
-        App.post(() -> {
-            releaseBusy(e.id);
-            if (!alive()) return;
+        postResult(() -> releaseBusy(e.id), () -> {
             Notify.dismiss();
             status.setText(defaultStatus);
             try {
@@ -1923,13 +1952,10 @@ public class VpMarketActivity extends AppCompatActivity {
                 finishOk(e, uninstallLabel(e, state) + "完成：" + e.name);
             } catch (Throwable ex) {
                 final String message = ex.getMessage();
-                App.post(() -> {
-                    releaseBusy(e.id);
-                    if (alive()) {
-                        Notify.show("卸载失败：" + message);
-                        renderRows();
-                        refreshStates();
-                    }
+                postResult(() -> releaseBusy(e.id), () -> {
+                    Notify.show("卸载失败：" + message);
+                    renderRows();
+                    refreshStates();
                 });
             }
         });

@@ -9,6 +9,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -92,6 +93,43 @@ public class VpManagerActivity extends AppCompatActivity {
         refresh();
     }
 
+    @Override protected void onDestroy() {
+        Notify.dismiss();
+        super.onDestroy();
+    }
+
+    private boolean alive() {
+        return !isFinishing() && !isDestroyed();
+    }
+
+    /** 异步回调回主线程：Activity 已销毁就不碰 UI，弹窗竞态兜 BadToken。 */
+    private void postUi(Runnable runnable) {
+        App.post(() -> {
+            if (!alive()) return;
+            try {
+                runnable.run();
+            } catch (WindowManager.BadTokenException ignored) {
+            }
+        });
+    }
+
+    /** 统一弹窗入口：已销毁不弹，show 竞态 BadToken 不崩。 */
+    private void showDialog(AlertDialog.Builder builder) {
+        if (!alive()) return;
+        AlertDialog dialog;
+        try {
+            dialog = builder.create();
+            if (!alive()) return;
+            dialog.show();
+        } catch (RuntimeException e) {
+            return;
+        }
+        try {
+            ThemeController.bindDialog(dialog);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         handleIntent(intent);
@@ -145,20 +183,17 @@ public class VpManagerActivity extends AppCompatActivity {
         EditText input = new EditText(this);
         input.setHint("https://…/module.vpm 或 GitHub 仓库地址");
         input.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        showDialog(new AlertDialog.Builder(this)
                 .setTitle("URL 导入模块")
                 .setView(input)
                 .setPositiveButton("下载", (d, w) -> importFromUrl(input.getText().toString().trim()))
-                .setNegativeButton("取消", null)
-                .create();
-        dialog.show();
-        ThemeController.bindDialog(dialog);
+                .setNegativeButton("取消", null));
     }
 
     private void importFromUri(Uri uri) {
         if (busy) return;
         busy = true;
-        Notify.progress(this);
+        if (alive()) Notify.progress(this);
         Task.execute(() -> {
             try {
                 File tmp = new File(getCacheDir(), "vodplus-import.vpm");
@@ -184,7 +219,7 @@ public class VpManagerActivity extends AppCompatActivity {
     private void importFromUrl(String url) {
         if (busy || url == null || url.isEmpty()) return;
         busy = true;
-        Notify.progress(this);
+        if (alive()) Notify.progress(this);
         Task.execute(() -> {
             try {
                 File tmp = VpDownload.download(this, url);
@@ -203,6 +238,7 @@ public class VpManagerActivity extends AppCompatActivity {
         App.post(() -> {
             busy = false;
             Notify.dismiss();
+            if (!alive()) return; // 验签回来页面已销毁：不弹窗，避免 BadToken 崩溃
             VpManifest m = verified.manifest;
             StringBuilder message = new StringBuilder();
             if (!m.description.isEmpty()) message.append(m.description).append("\n\n");
@@ -212,14 +248,11 @@ public class VpManagerActivity extends AppCompatActivity {
             message.append(existing == null
                     ? "首次安装该模块。模块代码将在应用进程内运行，请确认来源可信。"
                     : "将更新已安装模块（同发布者校验通过）。");
-            AlertDialog dialog = new AlertDialog.Builder(this)
+            showDialog(new AlertDialog.Builder(this)
                     .setTitle((existing == null ? "安装 " : "更新 ") + m.name)
                     .setMessage(message.toString())
                     .setPositiveButton("安装", (d, w) -> install(verified, previousVersion))
-                    .setNegativeButton("取消", null)
-                    .create();
-            dialog.show();
-            ThemeController.bindDialog(dialog);
+                    .setNegativeButton("取消", null));
         });
     }
 
@@ -234,7 +267,7 @@ public class VpManagerActivity extends AppCompatActivity {
     }
 
     private void install(VpPackage.Verified verified, int previousVersion) {
-        Notify.progress(this);
+        if (alive()) Notify.progress(this);
         Task.execute(() -> {
             try {
                 boolean update = VpRuntime.get().store().install(verified);
@@ -242,7 +275,7 @@ public class VpManagerActivity extends AppCompatActivity {
                 App.post(() -> {
                     Notify.dismiss();
                     Notify.show("已安装 " + verified.manifest.name);
-                    refresh();
+                    if (alive()) refresh();
                 });
             } catch (Throwable e) {
                 App.post(() -> { Notify.dismiss(); Notify.show("安装失败：" + e.getMessage()); });
@@ -319,9 +352,12 @@ public class VpManagerActivity extends AppCompatActivity {
                 VpRuntime.get().store().setEnabled(record.id, enabled);
                 if (enabled) VpRuntime.get().afterEnable(record.id);
                 else VpRuntime.get().afterDisable(record.id);
-                App.post(this::refresh);
+                postUi(this::refresh);
             } catch (Throwable e) {
-                App.post(() -> { Notify.show("操作失败：" + e.getMessage()); refresh(); });
+                App.post(() -> {
+                    Notify.show("操作失败：" + e.getMessage());
+                    if (alive()) refresh();
+                });
             }
         });
     }
@@ -346,15 +382,12 @@ public class VpManagerActivity extends AppCompatActivity {
 
     private void manageModule(VpStore.Record record) {
         String[] items = {"桌面入口", "卸载（保留数据）"};
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        showDialog(new AlertDialog.Builder(this)
                 .setTitle(record.manifest.name)
                 .setItems(items, (d, which) -> {
                     if (which == 0) addDesktopShortcut(record);
                     else confirmUninstall(record);
-                })
-                .create();
-        dialog.show();
-        ThemeController.bindDialog(dialog);
+                }));
     }
 
     private void addDesktopShortcut(VpStore.Record record) {
@@ -384,21 +417,21 @@ public class VpManagerActivity extends AppCompatActivity {
     }
 
     private void confirmUninstall(VpStore.Record record) {
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        showDialog(new AlertDialog.Builder(this)
                 .setTitle("卸载 " + record.manifest.name)
                 .setMessage("将移除模块包与入口，模块数据保留。")
                 .setPositiveButton("卸载", (d, w) -> Task.execute(() -> {
                     try {
                         VpRuntime.get().beforeUninstall(record.id);
                         VpRuntime.get().store().uninstall(record.id);
-                        App.post(() -> { Notify.show("已卸载"); refresh(); });
+                        App.post(() -> {
+                            Notify.show("已卸载");
+                            if (alive()) refresh();
+                        });
                     } catch (Throwable e) {
                         App.post(() -> Notify.show("卸载失败：" + e.getMessage()));
                     }
                 }))
-                .setNegativeButton("取消", null)
-                .create();
-        dialog.show();
-        ThemeController.bindDialog(dialog);
+                .setNegativeButton("取消", null));
     }
 }

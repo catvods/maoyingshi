@@ -25,8 +25,30 @@ public final class VpDialogs {
 
     private VpDialogs() {}
 
+    /** 模块异步回调可能在 Activity 销毁后才调弹窗：已销毁一律不弹，避免 BadToken 崩溃。 */
+    private static boolean alive(Activity activity) {
+        return activity != null && !activity.isFinishing() && !activity.isDestroyed();
+    }
+
+    private static boolean showSafe(Activity activity, AlertDialog.Builder builder) {
+        if (!alive(activity)) return false;
+        AlertDialog dialog;
+        try {
+            dialog = builder.create();
+            if (!alive(activity)) return false;
+            dialog.show();
+        } catch (RuntimeException e) {
+            return false;
+        }
+        try {
+            ThemeController.bindDialog(dialog);
+        } catch (RuntimeException ignored) {
+        }
+        return true;
+    }
+
     public static boolean show(Activity activity, String dialog) {
-        if (activity == null || dialog == null) return false;
+        if (!alive(activity) || dialog == null) return false;
         switch (dialog) {
             case HostDialog.THEME:
             case HostDialog.THEME_EDITOR:
@@ -59,34 +81,30 @@ public final class VpDialogs {
     }
 
     public static boolean showCategories(Activity activity, JSONArray types, int current, IntConsumer selected) {
-        if (activity == null || types == null || types.length() == 0) return false;
+        if (!alive(activity) || types == null || types.length() == 0) return false;
         String[] labels = new String[types.length()];
         for (int i = 0; i < types.length(); i++) {
             JSONObject type = types.optJSONObject(i);
             labels[i] = type == null ? "" : type.optString("name", type.optString("type_name", ""));
         }
-        AlertDialog dialog = new AlertDialog.Builder(activity)
+        return showSafe(activity, new AlertDialog.Builder(activity)
                 .setTitle("分类")
                 .setSingleChoiceItems(labels, current, (d, which) -> {
                     d.dismiss();
                     if (selected != null) selected.accept(which);
-                })
-                .create();
-        dialog.show();
-        ThemeController.bindDialog(dialog);
-        return true;
+                }));
     }
 
     public static boolean showFilters(Activity activity, JSONArray filters, Map<String, String> current,
                                       BiConsumer<String, String> changed) {
-        if (activity == null || filters == null || filters.length() == 0) return false;
+        if (!alive(activity) || filters == null || filters.length() == 0) return false;
         // 逐组选择：点一组弹选项，选完回调
         List<String> groupNames = new ArrayList<>();
         for (int i = 0; i < filters.length(); i++) {
             JSONObject group = filters.optJSONObject(i);
             groupNames.add(group == null ? "" : group.optString("name", group.optString("key", "")));
         }
-        AlertDialog dialog = new AlertDialog.Builder(activity)
+        return showSafe(activity, new AlertDialog.Builder(activity)
                 .setTitle("筛选")
                 .setItems(groupNames.toArray(new String[0]), (d, which) -> {
                     JSONObject group = filters.optJSONObject(which);
@@ -102,23 +120,16 @@ public final class VpDialogs {
                         vals[i] = v == null ? values.optString(i, "") : v.optString("value", v.optString("name", ""));
                     }
                     String key = group.optString("key", "");
-                    AlertDialog inner = new AlertDialog.Builder(activity)
+                    showSafe(activity, new AlertDialog.Builder(activity)
                             .setTitle(group.optString("name", key))
                             .setItems(labels, (d2, w2) -> {
                                 if (changed != null) changed.accept(key, vals[w2]);
-                            })
-                            .create();
-                    inner.show();
-                    ThemeController.bindDialog(inner);
-                })
-                .create();
-        dialog.show();
-        ThemeController.bindDialog(dialog);
-        return true;
+                            }));
+                }));
     }
 
     public static void search(Activity activity, String title) {
-        if (activity == null || title == null || title.isEmpty()) return;
+        if (!alive(activity) || title == null || title.isEmpty()) return;
         VpSearch.open(activity, title);
     }
 }

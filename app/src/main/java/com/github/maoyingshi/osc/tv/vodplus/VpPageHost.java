@@ -131,8 +131,30 @@ public final class VpPageHost implements PageHost {
         return closeable;
     }
 
+    private boolean alive() {
+        return !destroyed && activity != null
+                && !activity.isFinishing() && !activity.isDestroyed();
+    }
+
+    /** 模块异步回调弹窗统一入口：页面已销毁不弹，show 竞态 BadToken 不崩。 */
+    private void showSafe(AlertDialog.Builder builder) {
+        if (!alive()) return;
+        AlertDialog dialog;
+        try {
+            dialog = builder.create();
+            if (!alive()) return;
+            dialog.show();
+        } catch (RuntimeException e) {
+            return;
+        }
+        try {
+            ThemeController.bindDialog(dialog);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     @Override public boolean systemBars(int statusColor, int navigationColor, boolean darkIcons) {
-        if (activity == null || activity.isFinishing()) return false;
+        if (!alive() || activity.getWindow() == null) return false;
         activity.getWindow().setStatusBarColor(statusColor);
         activity.getWindow().setNavigationBarColor(navigationColor);
         return true;
@@ -186,15 +208,14 @@ public final class VpPageHost implements PageHost {
     }
 
     @Override public void dialog(String title, View content, String confirmText, Runnable confirm) {
+        if (!alive()) return;
         AlertDialog.Builder builder = new AlertDialog.Builder(activity)
                 .setTitle(title)
                 .setView(content);
         if (confirm != null) builder.setPositiveButton(confirmText == null ? "确定" : confirmText,
                 (d, w) -> confirm.run());
         builder.setNegativeButton("关闭", null);
-        AlertDialog dialog = builder.create();
-        dialog.show();
-        ThemeController.bindDialog(dialog);
+        showSafe(builder);
     }
 
     @Override public void actions(String title, String[] labels, android.graphics.drawable.Drawable[] icons,
@@ -203,12 +224,10 @@ public final class VpPageHost implements PageHost {
     }
 
     @Override public void choose(String title, String[] labels, IntConsumer selected) {
-        AlertDialog dialog = new AlertDialog.Builder(activity)
+        if (!alive()) return;
+        showSafe(new AlertDialog.Builder(activity)
                 .setTitle(title)
-                .setItems(labels, (d, which) -> { if (selected != null) selected.accept(which); })
-                .create();
-        dialog.show();
-        ThemeController.bindDialog(dialog);
+                .setItems(labels, (d, which) -> { if (selected != null) selected.accept(which); }));
     }
 
     @Override public void requestDesktopShortcut() {

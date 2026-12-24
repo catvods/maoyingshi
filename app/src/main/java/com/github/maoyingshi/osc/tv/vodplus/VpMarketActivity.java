@@ -1527,7 +1527,7 @@ public class VpMarketActivity extends AppCompatActivity {
         return sb.toString();
     }
 
-    /** 解析 Content-Range（bytes start-end/total 或 bytes */total），失败项为 -1。 */
+    /** 解析 Content-Range（bytes start-end/total 或星号/total），失败项为 -1。 */
     static long[] parseContentRange(String header) {
         long[] result = {-1L, -1L, -1L};
         if (header == null) return result;

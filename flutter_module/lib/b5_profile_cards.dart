@@ -249,14 +249,14 @@ class _ProfileCalendarCardState extends State<ProfileCalendarCard> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(child: _profileCardTitle(widget.stats.cardCalendarTitle)),
-              IconButton(
-                icon: const Icon(Icons.calendar_month_outlined),
-                onPressed: widget.onOpenCalendar,
-              ),
-            ],
+        Row(
+          children: <Widget>[
+            Expanded(child: _profileCardTitle(widget.stats.cardCalendarTitle)),
+            IconButton(
+              icon: const Icon(Icons.calendar_month_outlined),
+              onPressed: widget.onOpenCalendar,
+            ),
+          ],
           ),
           const SizedBox(height: 4),
           Row(
@@ -480,19 +480,19 @@ class _ProfileOverviewCardState extends State<ProfileOverviewCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        profileCardShell(
-          context,
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(child: _profileCardTitle(stats.cardOverviewTitle)),
-                  Icon(
-                    Icons.chevron_right,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ],
+      profileCardShell(
+        context,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(child: _profileCardTitle(stats.cardOverviewTitle)),
+                Icon(
+                  Icons.chevron_right,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ],
               ),
               const SizedBox(height: 4),
               SizedBox(
@@ -1192,29 +1192,30 @@ Future<void> showProfileTileModeMenu(
     builder: (BuildContext context) {
       return glassDialog(
         context: context,
-        child: SimpleDialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          insetPadding: EdgeInsets.zero,
-          children: <Widget>[
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop('poster'),
-              child: Text(
-                currentMode == 'poster'
-                    ? '✓ ${stats.tilePosterLabel}'
-                    : stats.tilePosterLabel,
+        child: GlassDialogShell(
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(context).pop('poster'),
+                child: Text(
+                  currentMode == 'poster'
+                      ? '✓ ${stats.tilePosterLabel}'
+                      : stats.tilePosterLabel,
+                ),
               ),
-            ),
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(context).pop('square'),
-              child: Text(
-                currentMode == 'square'
-                    ? '✓ ${stats.tileSquareLabel}'
-                    : stats.tileSquareLabel,
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(context).pop('square'),
+                child: Text(
+                  currentMode == 'square'
+                      ? '✓ ${stats.tileSquareLabel}'
+                      : stats.tileSquareLabel,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     },
@@ -1291,22 +1292,22 @@ Future<void> showProfileLayoutEditor(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              stats.manageLabel,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            stats.manageLabel,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                          TextButton(
-                            onPressed: () => Navigator.of(context).pop(),
-                            child: Text(stats.doneLabel),
-                          ),
-                        ],
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: Text(stats.doneLabel),
+                        ),
+                      ],
                       ),
                       for (int i = 0; i < order.length; i++)
                         Row(

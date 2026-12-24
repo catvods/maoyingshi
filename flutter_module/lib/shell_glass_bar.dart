@@ -391,7 +391,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 vertical: 6,
               ),
               decoration: BoxDecoration(
-                color: accent.withAlpha(dark ? 70 : 40),
+                // iOS selected face: the shared pale accent
+                // tint (reference pale blue), solid enough to
+                // pair with the accent icon/label on it.
+                color: skin == UiStyle.ios
+                    ? glassSelectedTint(accent, dark)
+                    : accent.withAlpha(dark ? 70 : 40),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
@@ -571,11 +576,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           color: widget.style == BottomNavStyle.liquid
                               ? accent.withAlpha(dark ? 70 : 60)
                               : switch (skin) {
-                                  // iOS: translucent gray selection
-                                  // capsule over the frosted bar.
-                                  UiStyle.ios => dark
-                                      ? Colors.white.withAlpha(46)
-                                      : Colors.black.withAlpha(18),
+                                  // iOS: pale accent-tinted
+                                  // selection capsule over the
+                                  // white glass bar (reference
+                                  // pale blue), shared tint.
+                                  UiStyle.ios =>
+                                    glassSelectedTint(accent, dark),
                                   // HarmonyOS: soft accent-tint pill.
                                   UiStyle.harmony =>
                                     accent.withAlpha(dark ? 72 : 38),
@@ -708,9 +714,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             accent,
             dark ? 0.10 : 0.06,
           )!,
-        // iOS solid chrome (switch off): near-white / dark gray.
+        // iOS solid chrome (switch off): white glass face
+        // without the blur — near-white / dark gray.
         UiStyle.ios => Color.lerp(
-            dark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7),
+            dark ? const Color(0xFF1C1C1E) : const Color(0xFFF7F8FA),
             accent,
             dark ? 0.06 : 0.03,
           )!,
@@ -724,6 +731,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           // translucent (sharp, unblurred) with glass off.
           color: opaqueSurface,
           borderRadius: capsule,
+          // iOS/HarmonyOS floating capsule depth: the shared
+          // soft shadow, so the separated capsule floats over
+          // the page even with the glass switch off. Edge-to-
+          // edge bars sit flush and cast none; 原生/Material
+          // keep their historical shadowless opaque face.
+          boxShadow: (skin == UiStyle.ios ||
+                      skin == UiStyle.harmony) &&
+                  !widget.edgeToEdge
+              ? glassSoftShadow(dark)
+              : const [],
         ),
         child: Padding(
           padding: EdgeInsets.only(bottom: widget.bottomInset),
@@ -787,11 +804,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // wallpapers.)
         decoration: BoxDecoration(
           borderRadius: capsule,
-          // Light mode: no drop shadow at all. Even a faint one
-          // pooled into a visible gray band under the capsule on
-          // light wallpapers (user-reported twice); the reference
-          // bar carries no visible shadow either — the tint edge
-          // and the top highlight separate it from the page.
+          // Light mode: no drop shadow for the historical
+          // skins — even a faint one pooled into a visible
+          // gray band under the capsule on light wallpapers
+          // (user-reported twice). The iOS skin is the
+          // exception: its separated white-glass capsule
+          // floats on the shared soft diffuse shadow (very
+          // faint, wide blur, pulled in so it cannot pool
+          // into a band), the reference bar's depth cue.
           boxShadow: dark
               ? [
                   BoxShadow(
@@ -805,7 +825,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     offset: const Offset(0, 3),
                   ),
                 ]
-              : const [],
+              : skin == UiStyle.ios && !widget.edgeToEdge
+                  ? glassSoftShadow(false)
+                  : const [],
         ),
         child: ClipRRect(
           borderRadius: capsule,
@@ -842,7 +864,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           // than tinted plastic over the backdrop.
                           color: (dark
                                   ? surface
-                                  : Color.lerp(surface, Colors.white, 0.78)!)
+                                  : Color.lerp(
+                                      surface,
+                                      Colors.white,
+                                      // iOS white glass: whiter
+                                      // face than the historical
+                                      // frost, so the capsule
+                                      // reads as the reference
+                                      // white glass over colour.
+                                      skin == UiStyle.ios ? 0.88 : 0.78,
+                                    )!)
                               .withAlpha((effTintAlpha * 255).round()),
                         ),
                       ),
@@ -895,11 +926,25 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     // 分体导航: the capsule (icons only, sliding pill) plus a
     // standalone circular quick action beside it. The host's
     // positioning and hide logic wrap the whole row, unchanged.
-    if (!spec.splitQuickAction) return barBody;
+    //
+    // The iOS skin takes the same separated form over the two
+    // capsule presets (classic / liquid, labels and sliding
+    // pill kept): a floating white-glass capsule plus the
+    // standalone search circle, the reference bar's shape.
+    // The other presets keep their own geometry under iOS
+    // （简洁通栏 edge-to-edge, 紧凑悬浮 icon-only capsule,
+    // 标签展开 expanded pill, 分离按钮 own circles), and an
+    // edge-to-edge theme bar stays flush with no circle.
+    final bool iosSeparated = skin == UiStyle.ios &&
+        !widget.edgeToEdge &&
+        widget.onQuickAction != null &&
+        (widget.style == BottomNavStyle.classic ||
+            widget.style == BottomNavStyle.liquid);
+    if (!spec.splitQuickAction && !iosSeparated) return barBody;
     return Row(
       children: [
         Expanded(child: barBody),
-        const SizedBox(width: 8),
+        const SizedBox(width: 10),
         _buildQuickAction(dark, surface, accent, barHeight),
       ],
     );
@@ -965,7 +1010,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 behavior: HitTestBehavior.opaque,
                 onTap: () => widget.onTap(items[i]),
                 onLongPress: () => widget.onLongPress(items[i]),
-                child: _glassCircle(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: uiStyle.value == UiStyle.ios
+                        ? glassSoftShadow(dark)
+                        : const [],
+                  ),
+                  child: _glassCircle(
                   glassOn: glassOn,
                   blur: sepBlur,
                   dispersion: cfg.glassDispersion,
@@ -980,19 +1032,24 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     // block over the blur, ignoring the slider.
                     // Glass off: both solid, barOpacity included.
                     color: items[i].token == effToken
-                        ? Color.lerp(
-                            glassOn
-                                ? surface.withValues(
-                                    alpha: _safeOpacity(sepAlpha))
-                                : surface,
-                            accent,
-                            switch (uiStyle.value) {
-                              UiStyle.ios => 0.16,
-                              UiStyle.harmony => 0.14,
-                              UiStyle.material => dark ? 0.38 : 0.24,
-                              UiStyle.current => 0.20,
-                            },
-                          )
+                        ? uiStyle.value == UiStyle.ios
+                            // iOS selected circle: the shared
+                            // pale accent tint, same face as
+                            // the capsule pill.
+                            ? glassSelectedTint(accent, dark)
+                            : Color.lerp(
+                                glassOn
+                                    ? surface.withValues(
+                                        alpha: _safeOpacity(sepAlpha))
+                                    : surface,
+                                accent,
+                                switch (uiStyle.value) {
+                                  UiStyle.harmony => 0.14,
+                                  UiStyle.material =>
+                                    dark ? 0.38 : 0.24,
+                                  _ => 0.20,
+                                },
+                              )
                         : (glassOn
                             ? surface.withValues(
                                 alpha: _safeOpacity(sepAlpha))
@@ -1066,6 +1123,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     ),
                   ),
                   ),
+                  ),
                 ),
               ),
             ],
@@ -1092,26 +1150,22 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             ? 0.27 * (2 - 2 * t)
             : (t <= 0.5 ? 0.88 - 0.16 * t : 0.80 - 0.90 * (t - 0.5)))
         .clamp(0.05, 0.92);
+    final bool ios = uiStyle.value == UiStyle.ios;
+    // iOS search circle: the same white glass as the capsule
+    // beside it (whiter face, fine bright rim, shared soft
+    // shadow in light mode too), so the separated pair reads
+    // as one set. Other skins keep their historical face.
+    final Color face = ios && !dark
+        ? Color.lerp(surface, Colors.white, 0.88)!
+        : surface;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onQuickAction,
-      child: _glassCircle(
-        glassOn: cfg.glassEnabled,
-        blur: (cfg.glassBlur * 0.9).clamp(0.0, 100.0),
-        dispersion: cfg.glassDispersion,
-        child: Container(
-        width: size,
-        height: size,
+      // Shadow outside _glassCircle's ClipOval, which would
+      // clip a shadow painted by the circle itself.
+      child: DecoratedBox(
         decoration: BoxDecoration(
-          color: cfg.glassEnabled
-              ? surface.withValues(
-                  alpha: _safeOpacity(alpha))
-              : surface,
           shape: BoxShape.circle,
-          border: Border.all(
-            color: Colors.white.withAlpha(36),
-            width: 1,
-          ),
           boxShadow: dark
               ? [
                   BoxShadow(
@@ -1120,13 +1174,34 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     offset: const Offset(0, 6),
                   ),
                 ]
-              : const [],
+              : ios
+                  ? glassSoftShadow(false)
+                  : const [],
+        ),
+        child: _glassCircle(
+        glassOn: cfg.glassEnabled,
+        blur: (cfg.glassBlur * 0.9).clamp(0.0, 100.0),
+        dispersion: cfg.glassDispersion,
+        child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: cfg.glassEnabled
+              ? face.withValues(
+                  alpha: _safeOpacity(alpha))
+              : face,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: Colors.white.withAlpha(ios ? (dark ? 64 : 110) : 36),
+            width: 1,
+          ),
         ),
         child: Icon(
           uiStyleTabIcon('search', uiStyle.value,
               selected: uiStyle.value == UiStyle.harmony),
           size: uiStyle.value == UiStyle.ios ? 26 : 24,
           color: accent,
+        ),
         ),
         ),
       ),
@@ -1184,9 +1259,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     // follows the user switch in every skin.
     final bool subtleChrome = uiStyle.value == UiStyle.ios ||
         uiStyle.value == UiStyle.material;
+    final bool dark = widget.darkOverride ?? widget.screen.darkMode;
     final double topAlpha = subtleChrome
         ? 0.12
-        : (widget.darkOverride ?? widget.screen.darkMode)
+        : dark
             ? 0.22
             : 0.34;
     return Container(
@@ -1195,7 +1271,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             ? BorderRadius.zero
             : BorderRadius.circular(widget.style.spec.barHeight / 2),
         border: Border.all(
-          color: Colors.white.withAlpha(36),
+          // iOS white glass carries the fine bright highlight
+          // edge; other skins keep the historical faint rim.
+          color: Colors.white.withAlpha(
+            uiStyle.value == UiStyle.ios ? (dark ? 64 : 110) : 36,
+          ),
           width: 1,
         ),
         gradient: LinearGradient(

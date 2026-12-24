@@ -339,6 +339,8 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 .setTabPlaceholderEmptyText(activity.getString(R.string.widget_empty))
                 .setWallpaperPath(wallpaper.path)
                 .setWallpaperColor((long) wallpaper.color)
+                .setConfigName(text(VodConfig.get().getConfig().getName()))
+                .setSiteName(text(home.getDisplayName()) + " " + text(home.getKey()))
                 .build();
     }
 

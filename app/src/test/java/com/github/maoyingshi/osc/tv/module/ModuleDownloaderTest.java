@@ -7,13 +7,16 @@ import org.junit.Test;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.net.Proxy;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 
 import mockwebserver3.Dispatcher;
 import mockwebserver3.MockResponse;
 import mockwebserver3.MockWebServer;
 import mockwebserver3.RecordedRequest;
 import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
 import okio.Buffer;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -26,6 +29,7 @@ public class ModuleDownloaderTest {
     private MockWebServer server;
     private File tempRoot;
     private byte[] content;
+    private OkHttpClient client;
 
     @Before
     public void setUp() throws Exception {
@@ -80,10 +84,24 @@ public class ModuleDownloaderTest {
             }
         });
         server.start();
+        // 直连 plain client：不走应用全局 OkHttp（代理规则/拦截器/DoH/系统
+        // 代理回退）。纯 JVM 单测只验下载逻辑本身，全局网络栈在 CI 的
+        // Android stub + 系统代理环境下任一环出问题都会让本类全挂，
+        // 且与被测的断点续传/回退/内容校验逻辑无关。
+        client = new OkHttpClient.Builder()
+                .proxy(Proxy.NO_PROXY)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .writeTimeout(10, TimeUnit.SECONDS)
+                .build();
     }
 
     @After
     public void tearDown() throws Exception {
+        // 先清连接池再关 server：池里留着到 MockWebServer 的空闲 keep-alive
+        // 连接时，server.close() 要等它断开，CI 上会拖慢甚至挂在 tearDown。
+        client.connectionPool().evictAll();
+        client.dispatcher().executorService().shutdown();
         server.close();
         ModuleVerifierTest.deleteRecursive(tempRoot);
     }
@@ -92,7 +110,7 @@ public class ModuleDownloaderTest {
     public void downloadFullFile() throws Exception {
         File target = new File(tempRoot, "full.zip");
         String error = ModuleDownloader.downloadWithResume(server.url("/full.zip").toString(),
-                target, null, null);
+                target, null, null, client);
         assertNull(error);
         assertArrayEquals(content, Files.readAllBytes(target.toPath()));
     }
@@ -102,7 +120,7 @@ public class ModuleDownloaderTest {
         File target = new File(tempRoot, "resume.zip");
         Files.write(target.toPath(), Arrays.copyOfRange(content, 0, 80 * 1024));
         String error = ModuleDownloader.downloadWithResume(server.url("/full.zip").toString(),
-                target, null, null);
+                target, null, null, client);
         assertNull(error);
         assertArrayEquals(content, Files.readAllBytes(target.toPath()));
     }
@@ -112,7 +130,7 @@ public class ModuleDownloaderTest {
         File target = new File(tempRoot, "ignore.zip");
         Files.write(target.toPath(), Arrays.copyOfRange(content, 0, 80 * 1024));
         String error = ModuleDownloader.downloadWithResume(
-                server.url("/ignore-range.zip").toString(), target, null, null);
+                server.url("/ignore-range.zip").toString(), target, null, null, client);
         assertNull(error);
         assertArrayEquals(content, Files.readAllBytes(target.toPath()));
     }
@@ -125,7 +143,7 @@ public class ModuleDownloaderTest {
         System.arraycopy(content, 0, longer, 0, content.length);
         Files.write(target.toPath(), longer);
         String error = ModuleDownloader.downloadWithResume(server.url("/full.zip").toString(),
-                target, null, null);
+                target, null, null, client);
         assertNull(error);
         assertArrayEquals(content, Files.readAllBytes(target.toPath()));
     }
@@ -134,7 +152,7 @@ public class ModuleDownloaderTest {
     public void downloadReportsHttpError() throws Exception {
         File target = new File(tempRoot, "missing.zip");
         String error = ModuleDownloader.downloadWithResume(
-                server.url("/not-found.zip").toString(), target, null, null);
+                server.url("/not-found.zip").toString(), target, null, null, client);
         assertTrue(error.contains("404"));
     }
 
@@ -143,7 +161,7 @@ public class ModuleDownloaderTest {
         File target = new File(tempRoot, "fallback.zip");
         String error = ModuleDownloader.downloadWithFallback(
                 server.url("/not-found.zip").toString(),
-                server.url("/full.zip").toString(), target, null, null);
+                server.url("/full.zip").toString(), target, null, null, client);
         assertNull(error);
         assertArrayEquals(content, Files.readAllBytes(target.toPath()));
     }
@@ -154,7 +172,7 @@ public class ModuleDownloaderTest {
         ModuleProgress.CancellationToken token = new ModuleProgress.CancellationToken();
         token.cancel();
         String error = ModuleDownloader.downloadWithResume(server.url("/full.zip").toString(),
-                target, null, token);
+                target, null, token, client);
         assertEquals("已取消下载", error);
         assertEquals(0L, target.length());
     }
@@ -163,13 +181,13 @@ public class ModuleDownloaderTest {
     public void downloadRejectsHtmlErrorPageAndFallsBack() throws Exception {
         File target = new File(tempRoot, "error-page.zip");
         String error = ModuleDownloader.downloadWithResume(
-                server.url("/error-page.zip").toString(), target, null, null);
+                server.url("/error-page.zip").toString(), target, null, null, client);
         assertTrue(error != null && error.contains("内容校验失败"));
         assertTrue(!target.exists() || target.length() == 0);
         // 切下一个候选后能正常下完，错误页残留不毒化断点续传。
         error = ModuleDownloader.downloadWithFallback(
                 server.url("/error-page.zip").toString(),
-                server.url("/full.zip").toString(), target, null, null);
+                server.url("/full.zip").toString(), target, null, null, client);
         assertNull(error);
         assertArrayEquals(content, Files.readAllBytes(target.toPath()));
     }
@@ -180,7 +198,7 @@ public class ModuleDownloaderTest {
         Files.write(target.toPath(),
                 "<html>old error page</html>".getBytes(StandardCharsets.UTF_8));
         String error = ModuleDownloader.downloadWithResume(
-                server.url("/full.zip").toString(), target, null, null);
+                server.url("/full.zip").toString(), target, null, null, client);
         assertNull(error);
         assertArrayEquals(content, Files.readAllBytes(target.toPath()));
     }
@@ -193,7 +211,7 @@ public class ModuleDownloaderTest {
                 target, (done, total) -> {
                     last[0] = done;
                     last[1] = total;
-                }, null);
+                }, null, client);
         assertNull(error);
         assertEquals(content.length, last[0]);
         assertEquals(content.length, last[1]);

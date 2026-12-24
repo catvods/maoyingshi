@@ -208,11 +208,7 @@ class _B20HkPageState extends State<B20HkPage> with WidgetsBindingObserver {
         return glassDialog(
           context: context,
           solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
+          child: GlassDialogShell(
             title: Text(shell.pickTitle),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -301,11 +297,7 @@ class _B20HkPageState extends State<B20HkPage> with WidgetsBindingObserver {
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(shell.pasteTitle),
                 content: TextField(
                   controller: input,
@@ -383,11 +375,7 @@ class _B20HkPageState extends State<B20HkPage> with WidgetsBindingObserver {
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(shell.cloudTitle),
                 content: SingleChildScrollView(
                   child: Column(

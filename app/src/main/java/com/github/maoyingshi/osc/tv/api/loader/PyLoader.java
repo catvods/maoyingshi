@@ -4,6 +4,7 @@ import android.text.TextUtils;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.chaquo.Loader;
+import com.github.maoyingshi.osc.tv.exception.ExtractException;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
 import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.maoyingshi.osc.tv.module.ModulePrompt;
@@ -14,6 +15,8 @@ import com.github.catvod.crawler.SpiderNull;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderDebug;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -21,11 +24,13 @@ public class PyLoader {
 
     private static final String PY_TAG = "python-spider";
 
-    private final SpiderRegistry spiders;
+    private final BaseLoader.ScriptSpiders spiders = new BaseLoader.ScriptSpiders("py", com.github.maoyingshi.osc.tv.chaquo.Spider.class);
     private final Loader loader;
-    private volatile String recent;
-    private record Revision(Spider spider, String api, String digest) {}
-    private final ConcurrentHashMap<String, Revision> revisions = new ConcurrentHashMap<>();
+    private record Revision(Spider spider, String digest) {}
+    private final ConcurrentHashMap<SpiderCache.Key, Revision> revisions = new ConcurrentHashMap<>();
+    /** 最近一次 init 失败（按槽位键）：降级 SpiderNull 会让首页一片空白无提示，
+     *  改为返回抛 ExtractException 的 FailingSpider 把错误浮到界面。 */
+    private final ConcurrentHashMap<String, Throwable> initErrors = new ConcurrentHashMap<>();
 
     public PyLoader() {
         this(createLoader());
@@ -51,12 +56,7 @@ public class PyLoader {
         }
     }
 
-    PyLoader(PyLoader previous) {
-        this(previous.loader);
-    }
-
-    private PyLoader(Loader loader) {
-        spiders = new SpiderRegistry();
+    PyLoader(Loader loader) {
         this.loader = loader;
         // 依赖脚本（getDependence）与主脚本同链：chaquo 层够不着 app 的
         // GithubProxy，把镜像链拉取注入 Loader，Spider.download 经它取
@@ -65,12 +65,18 @@ public class PyLoader {
                 source -> GithubProxy.isPlausiblePythonScript(source, false)));
     }
 
+    PyLoader successor() {
+        return new PyLoader(loader);
+    }
+
     Runnable retire() {
         Runnable cleanup = spiders.retire();
         revisions.clear();
-        recent = null;
+        initErrors.clear();
         return cleanup;
     }
+
+    Runnable clearNowAndReturnCleanup() { return retire(); }
 
     public void clear() { retire().run(); }
 
@@ -84,14 +90,16 @@ public class PyLoader {
      * 所以 recent 也必须是槽位键，否则桥接配置的 ?do=py 查不到自己或命中激活配置的同名站源。
      */
     public void setRecent(String namespace, String key) {
-        synchronized (spiders) {
-            if (!spiders.isClosed()) this.recent = BaseLoader.slot(namespace, key);
-        }
+        spiders.setRecent(BaseLoader.slot(namespace, key));
     }
 
     /** 缓存键可能带命名空间前缀；对外的"活动插件"仍按脚本自己的 key 报告。 */
     public java.util.Set<String> activeKeys() {
         return BaseLoader.baseKeys(spiders.activeKeys());
+    }
+
+    private SpiderCache.Key identity(String key, String api, String ext) {
+        return new SpiderCache.Key(key, api, normalizeExt(ext), null);
     }
 
     public Spider getSpider(String key, String api, String ext) {
@@ -105,25 +113,30 @@ public class PyLoader {
      * <p>初始化失败不缓存：SpiderInit.create 失败时返回 null，不发布进缓存，下次访问会重试。
      */
     public Spider getSpider(String namespace, String key, String api, String ext) {
-        requirePython();
+        // loader 为 null 只出现在单测替身（createSpider 被覆写、无 chaquo 运行时），
+        // 真实路径 loader 恒非空，把关不因此放松。
+        if (loader != null) requirePython();
         String slot = BaseLoader.slot(namespace, key);
+        SpiderCache.Key identity = identity(slot, api, ext);
         // 已 destroy 的实例若还留在缓存里（配置刷新/切源竞态），复用只会命中死对象
-        // （上游 2026-12-22 真机 PyObject is closed）：取用前淘汰，让下面重建活实例。
-        // 放在负缓存判断之前，否则死实例+退避窗口会直接降级 SpiderNull。
-        Spider cached = spiders.getIfPresent(slot);
+        // （2026-12-22 真机 PyObject is closed）：取用前淘汰，让下面重建活实例。
+        Spider cached = spiders.getIfPresent(identity);
         if (cached instanceof com.github.maoyingshi.osc.tv.chaquo.Spider python && python.isDestroyed()) {
-            if (spiders.evict(slot, cached)) {
+            if (spiders.evict(identity, cached)) {
                 SpiderDebug.log(PY_TAG, "evict destroyed spider key=%s", key);
-                revisions.remove(slot);
+                revisions.remove(identity);
             }
         }
-        // 失败负缓存：退避窗口内不重复全量 init，原因仍在 SpiderLoadErrors
-        // 登记里，内容入口照常抛明错；手动重新加载走 forceRetry 清退避。
-        if (SpiderLoadErrors.shouldSkipInit(slot)) return new SpiderNull();
-        Spider result = spiders.get(slot, () -> loadSpider(api), spider -> {
-            spider.siteKey = key;
-            spider.init(App.get(), normalizeExt(ext));
-        }, e -> {
+        // 失败负缓存：退避窗口内不重复全量 init（见 SpiderLoadErrors），
+        // 但错误仍以 FailingSpider 浮到界面，不静默空白；手动重新加载
+        // 走 forceRetry 清退避。
+        if (SpiderLoadErrors.shouldSkipInit(slot)) {
+            String message = SpiderLoadErrors.message(slot);
+            if (message != null) return new FailingSpider(key, "Python 源加载失败：" + message);
+            return new SpiderNull();
+        }
+        Spider spider = spiders.get(identity, key, () -> createSpider(key, api, identity.ext()), e -> {
+            initErrors.put(slot, e);
             // A failed bridge init is otherwise hard to attribute: SpiderNull then
             // returns "" for every method, so home/category/search just render empty.
             // Record it under the python-spider tag (already routed to the NETWORK
@@ -145,8 +158,62 @@ public class PyLoader {
             // 而不是与源返回空无区别的「暂时没有内容」。
             SpiderLoadErrors.record(slot, SpiderLoadErrors.fingerprint(api, ext, ""), e);
         });
-        if (!(result instanceof SpiderNull)) SpiderLoadErrors.clear(slot);
-        return result;
+        if (spider instanceof SpiderNull) {
+            Throwable error = initErrors.get(slot);
+            // init 失败降级成 SpiderNull 时每个方法都返回 ""，首页只剩一片空白、
+            // 用户无从知道原因（2026-12-21 真机：装好 Python 模块开 .py 源空白）。
+            // 改返回 FailingSpider：内容方法抛 ExtractException，SiteViewModel
+            // 已放行该类型，错误文案能原样浮到界面。失败不进 spider 缓存，
+            // 退避窗口后下次访问仍重试。
+            if (error != null) return new FailingSpider(key, error);
+            return spider;
+        }
+        initErrors.remove(slot);
+        SpiderLoadErrors.clear(slot);
+        return spider;
+    }
+
+    /** init 失败的占位 spider：内容方法统一抛带原因的 ExtractException，不静默空白。 */
+    static final class FailingSpider extends Spider {
+
+        private final String message;
+
+        FailingSpider(String key, Throwable error) {
+            this.siteKey = key;
+            this.message = "Python 源加载失败：" + brief(error);
+        }
+
+        FailingSpider(String key, String message) {
+            this.siteKey = key;
+            this.message = message;
+        }
+
+        private ExtractException fail() {
+            return new ExtractException(message);
+        }
+
+        @Override public String homeContent(boolean filter) throws Exception { throw fail(); }
+        @Override public String homeVideoContent() throws Exception { throw fail(); }
+        @Override public String categoryContent(String tid, String pg, boolean filter, HashMap<String, String> extend) throws Exception { throw fail(); }
+        @Override public String detailContent(List<String> ids) throws Exception { throw fail(); }
+        @Override public String searchContent(String key, boolean quick) throws Exception { throw fail(); }
+        @Override public String searchContent(String key, boolean quick, String pg) throws Exception { throw fail(); }
+        @Override public String playerContent(String flag, String id, List<String> vipFlags) throws Exception { throw fail(); }
+        @Override public String liveContent(String url) throws Exception { throw fail(); }
+        @Override public String action(String action) throws Exception { throw fail(); }
+        @Override public Object[] proxy(Map<String, String> params) throws Exception { throw fail(); }
+        @Override public boolean manualVideoCheck() { return false; }
+        @Override public boolean isVideoFormat(String url) { return false; }
+    }
+
+    /** 错误摘要：Python traceback 取最后一行（异常类型+消息），其余取类名+消息，截断防刷屏。 */
+    public static String brief(Throwable error) {
+        String text = SpiderLoadErrors.sanitize(error.getMessage());
+        if (text == null || text.isBlank()) text = error.getClass().getSimpleName();
+        String[] lines = text.strip().split("\\R");
+        String last = lines[lines.length - 1].strip();
+        if (!last.contains(":")) last = error.getClass().getSimpleName() + ": " + last;
+        return last.length() > 300 ? last.substring(0, 300) + "…" : last;
     }
 
     /**
@@ -170,26 +237,31 @@ public class PyLoader {
         return loader.spider(api, track);
     }
 
-    byte[] verifiedPreloadScript(String key, String api) {
+    protected Spider createSpider(String key, String api, String ext) throws Exception {
+        return loadSpider(api);
+    }
+
+    byte[] verifiedPreloadScript(String key, String api, String ext) {
         // Python 已关/已删时不给隔离预载喂脚本，预载静默回落主进程提示态。
         if (!ModuleManager.getInstance(App.get()).isUsable(ModuleDefinition.PYTHON)) {
             return null;
         }
-        Spider active = spiders.getIfPresent(key);
+        SpiderCache.Key identity = identity(key, api, ext);
+        Spider active = spiders.getIfPresent(identity);
         if (!(active instanceof com.github.maoyingshi.osc.tv.chaquo.Spider python)) return null;
         byte[] script = loader.verifiedPreloadScript(python, api);
-        Revision revision = script == null ? null : new Revision(active, api, digest(script));
-        if (!spiders.ifActive(key, active, () -> {
-            if (revision == null) revisions.remove(key);
-            else revisions.put(key, revision);
+        Revision revision = script == null ? null : new Revision(active, digest(script));
+        if (!spiders.ifActive(identity, active, () -> {
+            if (revision == null) revisions.remove(identity);
+            else revisions.put(identity, revision);
         })) return null;
         return script;
     }
 
-    String currentPreloadRevision(String key, String api) {
-        Revision revision = revisions.get(key);
-        return revision != null && revision.spider() == spiders.getIfPresent(key) && revision.api().equals(api)
-                ? revision.digest() : null;
+    String currentPreloadRevision(String key, String api, String ext) {
+        SpiderCache.Key identity = identity(key, api, ext);
+        Revision revision = revisions.get(identity);
+        return revision != null && revision.spider() == spiders.getIfPresent(identity) ? revision.digest() : null;
     }
 
     static String digest(byte[] bytes) {
@@ -202,7 +274,7 @@ public class PyLoader {
     }
 
     private String normalizeExt(String ext) {
-        String value = TextUtils.isEmpty(ext) ? "" : ext.trim();
+        String value = ext == null ? "" : ext.trim();
         // Many live Python spiders treat ext as an option object and call .get().
         // TV-style configs commonly express an empty extension as [], which would
         // otherwise deserialize to a list and crash those spiders during init.
@@ -210,10 +282,8 @@ public class PyLoader {
     }
 
     public Object[] proxy(Map<String, String> params) throws Exception {
-        requirePython();
-        String key = recent;
-        if (key == null) return null;
-        Spider spider = spiders.getIfPresent(key);
-        return spider != null ? spider.proxy(params) : null;
+        // 运行中关/删 Python 后代理请求同样回到提示态（见 requirePython）。
+        if (loader != null) requirePython();
+        return spiders.proxy(params);
     }
 }

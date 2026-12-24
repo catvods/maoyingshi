@@ -425,7 +425,7 @@
             android:text="@string/danmaku_rich_style"
             android:textAppearance="?attr/textAppearanceBodyLarge" />
 
-        <com.google.android.material.materialswitch.MaterialSwitch
+        <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
             android:id="@+id/richStyleSwitch"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />

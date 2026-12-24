@@ -107,7 +107,6 @@ public class ConfigDialog extends BaseAlertDialog {
         android.content.res.ColorStateList iconTint = android.content.res.ColorStateList.valueOf(
                 DialogControlTheme.tokens().colorOnSurfaceVariant());
         binding.choose.setEndIconTintList(iconTint);
-        binding.choose.setStartIconTintList(iconTint);
         if (config == null) config = edit ? getConfig() : Config.create(type);
         binding.title.setText(getDialogTitle());
         binding.positive.setText(edit ? R.string.dialog_edit : R.string.dialog_positive);
@@ -121,11 +120,9 @@ public class ConfigDialog extends BaseAlertDialog {
     protected void initEvent() {
         binding.negative.setOnClickListener(v -> dismiss());
         binding.positive.setOnClickListener(v -> onPositive());
+        // 配置地址框只留右侧一个文件夹按钮选文件；左侧曾另有一个选目录的
+        // 文件夹图标，与右侧长得一样像重复按钮，用户要求去掉，只留右钮。
         binding.choose.setEndIconOnClickListener(this::onChoose);
-        // 猫源本地包是一整个文件夹（index.js + index.config.js），文件选择器选不到目录，
-        // 所以单独给一个入口。选 zip 仍走上面那个文件选择。
-        binding.choose.setStartIconVisible(type == 0);
-        if (type == 0) binding.choose.setStartIconOnClickListener(this::onChooseDir);
         binding.url.addTextChangedListener(new CustomTextListener() {
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -183,10 +180,6 @@ public class ConfigDialog extends BaseAlertDialog {
 
     private void onChoose(View view) {
         FileChooser.from(launcher).show();
-    }
-
-    private void onChooseDir(View view) {
-        FileChooser.from(launcher).showDirectory();
     }
 
     private void detect(String s) {

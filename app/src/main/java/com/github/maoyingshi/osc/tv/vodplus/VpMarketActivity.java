@@ -62,9 +62,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+import okhttp3.Call;
+import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
@@ -99,6 +102,15 @@ public class VpMarketActivity extends AppCompatActivity {
     private static final long MAX_ICON_BYTES = 4L * 1024 * 1024;
     private static final int ICON_CACHE_MAX = 48;
     private static final long ICON_FAIL_RETRY_MS = 60_000L;
+    // 市场包专用下载参数：比共享 client（30s/次读）更短，慢源靠看门狗换源，
+    // 不让细流镜像把 4.8MB 的包拖成"卡在 10%"。
+    private static final long DOWNLOAD_CONNECT_TIMEOUT_MS = 8_000L;
+    private static final long DOWNLOAD_READ_TIMEOUT_MS = 10_000L;
+    private static final long DOWNLOAD_HEADER_TIMEOUT_MS = 12_000L;
+    private static final long DOWNLOAD_NO_PROGRESS_MS = 8_000L;
+    private static final long DOWNLOAD_LOW_SPEED_WINDOW_MS = 10_000L;
+    private static final long DOWNLOAD_MIN_BYTES_PER_SECOND = 16L * 1024;
+    private static final long DOWNLOAD_PROGRESS_BYTES = 128L * 1024;
     private static final long CACHE_MAX_AGE_MS = 7L * 24 * 3600 * 1000;
     private static final int CACHE_MAX_FILES = 20;
     private static final Set<String> RESERVED_LAB_NAMES =
@@ -1304,12 +1316,23 @@ public class VpMarketActivity extends AppCompatActivity {
             } catch (Throwable ex) {
                 if (file != null && !e.isApk()) file.delete();
                 final String message = ex.getMessage();
+                final boolean downloadFailed = ex instanceof DownloadFailedException;
                 postResult(() -> releaseBusy(e.id), () -> {
                     Notify.dismiss();
-                    Notify.show("安装失败：" + message);
-                    status.setText(defaultStatus);
                     renderRows();
                     refreshStates();
+                    if (downloadFailed) {
+                        // 全部源失败：列明各源原因并给重试，.part 残片续传不重下。
+                        status.setText("下载失败，可重试：" + e.name);
+                        showDialog(new AlertDialog.Builder(this)
+                                .setTitle("下载失败 " + e.name)
+                                .setMessage(message)
+                                .setPositiveButton("重试", (d, w) -> downloadAndInstall(e))
+                                .setNegativeButton("关闭", (d, w) -> status.setText(defaultStatus)));
+                    } else {
+                        Notify.show("安装失败：" + message);
+                        status.setText(defaultStatus);
+                    }
                 });
             } finally {
                 if (file != null && !keepCache) file.delete();
@@ -1337,54 +1360,397 @@ public class VpMarketActivity extends AppCompatActivity {
         });
     }
 
+    /** 全部下载源失败：与安装阶段失败分开，UI 给"重试"（续传已下部分）。 */
+    private static final class DownloadFailedException extends IOException {
+        DownloadFailedException(String message) {
+            super(message);
+        }
+    }
+
+    /** 专用下载 client：复用共享 client 的拦截器/连接池，只收紧超时。 */
+    private static volatile OkHttpClient marketDownloadClient;
+
+    private static OkHttpClient marketDownloadClient() {
+        OkHttpClient client = marketDownloadClient;
+        if (client == null) {
+            synchronized (VpMarketActivity.class) {
+                client = marketDownloadClient;
+                if (client == null) {
+                    client = OkHttp.client().newBuilder()
+                            .connectTimeout(DOWNLOAD_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                            .readTimeout(DOWNLOAD_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                            .writeTimeout(DOWNLOAD_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                            .build();
+                    marketDownloadClient = client;
+                }
+            }
+        }
+        return client;
+    }
+
     /**
-     * 经 GithubProxy 镜像链下载：每候选下载后立即验哈希，坏镜像
-     * （截断/篡改/错包）轮换下一候选/直连；清单 size 过期但哈希
-     * 对得上时以哈希为准，不拒绝。
+     * 单候选看门狗：响应头迟迟不来、无进展、或窗口平均速度过低时
+     * cancel 当前 Call，让上层换下一个镜像/直连。已下字节留在 .part
+     * 文件里，下一候选带 Range 续传，不从零开始。
+     */
+    private static final class DownloadWatchdog implements Runnable {
+        private final Call call;
+        private final long startedAt = System.currentTimeMillis();
+        private volatile boolean stopped;
+        private volatile boolean streaming;
+        private volatile long done;
+        private volatile long lastProgressAt = startedAt;
+        private volatile String abortReason = "";
+        private volatile long windowStartedAt = startedAt;
+        private volatile long windowStartedBytes;
+        private Thread thread;
+
+        DownloadWatchdog(Call call, long initialDone) {
+            this.call = call;
+            this.done = initialDone;
+            this.windowStartedBytes = initialDone;
+        }
+
+        void start() {
+            thread = new Thread(this, "vp-market-download-watchdog");
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        void beginStreaming(long currentDone) {
+            long now = System.currentTimeMillis();
+            done = currentDone;
+            lastProgressAt = now;
+            windowStartedAt = now;
+            windowStartedBytes = currentDone;
+            streaming = true;
+        }
+
+        void progress(long currentDone) {
+            done = currentDone;
+            lastProgressAt = System.currentTimeMillis();
+        }
+
+        String abortReason() {
+            return abortReason;
+        }
+
+        void stop() {
+            stopped = true;
+            if (thread != null) thread.interrupt();
+        }
+
+        @Override
+        public void run() {
+            while (!stopped) {
+                try {
+                    Thread.sleep(500L);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (stopped) return;
+                long now = System.currentTimeMillis();
+                String reason = "";
+                if (!streaming) {
+                    if (now - startedAt > DOWNLOAD_HEADER_TIMEOUT_MS) {
+                        reason = "连接/响应超时";
+                    }
+                } else if (now - lastProgressAt > DOWNLOAD_NO_PROGRESS_MS) {
+                    reason = "下载无进展";
+                } else if (now - windowStartedAt >= DOWNLOAD_LOW_SPEED_WINDOW_MS) {
+                    long elapsed = now - windowStartedAt;
+                    long moved = done - windowStartedBytes;
+                    if (moved * 1000L < DOWNLOAD_MIN_BYTES_PER_SECOND * elapsed) {
+                        reason = "下载过慢（低于 "
+                                + formatSize(DOWNLOAD_MIN_BYTES_PER_SECOND) + "/s）";
+                    } else {
+                        windowStartedAt = now;
+                        windowStartedBytes = done;
+                    }
+                }
+                if (!reason.isEmpty()) {
+                    abortReason = reason;
+                    call.cancel();
+                    return;
+                }
+            }
+        }
+    }
+
+    /** 进度上报节流：百分比变化或每 128KB 报一次，状态行带源序号。 */
+    private final class DownloadProgress {
+        private final Entry entry;
+        private final int sourceIndex;
+        private final int sourceCount;
+        private final String switchNote;
+        private long lastReportedBytes = -1L;
+        private int lastReportedPercent = -1;
+
+        DownloadProgress(Entry entry, int sourceIndex, int sourceCount, String switchNote) {
+            this.entry = entry;
+            this.sourceIndex = sourceIndex;
+            this.sourceCount = sourceCount;
+            this.switchNote = switchNote == null ? "" : switchNote;
+        }
+
+        void report(long done, long total, boolean force) {
+            int percent = total > 0
+                    ? (int) Math.min(100L, done * 100L / total) : -1;
+            if (!force && percent == lastReportedPercent
+                    && done - lastReportedBytes < DOWNLOAD_PROGRESS_BYTES) {
+                return;
+            }
+            lastReportedBytes = done;
+            lastReportedPercent = percent;
+            final String text = downloadProgressText(entry.name, done, total,
+                    sourceIndex, sourceCount, switchNote);
+            postUi(() -> status.setText(text));
+        }
+    }
+
+    static String downloadProgressText(String name, long done, long total,
+                                       int sourceIndex, int sourceCount,
+                                       String switchNote) {
+        StringBuilder sb = new StringBuilder();
+        if (switchNote != null && !switchNote.isEmpty()) {
+            sb.append(switchNote).append(" · ");
+        }
+        sb.append("正在下载 ").append(name).append(" … ");
+        if (total > 0) {
+            int percent = (int) Math.min(100L, done * 100L / total);
+            sb.append(percent).append("% · ")
+                    .append(formatSize(done)).append(" / ").append(formatSize(total));
+        } else {
+            sb.append(formatSize(done));
+        }
+        sb.append(" · 源 ").append(sourceIndex).append('/').append(sourceCount);
+        return sb.toString();
+    }
+
+    /** 解析 Content-Range（bytes start-end/total 或 bytes */total），失败项为 -1。 */
+    static long[] parseContentRange(String header) {
+        long[] result = {-1L, -1L, -1L};
+        if (header == null) return result;
+        String value = header.trim().toLowerCase(Locale.ROOT);
+        if (!value.startsWith("bytes ")) return result;
+        value = value.substring("bytes ".length()).trim();
+        int slash = value.indexOf('/');
+        if (slash < 0) return result;
+        String range = value.substring(0, slash).trim();
+        String total = value.substring(slash + 1).trim();
+        try {
+            if (!"*".equals(total)) result[2] = Long.parseLong(total);
+            if (!"*".equals(range)) {
+                int dash = range.indexOf('-');
+                if (dash <= 0) return new long[]{-1L, -1L, -1L};
+                result[0] = Long.parseLong(range.substring(0, dash).trim());
+                result[1] = Long.parseLong(range.substring(dash + 1).trim());
+            }
+        } catch (NumberFormatException e) {
+            return new long[]{-1L, -1L, -1L};
+        }
+        return result;
+    }
+
+    /** 失败原因压成一行短文案：去 URL、截断，聚合报错与换源提示共用。 */
+    static String shortDownloadReason(String message) {
+        String text = message == null ? "" : message.trim();
+        text = text.replaceAll("https?://\\S+", "[地址]");
+        text = text.replaceAll("\\s+", " ");
+        if (text.isEmpty()) text = "网络错误";
+        if (text.length() > 80) text = text.substring(0, 80) + "…";
+        return text;
+    }
+
+    /**
+     * 断点续传暂存文件：文件名带期望哈希，清单换版本/换包时旧残片
+     * 不会被拼进新包；全部失败时保留，点重试继续续传。
+     */
+    private File partFileFor(Entry e, File target) {
+        String fingerprint = !e.sha256.isEmpty() ? e.sha256 : e.md5;
+        return new File(target.getParentFile(),
+                target.getName() + "." + fingerprint + ".part");
+    }
+
+    /**
+     * 经 GithubProxy 镜像链下载：专用短超时 client + 看门狗中止慢源并
+     * 自动换下一候选/直连；已下部分保留在 .part，跨候选带 Range 续传
+     * （服务端忽略 Range 回 200 时从零重下该候选），下完仍按清单哈希
+     * 全量校验，坏镜像/拼接错误删残片轮换下一候选。清单 size 过期但
+     * 哈希对得上时以哈希为准，不拒绝。全部失败抛 DownloadFailedException，
+     * 文案列各源原因并提示可重试续传。
      */
     private File downloadWithMirrors(Entry e) throws Exception {
         requireHashes(e);
         File dir = new File(getCacheDir(), "market");
         if (!dir.exists()) dir.mkdirs();
         File target = cacheFileFor(e);
-        Exception last = null;
-        for (String candidate : candidatesWithDirect(e.url)) {
-            try {
-                Request request = new Request.Builder().url(candidate).build();
-                try (Response response = OkHttp.client().newCall(request).execute()) {
-                    if (!response.isSuccessful() || response.body() == null) {
-                        throw new IOException("HTTP " + response.code());
-                    }
-                    long total = response.body().contentLength();
-                    try (InputStream in = response.body().byteStream();
-                         FileOutputStream out = new FileOutputStream(target)) {
-                        byte[] buffer = new byte[64 * 1024];
-                        int read;
-                        long done = 0;
-                        long lastReport = 0;
-                        while ((read = in.read(buffer)) != -1) {
-                            done += read;
-                            if (done > MAX_PACKAGE_BYTES) throw new IOException("包超过 512 MiB 上限");
-                            out.write(buffer, 0, read);
-                            if (total > 0 && done - lastReport > 512 * 1024) {
-                                lastReport = done;
-                                int percent = (int) (done * 100 / total);
-                                postUi(() -> status.setText(
-                                        "正在下载 " + e.name + " … " + percent + "%"));
+        File part = partFileFor(e, target);
+        if (part.isFile() && part.length() > MAX_PACKAGE_BYTES) part.delete();
+        List<String> candidates = candidatesWithDirect(e.url);
+        if (candidates.isEmpty()) {
+            throw new DownloadFailedException("无可用下载源，可稍后重试");
+        }
+        List<String> failures = new ArrayList<>();
+        String switchNote = "";
+        for (int index = 0; index < candidates.size(); index++) {
+            String candidate = candidates.get(index);
+            boolean restarted = false;
+            while (true) {
+                long existing = part.isFile() ? part.length() : 0L;
+                if (existing > MAX_PACKAGE_BYTES) {
+                    part.delete();
+                    existing = 0L;
+                }
+                DownloadProgress progress = new DownloadProgress(
+                        e, index + 1, candidates.size(), switchNote);
+                // 清单 size 可能过期：残片已超过它时不拿它当总大小显示。
+                progress.report(existing, e.size > existing ? e.size : -1L, true);
+                Request.Builder request = new Request.Builder()
+                        .url(candidate)
+                        .header("Accept-Encoding", "identity");
+                if (existing > 0) {
+                    request.header("Range", "bytes=" + existing + "-");
+                }
+                Call call = marketDownloadClient().newCall(request.build());
+                DownloadWatchdog watchdog = new DownloadWatchdog(call, existing);
+                boolean restartSameCandidate = false;
+                try {
+                    watchdog.start();
+                    try (Response response = call.execute()) {
+                        int code = response.code();
+                        if (code == 416 && existing > 0) {
+                            long[] range = parseContentRange(
+                                    response.header("Content-Range"));
+                            if (range[2] == existing) {
+                                // 残片已是完整包：直接走哈希校验。
+                                return finishDownload(e, part, target, progress, existing);
+                            }
+                            if (!restarted) {
+                                // 残片与源站总大小对不上：清掉在本候选重下一次。
+                                part.delete();
+                                restarted = true;
+                                restartSameCandidate = true;
+                            } else {
+                                throw new IOException("HTTP 416");
+                            }
+                        } else if (!response.isSuccessful() || response.body() == null) {
+                            throw new IOException("HTTP " + code);
+                        } else {
+                            boolean append;
+                            long declaredTotal;
+                            long contentLength = response.body().contentLength();
+                            if (code == 206) {
+                                long[] range = parseContentRange(
+                                        response.header("Content-Range"));
+                                if (range[0] != existing) {
+                                    if (existing > 0 && !restarted) {
+                                        part.delete();
+                                        restarted = true;
+                                        restartSameCandidate = true;
+                                        append = false;
+                                        declaredTotal = -1L;
+                                    } else {
+                                        throw new IOException("镜像续传范围不一致");
+                                    }
+                                } else {
+                                    append = existing > 0;
+                                    declaredTotal = range[2] > 0 ? range[2]
+                                            : contentLength > 0
+                                                    ? existing + contentLength : -1L;
+                                }
+                            } else {
+                                // 200：服务端忽略 Range，从零重下（进度随之回落可见）。
+                                append = false;
+                                declaredTotal = contentLength > 0 ? contentLength : -1L;
+                            }
+                            if (!restartSameCandidate) {
+                                if (declaredTotal > MAX_PACKAGE_BYTES) {
+                                    throw new IOException("包超过 512 MiB 上限");
+                                }
+                                long done = append ? existing : 0L;
+                                long displayTotal = declaredTotal > 0 ? declaredTotal
+                                        : e.size > done ? e.size : -1L;
+                                watchdog.beginStreaming(done);
+                                progress.report(done, displayTotal, true);
+                                try (InputStream in = response.body().byteStream();
+                                     FileOutputStream out =
+                                             new FileOutputStream(part, append)) {
+                                    byte[] buffer = new byte[64 * 1024];
+                                    int read;
+                                    while ((read = in.read(buffer)) != -1) {
+                                        done += read;
+                                        if (done > MAX_PACKAGE_BYTES) {
+                                            throw new IOException("包超过 512 MiB 上限");
+                                        }
+                                        out.write(buffer, 0, read);
+                                        watchdog.progress(done);
+                                        progress.report(done, displayTotal, false);
+                                    }
+                                    out.flush();
+                                }
+                                if (!watchdog.abortReason().isEmpty()) {
+                                    throw new IOException(watchdog.abortReason());
+                                }
+                                if (declaredTotal > 0 && done < declaredTotal) {
+                                    throw new IOException("下载不完整（"
+                                            + formatSize(done) + " / "
+                                            + formatSize(declaredTotal) + "）");
+                                }
+                                if (declaredTotal > 0 && done > declaredTotal) {
+                                    part.delete();
+                                    throw new IOException("镜像返回数据超过声明大小");
+                                }
+                                return finishDownload(e, part, target, progress, done);
                             }
                         }
                     }
+                } catch (Exception ex) {
+                    String reason = !watchdog.abortReason().isEmpty()
+                            ? watchdog.abortReason() : ex.getMessage();
+                    String shortReason = shortDownloadReason(reason);
+                    failures.add("源" + (index + 1) + " " + shortReason);
+                    GithubProxy.markCandidateFailed(candidate,
+                            GithubProxy.httpCodeFromMessage(reason));
+                    switchNote = "源" + (index + 1) + "失败（" + shortReason + "），已切换";
+                    break;
+                } finally {
+                    watchdog.stop();
                 }
-                verifyHashes(e, target);
-                return target;
-            } catch (Exception ex) {
-                last = ex;
-                GithubProxy.markCandidateFailed(candidate,
-                        GithubProxy.httpCodeFromMessage(ex.getMessage()));
-                target.delete();
+                if (restartSameCandidate) continue;
+                break;
             }
         }
-        throw last == null ? new IOException("无可用镜像") : last;
+        long kept = part.isFile() ? part.length() : 0L;
+        StringBuilder message = new StringBuilder("所有下载源均失败（已试 ")
+                .append(candidates.size()).append(" 个源）：")
+                .append(String.join("；", failures)).append("。");
+        if (kept > 0) {
+            message.append("已下载 ").append(formatSize(kept))
+                    .append(" 已保留，点“重试”可断点续传。");
+        } else {
+            message.append("点“重试”可重新下载。");
+        }
+        throw new DownloadFailedException(message.toString());
+    }
+
+    /** 下完收尾：全量哈希校验（不变）后 .part 改名为正式缓存文件。 */
+    private File finishDownload(Entry e, File part, File target,
+                                DownloadProgress progress, long done) throws Exception {
+        try {
+            verifyHashes(e, part);
+        } catch (Exception ex) {
+            // 坏镜像/跨源拼接错误：残片不可信，删掉让下一候选从零下。
+            part.delete();
+            throw ex;
+        }
+        if (target.exists()) target.delete();
+        if (!part.renameTo(target)) {
+            copyFile(part, target);
+            part.delete();
+        }
+        progress.report(done, done, true);
+        return target;
     }
 
     private File cacheFileFor(Entry e) {
@@ -1930,7 +2296,9 @@ public class VpMarketActivity extends AppCompatActivity {
                     VpRuntime.get().store().uninstall(e.id);
                 } else if (e.isApk()) {
                     ok = deleteTreeUnder(marketRoot(), entryDir(e));
-                    cacheFileFor(e).delete();
+                    File cached = cacheFileFor(e);
+                    cached.delete();
+                    partFileFor(e, cached).delete();
                 } else if (state.kind == StateKind.INSTALLED && !state.labName.isEmpty()) {
                     File labRoot = LabEnv.baseRoot(this);
                     File packageDir = checkedChild(labRoot, state.labName);

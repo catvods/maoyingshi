@@ -85,9 +85,18 @@ public class CrawlerLoaderOwnershipTest {
         JarLoader jar = new JarLoader() {
             @Override public void parseJarShared(int expectedClearEpoch, String key, String source) { attempts.incrementAndGet(); }
         };
+        SpiderLoadErrors.clear("site");
         assertTrue(jar.getSpider("site", "csp_Fixture", "", "missing") instanceof SpiderNull);
+        assertEquals(1, attempts.get());
+        // 失败不进 spider 缓存，但 fork 的失败负缓存退避窗口内不重复全量
+        // init（SpiderLoadErrors）；手动重新加载 forceRetry 后立即重试，
+        // 证明 SpiderNull 不是被缓存住的终态。
+        assertTrue(jar.getSpider("site", "csp_Fixture", "", "missing") instanceof SpiderNull);
+        assertEquals(1, attempts.get());
+        SpiderLoadErrors.forceRetry("site");
         assertTrue(jar.getSpider("site", "csp_Fixture", "", "missing") instanceof SpiderNull);
         assertEquals(2, attempts.get());
+        SpiderLoadErrors.clear("site");
     }
 
     @Test public void swapRejectsLatePythonBeforeAsyncCleanup() throws Exception {

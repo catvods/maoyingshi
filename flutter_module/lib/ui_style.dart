@@ -236,6 +236,57 @@ Future<void> pickUiStyle(UiStyle style) async {
   }
 }
 
+/// The page background a style paints behind its content: the
+/// scaffold colour of [uiStyleTheme]. Extracted so the system-bar
+/// overlay style below (and main.dart's shell-level fallback) can
+/// key off exactly the colour that will show under the bars.
+Color uiStyleScaffoldColor(UiStyle style, ColorScheme scheme) {
+  final bool dark = scheme.brightness == Brightness.dark;
+  return switch (style) {
+    // iOS grouped background / Harmony soft background, blended
+    // toward the theme surface so a colored theme still reads as
+    // itself; M3 keeps the scheme surface container; the native
+    // style is the plain scheme surface (ThemeData's default).
+    UiStyle.ios => Color.lerp(
+        scheme.surface,
+        dark ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
+        0.92,
+      )!,
+    UiStyle.harmony => Color.lerp(
+        scheme.surface,
+        dark ? const Color(0xFF16181D) : const Color(0xFFF1F3F5),
+        0.88,
+      )!,
+    UiStyle.material => scheme.surfaceContainerLowest,
+    UiStyle.current => scheme.surface,
+  };
+}
+
+/// System-bar style for a page whose background is [background]:
+/// transparent bars (the host is edge-to-edge, so the page colour /
+/// wallpaper itself shows through — no white strip) with icon
+/// brightness picked from that background, so a dark custom theme
+/// in light mode (or the reverse) keeps readable bar icons.
+SystemUiOverlayStyle overlayStyleForBackground(Color background) {
+  final bool lightBackground =
+      ThemeData.estimateBrightnessForColor(background) == Brightness.light;
+  final Brightness iconBrightness =
+      lightBackground ? Brightness.dark : Brightness.light;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: iconBrightness,
+    statusBarBrightness:
+        lightBackground ? Brightness.light : Brightness.dark,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: iconBrightness,
+    systemNavigationBarContrastEnforced: false,
+  );
+}
+
+/// The overlay style for ordinary themed pages of [style].
+SystemUiOverlayStyle uiStyleOverlayStyle(UiStyle style, ColorScheme scheme) =>
+    overlayStyleForBackground(uiStyleScaffoldColor(style, scheme));
+
 /// Builds the MaterialApp theme for [style] over the host [scheme].
 ///
 /// [UiStyle.current] returns exactly the historical theme (scheme
@@ -249,7 +300,15 @@ ThemeData uiStyleTheme(
   Color? glassFrame,
 }) {
   if (style == UiStyle.current) {
-    final ThemeData base = ThemeData(colorScheme: scheme);
+    final ThemeData base = ThemeData(
+      colorScheme: scheme,
+      // Only the bar icons: every other app-bar field stays at its
+      // default, so the native look is unchanged apart from the
+      // status/navigation bars following the page background.
+      appBarTheme: AppBarTheme(
+        systemOverlayStyle: uiStyleOverlayStyle(style, scheme),
+      ),
+    );
     // Global glass on: even the native style's stock components
     // join the glass treatment (user: 原生默认主题下所有控件加
     // 玻璃特效). Off: the historical theme, byte-for-byte.
@@ -267,19 +326,7 @@ ThemeData uiStyleTheme(
     // iOS grouped background / Harmony soft background, blended
     // toward the theme surface so a colored theme still reads as
     // itself; M3 keeps the scheme surface.
-    scaffoldBackgroundColor: switch (style) {
-      UiStyle.ios => Color.lerp(
-          scheme.surface,
-          dark ? const Color(0xFF000000) : const Color(0xFFF2F2F7),
-          0.92,
-        ),
-      UiStyle.harmony => Color.lerp(
-          scheme.surface,
-          dark ? const Color(0xFF16181D) : const Color(0xFFF1F3F5),
-          0.88,
-        ),
-      _ => scheme.surfaceContainerLowest,
-    },
+    scaffoldBackgroundColor: uiStyleScaffoldColor(style, scheme),
     appBarTheme: switch (style) {
       // iOS nav bar: centered 17pt semibold title; the frosted
       // background comes from the pages' GlassSurface flexible
@@ -287,6 +334,7 @@ ThemeData uiStyleTheme(
       // the global glass switch off). Pages without one get the
       // grouped background, solid.
       UiStyle.ios => AppBarTheme(
+          systemOverlayStyle: uiStyleOverlayStyle(style, scheme),
           centerTitle: true,
           backgroundColor: Color.lerp(
             scheme.surface,
@@ -303,6 +351,7 @@ ThemeData uiStyleTheme(
         ),
       // HarmonyOS top bar: left-aligned 20pt semibold.
       UiStyle.harmony => AppBarTheme(
+          systemOverlayStyle: uiStyleOverlayStyle(style, scheme),
           centerTitle: false,
           backgroundColor: Color.lerp(
             scheme.surface,
@@ -319,6 +368,7 @@ ThemeData uiStyleTheme(
         ),
       // M3 top app bar: surface, titleLarge, no tint shadow.
       _ => AppBarTheme(
+          systemOverlayStyle: uiStyleOverlayStyle(style, scheme),
           centerTitle: false,
           backgroundColor: scheme.surface,
           foregroundColor: scheme.onSurface,

@@ -7,12 +7,16 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.util.Base64;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.Log;
 
+import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.activity.result.ActivityResult;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -490,6 +494,23 @@ public class C1ScreenActivity extends AppCompatActivity {
         // Theme.Splash; switch to the app theme before super.onCreate(),
         // exactly like the native home activity did.
         setTheme(R.style.Theme_App);
+        // Edge-to-edge, like the native mobile BaseActivity: without it
+        // the Flutter content stops below the status bar and the bar
+        // area shows the static windowBackground (near-white in the
+        // light table) as a strip that matches neither the themed
+        // page background nor the home wallpaper. With it, every
+        // Flutter page paints under the transparent bars itself
+        // (AppBar/SafeArea already consume the insets; the shell
+        // glass bar already adds MediaQuery.padding.bottom), and
+        // Dart sets the bar icon brightness per page background
+        // (ui_style.dart systemOverlayStyle, home wallpaper in
+        // b11_home_page.dart).
+        EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));
+        ThemeController.markEdgeToEdge(this);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            getWindow().setStatusBarContrastEnforced(false);
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
         mRoute = getIntent().getStringExtra(EXTRA_ROUTE);
         if (mRoute == null) mRoute = ROUTE_HOME;
         // B8 relaunch: remember whether the engine already existed

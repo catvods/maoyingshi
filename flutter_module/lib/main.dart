@@ -500,10 +500,21 @@ class _C0ShellAppState extends State<C0ShellApp>
           // switches instead of being rebuilt (and flashing away)
           // with the home page.
           builder: (BuildContext context, Widget? child) =>
-              ShellGlassBarHost(
-            routeListenable: shellRoute,
-            modalListenable: shellModalDepth,
-            child: child ?? const SizedBox.shrink(),
+              AnnotatedRegion<SystemUiOverlayStyle>(
+            // Transparent bars over the page background (the host is
+            // edge-to-edge), icons keyed to that background. Pages
+            // with an AppBar override this from appBarTheme; the
+            // home wallpaper overrides it from onWallpaper.
+            value: uiStyleOverlayStyle(
+              uiStyle.value,
+              cfg.scheme ??
+                  ColorScheme.fromSeed(seedColor: const Color(0xFF0B57D0)),
+            ),
+            child: ShellGlassBarHost(
+              routeListenable: shellRoute,
+              modalListenable: shellModalDepth,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
           // B8 relaunch: the root navigator key lets the host-driven
           // showRoute handler reset the route stack on engine reuse.

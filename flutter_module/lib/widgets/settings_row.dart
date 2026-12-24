@@ -59,9 +59,14 @@ class SettingsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<UiStyle>(
-      valueListenable: uiStyle,
-      builder: (BuildContext context, UiStyle style, Widget? _) {
+    // Listens to the glass config too: the standalone row's
+    // soft shadow below is painted here while the global glass
+    // is off and by GlassSurface itself while it is on, so the
+    // row must repaint when the switch flips.
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[uiStyle, uiConfig]),
+      builder: (BuildContext context, Widget? _) {
+        final UiStyle style = uiStyle.value;
         final ColorScheme scheme = Theme.of(context).colorScheme;
         final UiStyleTokens t = style.tokens;
         final BorderRadius radius = BorderRadius.circular(t.rowRadius);
@@ -184,16 +189,15 @@ class SettingsRow extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: radius,
-              boxShadow: style == UiStyle.harmony
-                  ? [
-                      BoxShadow(
-                        color: Colors.black.withAlpha(
-                          scheme.brightness == Brightness.dark ? 70 : 18,
-                        ),
-                        blurRadius: 16,
-                        offset: const Offset(0, 4),
-                      ),
-                    ]
+              // The shared soft glass shadow while the global
+              // glass is off (GlassSurface casts the same one
+              // while it is on, so never both). Material rows
+              // stay flat, as Pixel Settings rows do.
+              boxShadow: (style == UiStyle.ios ||
+                          style == UiStyle.harmony) &&
+                      !uiConfig.value.globalGlassActive
+                  ? glassSoftShadow(
+                      scheme.brightness == Brightness.dark)
                   : const [],
             ),
             child: GlassSurface(
@@ -325,9 +329,14 @@ class SettingsGroupScope extends InheritedWidget {
 /// One group of settings rows, organized the way each platform's
 /// own Settings app organizes its list (user direction
 /// 2026-12-14: 设置项列表参考各系统设置列表样式):
-/// - iOS Settings: one white 10dp-radius grouped container on
-///   the grouped gray background, hairline separators inset to
-///   the title edge between rows.
+/// - iOS: one white glass grouped card at the shared 24dp
+///   radius floating on the soft page gradient — real
+///   backdrop blur (one bounded filter per group, never per
+///   row), soft diffuse shadow, fine highlight edge — with
+///   hairline separators inset to the title edge. The card
+///   frosts even with the global glass switch off (the style
+///   owns the glass, like the iOS chrome); with the switch on
+///   the user's sliders drive it, bounded.
 /// - HarmonyOS Settings: one big-radius (24dp) white card with
 ///   soft shadow, light inset separators, airy rows.
 /// - Pixel Settings (M3): no container — flat rows straight on
@@ -342,9 +351,14 @@ class SettingsGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (children.isEmpty) return const SizedBox.shrink();
-    return ValueListenableBuilder<UiStyle>(
-      valueListenable: uiStyle,
-      builder: (BuildContext context, UiStyle style, Widget? _) {
+    // Listens to the glass config too: the HarmonyOS card's
+    // shadow is painted here while the global glass is off and
+    // by GlassSurface while it is on, and the Material group
+    // face exists only while it is on.
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable>[uiStyle, uiConfig]),
+      builder: (BuildContext context, Widget? _) {
+        final UiStyle style = uiStyle.value;
         if (style == UiStyle.current) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -394,27 +408,37 @@ class SettingsGroup extends StatelessWidget {
             ),
           );
         }
-        final double radius = style == UiStyle.ios ? 10 : 24;
+        final double radius = GlassParams.groupRadius;
+        final bool dark = scheme.brightness == Brightness.dark;
         return Padding(
           padding: EdgeInsets.only(top: style == UiStyle.ios ? 2 : 4),
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(radius),
-              boxShadow: style == UiStyle.harmony
-                  ? [
-                      BoxShadow(
-                        color: Colors.black.withAlpha(
-                          scheme.brightness == Brightness.dark ? 70 : 14,
-                        ),
-                        blurRadius: 18,
-                        offset: const Offset(0, 4),
-                      ),
-                    ]
+              // HarmonyOS card shadow while the global glass is
+              // off; while it is on GlassSurface casts the same
+              // shared shadow, so never both. The iOS card
+              // always frosts, so GlassSurface always casts
+              // its shadow and this stays empty for iOS.
+              boxShadow: style == UiStyle.harmony &&
+                      !uiConfig.value.globalGlassActive
+                  ? glassSoftShadow(dark)
                   : const [],
             ),
             child: GlassSurface(
               borderRadius: BorderRadius.circular(radius),
               solidColor: scheme.surfaceContainerLowest,
+              // iOS grouped glass card: frosts with the global
+              // switch off (fixed GlassParams tint/sigma), and
+              // really backdrop-blurs the soft page background
+              // — one bounded filter per group, never per row
+              // (per-row filters ghosted/stuttered, run 116).
+              // The tint floor keeps scrolling neighbour text
+              // from ghosting through at translucency 100%.
+              frosted: style == UiStyle.ios,
+              scrollBlur: style == UiStyle.ios,
+              minTintAlpha:
+                  style == UiStyle.ios ? GlassParams.groupTintFloor : 0,
               child: Material(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(radius),

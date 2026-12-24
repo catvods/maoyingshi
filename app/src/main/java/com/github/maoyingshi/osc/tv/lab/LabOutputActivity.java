@@ -12,6 +12,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.core.widget.NestedScrollView;
 
 import com.github.maoyingshi.osc.tv.App;
@@ -206,6 +208,12 @@ public class LabOutputActivity extends AppCompatActivity {
         // 与本页固定深色面、白图标冲突，刷回深色槽实色。
         getWindow().setStatusBarColor(tokens.colorSurface() | 0xFF000000);
         getWindow().setNavigationBarColor(tokens.colorSurface() | 0xFF000000);
+        // 同理图标明暗：applyFromPreferences 按当前（可能浅色）surface
+        // 设了深色图标，刷回深色面后必须恢复浅色图标。
+        WindowInsetsControllerCompat insets =
+                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        insets.setAppearanceLightStatusBars(false);
+        insets.setAppearanceLightNavigationBars(false);
         mBinding.headerBar.setBackgroundColor(tokens.colorSurfaceContainerHigh());
         mBinding.inputContainer.setBackgroundColor(tokens.colorSurfaceContainerHigh());
         mBinding.outputText.setTextColor(tokens.colorSuccess());

@@ -112,11 +112,7 @@ class _B16ReportPageState extends State<B16ReportPage>
             return glassDialog(
               context: context,
               solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: AlertDialog(
-                backgroundColor: Colors.transparent,
-                elevation: 0,
-                surfaceTintColor: Colors.transparent,
-                insetPadding: EdgeInsets.zero,
+              child: GlassDialogShell(
                 title: Text(shell.selectRangeTitle),
                 content: SizedBox(
                   width: double.maxFinite,

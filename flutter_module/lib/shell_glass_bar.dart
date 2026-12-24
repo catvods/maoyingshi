@@ -926,25 +926,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     // 分体导航: the capsule (icons only, sliding pill) plus a
     // standalone circular quick action beside it. The host's
     // positioning and hide logic wrap the whole row, unchanged.
-    //
-    // The iOS skin takes the same separated form over the two
-    // capsule presets (classic / liquid, labels and sliding
-    // pill kept): a floating white-glass capsule plus the
-    // standalone search circle, the reference bar's shape.
-    // The other presets keep their own geometry under iOS
-    // （简洁通栏 edge-to-edge, 紧凑悬浮 icon-only capsule,
-    // 标签展开 expanded pill, 分离按钮 own circles), and an
-    // edge-to-edge theme bar stays flush with no circle.
-    final bool iosSeparated = skin == UiStyle.ios &&
-        !widget.edgeToEdge &&
-        widget.onQuickAction != null &&
-        (widget.style == BottomNavStyle.classic ||
-            widget.style == BottomNavStyle.liquid);
-    if (!spec.splitQuickAction && !iosSeparated) return barBody;
+    // Only the 分体 preset takes this separated form: interface
+    // styles borrow the reference glass texture (white face,
+    // pale selected tint, soft shadow, bright rim) but never
+    // reshape the bar — every preset keeps its own geometry
+    // under every skin.
+    if (!spec.splitQuickAction) return barBody;
     return Row(
       children: [
         Expanded(child: barBody),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         _buildQuickAction(dark, surface, accent, barHeight),
       ],
     );

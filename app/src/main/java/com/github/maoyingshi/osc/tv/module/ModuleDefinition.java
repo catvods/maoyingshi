@@ -8,7 +8,7 @@ import java.util.List;
  * 十一个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
  * 该文档尚未落盘，见 P6 瘦身报告 ~/workspace/slim40/REPORT.md）。
  *
- * <p>体积为 release 分包 zip 的实际字节数（2026.12.20-6，versionCode 560，
+ * <p>体积为 release 分包 zip 的实际字节数（2026.12.23-6，versionCode 560，
  * GitHub release asset 实测，arm64-v8a / armeabi-v7a 两口径），不是解压后占用；
  * 旧 approxSizeBytes 填的是解压口径，模块页虚报 52%–109%。运行时
  * ModuleManager 还会向当前 release 查询 asset 实际大小覆盖这里的兜底值，
@@ -49,7 +49,7 @@ public final class ModuleDefinition {
     /** 杜比视界渲染器：libexo_dovi_renderer.so + libdovi_android.so（两者无 DT_NEEDED 互依赖）。 */
     public static final ModuleDefinition DOVI = new ModuleDefinition(
             "dovi", "杜比视界",
-            6_657_217L, 6_263_341L,
+            6_670_192L, 6_272_952L,
             Arrays.asList("libdovi_android.so", "libexo_dovi_renderer.so"),
             // 先载 libdovi_android，再载渲染器（渲染器运行时 dlopen libdovi 时能在已加载表里找到）。
             Arrays.asList("libdovi_android.so", "libexo_dovi_renderer.so"));
@@ -111,7 +111,7 @@ public final class ModuleDefinition {
      */
     public static final ModuleDefinition PYTHON = new ModuleDefinition(
             "python", "Python",
-            15_121_208L, 14_243_909L,
+            15_122_278L, 14_243_046L,
             Arrays.asList("libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
                     "libpython3.10.so", "libchaquopy_java.so",
                     "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
@@ -158,7 +158,7 @@ public final class ModuleDefinition {
      */
     public static final ModuleDefinition NODE = new ModuleDefinition(
             "node", "Node",
-            18_600_000L, 18_200_000L,
+            18_144_000L, 17_872_786L,
             Arrays.asList("libc++_shared.so", "libnode.so"),
             Arrays.asList("libc++_shared.so", "libnode.so"));
 
@@ -194,9 +194,20 @@ public final class ModuleDefinition {
         return "armeabi-v7a".equals(abi) ? downloadSizeArmV7Bytes : downloadSizeArm64Bytes;
     }
 
-    /** 总包 zip 实际字节数（2026.12.20-6 release asset 实测兜底值）。 */
+    /**
+     * 总包 zip 字节数兜底值：由全部分包大小同源求和，不再单独写死一个
+     * 总数——写死时新增模块（Node）只进了分包表、总数还是 10 模块旧数，
+     * 模块页少报约 18.6MB 且单测连挂。总包是 zip 套 zip 再压缩，实测
+     * （2026.12.23-6 arm64 139,693,285）比分包之和略小（约 0.5%），
+     * 兜底按分包之和报、宁多勿少；运行时 ModuleManager 查到当前
+     * release asset 实际大小后覆盖此值。
+     */
     public static long totalBundleSizeBytes(String abi) {
-        return "armeabi-v7a".equals(abi) ? 112_826_304L : 121_791_022L;
+        long sum = 0L;
+        for (ModuleDefinition definition : ALL) {
+            sum += definition.downloadSizeBytes(abi);
+        }
+        return sum;
     }
 
     public static ModuleDefinition byId(String id) {

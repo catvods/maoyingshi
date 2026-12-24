@@ -1935,7 +1935,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         setViewModel();
         initMetadataMatchAction();
         applyDetailActionGlass();
-        com.github.maoyingshi.osc.tv.vodplus.VpDetailSlots.mount(this, mBinding.actionRow, getKey(), getId(), getName(), getPic(), mVod);
+        mountVodPlusSlots();
         mMetadataSession = new DetailMetadataSession(this, this::applyMetadataOverlay);
         mMetadataSession.setContentRenderer(this::applyMetadataContent);
         initTmdbMode();
@@ -1947,6 +1947,87 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (isShortDramaSession()) enterShortDramaFullscreen();
         if (hasPendingImmersiveAudioLaunch()) setAudioStageVisible(true);
         setupIntroSkipConfirmListener();
+    }
+
+    /** VodPlus 详情槽位：带真实播放桥挂载，详情到达后重挂以补全 media 信息。 */
+    private void mountVodPlusSlots() {
+        if (mBinding == null || mBinding.actionRow == null) return;
+        com.github.maoyingshi.osc.tv.vodplus.VpDetailSlots.mount(this, mBinding.actionRow,
+                getKey(), getId(), getName(), getPic(), mVod, vodPlusPlaybackBridge());
+    }
+
+    private com.github.maoyingshi.osc.tv.vodplus.VpDetailSlots.PlaybackBridge vodPlusPlaybackBridge() {
+        return new com.github.maoyingshi.osc.tv.vodplus.VpDetailSlots.PlaybackBridge() {
+            @Override
+            public org.json.JSONObject playback() {
+                org.json.JSONObject state = new org.json.JSONObject();
+                try {
+                    boolean ready = service() != null && player() != null
+                            && !player().isReleased() && !player().isEmpty();
+                    Flag flag = getFlag();
+                    List<Episode> items = flag == null ? List.of() : flag.getEpisodes();
+                    Episode episode = getEpisode();
+                    state.put("playing", ready && player().isPlaying());
+                    state.put("position", ready ? Math.max(0, player().getPosition()) : 0);
+                    state.put("duration", ready ? Math.max(0, player().getDuration()) : 0);
+                    state.put("episode", episode == null ? -1 : items.indexOf(episode));
+                    state.put("episodeName", episode == null ? "" : episode.getName());
+                    state.put("line", mFlagAdapter == null || flag == null ? -1 : mFlagAdapter.indexOf(flag));
+                    state.put("flag", flag == null ? "" : flag.getFlag());
+                } catch (Exception ignored) {
+                }
+                return state;
+            }
+
+            @Override
+            public void control(String action, long value) {
+                if (action == null || isFinishing() || isDestroyed()) return;
+                runOnUiThread(() -> {
+                    switch (action) {
+                        case "seek" -> {
+                            if (service() != null && player() != null && !player().isEmpty()) {
+                                player().seekTo(Math.max(0, value));
+                            }
+                        }
+                        case "next" -> checkNext();
+                        case "prev", "previous" -> checkPrev();
+                        case "play" -> {
+                            if (service() != null && controller() != null && player() != null && !player().isEmpty()) onPlay();
+                        }
+                        case "pause" -> {
+                            if (service() != null && controller() != null && player() != null && !player().isEmpty()) onPaused();
+                        }
+                        case "toggle", "playPause" -> {
+                            if (service() != null && controller() != null && player() != null && !player().isEmpty()) {
+                                if (player().isPlaying()) onPaused();
+                                else onPlay();
+                            }
+                        }
+                        default -> {
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void selectEpisode(int line, int episode) {
+                if (isFinishing() || isDestroyed()) return;
+                runOnUiThread(() -> {
+                    Flag flag = getFlag();
+                    if (line >= 0 && mFlagAdapter != null && !mFlagAdapter.isEmpty()
+                            && line < mFlagAdapter.getItemCount()) {
+                        Flag target = mFlagAdapter.get(line);
+                        if (target != null && target != flag) {
+                            onItemClick(target);
+                            flag = getFlag();
+                        }
+                    }
+                    if (flag == null || episode < 0 || episode >= flag.getEpisodes().size()) return;
+                    Episode item = flag.getEpisodes().get(episode);
+                    if (item != null && !item.isSelected()) onItemClick(item);
+                });
+            }
+        };
     }
 
     private void setupIntroSkipConfirmListener() {
@@ -3167,6 +3248,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mSourceEpisodeSeasonCache.clear();
         mSourceVodName = item.getName();
         mVod = item;
+        // 详情到达后带完整 Vod 重挂模块槽位（initView 时 mVod 尚为空）。
+        mountVodPlusSlots();
         bindMetadata(item);
         item.checkPic(getPic());
         item.checkName(getName());

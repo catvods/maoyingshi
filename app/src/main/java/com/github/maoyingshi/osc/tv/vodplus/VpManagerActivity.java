@@ -77,6 +77,7 @@ public class VpManagerActivity extends AppCompatActivity {
         actions.setPadding(dp(16), 0, dp(16), dp(10));
         actions.addView(actionButton("＋ 导入模块", v -> pickFile()));
         actions.addView(actionButton("URL 导入", v -> promptUrl()));
+        actions.addView(actionButton("模块市场", v -> VpMarketActivity.start(this)));
         root.addView(actions);
         ScrollView scroll = new ScrollView(this);
         list = new LinearLayout(this);

@@ -1011,8 +1011,7 @@ class _B21LabListViewState extends State<_B21LabListView>
     }
   }
 
-  /// The one lab card: package rows and the extension-module /
-  /// module-market entries at the top all render through this, so
+  /// The one lab card: package rows render through this, so
   /// size, corner radius, icon slot, title/subtitle block and the
   /// status capsule at the subtitle row's end are identical by
   /// construction (margin 12x6, glass surfaceContainerLow face,
@@ -1075,20 +1074,6 @@ class _B21LabListViewState extends State<_B21LabListView>
         onTap: onTap,
         onLongPress: onLongPress,
       ),
-    );
-  }
-
-  /// Entry icon in the package card's icon slot: the same
-  /// CircleAvatar placeholder _packageIcon falls back to, with the
-  /// entry glyph in the current interface style.
-  Widget _labEntryIcon(IconData icon) {
-    return ValueListenableBuilder<UiStyle>(
-      valueListenable: uiStyle,
-      builder: (BuildContext context, UiStyle style, Widget? _) {
-        return CircleAvatar(
-          child: Icon(uiStyleIcon(icon, style, selected: true)),
-        );
-      },
     );
   }
 
@@ -1275,57 +1260,49 @@ class _B21LabListViewState extends State<_B21LabListView>
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
-          // 扩展模块 / 模块市场入口：与下方实验室卡片（本地源等
-          // 包卡）共用 _labCard 同一组件——同尺寸/圆角/图标位/
-          // 标题副标题/状态胶囊排布，不再自创行卡。此前自创的
-          // 横向行卡图标位小一号、无状态胶囊、间距也不同。
-          _labCard(
-            leading: _labEntryIcon(Icons.extension_outlined),
-            title: '扩展模块',
-            info: 'VodPlus 模块导入与管理',
-            metaText: '',
-            statusText: '进入',
-            statusKind: 'installed',
-            onTap: () => _openEntry(
-              () => _api.openVodPlusManager(),
-              '扩展模块',
-            ),
-          ),
-          _labCard(
-            leading: _labEntryIcon(Icons.storefront_outlined),
-            title: '模块市场',
-            info: 'MuseTV 模块下载与安装',
-            metaText: '',
-            statusText: '进入',
-            statusKind: 'installed',
-            onTap: () => _openEntry(
-              () => _api.openModuleMarket(),
-              '模块市场',
-            ),
-          ),
-          if (_groups.length > 1)
-            SizedBox(
-              height: 48,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: _groups.length,
-                itemBuilder: (BuildContext context, int index) {
-                  final B21LabGroup group = _groups[index];
-                  final bool selected = group.id == _currentGroup;
+          // 扩展模块 / 模块市场入口与本地源等分组同排在筛选条里
+          // （用户 2026-12-24 纠正：不要顶部大卡，要像本地源那样
+          // 在筛选条）。胶囊与分组筛选共用 CategoryPillChip，选中
+          // 态同筛选；点按进对应页，返回后筛选不变。
+          SizedBox(
+            height: 48,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: _groups.length + 2,
+              itemBuilder: (BuildContext context, int index) {
+                if (index >= _groups.length) {
+                  final bool isMarket = index == _groups.length + 1;
                   return Padding(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 4, vertical: 7),
                     child: CategoryPillChip(
-                      label: group.name,
-                      selected: selected,
-                      onTap: () {
-                        setState(() => _currentGroup = group.id);
-                      },
+                      label: isMarket ? '模块市场' : '扩展模块',
+                      selected: false,
+                      onTap: () => _openEntry(
+                        isMarket
+                            ? () => _api.openModuleMarket()
+                            : () => _api.openVodPlusManager(),
+                        isMarket ? '模块市场' : '扩展模块',
+                      ),
                     ),
                   );
-                },
-              ),
+                }
+                final B21LabGroup group = _groups[index];
+                final bool selected = group.id == _currentGroup;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 4, vertical: 7),
+                  child: CategoryPillChip(
+                    label: group.name,
+                    selected: selected,
+                    onTap: () {
+                      setState(() => _currentGroup = group.id);
+                    },
+                  ),
+                );
+              },
             ),
+          ),
           Expanded(
             child: RefreshIndicator(
               backgroundColor: glassRefreshBackgroundColor(context),

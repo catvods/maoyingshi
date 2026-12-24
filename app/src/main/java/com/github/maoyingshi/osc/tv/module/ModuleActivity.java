@@ -172,7 +172,7 @@ public class ModuleActivity extends AppCompatActivity {
         return -1;
     }
 
-    /** 页面实际列出的模块：全部 10 个（含 VLC、Python 与 Python 扩展）。 */
+    /** 页面实际列出的模块：全部 11 个（含 VLC、Python、Python 扩展与 Node）。 */
     private static List<ModuleDefinition> visibleDefinitions() {
         return new ArrayList<>(ModuleDefinition.ALL);
     }

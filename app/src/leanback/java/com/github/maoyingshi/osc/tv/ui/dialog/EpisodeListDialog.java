@@ -25,10 +25,12 @@ import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.Episode;
 import com.github.maoyingshi.osc.tv.bean.Flag;
 import com.github.maoyingshi.osc.tv.databinding.DialogEpisodeListBinding;
+import com.github.maoyingshi.osc.tv.ui.activity.VideoActivity;
 import com.github.maoyingshi.osc.tv.ui.adapter.ArrayAdapter;
 import com.github.maoyingshi.osc.tv.ui.adapter.EpisodeAdapter;
 import com.github.maoyingshi.osc.tv.ui.adapter.FlagAdapter;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
+import com.github.maoyingshi.osc.tv.ui.custom.RecyclerSafe;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeRangePolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeSeasonSegments;
@@ -132,9 +134,11 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
             binding.getRoot().setPadding(ResUtil.dp2px(24), ResUtil.dp2px(20), ResUtil.dp2px(24), ResUtil.dp2px(16));
         }
         setRecyclerView();
-        flagAdapter.addAll(flags == null ? new ArrayList<>() : flags);
-        setEpisodes(getSelectedFlag());
-        binding.flag.setSelectedPosition(flagAdapter.getPosition());
+        runWhenListsIdle(() -> {
+            flagAdapter.addAll(flags == null ? new ArrayList<>() : flags);
+            setEpisodes(getSelectedFlag());
+            binding.flag.setSelectedPosition(flagAdapter.getPosition());
+        });
     }
 
     private void applyTitleColors(View view, ThemeTokens tokens) {
@@ -219,6 +223,14 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
         return flagAdapter.get(flagAdapter.getPosition());
     }
 
+    private void runWhenListsIdle(Runnable action) {
+        DialogEpisodeListBinding current = binding;
+        if (current == null) return;
+        RecyclerSafe.runAll(() -> {
+            if (binding == current && isAdded()) action.run();
+        }, current.flag, current.season, current.array, current.episode);
+    }
+
     private void setEpisodes(Flag flag) {
         if (flag == null) return;
         List<Episode> sourceEpisodes = flag.getEpisodes();
@@ -263,13 +275,15 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     }
 
     private void onSeasonClick(int position) {
-        if (position < 0 || position >= seasonSegments.size()) return;
-        int season = seasonSegments.get(position).season();
-        if (season == selectedSeason) return;
-        selectedSeason = season;
-        seasonAdapter.setSelectedPosition(position);
-        Flag flag = getSelectedFlag();
-        if (flag != null) bindEpisodesForSeason(flag.getEpisodes());
+        runWhenListsIdle(() -> {
+            if (position < 0 || position >= seasonSegments.size()) return;
+            int season = seasonSegments.get(position).season();
+            if (season == selectedSeason) return;
+            selectedSeason = season;
+            seasonAdapter.setSelectedPosition(position);
+            Flag flag = getSelectedFlag();
+            if (flag != null) bindEpisodesForSeason(flag.getEpisodes());
+        });
     }
 
     /** 按当前季切出子列表，再据此重建分段按钮与选集网格。 */
@@ -362,10 +376,12 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     }
 
     private void selectSegment(int position, boolean keepSegmentFocus) {
-        if (position < 0 || position >= segmentStarts.size() || position == selectedSegment) return;
-        selectedSegment = position;
-        setSegmentEpisodes(position);
-        if (keepSegmentFocus) keepArrayFocus(position);
+        runWhenListsIdle(() -> {
+            if (position < 0 || position >= segmentStarts.size() || position == selectedSegment) return;
+            selectedSegment = position;
+            setSegmentEpisodes(position);
+            if (keepSegmentFocus) keepArrayFocus(position);
+        });
     }
 
     private void setSegmentEpisodes(int position) {
@@ -504,9 +520,11 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     }
 
     private void focusEpisodeFromArray() {
-        int position = binding.array.getSelectedPosition();
-        selectSegment(position, false);
-        focusPosition(binding.episode, getSegmentFocusPosition(position));
+        runWhenListsIdle(() -> {
+            int position = binding.array.getSelectedPosition();
+            selectSegment(position, false);
+            focusPosition(binding.episode, getSegmentFocusPosition(position));
+        });
     }
 
     private int getSegmentFocusPosition(int position) {
@@ -597,9 +615,21 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
 
     @Override
     public void onItemClick(Flag item) {
+        if (getActivity() instanceof VideoActivity videoActivity) {
+            videoActivity.onItemClick(item, () -> refreshAfterFlagClick(item));
+            return;
+        }
         ((FlagAdapter.OnClickListener) requireActivity()).onItemClick(item);
-        flagAdapter.notifyItemRangeChanged(0, flagAdapter.getItemCount());
-        setEpisodes(item);
+        refreshAfterFlagClick(item);
+    }
+
+    private void refreshAfterFlagClick(Flag item) {
+        runWhenListsIdle(() -> {
+            if (flagAdapter != null && flagAdapter.getItemCount() > 0) {
+                flagAdapter.notifyItemRangeChanged(0, flagAdapter.getItemCount());
+            }
+            setEpisodes(item);
+        });
     }
 
     @Override

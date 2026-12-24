@@ -13,7 +13,7 @@ import static org.junit.Assert.assertTrue;
 public class ModuleDefinitionTest {
 
     @Test
-    public void allTenModulesDefined() {
+    public void allElevenModulesDefined() {
         assertEquals(11, ModuleDefinition.ALL.size());
         Set<String> ids = new HashSet<>();
         for (ModuleDefinition definition : ModuleDefinition.ALL) {
@@ -85,10 +85,12 @@ public class ModuleDefinitionTest {
 
     @Test
     public void downloadSizesAreRealReleaseZipBytes() {
-        // 2026.12.20-6 release asset 实测（560）：旧 approxSizeBytes 是解压口径，
+        // 2026.12.23-6 release asset 实测（560）：旧 approxSizeBytes 是解压口径，
         // 模块页虚报 52%–109%（如 Python 23MB vs zip 实际 15.1MB）。
-        assertEquals(15_121_208L, ModuleDefinition.PYTHON.downloadSizeBytes("arm64-v8a"));
-        assertEquals(14_243_909L, ModuleDefinition.PYTHON.downloadSizeBytes("armeabi-v7a"));
+        assertEquals(15_122_278L, ModuleDefinition.PYTHON.downloadSizeBytes("arm64-v8a"));
+        assertEquals(14_243_046L, ModuleDefinition.PYTHON.downloadSizeBytes("armeabi-v7a"));
+        assertEquals(18_144_000L, ModuleDefinition.NODE.downloadSizeBytes("arm64-v8a"));
+        assertEquals(17_872_786L, ModuleDefinition.NODE.downloadSizeBytes("armeabi-v7a"));
         assertEquals(12_276_372L, ModuleDefinition.PYTHON_EXT.downloadSizeBytes("arm64-v8a"));
         assertEquals(21_282_473L, ModuleDefinition.MPV.downloadSizeBytes("arm64-v8a"));
         assertEquals(23_687_983L, ModuleDefinition.FONTS.downloadSizeBytes("arm64-v8a"));
@@ -96,14 +98,16 @@ public class ModuleDefinitionTest {
             assertTrue(definition.id + " arm64 size", definition.downloadSizeBytes("arm64-v8a") > 0);
             assertTrue(definition.id + " v7 size", definition.downloadSizeBytes("armeabi-v7a") > 0);
         }
-        long sum = 0L;
-        for (ModuleDefinition definition : ModuleDefinition.ALL) {
-            sum += definition.downloadSizeBytes("arm64-v8a");
+        // 总包兜底与分包同源求和：新增模块只改分包表，总数自动跟上，
+        // 不再出现总数停在旧模块数、模块页少报一整个模块的旧数。
+        for (String abi : new String[]{"arm64-v8a", "armeabi-v7a"}) {
+            long sum = 0L;
+            for (ModuleDefinition definition : ModuleDefinition.ALL) {
+                sum += definition.downloadSizeBytes(abi);
+            }
+            assertEquals(abi + " total", sum,
+                    ModuleDefinition.totalBundleSizeBytes(abi));
         }
-        // 总包是 zip 套 zip，与分包之和同量级（实测 121,791,022）。
-        assertEquals(121_791_022L, ModuleDefinition.totalBundleSizeBytes("arm64-v8a"));
-        assertTrue(Math.abs(sum - ModuleDefinition.totalBundleSizeBytes("arm64-v8a"))
-                < sum / 20);
     }
 
     @Test

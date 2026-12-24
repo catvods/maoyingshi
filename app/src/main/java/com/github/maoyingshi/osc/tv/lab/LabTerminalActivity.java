@@ -17,6 +17,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
@@ -339,6 +341,12 @@ public class LabTerminalActivity extends AppCompatActivity {
         // 与本页固定深色面、白图标冲突，刷回深色槽实色。
         getWindow().setStatusBarColor(tokens.colorSurface() | 0xFF000000);
         getWindow().setNavigationBarColor(tokens.colorSurface() | 0xFF000000);
+        // 同理图标明暗：applyFromPreferences 按当前（可能浅色）surface
+        // 设了深色图标，刷回深色面后必须恢复浅色图标。
+        WindowInsetsControllerCompat insets =
+                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        insets.setAppearanceLightStatusBars(false);
+        insets.setAppearanceLightNavigationBars(false);
         mBinding.headerBar.setBackgroundColor(tokens.colorSurfaceContainerHigh());
         mBinding.historyScroll.setBackgroundColor(tokens.colorSurfaceContainerLowest());
         mBinding.shortcutScroll.setBackgroundColor(tokens.colorSurfaceContainerHigh());

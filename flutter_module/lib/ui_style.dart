@@ -51,16 +51,16 @@ double uiGlassAlpha = 0;
 /// bright top highlight edge, a near-white translucent face in
 /// light mode and a deep translucent face in dark mode, and a
 /// pale accent-tinted selected capsule. Modelled on the
-/// reference app the user recorded (soft page background, white
-/// glass grouped cards, colourful round icon badges, separated
-/// capsule bottom bar with a standalone search circle and a
-/// pale-blue selection) — texture only, never its layout.
+/// reference the user supplied (warm off-white page, pure-white
+/// grouped cards at a large radius with no border and a whisper
+/// shadow, colourful solid round icon badges) — texture only,
+/// never its layout: the bottom bar keeps our own presets.
 ///
 /// The constants live in this file because ui_glass.dart
 /// imports ui_style.dart; the reverse import would be circular.
 abstract final class GlassParams {
   /// Grouped-card / large glass card corner radius.
-  static const double groupRadius = 24;
+  static const double groupRadius = 28;
 
   /// Backdrop-blur sigma cap for a glass surface inside a
   /// scrollable that opted into real blur (the settings grouped
@@ -78,13 +78,13 @@ abstract final class GlassParams {
   /// glass over the soft page background in light mode, deep
   /// glass in dark mode. High enough that scrolling neighbour
   /// text never ghosts through the card face.
-  static const double frostTintLight = 0.82;
+  static const double frostTintLight = 0.94;
   static const double frostTintDark = 0.74;
 
   /// Tint floor for the grouped card while the global glass
   /// sliders drive it, so translucency 100% still cannot turn
   /// the card into a clear plate over moving list text.
-  static const double groupTintFloor = 0.78;
+  static const double groupTintFloor = 0.88;
 }
 
 /// The one soft glass shadow: a faint contact layer grounding
@@ -96,15 +96,15 @@ abstract final class GlassParams {
 /// floating glass plate casts the same shadow.
 List<BoxShadow> glassSoftShadow(bool dark) => <BoxShadow>[
       BoxShadow(
-        color: Colors.black.withAlpha(dark ? 80 : 26),
-        offset: const Offset(0, 4),
-        blurRadius: 14,
+        color: Colors.black.withAlpha(dark ? 64 : 12),
+        offset: const Offset(0, 3),
+        blurRadius: 18,
       ),
       BoxShadow(
-        color: Colors.black.withAlpha(dark ? 56 : 16),
-        offset: const Offset(0, 14),
-        blurRadius: 36,
-        spreadRadius: -8,
+        color: Colors.black.withAlpha(dark ? 44 : 8),
+        offset: const Offset(0, 16),
+        blurRadius: 44,
+        spreadRadius: -10,
       ),
     ];
 
@@ -331,7 +331,7 @@ Color uiStyleScaffoldColor(UiStyle style, ColorScheme scheme) {
     // style is the plain scheme surface (ThemeData's default).
     UiStyle.ios => Color.lerp(
         scheme.surface,
-        dark ? const Color(0xFF0B0E14) : const Color(0xFFEDF0F5),
+        dark ? const Color(0xFF0B0E14) : const Color(0xFFF5F4EF),
         0.92,
       )!,
     UiStyle.harmony => Color.lerp(
@@ -368,12 +368,12 @@ BoxDecoration uiStylePageBackground(UiStyle style, ColorScheme scheme) {
       colors: <Color>[
         Color.lerp(
           scheme.surface,
-          dark ? const Color(0xFF141926) : const Color(0xFFF5F7FB),
+          dark ? const Color(0xFF141926) : const Color(0xFFF7F5EF),
           0.88,
         )!,
         Color.lerp(
           scheme.surface,
-          dark ? const Color(0xFF05070C) : const Color(0xFFE4EAF3),
+          dark ? const Color(0xFF05070C) : const Color(0xFFEFEAE0),
           0.88,
         )!,
       ],

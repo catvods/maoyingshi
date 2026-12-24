@@ -85,14 +85,18 @@ public final class VpPageHost implements PageHost {
     }
 
     @Override public void openPage(String route, String instance) {
-        VpPageActivity.start(activity, loaded.record.id, route, instance, false);
+        // 带上当前 selection，详情内嵌页打开子页时不丢详情上下文。
+        VpPageActivity.start(activity, loaded.record.id, route, instance, false, selection);
     }
 
     @Override public void openSheet(String route, String instance) {
-        VpPageActivity.start(activity, loaded.record.id, route, instance, true);
+        VpPageActivity.start(activity, loaded.record.id, route, instance, true, selection);
     }
 
-    @Override public void back() { activity.finish(); }
+    @Override public void back() {
+        // 内嵌在详情页的模块页 back 不能关掉宿主详情页。
+        if (activity instanceof VpPageActivity) activity.finish();
+    }
     @Override public ContentHost content() { return content; }
 
     @Override public void openDetail(String sourceKey, String id, String title, String poster) {

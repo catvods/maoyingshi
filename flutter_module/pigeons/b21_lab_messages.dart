@@ -161,6 +161,11 @@ abstract class B21HostApi {
   /// returns here). Fire-and-forget.
   void openVodPlusManager();
 
+  /// Opens the MuseTV module market (native VpMarketActivity stacks
+  /// on top of the Flutter lab page and returns here).
+  /// Fire-and-forget.
+  void openModuleMarket();
+
   /// Flips the "本地源弹窗" switch (Setting key
   /// `local_source_dialog`, default on; same key the native
   /// LabActivity row and this page's entry-row/list branch read).

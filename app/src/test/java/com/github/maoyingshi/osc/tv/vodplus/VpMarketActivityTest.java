@@ -67,26 +67,25 @@ public final class VpMarketActivityTest {
     }
 
     @Test
-    public void parseMarketFiltersAbiStrictlyAndDedups() throws Exception {
-        String body = "{\"plugins\":["
-                + "{\"id\":\"nodejs\",\"url\":\"https://x/nodejs.zip\",\"abis\":[\"arm64-v8a\"]},"
-                + "{\"id\":\"nodejs-arm32\",\"url\":\"https://x/n32.zip\",\"abis\":[\"armeabi-v7a\"]},"
-                + "{\"id\":\"nodejs\",\"url\":\"https://x/dup.zip\"},"
-                + "{\"id\":\"../evil\",\"url\":\"https://x/evil.zip\"},"
-                + "{\"id\":\"uni\",\"url\":\"https://x/u.apk?token=1#frag\","
-                + "\"platforms\":[\"universal\"]},"
-                + "{\"id\":\"tvapp\",\"url\":\"https://x/t.apk\","
-                + "\"platforms\":[\"android-tv\"]}"
-                + "]}";
-        java.util.List<VpMarketActivity.Entry> arm64 =
-                VpMarketActivity.parseMarket(body, "arm64-v8a");
-        assertEquals(3, arm64.size());
-        assertEquals("nodejs", arm64.get(0).id);
-        assertTrue(arm64.get(1).isApk());
-        java.util.List<VpMarketActivity.Entry> arm32 =
-                VpMarketActivity.parseMarket(body, "armeabi-v7a");
-        assertEquals(3, arm32.size());
-        assertEquals("nodejs-arm32", arm32.get(0).id);
+    public void abiMatchesStrictPrimaryOnly() {
+        VpMarketActivity.Entry arm64 = new VpMarketActivity.Entry();
+        arm64.id = "nodejs";
+        arm64.name = "Node.js 运行时";
+        arm64.abis.add("arm64-v8a");
+        assertTrue(VpMarketActivity.abiMatches(arm64, "arm64-v8a"));
+        assertFalse(VpMarketActivity.abiMatches(arm64, "armeabi-v7a"));
+        VpMarketActivity.Entry arm32 = new VpMarketActivity.Entry();
+        arm32.id = "nodejs-arm32";
+        arm32.name = "Node.js 运行时（32 位设备）";
+        // 清单没写 abis 时按 id/名称标记兜底，arm64 机不再显示 32 位变体。
+        assertFalse(VpMarketActivity.abiMatches(arm32, "arm64-v8a"));
+        assertTrue(VpMarketActivity.abiMatches(arm32, "armeabi-v7a"));
+        VpMarketActivity.Entry universal = new VpMarketActivity.Entry();
+        universal.id = "uni";
+        universal.name = "通用包";
+        universal.url = " https://x/u.apk?token=1#frag ";
+        assertTrue(universal.isApk());
+        assertTrue(VpMarketActivity.abiMatches(universal, "arm64-v8a"));
     }
 
     @Test

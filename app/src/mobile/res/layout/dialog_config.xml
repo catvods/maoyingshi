@@ -56,9 +56,7 @@
         app:endIconDrawable="@drawable/ic_action_choose"
         app:endIconMode="custom"
         app:endIconTint="@color/dialog_text_button"
-        app:hintTextColor="?attr/colorOnSurfaceVariant"
-        app:startIconContentDescription="@string/dialog_config_choose_dir"
-        app:startIconDrawable="@drawable/ic_folder">
+        app:hintTextColor="?attr/colorOnSurfaceVariant">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/url"

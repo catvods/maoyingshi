@@ -583,11 +583,7 @@ class _B14FollowingPageState extends State<B14FollowingPage>
       builder: (BuildContext context) => glassDialog(
         context: context,
         solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-        child: AlertDialog(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          insetPadding: EdgeInsets.zero,
+        child: GlassDialogShell(
           title: Text(screen.importTitle),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -657,11 +653,7 @@ class _B14FollowingPageState extends State<B14FollowingPage>
         builder: (BuildContext context) => glassDialog(
           context: context,
           solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: AlertDialog(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            insetPadding: EdgeInsets.zero,
+          child: GlassDialogShell(
             title: Text(preview.title),
             content: SingleChildScrollView(
               child: Column(

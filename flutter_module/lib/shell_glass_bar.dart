@@ -958,13 +958,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   ),
                 );
               }
-              return BackdropFilter(
-                filter: filter,
-                child: SizedBox(
-                  height: barHeight + widget.bottomInset,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
+              // Blur layer behind tint+content, never wrapping it:
+              // icons/labels inside the filter save-layer soften at
+              // fractional offsets (字体图标发虚).
+              return SizedBox(
+                height: barHeight + widget.bottomInset,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: BackdropFilter(
+                        filter: filter,
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                    Positioned.fill(
                         child: Container(
                           // Clean frosted tint: in light mode the
                           // surface color is blended toward white, so
@@ -1015,15 +1022,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           ),
                         ),
                       Positioned.fill(child: _buildHighlight()),
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: barHeight,
-                        child: barContent,
-                      ),
-                    ],
-                  ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: barHeight,
+                      child: barContent,
+                    ),
+                  ],
                 ),
               );
             },
@@ -1318,11 +1324,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   }) {
     if (!glassOn) return child;
     return ClipOval(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: Stack(
-          children: [
-            child,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: const SizedBox.expand(),
+            ),
+          ),
+          child,
             if (dispersion)
               Positioned.fill(
                 child: IgnorePointer(
@@ -1337,8 +1347,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   ),
                 ),
               ),
-          ],
-        ),
+        ],
       ),
     );
   }

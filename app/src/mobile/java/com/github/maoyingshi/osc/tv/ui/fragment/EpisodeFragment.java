@@ -41,10 +41,16 @@ public class EpisodeFragment extends BaseFragment implements EpisodeAdapter.OnCl
     }
 
     public static EpisodeFragment newInstance(int spanCount, List<Episode> items, boolean tmdbCard) {
+        return newInstance(spanCount, items, tmdbCard, "");
+    }
+
+    public static EpisodeFragment newInstance(int spanCount, List<Episode> items, boolean tmdbCard,
+                                              String fallbackStillUrl) {
         Bundle args = new Bundle();
         args.putInt("spanCount", spanCount);
         args.putParcelableArrayList("items", new ArrayList<>(items));
         args.putBoolean("tmdbCard", tmdbCard);
+        args.putString("fallbackStillUrl", fallbackStillUrl == null ? "" : fallbackStillUrl);
         EpisodeFragment fragment = new EpisodeFragment();
         fragment.setArguments(args);
         return fragment;
@@ -68,6 +74,7 @@ public class EpisodeFragment extends BaseFragment implements EpisodeAdapter.OnCl
         mBinding.recycler.addItemDecoration(new SpaceItemDecoration(getSpanCount(), 8));
         mBinding.recycler.setAdapter(adapter = new EpisodeAdapter(this, ViewType.GRID, getItems()));
         adapter.setUseTmdbCard(useTmdbCard());
+        adapter.setFallbackStillUrl(getArguments().getString("fallbackStillUrl", ""));
         if (com.github.maoyingshi.osc.tv.theme.ThemeController.glassEnabled()) {
             adapter.setPanelTokens(PlaybackPanelTheme.tokens(getContext()));
         }

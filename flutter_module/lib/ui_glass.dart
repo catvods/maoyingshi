@@ -846,10 +846,23 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // scrollable). The tree shape is constant for the
         // surface's whole life, so scrolling cannot flash,
         // ghost or re-rasterise it.
+        // Blur layer sits BEHIND the tint/foreground stack, never
+        // wrapping it: a BackdropFilter around the whole stack puts
+        // text/icons inside its save-layer, and at fractional
+        // offsets that raster softens glyphs (字体图标发虚).
+        // Foreground must paint outside the filter, sharp.
         final Widget body = wouldBlur
-            ? BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-                child: stack,
+            ? Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: BackdropFilter(
+                      filter:
+                          ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  stack,
+                ],
               )
             : stack;
         final Widget scoped =
@@ -1910,14 +1923,23 @@ Widget _floatingChromeShell(
       ],
     );
     if (face.glassBlur > 0) {
+      // Blur behind the face/foreground, not around it (see
+      // GlassSurface): icons inside the filter save-layer soften.
       body = ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: face.glassBlur,
-            sigmaY: face.glassBlur,
-          ),
-          child: body,
+        child: Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: face.glassBlur,
+                  sigmaY: face.glassBlur,
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            body,
+          ],
         ),
       );
     }
@@ -2309,7 +2331,7 @@ class CategoryPillChip extends StatelessWidget {
               ((cfg.globalTintAlpha < 0.88 ? 0.88 : cfg.globalTintAlpha) *
                       255)
                   .round());
-          foreground = scheme.onSurface.withAlpha(217);
+          foreground = scheme.onSurface;
           final BorderSide? side = glassFrameSide(context);
           border = side == null ? null : Border.all(color: side.color);
           shadows = <BoxShadow>[
@@ -2327,8 +2349,8 @@ class CategoryPillChip extends StatelessWidget {
                   ? Colors.white.withAlpha(242)
                   : scheme.surfaceContainerLowest.withAlpha(242);
               foreground = onDark
-                  ? Colors.black.withAlpha(230)
-                  : scheme.onSurface.withAlpha(230);
+                  ? Colors.black
+                  : scheme.onSurface;
               shadows = <BoxShadow>[
                 BoxShadow(
                   color: Colors.black.withAlpha(28),
@@ -2338,22 +2360,22 @@ class CategoryPillChip extends StatelessWidget {
               ];
             case UiStyle.material:
               fill = Colors.transparent;
-              foreground = wall.withAlpha(235);
+              foreground = wall;
               border = Border.all(color: wall.withAlpha(90));
             case UiStyle.ios:
               fill = wall.withAlpha(34);
-              foreground = wall.withAlpha(235);
+              foreground = wall;
               border = Border.all(color: wall.withAlpha(28));
             case UiStyle.current:
               fill = wall.withAlpha(26);
-              foreground = wall.withAlpha(230);
+              foreground = wall;
               border = Border.all(color: wall.withAlpha(36));
           }
         } else {
           switch (style) {
             case UiStyle.harmony:
               fill = scheme.surfaceContainerLowest;
-              foreground = scheme.onSurface.withAlpha(230);
+              foreground = scheme.onSurface;
               shadows = <BoxShadow>[
                 BoxShadow(
                   color: Colors.black.withAlpha(20),
@@ -2367,10 +2389,10 @@ class CategoryPillChip extends StatelessWidget {
               border = Border.all(color: scheme.outlineVariant);
             case UiStyle.ios:
               fill = scheme.surfaceContainerHighest;
-              foreground = scheme.onSurface.withAlpha(230);
+              foreground = scheme.onSurface;
             case UiStyle.current:
               fill = scheme.surfaceContainerHighest.withAlpha(160);
-              foreground = scheme.onSurface.withAlpha(217);
+              foreground = scheme.onSurface;
               border =
                   Border.all(color: scheme.outlineVariant.withAlpha(120));
           }
@@ -2380,9 +2402,16 @@ class CategoryPillChip extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          // No font padding / leading trim games: glyph box is the
+          // line box, so centring the row centres the characters.
+          textHeightBehavior: const TextHeightBehavior(
+            applyHeightToFirstAscent: false,
+            applyHeightToLastDescent: false,
+          ),
           style: TextStyle(
             fontSize: 14,
-            height: 1.1,
+            height: 1.0,
             letterSpacing: 0.2,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             color: foreground,
@@ -2417,6 +2446,10 @@ class CategoryPillChip extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
           height: 34,
+          // Centre the stack in the fixed-height pill; without this
+          // the Stack's row sat at the top and the label rode high
+          // (筛选项字偏上).
+          alignment: Alignment.center,
           padding: EdgeInsets.symmetric(
             horizontal: style == UiStyle.harmony ? 18 : 16,
           ),
@@ -2439,9 +2472,8 @@ class CategoryPillChip extends StatelessWidget {
               ),
               Row(
                 mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-                mainAxisAlignment: expand
-                    ? MainAxisAlignment.center
-                    : MainAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
                   if (selected && style == UiStyle.material) ...<Widget>[
                     Icon(Icons.check, size: 15, color: foreground),

@@ -23,6 +23,20 @@ public final class EpisodeDisplayPolicy {
     }
 
     /**
+     * 网格大框模式下，有海报/backdrop 兜底图就走大卡：TMDB 没匹配到
+     * 分集（或整部没刮到）时此前退回大文本格，框那么大却只有集名，
+     * 兜底图根本没机会显示。无 TMDB 分集时 holder 用共享海报按集号
+     * 种子裁切 + E 集号徽标，读作本集高光。横排小格不适用（框小，
+     * 纯文本更扫读），仍只认 TMDB 分集数据。
+     */
+    public static boolean shouldUseTmdbEpisodeCards(boolean tmdbSourceEnabled, List<Episode> items,
+                                                    boolean gridMode, boolean hasFallbackStill) {
+        if (!tmdbSourceEnabled) return false;
+        if (hasTmdbEpisodeData(items)) return true;
+        return gridMode && hasFallbackStill && items != null && !items.isEmpty();
+    }
+
+    /**
      * 站源集数已经可用时不再隐藏列表：先渲染纯文本选集，TMDB 元数据到达后原地换成卡片。
      * 隐藏整个列表等 TMDB 会让用户对着「正在加载剧集信息...」干等最长 15 秒，而列表内容
      * 其实早就拿到了。只有在还没有任何集数可渲染时才有必要占位。

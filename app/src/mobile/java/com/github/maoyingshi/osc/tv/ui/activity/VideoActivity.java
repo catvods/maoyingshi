@@ -1594,7 +1594,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private boolean shouldUseTmdbEpisodeCards(List<Episode> items) {
-        return EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(isTmdbSourceEnabled(), items);
+        return EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(isTmdbSourceEnabled(), items,
+                mEpisodeGridMode, !TextUtils.isEmpty(getEpisodeFallbackStillUrl()));
     }
 
     private boolean hasTmdbDetailAdapter() {
@@ -4978,7 +4979,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void onMore() {
         syncSelectedEpisode(getFlag());
         List<Episode> episodes = getFlag().getEpisodes();
-        EpisodeGridDialog.create().reverse(mHistory.isRevSort()).episodes(episodes).tmdbCard(shouldUseTmdbEpisodeCards(episodes)).show(this);
+        // 网格弹窗列数多（至多 5 列），大卡只认 TMDB 分集数据；
+        // 海报兜底只补已匹配但缺 still 的集，不把整表撑成大卡。
+        EpisodeGridDialog.create().reverse(mHistory.isRevSort()).episodes(episodes)
+                .tmdbCard(EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(isTmdbSourceEnabled(), episodes))
+                .fallbackStill(getEpisodeFallbackStillUrl()).show(this);
     }
 
     private void onActor() {
@@ -7498,7 +7503,19 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void updateEpisodeFallbackStillUrl() {
-        if (mEpisodeAdapter != null) mEpisodeAdapter.setFallbackStillUrl(getEpisodeFallbackStillUrl());
+        if (mEpisodeAdapter == null) return;
+        String fallback = getEpisodeFallbackStillUrl();
+        mEpisodeAdapter.setFallbackStillUrl(fallback);
+        // 海报晚到（TMDB/详情异步回来）时，网格大框从文本格升成大卡，
+        // 不等下一次 setEpisodeAdapter——否则首屏大框一直没图。
+        if (mEpisodeGridMode && !mEpisodeAdapter.isUsingTmdbCard()
+                && !TextUtils.isEmpty(fallback) && isTmdbSourceEnabled()
+                && !mEpisodeAdapter.isEmpty()) {
+            mEpisodeAdapter.setUseTmdbCard(true);
+            mEpisodeAdapter.setNativeGridExpanded(false);
+            updateEpisodeLayout(mEpisodeAdapter.getItems(), true);
+            mBinding.episode.post(this::updateEpisodeViewportHeight);
+        }
     }
 
     private String getEpisodeFallbackStillUrl() {

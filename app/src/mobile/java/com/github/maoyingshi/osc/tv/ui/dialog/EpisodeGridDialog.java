@@ -31,6 +31,7 @@ public class EpisodeGridDialog extends BaseBottomSheetDialog {
     private List<Episode> episodes;
     private boolean reverse;
     private boolean tmdbCard;
+    private String fallbackStillUrl = "";
     private int spanCount;
     private int itemCount;
 
@@ -55,6 +56,11 @@ public class EpisodeGridDialog extends BaseBottomSheetDialog {
 
     public EpisodeGridDialog tmdbCard(boolean tmdbCard) {
         this.tmdbCard = tmdbCard;
+        return this;
+    }
+
+    public EpisodeGridDialog fallbackStill(String fallbackStillUrl) {
+        this.fallbackStillUrl = fallbackStillUrl == null ? "" : fallbackStillUrl;
         return this;
     }
 
@@ -153,7 +159,7 @@ public class EpisodeGridDialog extends BaseBottomSheetDialog {
         @NonNull
         @Override
         public Fragment createFragment(int position) {
-            return EpisodeFragment.newInstance(spanCount, episodes.subList(position * itemCount, Math.min(position * itemCount + itemCount, episodes.size())), tmdbCard);
+            return EpisodeFragment.newInstance(spanCount, episodes.subList(position * itemCount, Math.min(position * itemCount + itemCount, episodes.size())), tmdbCard, fallbackStillUrl);
         }
 
         @Override

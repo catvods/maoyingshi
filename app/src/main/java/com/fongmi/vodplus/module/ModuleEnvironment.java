@@ -1,19 +1,53 @@
+/* VodPlus SDK 12 公开接口，源自 vodplus-host-integration 包 sdk/src（签名与 api.txt 一致）。 */
+/* 模块运行上下文；UI 使用宿主主题 Context，资源与数据目录属于模块。 */
 package com.fongmi.vodplus.module;
 
-// VodPlus SDK 11 host API (implemented by 陌奥影视 host; signatures per vodplus-module-dev api.txt).
+import android.content.Context;
+import java.io.File;
+
 public interface ModuleEnvironment {
-    java.lang.String moduleId();
-    java.lang.String abi();
-    android.content.Context context();
-    java.io.File assetsDirectory();
-    java.io.File nativeDirectory();
-    java.io.File dataDirectory();
-    default java.io.File archive() { return null; }
-    com.fongmi.vodplus.module.HostServices host();
-    default boolean supports(java.lang.String a0) { return false; }
-    default com.fongmi.vodplus.module.catalog.CatalogHost catalog() { return null; }
-    default com.fongmi.vodplus.module.settings.SettingsHost settings() { return null; }
-    default com.fongmi.vodplus.module.settings.ConfigHost config() { return null; }
-    default com.fongmi.vodplus.module.font.FontHost fonts() { return null; }
-    default com.fongmi.vodplus.module.ProxyHost proxy() { return null; }
+    String moduleId();
+
+    String abi();
+
+    Context context();
+
+    File assetsDirectory();
+
+    File nativeDirectory();
+
+    File dataDirectory();
+
+    /** 当前进程固定使用的模块包，包含浏览器运行时读取的原始资产。 */
+    default File archive() { return new File(assetsDirectory().getParentFile(), "module.vpm"); }
+
+    HostServices host();
+
+    /** SDK 10：能力名称只表示接口存在，实际业务由宿主逐次校验。 */
+    default boolean supports(String capability) { return false; }
+
+    default com.fongmi.vodplus.module.catalog.CatalogHost catalog() {
+        throw new UnsupportedOperationException("当前宿主不支持内容服务");
+    }
+
+    default com.fongmi.vodplus.module.settings.SettingsHost settings() {
+        throw new UnsupportedOperationException("当前宿主不支持设置服务");
+    }
+
+    default com.fongmi.vodplus.module.settings.ConfigHost config() {
+        throw new UnsupportedOperationException("当前宿主不支持配置服务");
+    }
+
+    default com.fongmi.vodplus.module.font.FontHost fonts() {
+        throw new UnsupportedOperationException("当前宿主不支持字体服务");
+    }
+
+    /** SDK 12：由宿主按模块管理的任务，停用后旧句柄失效。 */
+    default ModuleTasks tasks() { throw new UnsupportedOperationException("宿主未提供后台任务"); }
+
+    /** SDK 12：只允许恢复已有授权和用户明确允许的设备 VPN。 */
+    default VpnRestore vpn() { throw new UnsupportedOperationException("宿主未提供 VPN 恢复"); }
+
+    /** SDK 8：仅向声明 proxy 能力的模块提供宿主代理设置。 */
+    default ProxyHost proxy() { throw new UnsupportedOperationException("宿主未提供代理能力"); }
 }

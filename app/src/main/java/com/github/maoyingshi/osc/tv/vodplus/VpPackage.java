@@ -37,6 +37,8 @@ public final class VpPackage {
     public static final class Verified {
         public VpManifest manifest;
         public String fingerprint;
+        /** 已验签的原发布者指纹（publisherTransition），无迁移为 null。 */
+        public String previousFingerprint;
         public byte[] manifestBytes;
         /** 全部有效载荷条目（已验哈希），key 为包内路径。 */
         public final Map<String, byte[]> entries = new HashMap<>();
@@ -110,6 +112,7 @@ public final class VpPackage {
         verified.manifest = manifest;
         verified.manifestBytes = manifestBytes;
         verified.fingerprint = sha256Hex(publicKeyDer);
+        verified.previousFingerprint = verifyPublisherTransition(manifest, verified.fingerprint);
         verified.entries.putAll(entries);
         return verified;
     }
@@ -117,14 +120,32 @@ public final class VpPackage {
     private static void validateManifest(VpManifest m) throws IOException {
         if (m.id.isEmpty() || !m.id.matches("[A-Za-z0-9_.-]+")) throw new IOException("模块 ID 不合法");
         if (m.versionCode <= 0) throw new IOException("versionCode 必须为正整数");
-        if (m.sdk < 3 || m.sdk > 11) throw new IOException("不支持的模块 SDK：" + m.sdk + "（宿主兼容 3–11）");
+        if (m.sdk < 3 || m.sdk > 12) throw new IOException("不支持的模块 SDK：" + m.sdk + "（宿主兼容 3–12）");
         if (m.minSdk > Build.VERSION.SDK_INT) throw new IOException("模块需要 Android API " + m.minSdk);
         String abi = m.abi == null ? "any" : m.abi.trim();
         if (!abi.equals("any") && !abi.isEmpty()) {
-            boolean match = false;
-            for (String supported : Build.SUPPORTED_ABIS) if (supported.equals(abi)) match = true;
+            // 只接受匹配当前进程位数的 ABI（SUPPORTED_ABIS 首项为进程 ABI）。
+            boolean match = Build.SUPPORTED_ABIS.length > 0 && Build.SUPPORTED_ABIS[0].equals(abi);
             if (!match) throw new IOException("模块架构不符：" + abi);
         }
+    }
+
+    /**
+     * 发布者迁移凭证（移植自 vodplus-host-integration sample ModulePackage）：
+     * 原发布者私钥对 "VodPlus VPM publisher v1\n<id>\n<新指纹>" 的签名，
+     * 只对指定模块与新公钥有效。返回原发布者指纹。
+     */
+    private static String verifyPublisherTransition(VpManifest manifest, String signer) throws Exception {
+        if (!manifest.raw.has("publisherTransition")) return null;
+        JSONObject proof = manifest.raw.getJSONObject("publisherTransition");
+        byte[] previous = Base64.decode(proof.getString("publicKey"), Base64.DEFAULT);
+        byte[] signature = Base64.decode(proof.getString("signature"), Base64.DEFAULT);
+        Signature verifier = Signature.getInstance("SHA256withRSA");
+        verifier.initVerify(KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(previous)));
+        String binding = "VodPlus VPM publisher v1\n" + manifest.id + "\n" + signer;
+        verifier.update(binding.getBytes(StandardCharsets.UTF_8));
+        if (!verifier.verify(signature)) throw new IOException("模块发布者迁移凭证无效");
+        return sha256Hex(previous);
     }
 
     private static void checkPath(String name) throws IOException {

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'pigeon/b11_home_messages.g.dart';
 import 'ui_glass.dart';
+import 'vodplus_menus.dart';
 import 'ui_style.dart';
 import 'pigeon/b8_category_messages.g.dart';
 import 'pigeon/c1_messages.g.dart';
@@ -1901,6 +1902,15 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
 
   Future<void> _onItemLongPress(B11TabVideoItem item) async {
     if (item.isFolder || item.isAction) return;
+    final bool menuShown = await showVodPlusMenus('vod', {
+      'id': item.id,
+      'title': item.name,
+      'name': item.name,
+      'poster': item.picUrl,
+      'remarks': item.remarks,
+      'siteName': item.siteName,
+    });
+    if (menuShown) return;
     try {
       await _b8Api.searchCategoryItem(item.name, -1, '', -1);
     } catch (_) {

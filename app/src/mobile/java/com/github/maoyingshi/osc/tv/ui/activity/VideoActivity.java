@@ -2020,6 +2020,24 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             }
 
             @Override
+            public boolean playTrailer(String url, String title) {
+                if (url == null || !url.startsWith("https://") || isFinishing() || isDestroyed()) {
+                    return false;
+                }
+                runOnUiThread(() -> {
+                    try {
+                        Result result = new Result();
+                        result.setUrl(url);
+                        result.setParse(0);
+                        // 原地换源：不新建播放器、不改选集状态；历史键沿用当前详情。
+                        startPlayer(getHistoryKey(), result, false,
+                                getSite() == null ? 0 : getSite().getTimeout(), buildMetadata());
+                    } catch (Throwable ignored) {}
+                });
+                return true;
+            }
+
+            @Override
             public void selectEpisode(int line, int episode) {
                 if (isFinishing() || isDestroyed()) return;
                 runOnUiThread(() -> {

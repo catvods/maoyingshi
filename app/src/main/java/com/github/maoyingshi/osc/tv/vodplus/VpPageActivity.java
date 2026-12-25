@@ -44,6 +44,9 @@ public class VpPageActivity extends AppCompatActivity {
 
     private ModulePage page;
     private VpPageHost host;
+    private com.fongmi.vodplus.module.content.ContentHost contentHost;
+    private VpRuntime.Loaded loadedRef;
+    private boolean homeMode;
     private LinearLayout toolbar;
     private Consumer<ExternalResult> externalCallback;
     private Consumer<Map<String, Boolean>> permissionCallback;
@@ -91,10 +94,25 @@ public class VpPageActivity extends AppCompatActivity {
         if (selectionText != null) {
             try { selection = new JSONObject(selectionText); } catch (Exception ignored) {}
         }
+        String contentHandler = getIntent().getStringExtra("vp_content_handler");
+        contentHost = contentHandler == null ? null
+                : new VpContentHost(this, loaded, contentHandler, selection);
+        loadedRef = loaded;
+        homeMode = getIntent().getBooleanExtra("vp_home", false);
         try {
             String routeName = route == null ? "" : route;
-            if (loaded.entry.pages() != null) {
+            if (contentHost != null) {
+                page = loaded.entry.onContentOpen(contentHost);
+            }
+            if (page == null && loaded.entry.pages() != null) {
                 page = loaded.entry.pages().create(routeName, instanceId == null ? "" : instanceId);
+            }
+            if (page == null) {
+                String fallback = getIntent().getStringExtra("vp_fallback_route");
+                if (fallback != null && !fallback.isEmpty() && !fallback.equals(routeName)
+                        && loaded.entry.pages() != null) {
+                    page = loaded.entry.pages().create(fallback, instanceId == null ? "" : instanceId);
+                }
             }
             // 只实现 DetailProvider 的模块（或 pages 不认该 route）走详情提供者，
             // route 原样传，playback/control 用全局播放器兜底。
@@ -112,10 +130,8 @@ public class VpPageActivity extends AppCompatActivity {
             finish();
             return;
         }
-        String contentHandler = getIntent().getStringExtra("vp_content_handler");
-        com.fongmi.vodplus.module.content.ContentHost contentHost = contentHandler == null ? null
-                : new VpContentHost(this, loaded, contentHandler, selection);
         host = new VpPageHost(this, loaded, instanceId, selection, contentHost, null);
+        host.vodHome = homeMode;
         View content;
         try {
             content = page.createView(host, savedInstanceState);
@@ -127,19 +143,54 @@ public class VpPageActivity extends AppCompatActivity {
         ThemeTokens tokens = ThemeController.current();
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(tokens.colorSurface());
-        toolbar = new LinearLayout(this);
-        toolbar.setOrientation(LinearLayout.HORIZONTAL);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        String pageTitle = page.title();
-        title.setText(pageTitle == null || pageTitle.isEmpty() ? loaded.record.manifest.name : pageTitle);
-        title.setTextSize(18);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        title.setTextColor(tokens.colorOnSurface());
-        title.setPadding(dp(20), dp(14), dp(12), dp(10));
-        toolbar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(toolbar);
+        if (!page.edgeToEdge()) root.setBackgroundColor(tokens.colorSurface());
+        // SDK 12：二级页/面板默认无宿主工具栏，显式 showHostToolbar 才建。
+        boolean showToolbar = false;
+        try { showToolbar = page.showHostToolbar(); } catch (Throwable ignored) {}
+        if (showToolbar && !sheet) {
+            toolbar = new LinearLayout(this);
+            toolbar.setOrientation(LinearLayout.HORIZONTAL);
+            toolbar.setGravity(Gravity.CENTER_VERTICAL);
+            TextView back = new TextView(this);
+            back.setText("‹");
+            back.setTextSize(24);
+            back.setTextColor(tokens.colorOnSurface());
+            back.setPadding(dp(16), dp(8), dp(4), dp(8));
+            back.setOnClickListener(v -> onBackPressed());
+            toolbar.addView(back);
+            TextView title = new TextView(this);
+            String pageTitle = null;
+            try { pageTitle = page.title(); } catch (Throwable ignored) {}
+            title.setText(pageTitle == null || pageTitle.isEmpty() ? loaded.record.manifest.name : pageTitle);
+            title.setTextSize(18);
+            title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            title.setTextColor(tokens.colorOnSurface());
+            title.setPadding(dp(8), dp(14), dp(12), dp(10));
+            toolbar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            root.addView(toolbar);
+        }
+        boolean edge = false;
+        try { edge = page.edgeToEdge(); } catch (Throwable ignored) {}
+        if (edge && !sheet) {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        }
+        final boolean edgeFinal = edge;
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            androidx.core.graphics.Insets safe = insets.getInsets(
+                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                            | androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                            | androidx.core.view.WindowInsetsCompat.Type.ime());
+            if (edgeFinal && !sheet) {
+                int top = toolbar == null ? safe.top : 0;
+                host.updateSafeInsets(new android.graphics.Rect(safe.left, top, safe.right, safe.bottom));
+                if (toolbar != null) toolbar.setPadding(0, safe.top, 0, 0);
+                view.setPadding(0, 0, 0, 0);
+            } else {
+                host.updateSafeInsets(new android.graphics.Rect());
+                view.setPadding(safe.left, sheet ? 0 : safe.top, safe.right, safe.bottom);
+            }
+            return insets;
+        });
         if (content != null) {
             root.addView(content, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -211,6 +262,7 @@ public class VpPageActivity extends AppCompatActivity {
 
     @Override protected void onPause() {
         if (page != null) { try { page.onHidden(); } catch (Throwable ignored) {} }
+        if (host != null) host.restoreSystemBars();
         super.onPause();
     }
 
@@ -223,12 +275,32 @@ public class VpPageActivity extends AppCompatActivity {
         if (page != null) {
             try { if (page.onBack()) return; } catch (Throwable ignored) {}
         }
+        if (homeMode) {
+            // 默认首页根页未消费返回：显示全部功能（扩展模块管理含原始首页恢复）。
+            VpManagerActivity.start(this);
+            return;
+        }
         super.onBackPressed();
     }
 
     @Override protected void onDestroy() {
         if (page != null) { try { page.destroy(); } catch (Throwable ignored) {} }
+        if (contentHost != null && loadedRef != null && loadedRef.entry != null) {
+            try { loadedRef.entry.onContentClose(contentHost); } catch (Throwable ignored) {}
+        }
         if (host != null) host.destroy();
         super.onDestroy();
+    }
+
+    /** 默认首页入口：整页打开模块 homeRoute。 */
+    public static void startHome(Context context, String moduleId, String route) {
+        Intent intent = new Intent(context, VpPageActivity.class);
+        intent.putExtra(EXTRA_MODULE, moduleId);
+        intent.putExtra(EXTRA_ROUTE, route == null ? "" : route);
+        intent.putExtra(EXTRA_INSTANCE, "");
+        intent.putExtra(EXTRA_SHEET, false);
+        intent.putExtra("vp_home", true);
+        if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
     }
 }

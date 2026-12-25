@@ -529,6 +529,19 @@ public class VodConfig extends BaseConfig {
             if (request.url != null) {
                 json = CatSource.normalize(request.url, JsonParser.parseString(json)).toString();
             }
+            // VodPlus 引擎 normalizeConfig：模块返回合法配置（含 sites/urls）才采用，
+            // 异常或不合法一律走原配置链，不阻断正常加载。
+            try {
+                String normalized = com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get()
+                        .normalizeConfig(json, config.getUrl());
+                if (normalized != null && !normalized.isEmpty() && !normalized.equals(json)) {
+                    com.google.gson.JsonElement parsed = JsonParser.parseString(normalized);
+                    if (parsed.isJsonObject()) {
+                        JsonObject obj = parsed.getAsJsonObject();
+                        if (obj.has("sites") || obj.has("urls")) json = normalized;
+                    }
+                }
+            } catch (Throwable ignored) {}
             return new RemoteConfig(json, ingress.getCandidateKey());
         } finally {
             currentRequest.remove();
@@ -587,6 +600,27 @@ public class VodConfig extends BaseConfig {
         Map<String, Site> dbSites = Site.findAll().stream().collect(Collectors.toMap(Site::getKey, Function.identity()));
         stagedSites.forEach(site -> site.sync(dbSites.get(site.getKey())));
         CustomCspSetting.Result custom = CustomCspSetting.inject(stagedSites);
+        // VodPlus registerSource 站表注入：模块源以 vodplus:<module>:<instance> 入表，
+        // 不抢 home（除非用户此前选过该 key），停用后下次配置加载自动消失。
+        try {
+            java.util.Set<String> existing = new java.util.HashSet<>();
+            for (Site site : stagedSites) existing.add(site.getKey());
+            for (com.fongmi.vodplus.module.ModuleSource source
+                    : com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().sources()) {
+                String key = "vodplus:" + source.moduleId + ":" + source.instanceId;
+                if (existing.contains(key)) continue;
+                Site site = new Site();
+                site.setKey(key);
+                site.setName(source.name == null || source.name.isEmpty() ? key : source.name);
+                site.setApi(source.api == null ? "" : source.api);
+                site.setExt(source.extension == null ? "" : source.extension);
+                site.setType(3);
+                site.setSearchable(1);
+                site.setChangeable(1);
+                stagedSites.add(site);
+                existing.add(key);
+            }
+        } catch (Throwable ignored) {}
         if (stagedSites.isEmpty()) throw new IllegalArgumentException("VOD sites is empty");
         Site stagedHome = !custom.home().isEmpty()
                 ? custom.home()

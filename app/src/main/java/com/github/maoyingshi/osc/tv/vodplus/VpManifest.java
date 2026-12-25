@@ -17,12 +17,15 @@ public final class VpManifest {
         public String site = "";
         public boolean homeOnly;
         public boolean global;
+        /** SDK 12 显式呈现方式；null 表示旧声明（comment.actions=sheet，其余 inline）。 */
+        public java.util.Set<String> presentations;
     }
 
     public static final class MenuDecl {
         public String position = "";
         public String title = "";
         public String route = "";
+        public int order;
     }
 
     public static final class HandlerDecl {
@@ -60,6 +63,12 @@ public final class VpManifest {
     public final List<MenuDecl> menus = new ArrayList<>();
     public final List<HandlerDecl> handlers = new ArrayList<>();
     public final List<FontDecl> fonts = new ArrayList<>();
+    public final List<String> files = new ArrayList<>();
+    public final boolean manageDetailSlots;
+    public final boolean inheritHostTheme;
+    public final boolean restartRequired;
+    public final String runtime;
+    public final boolean skinEnabled;
     public String navigationTitle = "";
     public String navigationRoute = "";
     public boolean navigationDefaultHome;
@@ -105,10 +114,23 @@ public final class VpManifest {
             f.id = o.optString("id", "");
             f.name = o.optString("name", f.id);
             f.family = o.optString("family", "");
-            f.asset = o.optString("asset", o.optString("path", ""));
+            f.asset = o.optString("asset", o.optString("path", o.optString("regular", "")));
             if (!f.id.isEmpty() && !f.asset.isEmpty()) fonts.add(f);
         }
+        JSONArray filesArr = raw.optJSONArray("files");
+        if (filesArr != null) for (int i = 0; i < filesArr.length(); i++) {
+            Object entry = filesArr.opt(i);
+            if (entry instanceof JSONObject o) files.add(o.optString("path", ""));
+            else if (entry != null) files.add(String.valueOf(entry));
+        }
         lifecycle = raw.optBoolean("lifecycle", false);
+        manageDetailSlots = raw.optBoolean("manageDetailSlots", false);
+        inheritHostTheme = raw.optBoolean("inheritHostTheme", false);
+        restartRequired = raw.optBoolean("restartRequired", false);
+        JSONObject skin = raw.optJSONObject("skin");
+        skinEnabled = skin != null && skin.optBoolean("enabled", false);
+        String skinRuntime = skin == null ? "" : skin.optString("runtime", "");
+        runtime = !skinRuntime.isEmpty() ? skinRuntime : raw.optString("runtime", "shared");
         sheetHeightPercent = raw.optInt("sheetHeightPercent", 80);
         readStrings(raw.optJSONArray("categories"), categories);
         readStrings(raw.optJSONArray("compactSheets"), compactSheets);
@@ -124,6 +146,15 @@ public final class VpManifest {
             d.site = o.optString("site", "");
             d.homeOnly = o.optBoolean("homeOnly", false);
             d.global = o.optBoolean("global", false);
+            JSONArray modes = o.optJSONArray("presentations");
+            if (modes != null && sdk >= 12) {
+                java.util.Set<String> allowed = new java.util.LinkedHashSet<>();
+                for (int m = 0; m < Math.min(modes.length(), 3); m++) {
+                    String mode = modes.optString(m, "");
+                    if (mode.equals("sheet") || mode.equals("inline") || mode.equals("page")) allowed.add(mode);
+                }
+                d.presentations = allowed;
+            }
             if (!d.position.isEmpty() && !d.route.isEmpty()) detailSlots.add(d);
         }
         JSONArray menusArr = raw.optJSONArray("menus");

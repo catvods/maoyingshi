@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'vodplus_menus.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -364,6 +365,15 @@ class _B8CategoryListViewState extends State<_B8CategoryListView>
 
   Future<void> _onItemLongPress(B8CategoryItem item) async {
     if (item.isFolder || item.isAction) return;
+    final bool menuShown = await showVodPlusMenus('search', {
+      'id': item.id,
+      'title': item.name,
+      'name': item.name,
+      'poster': item.picUrl,
+      'remarks': item.remarks,
+      'siteName': item.siteName,
+    });
+    if (menuShown) return;
     try {
       await _b8Api.searchCategoryItem(
         item.name,

@@ -42,6 +42,9 @@ public final class VpDetailSlots {
         void control(String action, long value);
 
         void selectEpisode(int line, int episode);
+
+        /** 预告片原地换源：当前详情播放器接手返回 true。 */
+        default boolean playTrailer(String url, String title) { return false; }
     }
 
     private static final class Mounted {
@@ -107,8 +110,13 @@ public final class VpDetailSlots {
             for (VpManifest.DetailSlotDecl slot : slots) {
                 if (slot.position == null || slot.route == null || slot.route.isEmpty()) continue;
                 if (slot.site != null && !slot.site.isEmpty() && !slot.site.equals(siteKey)) continue;
-                if (slot.position.endsWith(".actions") || "toolbar".equals(slot.position)
-                        || "title".equals(slot.position)) {
+                if (slot.homeOnly && !loaded.record.defaultHome) continue;
+                if ("detail.content".equals(slot.position)) continue;
+                java.util.Set<String> modes = slot.presentations;
+                boolean inlineOnly = modes != null && modes.size() == 1 && modes.contains("inline");
+                boolean sheetOrPage = modes != null && (modes.contains("sheet") || modes.contains("page"));
+                if (!inlineOnly && (sheetOrPage || slot.position.endsWith(".actions")
+                        || "toolbar".equals(slot.position) || "title".equals(slot.position))) {
                     TextView button = new TextView(activity);
                     button.setTag("vodplus-slot");
                     button.setText(slot.title == null || slot.title.isEmpty() ? loaded.record.manifest.name : slot.title);
@@ -147,7 +155,15 @@ public final class VpDetailSlots {
                     block.addView(label);
                     parent.addView(block, blockIndex++, new ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                    mountEmbedded(activity, loaded, slot, selection, bridge, block);
+                    if ("related.tabs".equals(slot.position) || "related.actions".equals(slot.position)) {
+                        // related.tabs/actions：点击才加载内嵌页（懒挂载）。
+                        label.setOnClickListener(v -> {
+                            label.setOnClickListener(null);
+                            mountEmbedded(activity, loaded, slot, selection, bridge, block);
+                        });
+                    } else {
+                        mountEmbedded(activity, loaded, slot, selection, bridge, block);
+                    }
                 }
             }
         }
@@ -168,8 +184,14 @@ public final class VpDetailSlots {
 
     private static void openSlot(Activity activity, VpRuntime.Loaded loaded,
                                  VpManifest.DetailSlotDecl slot, JSONObject selection) {
-        VpPageActivity.start(activity, loaded.record.id, slot.route, "",
-                opensAsSheet(loaded, slot.route), selection);
+        boolean sheet;
+        if (slot.presentations != null) {
+            sheet = slot.presentations.contains("sheet");
+        } else {
+            sheet = opensAsSheet(loaded, slot.route)
+                    || "comment.actions".equals(slot.position);
+        }
+        VpPageActivity.start(activity, loaded.record.id, slot.route, "", sheet, selection);
     }
 
     /** 页面形态以模块声明为准：opensAsSheet(route) 或清单 compactSheets。 */
@@ -186,10 +208,25 @@ public final class VpDetailSlots {
                                       PlaybackBridge bridge, LinearLayout block) {
         // create/createView 必须在 UI 线程（模块页在这里建 View）。
         try {
-            DetailProvider provider = loaded.entry == null ? null : loaded.entry.detail();
-            if (provider == null) return;
-            VpPageHost host = new VpPageHost(activity, loaded, "", selection, null, null);
-            ModulePage page = provider.create(slot.route, detailHost(selection, bridge));
+            if (loaded.entry == null) return;
+            VpPageHost host = new VpPageHost(activity, loaded, "", selection, null,
+                    bridge == null ? null : new VpPageHost.DetailBridge() {
+                        @Override public boolean showDialog(String dialog) { return false; }
+                        @Override public boolean playTrailer(String url, String title) {
+                            return bridge.playTrailer(url, title);
+                        }
+                    });
+            host.inlineSlot = true;
+            ModulePage page;
+            if (slot.presentations != null) {
+                PageProvider pages = loaded.entry.pages();
+                if (pages == null) { host.destroy(); return; }
+                page = pages.create(slot.route, "");
+            } else {
+                DetailProvider provider = loaded.entry.detail();
+                if (provider == null) { host.destroy(); return; }
+                page = provider.create(slot.route, detailHost(activity, host, selection, bridge));
+            }
             if (page == null) {
                 host.destroy();
                 return;
@@ -233,7 +270,19 @@ public final class VpDetailSlots {
 
     /** DetailHost：media=详情选择，playback/control/selectEpisode 走桥或全局播放器兜底。 */
     static DetailHost detailHost(JSONObject selection, PlaybackBridge bridge) {
+        return detailHost(null, null, selection, bridge);
+    }
+
+    static DetailHost detailHost(Activity activity, VpPageHost parent,
+                                 JSONObject selection, PlaybackBridge bridge) {
         return new DetailHost() {
+            @Override public com.fongmi.vodplus.module.slot.SlotHost slots() {
+                if (activity == null || parent == null) return null;
+                java.util.Set<String> path = new java.util.LinkedHashSet<>(parent.slotPath);
+                path.add(parent.loaded.record.id);
+                VpSlotSession session = new VpSlotSession(activity, parent, path, selection, this);
+                return session;
+            }
             @Override public JSONObject media() { return selection; }
 
             @Override public JSONObject playback() {
@@ -356,14 +405,35 @@ public final class VpDetailSlots {
     /** 长按菜单：返回模块菜单项（标题→打开），供宿主长按菜单合并。 */
     public static List<String[]> menuItems(String position) {
         List<String[]> out = new ArrayList<>();
+        List<VpManifest.MenuDecl> decls = new ArrayList<>();
+        List<VpRuntime.Loaded> owners = new ArrayList<>();
         for (VpRuntime.Loaded loaded : VpRuntime.get().enabledModules()) {
             for (VpManifest.MenuDecl menu : loaded.record.manifest.menus) {
-                if (position.equals(menu.position)) {
-                    out.add(new String[]{menu.title, loaded.record.id, menu.route});
-                }
+                if (position.equals(menu.position)) { decls.add(menu); owners.add(loaded); }
             }
         }
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < decls.size(); i++) order.add(i);
+        order.sort(java.util.Comparator.comparingInt(i -> decls.get(i).order));
+        for (int i : order) {
+            VpManifest.MenuDecl menu = decls.get(i);
+            String title = menu.title == null || menu.title.isEmpty()
+                    ? owners.get(i).record.manifest.name : menu.title;
+            out.add(new String[]{title, owners.get(i).record.id, menu.route});
+        }
         return out;
+    }
+
+    /** 长按菜单弹窗：无模块菜单返回 false，宿主保留原长按行为。 */
+    public static boolean showMenu(Activity activity, String position, JSONObject selection) {
+        List<String[]> items = menuItems(position);
+        if (items.isEmpty() || activity == null) return false;
+        String[] titles = new String[items.size()];
+        for (int i = 0; i < items.size(); i++) titles[i] = items.get(i)[0];
+        new androidx.appcompat.app.AlertDialog.Builder(activity)
+                .setItems(titles, (dialog, which) -> openMenu(activity, items.get(which), selection))
+                .show();
+        return true;
     }
 
     public static void openMenu(Activity activity, String[] item, JSONObject selection) {

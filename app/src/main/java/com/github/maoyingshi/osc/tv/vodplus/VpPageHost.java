@@ -50,6 +50,15 @@ public final class VpPageHost implements PageHost {
     private final List<AutoCloseable> listeners = new ArrayList<>();
     private volatile boolean destroyed;
     private View toolbarActions;
+    java.util.Set<String> slotPath = new java.util.LinkedHashSet<>();
+    boolean inlineSlot;
+    boolean vodHome;
+    private final java.util.List<VpSlotSession> slotSessions = new ArrayList<>();
+    private android.graphics.Rect safeInsets = new android.graphics.Rect();
+    private final java.util.List<Consumer<android.graphics.Rect>> insetListeners = new ArrayList<>();
+    private Integer savedStatusColor;
+    private Integer savedNavColor;
+    private Boolean savedDarkIcons;
 
     public interface DetailBridge {
         boolean showDialog(String dialog);
@@ -68,15 +77,91 @@ public final class VpPageHost implements PageHost {
 
     void destroy() {
         destroyed = true;
+        for (VpSlotSession session : new ArrayList<>(slotSessions)) session.close();
+        slotSessions.clear();
+        restoreSystemBars();
         scope.close();
         for (AutoCloseable c : listeners) { try { c.close(); } catch (Exception ignored) {} }
         listeners.clear();
+        insetListeners.clear();
+    }
+
+    boolean isDestroyed() { return destroyed; }
+
+    void releaseSlots(VpSlotSession session) { slotSessions.remove(session); }
+
+    /** VpPageActivity 安全区变化时调用（主线程）。 */
+    void updateSafeInsets(android.graphics.Rect insets) {
+        safeInsets = new android.graphics.Rect(insets);
+        for (Consumer<android.graphics.Rect> listener : new ArrayList<>(insetListeners)) {
+            try { listener.accept(new android.graphics.Rect(safeInsets)); } catch (Throwable ignored) {}
+        }
+    }
+
+    void restoreSystemBars() {
+        if (savedStatusColor == null || activity == null || activity.getWindow() == null) return;
+        try {
+            activity.getWindow().setStatusBarColor(savedStatusColor);
+            activity.getWindow().setNavigationBarColor(savedNavColor);
+            androidx.core.view.WindowInsetsControllerCompat controller =
+                    androidx.core.view.WindowCompat.getInsetsController(
+                            activity.getWindow(), activity.getWindow().getDecorView());
+            controller.setAppearanceLightStatusBars(Boolean.TRUE.equals(savedDarkIcons));
+            controller.setAppearanceLightNavigationBars(Boolean.TRUE.equals(savedDarkIcons));
+        } catch (Throwable ignored) {}
+        savedStatusColor = null;
     }
 
     @Override public Context context() { return activity; }
+
+    @Override public Context moduleViewContext() {
+        // 独立运行库资源：模块隔离 Context（文件/SP 隔离，主题仍宿主）。
+        return loaded.environment == null ? activity : loaded.environment.context();
+    }
+
+    @Override public Map<String, Integer> themeColors() {
+        Map<String, Integer> out = new java.util.HashMap<>();
+        if (!loaded.record.manifest.inheritHostTheme && !inlineSlot && detailBridge == null
+                && !(activity instanceof VpPageActivity)) {
+            return out;
+        }
+        com.github.maoyingshi.osc.tv.theme.ThemeTokens tokens = ThemeController.current();
+        out.put("primary", tokens.colorPrimary());
+        out.put("onPrimary", tokens.colorOnPrimary());
+        out.put("secondary", tokens.colorSecondary());
+        out.put("onSecondary", tokens.colorOnSecondary());
+        out.put("background", tokens.colorSurface());
+        out.put("onBackground", tokens.colorOnSurface());
+        out.put("surface", tokens.colorSurface());
+        out.put("onSurface", tokens.colorOnSurface());
+        out.put("surfaceVariant", tokens.colorSurfaceContainerHigh());
+        out.put("onSurfaceVariant", tokens.colorOnSurfaceVariant());
+        return out;
+    }
     @Override public ModuleEnvironment environment() { return loaded.environment; }
     @Override public String instanceId() { return instanceId; }
-    @Override public boolean isVodHome() { return false; }
+    @Override public boolean isVodHome() { return vodHome; }
+
+    @Override public android.graphics.Rect safeInsets() {
+        return new android.graphics.Rect(safeInsets);
+    }
+
+    @Override public AutoCloseable onSafeInsetsChanged(Consumer<android.graphics.Rect> listener) {
+        if (listener == null) return () -> {};
+        insetListeners.add(listener);
+        listener.accept(safeInsets());
+        return () -> insetListeners.remove(listener);
+    }
+
+    @Override public boolean isInlineSlot() { return inlineSlot; }
+
+    @Override public com.fongmi.vodplus.module.slot.SlotHost slots(JSONObject media) {
+        java.util.Set<String> path = new java.util.LinkedHashSet<>(slotPath);
+        path.add(loaded.record.id);
+        VpSlotSession session = new VpSlotSession(activity, this, path, media, null);
+        slotSessions.add(session);
+        return session;
+    }
 
     @Override public boolean setToolbarActions(View view) {
         toolbarActions = view;
@@ -120,7 +205,9 @@ public final class VpPageHost implements PageHost {
         return false;
     }
 
-    @Override public JSONObject selection() { return selection; }
+    @Override public JSONObject selection() {
+        return selection == null ? new JSONObject() : selection;
+    }
     @Override public NavigationHost navigation() { return new VpNavigation(activity, loaded); }
     @Override public void openMedia(ModuleMedia media) { VpMedia.open(activity, loaded, media); }
     @Override public boolean isCatalogLoading() { return false; }
@@ -154,9 +241,22 @@ public final class VpPageHost implements PageHost {
     }
 
     @Override public boolean systemBars(int statusColor, int navigationColor, boolean darkIcons) {
-        if (!alive() || activity.getWindow() == null) return false;
+        if (!alive() || activity.getWindow() == null || inlineSlot) return false;
+        if (savedStatusColor == null) {
+            savedStatusColor = activity.getWindow().getStatusBarColor();
+            savedNavColor = activity.getWindow().getNavigationBarColor();
+            androidx.core.view.WindowInsetsControllerCompat controller =
+                    androidx.core.view.WindowCompat.getInsetsController(
+                            activity.getWindow(), activity.getWindow().getDecorView());
+            savedDarkIcons = controller.isAppearanceLightStatusBars();
+        }
         activity.getWindow().setStatusBarColor(statusColor);
         activity.getWindow().setNavigationBarColor(navigationColor);
+        androidx.core.view.WindowInsetsControllerCompat controller =
+                androidx.core.view.WindowCompat.getInsetsController(
+                        activity.getWindow(), activity.getWindow().getDecorView());
+        controller.setAppearanceLightStatusBars(darkIcons);
+        controller.setAppearanceLightNavigationBars(darkIcons);
         return true;
     }
 
@@ -176,10 +276,39 @@ public final class VpPageHost implements PageHost {
     @Override public VpnControl vpn() {
         return new VpnControl() {
             @Override public void start(android.os.Bundle options, Consumer<Boolean> callback) {
-                if (callback != null) callback.accept(false);
+                if (!alive()) { if (callback != null) callback.accept(false); return; }
+                try {
+                    VpVpnService.requireModule(loaded.record.id);
+                    android.os.Bundle args = options == null
+                            ? new android.os.Bundle() : new android.os.Bundle(options);
+                    Intent consent = android.net.VpnService.prepare(activity);
+                    if (consent == null) {
+                        VpVpnService.start(activity, loaded.record.id, args);
+                        if (callback != null) callback.accept(true);
+                        return;
+                    }
+                    launch(consent, result -> {
+                        boolean ok = result.resultCode == Activity.RESULT_OK;
+                        if (ok) {
+                            try { VpVpnService.start(activity, loaded.record.id, args); }
+                            catch (Throwable e) { ok = false; }
+                        }
+                        if (callback != null) callback.accept(ok);
+                    });
+                } catch (Throwable e) {
+                    message("无法启动 VPN：" + e.getMessage());
+                    if (callback != null) callback.accept(false);
+                }
             }
-            @Override public void stop() {}
-            @Override public boolean isRunning() { return false; }
+            @Override public boolean allowRestore(boolean allow) {
+                if (!alive() || loaded.record.manifest.sdk < 12) return false;
+                try { VpVpnService.requireModule(loaded.record.id); }
+                catch (Throwable e) { return false; }
+                VpVpnPolicy.allow(loaded.record.id, loaded.record.fingerprint, allow);
+                return true;
+            }
+            @Override public void stop() { VpVpnService.stop(loaded.record.id); }
+            @Override public boolean isRunning() { return VpVpnService.isRunning(loaded.record.id); }
         };
     }
 
@@ -231,7 +360,35 @@ public final class VpPageHost implements PageHost {
     }
 
     @Override public void requestDesktopShortcut() {
-        Notify.show("请在扩展模块管理中添加桌面入口");
+        String route = loaded.record.manifest.desktopRoute;
+        if (route == null || route.isEmpty()) {
+            Notify.show("该模块没有声明桌面入口");
+            return;
+        }
+        try {
+            android.content.pm.ShortcutManager manager =
+                    activity.getSystemService(android.content.pm.ShortcutManager.class);
+            if (manager == null || !manager.isRequestPinShortcutSupported()) {
+                Notify.show("当前桌面不支持添加快捷方式");
+                return;
+            }
+            Intent intent = new Intent(activity, VpPageActivity.class)
+                    .setAction(Intent.ACTION_VIEW)
+                    .putExtra("vp_module", loaded.record.id)
+                    .putExtra("vp_route", route)
+                    .putExtra("vp_instance", "")
+                    .putExtra("vp_sheet", false);
+            android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(
+                    activity, "vodplus_" + loaded.record.id)
+                    .setShortLabel(loaded.record.manifest.name)
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(
+                            activity, com.github.maoyingshi.osc.tv.R.mipmap.ic_launcher))
+                    .setIntent(intent)
+                    .build();
+            manager.requestPinShortcut(info, null);
+        } catch (Throwable e) {
+            Notify.show("添加桌面入口失败：" + e.getMessage());
+        }
     }
 
     @Override public <T> void request(Callable<T> task, Consumer<T> success, Consumer<Throwable> failure) {

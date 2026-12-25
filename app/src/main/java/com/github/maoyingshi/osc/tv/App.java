@@ -294,6 +294,10 @@ public class App extends Application implements Application.ActivityLifecycleCal
     @Override
     public void onTrimMemory(int level) {
         if (!lightweightProcess && !com.github.maoyingshi.osc.tv.playback.origin.OriginSessionBootstrap.isWorker()) PlaybackMemoryMonitor.process().onTrimMemory(level);
+        if (!lightweightProcess) {
+            try { com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().onTrimMemory(level); }
+            catch (Throwable ignored) {}
+        }
         super.onTrimMemory(level);
     }
 
@@ -530,6 +534,8 @@ public class App extends Application implements Application.ActivityLifecycleCal
     @Override
     public void onActivityStarted(@NonNull Activity activity) {
         if (foregroundActivities++ == 0) {
+            try { com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().onHostVisibility(true); }
+            catch (Throwable ignored) {}
             com.github.maoyingshi.osc.tv.webdav.WebDavSyncManager.get().onForeground();
             com.github.maoyingshi.osc.tv.lanmesh.LanMeshSyncManager.get().onForeground();
         }
@@ -538,6 +544,8 @@ public class App extends Application implements Application.ActivityLifecycleCal
     @Override
     public void onActivityStopped(@NonNull Activity activity) {
         if (foregroundActivities > 0 && --foregroundActivities == 0) {
+            try { com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().onHostVisibility(false); }
+            catch (Throwable ignored) {}
             com.github.maoyingshi.osc.tv.webdav.WebDavSyncManager.get().onBackground();
             com.github.maoyingshi.osc.tv.lanmesh.LanMeshSyncManager.get().onBackground();
         }

@@ -11,7 +11,9 @@ import android.view.Display;
 
 import com.fongmi.vodplus.module.HostServices;
 import com.fongmi.vodplus.module.ModuleEnvironment;
+import com.fongmi.vodplus.module.ModuleTasks;
 import com.fongmi.vodplus.module.ProxyHost;
+import com.fongmi.vodplus.module.VpnRestore;
 import com.fongmi.vodplus.module.catalog.CatalogHost;
 import com.fongmi.vodplus.module.font.FontHost;
 import com.fongmi.vodplus.module.settings.ConfigHost;
@@ -36,18 +38,33 @@ import java.util.Set;
 /** 模块环境：文件/缓存/SP/DB 按模块隔离，能力探测只报已实现项。 */
 public final class VpEnvironment implements ModuleEnvironment {
 
+    // 只声明已实现并接线的能力（contracts.json 全表逐项核对，见 REPORT）。
     private static final Set<String> SUPPORTED = new HashSet<>(java.util.Arrays.asList(
-            "catalog", "catalog.live", "history", "favorites", "events",
-            "detail.slots", "content.handlers", "lifecycle",
-            "dialogs", "dialogs.catalog", "navigation", "config", "settings", "theme", "fonts"));
+            "tasks", "network.events", "lifecycle.visibility", "slots",
+            "page.toolbar", "page.edgeToEdge", "vpn.restore",
+            "ui.themeColors", "skin.exclusive",
+            "content.handlers", "lifecycle", "config.module",
+            "dialogs", "dialogs.catalog", "dialogs.detail",
+            "catalog", "catalog.live", "history", "favorites",
+            "settings", "config", "theme", "menus",
+            "media.push.series", "media.resolve", "navigation", "home",
+            "events", "fonts", "detail.related.tabs", "detail.recommendations",
+            "detail.comment.actions", "detail.slots", "detail.playback",
+            "detail.trailer", "detail.content", "detail.sheet", "artwork.palette"));
 
     private final VpRuntime runtime;
     private final VpStore.Record record;
+    private final VpRuntime.Loaded loaded;
     private final Context isolated;
 
     VpEnvironment(VpRuntime runtime, VpStore.Record record) {
+        this(runtime, record, null);
+    }
+
+    VpEnvironment(VpRuntime runtime, VpStore.Record record, VpRuntime.Loaded loaded) {
         this.runtime = runtime;
         this.record = record;
+        this.loaded = loaded;
         this.isolated = new IsolatedContext(App.get(), record.id, runtime.store(), false);
     }
 
@@ -57,14 +74,53 @@ public final class VpEnvironment implements ModuleEnvironment {
     @Override public File assetsDirectory() { return runtime.store().assetsDir(record.id); }
     @Override public File nativeDirectory() { return new File(runtime.store().nativeDir(record.id), VpRuntime.abiDir()); }
     @Override public File dataDirectory() { return IsolatedContext.ensureDir(runtime.store().dataDir(record.id)); }
-    @Override public File archive() { return runtime.store().packageDir(record.id); }
+    @Override public File archive() {
+        File archive = runtime.store().archiveFile(record.id);
+        return archive.isFile() ? archive : runtime.store().packageDir(record.id);
+    }
     @Override public HostServices host() { return runtime.hostServices(record.id); }
     @Override public boolean supports(String name) { return name != null && SUPPORTED.contains(name); }
     @Override public CatalogHost catalog() { return new VpCatalog(); }
     @Override public SettingsHost settings() { return new VpSettings(); }
     @Override public ConfigHost config() { return new VpConfig(record.id); }
     @Override public FontHost fonts() { return new VpFonts(); }
-    @Override public ProxyHost proxy() { return null; }
+    @Override public ModuleTasks tasks() {
+        if (loaded == null || loaded.tasks == null) {
+            throw new UnsupportedOperationException("模块任务作用域未就绪");
+        }
+        return loaded.tasks;
+    }
+
+    @Override public VpnRestore vpn() {
+        return new VpnRestore() {
+            private boolean current() {
+                return loaded != null && runtime.loaded(record.id) == loaded
+                        && record.enabled && record.manifest.lifecycle
+                        && record.manifest.hasKind("vpn");
+            }
+            @Override public boolean isAuthorized() {
+                try { return current() && android.net.VpnService.prepare(App.get()) == null; }
+                catch (RuntimeException e) { return false; }
+            }
+            @Override public boolean isRunning() { return current() && VpVpnService.isRunning(record.id); }
+            @Override public boolean isAllowed() {
+                return current() && VpVpnPolicy.allowed(record.id, record.fingerprint);
+            }
+            @Override public Result restore(android.os.Bundle options) {
+                if (!current()) return Result.DISABLED;
+                return VpVpnService.restore(record.id, record.fingerprint,
+                        options == null ? new android.os.Bundle() : new android.os.Bundle(options));
+            }
+            @Override public void stop() { if (current()) VpVpnService.stop(record.id); }
+        };
+    }
+
+    @Override public ProxyHost proxy() {
+        if (!record.manifest.hasKind("proxy")) {
+            throw new UnsupportedOperationException("模块未声明 proxy 能力");
+        }
+        return new VpProxy(record.id, isolated);
+    }
 
     /**
      * 隔离 Context：所有文件/SP/DB/目录入口按模块隔离，不经 ContextWrapper

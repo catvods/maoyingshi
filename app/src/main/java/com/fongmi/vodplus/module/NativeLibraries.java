@@ -1,16 +1,37 @@
+/* VodPlus SDK 12 公开接口，源自 vodplus-host-integration 包 sdk/src（签名与 api.txt 一致）。 */
+/* 原生适配器的统一加载入口；手机版从模块读取，大屏保持系统库加载。 */
 package com.fongmi.vodplus.module;
-// VodPlus SDK 11 host API (implemented by 陌奥影视 host; signatures per vodplus-module-dev api.txt).
+
+import java.io.File;
+
 public final class NativeLibraries {
-    public interface Provider { boolean load(String name) throws Exception; java.io.File asset(String name) throws Exception; }
-    private static volatile Provider provider;
-    private NativeLibraries(){}
-    public static void install(Provider p){provider=p;}
-    public static void loadLibrary(String name){
-        Provider p=provider;
-        try { if(p==null || !p.load(name)) System.loadLibrary(name); }
-        catch (Exception e) { throw new UnsatisfiedLinkError(String.valueOf(e.getMessage())); }
+    public interface Provider {
+        boolean load(String name) throws Exception;
+
+        File asset(String name) throws Exception;
     }
-    public static java.io.File asset(String name) throws Exception {
-        Provider p=provider; if(p==null) throw new java.io.FileNotFoundException(name); return p.asset(name);
+
+    private static volatile Provider provider;
+
+    private NativeLibraries() {}
+
+    public static void install(Provider value) {
+        provider = value;
+    }
+
+    public static void loadLibrary(String name) {
+        try {
+            Provider current = provider;
+            if (current == null || !current.load(name)) System.loadLibrary(name);
+        } catch (Exception error) {
+            UnsatisfiedLinkError failure = new UnsatisfiedLinkError(error.getMessage());
+            failure.initCause(error);
+            throw failure;
+        }
+    }
+
+    public static File asset(String name) throws Exception {
+        Provider current = provider;
+        return current == null ? null : current.asset(name);
     }
 }

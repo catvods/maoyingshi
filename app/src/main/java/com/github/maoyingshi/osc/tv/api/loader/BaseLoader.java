@@ -204,7 +204,8 @@ public class BaseLoader {
         }
         try {
             com.github.catvod.crawler.Spider moduleSpider = com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get()
-                    .createSpider(new com.fongmi.vodplus.module.SourceRequest(key, api, ext, jar, ""));
+                    .createSpider(new com.fongmi.vodplus.module.SourceRequest(key, api, ext, jar,
+                            com.github.maoyingshi.osc.tv.setting.String.valueOf(com.github.maoyingshi.osc.tv.setting.Setting.getLanguage())));
             if (moduleSpider != null) return moduleSpider;
         } catch (Throwable ignored) {}
         OwnerSet current = owners;
@@ -266,6 +267,11 @@ public class BaseLoader {
             PyLoader py = current.pyIfStarted();
             return py != null ? py.proxy(params) : null;
         }
+        try {
+            Object[] module = com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get()
+                    .engineProxy(params.getOrDefault("do", ""), params);
+            if (module != null) return module;
+        } catch (Throwable ignored) {}
         return current.jarLoader.proxy(params);
     }
 

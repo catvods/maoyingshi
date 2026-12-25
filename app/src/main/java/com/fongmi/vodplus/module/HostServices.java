@@ -1,10 +1,21 @@
+/* VodPlus SDK 12 公开接口，源自 vodplus-host-integration 包 sdk/src（签名与 api.txt 一致）。 */
+/* 轻量公共服务，不向模块暴露 Activity 或内部配置实现。 */
 package com.fongmi.vodplus.module;
 
-// VodPlus SDK 11 host API (implemented by 陌奥影视 host; signatures per vodplus-module-dev api.txt).
+import java.util.Map;
+
 public interface HostServices {
-    void log(java.lang.String a0, java.lang.String a1);
-    java.lang.String request(java.lang.String a0, java.lang.String a1, java.util.Map<java.lang.String, java.lang.String> a2, java.lang.String a3) throws java.lang.Exception;
-    void registerSource(com.fongmi.vodplus.module.ModuleSource a0);
-    void removeSource(java.lang.String a0, java.lang.String a1);
-    default void showModulePage(java.lang.String a0, java.lang.String a1, java.lang.String a2) {  }
+    void log(String moduleId, String message);
+
+    String request(String method, String url, Map<String, String> headers, String body)
+            throws Exception;
+
+    void registerSource(ModuleSource source);
+
+    void removeSource(String moduleId, String instanceId);
+
+    /** SDK 6：将模块当前标签交给宿主的模块页面容器展示。 */
+    default void showModulePage(String moduleId, String route, String instanceId) {
+        throw new UnsupportedOperationException("宿主不支持模块浏览器窗口");
+    }
 }

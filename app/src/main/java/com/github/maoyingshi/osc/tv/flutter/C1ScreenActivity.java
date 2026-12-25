@@ -513,6 +513,21 @@ public class C1ScreenActivity extends AppCompatActivity {
         }
         mRoute = getIntent().getStringExtra(EXTRA_ROUTE);
         if (mRoute == null) mRoute = ROUTE_HOME;
+        // VodPlus 默认首页接管：官方首页路由且未带跳过标记时，整页打开模块 home。
+        // 模块未加载完成（冷启动竞态）或打开失败一律回落官方首页，不循环跳转。
+        if (ROUTE_HOME.equals(mRoute) && !getIntent().getBooleanExtra("vp_skip_home", false)) {
+            try {
+                com.github.maoyingshi.osc.tv.vodplus.VpStore.Record home =
+                        com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().defaultHomeRecord();
+                if (home != null && com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get()
+                        .loaded(home.id) != null) {
+                    com.github.maoyingshi.osc.tv.vodplus.VpPageActivity.startHome(
+                            this, home.id, home.manifest.homeRoute);
+                    finish();
+                    return;
+                }
+            } catch (Throwable ignored) {}
+        }
         // B8 relaunch: remember whether the engine already existed
         // before ensureFlutterEngine() runs; a reused engine is already
         // showing another route and must be redirected below.
@@ -1709,6 +1724,24 @@ public class C1ScreenActivity extends AppCompatActivity {
         // Global UI config (glass + theme colors) for every Dart
         // screen; re-registered on every rebind like the Pigeon APIs
         // above, so the handler always reads through this Activity.
+        // VodPlus 长按菜单：Dart 传 position + selection，无菜单返回 false 保留原长按。
+        new MethodChannel(messenger, "vodplus/menus").setMethodCallHandler((call, result) -> {
+            if (!"showMenus".equals(call.method)) { result.notImplemented(); return; }
+            try {
+                java.util.Map<?, ?> args = call.arguments instanceof java.util.Map<?, ?> m ? m : java.util.Map.of();
+                String position = String.valueOf(args.get("position"));
+                org.json.JSONObject selection = new org.json.JSONObject();
+                if (args.get("selection") instanceof java.util.Map<?, ?> sel) {
+                    for (java.util.Map.Entry<?, ?> e : sel.entrySet()) {
+                        if (e.getValue() != null) selection.put(String.valueOf(e.getKey()), e.getValue());
+                    }
+                }
+                result.success(com.github.maoyingshi.osc.tv.vodplus.VpDetailSlots
+                        .showMenu(this, position, selection));
+            } catch (Throwable e) {
+                result.success(false);
+            }
+        });
         new MethodChannel(messenger, UI_CONFIG_CHANNEL).setMethodCallHandler((call, result) -> {
             if ("getUiConfig".equals(call.method)) result.success(buildUiConfig());
             else if ("getHomeThemeId".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("home_theme_id", ""));

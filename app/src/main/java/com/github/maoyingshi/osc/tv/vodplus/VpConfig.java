@@ -39,6 +39,15 @@ public final class VpConfig implements ConfigHost {
                 sites.put(s);
             }
             vod.put("sites", sites);
+            JSONArray configs = new JSONArray();
+            for (Config c : Config.getAll(0)) {
+                JSONObject item = new JSONObject();
+                item.put("id", c.getUrl());
+                item.put("name", c.getName());
+                item.put("url", c.getUrl());
+                configs.put(item);
+            }
+            vod.put("configs", configs);
             out.put("vod", vod);
             JSONObject live = new JSONObject();
             live.put("url", LiveConfig.getUrl());
@@ -67,6 +76,17 @@ public final class VpConfig implements ConfigHost {
                 loadVod(url, args.optString("name", ""));
                 return ok();
             }
+            case "deleteConfig": {
+                String id = args.optString("id", args.optString("url", ""));
+                if (id.isEmpty()) throw new IllegalStateException("缺少配置 ID");
+                Config current = VodConfig.get().getConfig();
+                if (current != null && id.equals(current.getUrl())) {
+                    throw new IllegalStateException("当前正在使用的配置不能删除");
+                }
+                Config.delete(id, 0);
+                VpRuntime.get().fire("config");
+                return ok();
+            }
             case "refreshWallpaper":
                 VpRuntime.get().fire("theme");
                 return ok();
@@ -78,8 +98,19 @@ public final class VpConfig implements ConfigHost {
     @Override public void activateAsset(String assetPath, String name) throws Exception {
         VpRuntime.Loaded loaded = VpRuntime.get().loaded(moduleId);
         if (loaded == null) throw new IllegalStateException("模块未加载");
-        File asset = new File(VpRuntime.get().store().packageDir(moduleId), assetPath);
+        File base = VpRuntime.get().store().packageDir(moduleId).getCanonicalFile();
+        File asset = new File(base, assetPath == null ? "" : assetPath).getCanonicalFile();
+        if (!asset.getPath().startsWith(base.getPath() + File.separator)) {
+            throw new IllegalStateException("模块资产路径不合法：" + assetPath);
+        }
         if (!asset.isFile()) throw new IllegalStateException("模块资产不存在：" + assetPath);
+        String relative = base.toPath().relativize(asset.toPath()).toString()
+                .replace(File.separatorChar, '/');
+        boolean declared = false;
+        for (String entry : loaded.record.manifest.files) {
+            if (relative.equals(entry)) declared = true;
+        }
+        if (!declared) throw new IllegalStateException("配置资产未在签名清单中声明：" + assetPath);
         String json = new String(Files.readAllBytes(asset.toPath()), StandardCharsets.UTF_8);
         activateJson(new JSONObject(json), name);
     }
@@ -96,10 +127,62 @@ public final class VpConfig implements ConfigHost {
     }
 
     @Override public void restorePrevious() {
-        VpRuntime.get().fire("config");
+        try {
+            JSONObject state = new JSONObject(readState());
+            String previous = state.optString("previousVodUrl");
+            if (previous.isEmpty()) return;
+            VodConfig.load(Config.find(previous, "恢复配置", 0), null);
+            VpRuntime.get().fire("config");
+        } catch (Exception ignored) {}
+    }
+
+    /** 停用/卸载时撤销本模块独占配置：当前配置属于本模块则恢复激活前配置。 */
+    static void revokeExclusive(String moduleId) {
+        try {
+            VpStore store = VpRuntime.get().store();
+            File state = new File(store.dataDir(moduleId), "config-state.json");
+            if (!state.isFile()) return;
+            JSONObject json = new JSONObject(new String(java.nio.file.Files.readAllBytes(state.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            String current = VodConfig.get().getConfig() == null ? "" : VodConfig.get().getConfig().getUrl();
+            String activated = json.optString("activatedUrl");
+            if (!activated.isEmpty() && activated.equals(current)) {
+                String previous = json.optString("previousVodUrl");
+                if (!previous.isEmpty() && !previous.equals(current)) {
+                    VodConfig.load(Config.find(previous, "恢复配置", 0), null);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private File stateFile() {
+        return new File(VpRuntime.get().store().dataDir(moduleId), "config-state.json");
+    }
+
+    private String readState() {
+        try {
+            File file = stateFile();
+            if (file.isFile()) {
+                return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            }
+        } catch (Exception ignored) {}
+        return "{}";
+    }
+
+    private void writeState(JSONObject state) {
+        try {
+            File file = stateFile();
+            file.getParentFile().mkdirs();
+            Files.write(file.toPath(), state.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
     }
 
     private void loadVod(String url, String name) throws Exception {
+        Config current = VodConfig.get().getConfig();
+        JSONObject state = new JSONObject();
+        state.put("previousVodUrl", current == null ? "" : current.getUrl());
+        state.put("activatedUrl", url);
+        writeState(state);
         Config config = new Config();
         config.setUrl(url);
         config.setName(name == null ? "" : name);

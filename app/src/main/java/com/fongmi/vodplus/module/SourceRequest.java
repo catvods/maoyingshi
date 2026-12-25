@@ -1,10 +1,23 @@
+/* VodPlus SDK 12 公开接口，源自 vodplus-host-integration 包 sdk/src（签名与 api.txt 一致）。 */
+/* 配置分发快照，language 保留文档代码块给出的语言。 */
 package com.fongmi.vodplus.module;
-// VodPlus SDK 11 host API (implemented by 陌奥影视 host; signatures per vodplus-module-dev api.txt).
+
 public final class SourceRequest {
     public final String key;
     public final String api;
     public final String extension;
     public final String jar;
     public final String language;
-    public SourceRequest(String key, String api, String extension, String jar, String language) { this.key=key; this.api=api; this.extension=extension; this.jar=jar; this.language=language; }
+
+    public SourceRequest(String key, String api, String extension, String jar, String language) {
+        this.key = value(key);
+        this.api = value(api);
+        this.extension = value(extension);
+        this.jar = value(jar);
+        this.language = value(language);
+    }
+
+    private static String value(String value) {
+        return value == null ? "" : value;
+    }
 }

@@ -40,6 +40,8 @@ public final class VpRuntime {
         public ModuleEnvironment environment;
         public ClassLoader classLoader;
         public String error;
+        VpTasks tasks;
+        boolean hostReady;
     }
 
     private final Context context;
@@ -48,6 +50,13 @@ public final class VpRuntime {
     private final Map<String, List<Runnable>> listeners = new ConcurrentHashMap<>();
     private final List<ModuleSource> sources = new CopyOnWriteArrayList<>();
     private volatile boolean hostReadySent;
+    private volatile boolean foreground;
+    private final java.util.concurrent.ExecutorService lifecycleQueue =
+            java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+                Thread thread = new Thread(task, "vodplus-lifecycle");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     private VpRuntime(Context context) {
         this.context = context.getApplicationContext();
@@ -97,11 +106,12 @@ public final class VpRuntime {
         for (VpStore.Record record : store.records()) {
             if (record.enabled) load(record);
         }
+        VpBrowser.installLegado();
         if (!hostReadySent) {
             hostReadySent = true;
             for (Loaded l : loaded.values()) {
                 if (l.entry != null && l.record.manifest.lifecycle) {
-                    runQuietly("onHostReady", l, () -> l.entry.onHostReady());
+                    dispatchReady(l);
                 }
             }
         }
@@ -138,7 +148,9 @@ public final class VpRuntime {
             Object obj = clazz.getDeclaredConstructor().newInstance();
             if (!(obj instanceof ModuleEntry)) throw new IllegalStateException("入口未实现 ModuleEntry");
             l.entry = (ModuleEntry) obj;
-            l.environment = new VpEnvironment(this, record);
+            l.environment = new VpEnvironment(this, record, l);
+            l.tasks = new VpTasks(() -> loaded.get(record.id) == l && record.enabled,
+                    loader, error -> Log.e(TAG, "task " + record.id, error));
             l.entry.attach(l.environment);
         } catch (Throwable e) {
             l.error = String.valueOf(e.getMessage());
@@ -150,7 +162,15 @@ public final class VpRuntime {
     public synchronized void unload(String id, boolean lifecycleDisable) {
         Loaded l = loaded.remove(id);
         sources.removeIf(s -> id.equals(s.moduleId));
+        if (l != null && l.tasks != null) l.tasks.close();
+        if (l != null) {
+            VpProxy.release(id, l.environment == null ? context : l.environment.context());
+            if (VpVpnService.isRunning(id)) VpVpnService.stop(id);
+        }
         if (l == null || l.entry == null) return;
+        if (l.record.manifest.hasKind("proxy")) {
+            runQuietly("stopProxy", l, () -> l.entry.stopProxy());
+        }
         if (lifecycleDisable && l.record.manifest.lifecycle) {
             runQuietly("onDisable", l, () -> l.entry.onDisable());
         }
@@ -184,7 +204,7 @@ public final class VpRuntime {
         if (update) runQuietly("onUpdate", l, () -> l.entry.onUpdate(previousVersionCode));
         else runQuietly("onInstall", l, () -> l.entry.onInstall());
         runQuietly("onEnable", l, () -> l.entry.onEnable());
-        if (hostReadySent) runQuietly("onHostReady", l, () -> l.entry.onHostReady());
+        if (hostReadySent) dispatchReady(l);
     }
 
     public void afterEnable(String id) {
@@ -193,7 +213,7 @@ public final class VpRuntime {
         Loaded l = load(record);
         if (l.entry != null && record.manifest.lifecycle) {
             runQuietly("onEnable", l, () -> l.entry.onEnable());
-            if (hostReadySent) runQuietly("onHostReady", l, () -> l.entry.onHostReady());
+            if (hostReadySent) dispatchReady(l);
         }
         fire("modules");
     }
@@ -215,12 +235,79 @@ public final class VpRuntime {
 
     private interface ThrowingRunnable { void run() throws Exception; }
 
+    /** 生命周期串行分发（工作线程），带模块类加载器。 */
     private void runQuietly(String what, Loaded l, ThrowingRunnable action) {
-        Thread thread = new Thread(() -> {
-            try { action.run(); } catch (Throwable e) { Log.e(TAG, what + " " + l.record.id, e); }
-        }, "vodplus-" + what);
-        thread.setDaemon(true);
-        thread.start();
+        lifecycleQueue.execute(() -> {
+            ClassLoader previous = Thread.currentThread().getContextClassLoader();
+            try {
+                if (l.classLoader != null) Thread.currentThread().setContextClassLoader(l.classLoader);
+                action.run();
+            } catch (Throwable e) {
+                Log.e(TAG, what + " " + l.record.id, e);
+            } finally {
+                Thread.currentThread().setContextClassLoader(previous);
+            }
+        });
+    }
+
+    private void dispatchReady(Loaded l) {
+        runQuietly("onHostReady", l, () -> {
+            l.entry.onHostReady();
+            l.hostReady = true;
+            if (l.record.manifest.hasKind("proxy") && VpProxy.shouldResume(l.record.id)) {
+                try { l.entry.onProxyEnabled(); } catch (Throwable ignored) {}
+                try { l.entry.onProxySettingsChanged(); } catch (Throwable ignored) {}
+            }
+            if (foreground && l.record.manifest.sdk >= 12) {
+                try { l.entry.onHostForeground(); } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    /** SDK 12 前后台（App Activity 计数去重后调用）：只派发已就绪 lifecycle 模块。 */
+    public void onHostVisibility(boolean visible) {
+        if (foreground == visible) return;
+        foreground = visible;
+        for (Loaded l : loaded.values()) {
+            if (l.entry == null || !l.hostReady || !l.record.manifest.lifecycle
+                    || l.record.manifest.sdk < 12) continue;
+            runQuietly(visible ? "onHostForeground" : "onHostBackground", l,
+                    visible ? () -> l.entry.onHostForeground() : () -> l.entry.onHostBackground());
+        }
+    }
+
+    public boolean isForeground() { return foreground; }
+
+    /** SDK 12 低内存：只通知已就绪模块释放可重建缓存。 */
+    public void onTrimMemory(int level) {
+        for (Loaded l : loaded.values()) {
+            if (l.entry == null || !l.hostReady || !l.record.manifest.lifecycle
+                    || l.record.manifest.sdk < 12) continue;
+            runQuietly("onTrimMemory", l, () -> l.entry.onTrimMemory(level));
+        }
+    }
+
+    /** 当前默认首页模块（enabled + defaultHome + homeRoute 非空），无则 null。 */
+    public VpStore.Record defaultHomeRecord() {
+        for (VpStore.Record record : store.records()) {
+            if (record.enabled && record.defaultHome
+                    && record.manifest.homeRoute != null && !record.manifest.homeRoute.isEmpty()) {
+                return record;
+            }
+        }
+        return null;
+    }
+
+    /** 完整皮肤互斥：启用 homeRoute 模块时停用其他完整皮肤并转移默认首页。 */
+    public synchronized void enforceSkinExclusive(String keepId) {
+        for (VpStore.Record record : store.records()) {
+            if (record.id.equals(keepId) || !record.enabled) continue;
+            if (record.manifest.homeRoute == null || record.manifest.homeRoute.isEmpty()) continue;
+            try {
+                store.setEnabled(record.id, false);
+                afterDisable(record.id);
+            } catch (Exception ignored) {}
+        }
     }
 
     // ---- 事件 ----
@@ -240,10 +327,12 @@ public final class VpRuntime {
     void registerSource(ModuleSource source) {
         sources.removeIf(s -> s.moduleId.equals(source.moduleId) && s.instanceId.equals(source.instanceId));
         sources.add(source);
+        fire("site");
     }
 
     void removeSource(String moduleId, String instanceId) {
         sources.removeIf(s -> s.moduleId.equals(moduleId) && s.instanceId.equals(instanceId));
+        fire("site");
     }
 
     public List<ModuleSource> sources() { return new ArrayList<>(sources); }
@@ -277,6 +366,52 @@ public final class VpRuntime {
             }
         }
         return null;
+    }
+
+    /** 引擎本地流代理分发：首个非空结果为准。 */
+    public Object[] engineProxy(String protocol, Map<String, String> parameters) {
+        for (Loaded l : enabledModules()) {
+            if (l.entry == null) continue;
+            try {
+                CrawlerEngine engine = l.entry.engine();
+                if (engine == null) continue;
+                Object[] result = engine.proxy(protocol, parameters);
+                if (result != null) return result;
+            } catch (Throwable e) {
+                Log.e(TAG, "engineProxy " + l.record.id, e);
+            }
+        }
+        return null;
+    }
+
+    public void engineRecent(String key) {
+        for (Loaded l : enabledModules()) {
+            if (l.entry == null) continue;
+            try {
+                CrawlerEngine engine = l.entry.engine();
+                if (engine != null) engine.recent(key);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    public void engineRelease(String key) {
+        for (Loaded l : enabledModules()) {
+            if (l.entry == null) continue;
+            try {
+                CrawlerEngine engine = l.entry.engine();
+                if (engine != null) engine.release(key);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    public void engineClear() {
+        for (Loaded l : loaded.values()) {
+            if (l.entry == null) continue;
+            try {
+                CrawlerEngine engine = l.entry.engine();
+                if (engine != null) engine.clear();
+            } catch (Throwable ignored) {}
+        }
     }
 
     HostServices hostServices(String moduleId) {

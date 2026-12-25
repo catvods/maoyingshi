@@ -377,17 +377,51 @@ public class VpManagerActivity extends AppCompatActivity {
         }
         boolean sheet = loaded.entry.pages().settingsAsSheet()
                 || VpDetailSlots.opensAsSheet(loaded, route);
-        VpPageActivity.start(this, record.id, route, "", sheet);
+        Intent intent = new Intent(this, VpPageActivity.class);
+        intent.putExtra("vp_module", record.id);
+        intent.putExtra("vp_route", route);
+        intent.putExtra("vp_instance", "");
+        intent.putExtra("vp_sheet", sheet);
+        // settingsRoute 默认 "settings" 不存在时回落桌面路由，避免无设置页模块报错。
+        intent.putExtra("vp_fallback_route", record.manifest.desktopRoute);
+        startActivity(intent);
     }
 
     private void manageModule(VpStore.Record record) {
-        String[] items = {"桌面入口", "卸载（保留数据）"};
+        java.util.List<String> items = new java.util.ArrayList<>();
+        items.add("桌面入口");
+        boolean hasHome = record.manifest.homeRoute != null && !record.manifest.homeRoute.isEmpty();
+        if (hasHome && !record.defaultHome) items.add("设为默认首页");
+        if (record.defaultHome) items.add("恢复官方首页");
+        items.add("卸载（保留数据）");
         showDialog(new AlertDialog.Builder(this)
                 .setTitle(record.manifest.name)
-                .setItems(items, (d, which) -> {
-                    if (which == 0) addDesktopShortcut(record);
-                    else confirmUninstall(record);
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    String item = items.get(which);
+                    switch (item) {
+                        case "桌面入口" -> addDesktopShortcut(record);
+                        case "设为默认首页" -> setDefaultHome(record, true);
+                        case "恢复官方首页" -> setDefaultHome(record, false);
+                        default -> confirmUninstall(record);
+                    }
                 }));
+    }
+
+    private void setDefaultHome(VpStore.Record record, boolean value) {
+        Task.execute(() -> {
+            try {
+                VpRuntime.get().store().setDefaultHome(record.id, value);
+                if (value) VpRuntime.get().enforceSkinExclusive(record.id);
+                VpRuntime.get().fire("home");
+                VpRuntime.get().fire("navigation");
+                App.post(() -> {
+                    Notify.show(value ? "已设为默认首页，下次打开首页生效" : "已恢复官方首页");
+                    if (alive()) refresh();
+                });
+            } catch (Throwable e) {
+                App.post(() -> Notify.show("操作失败：" + e.getMessage()));
+            }
+        });
     }
 
     private void addDesktopShortcut(VpStore.Record record) {

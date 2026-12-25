@@ -20,6 +20,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.ViewGroup;
+import android.content.SharedPreferences;
+import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -290,6 +292,7 @@ public class VpMarketActivity extends AppCompatActivity {
         chips.addView(chip("应用", "app"));
         chips.addView(chip("已装/已下载", "installed"));
         chips.addView(chip("刷新", "refresh"));
+        chips.addView(chip("源", "source"));
         HorizontalScrollView chipScroll = new HorizontalScrollView(this);
         chipScroll.setHorizontalScrollBarEnabled(false);
         chipScroll.addView(chips);
@@ -420,6 +423,10 @@ public class VpMarketActivity extends AppCompatActivity {
                 loadMarket();
                 return;
             }
+            if ("source".equals(key)) {
+                showSourceDialog();
+                return;
+            }
             filter = key;
             LinearLayout parent = (LinearLayout) v.getParent();
             for (int i = 0; i < parent.getChildCount(); i++) {
@@ -535,6 +542,155 @@ public class VpMarketActivity extends AppCompatActivity {
         }
     }
 
+    // ---------- 市场源配置 ----------
+    // 可填配置源地址（market.json）：多源保存切换，默认 MuseTV。
+    // 源地址是用户自填的第三方清单入口，安装确认仍逐包走哈希/验签，
+    // 换源不放宽任何安装校验。
+
+    private static final String SOURCE_PREFS = "vp_market_sources";
+    private static final String SOURCE_KEY_LIST = "urls";
+    private static final String SOURCE_KEY_CURRENT = "current";
+
+    private SharedPreferences sourcePrefs() {
+        return getSharedPreferences(SOURCE_PREFS, Context.MODE_PRIVATE);
+    }
+
+    private List<String> marketSources() {
+        List<String> result = new ArrayList<>();
+        result.add(MARKET_URL);
+        try {
+            JSONArray saved = new JSONArray(
+                    sourcePrefs().getString(SOURCE_KEY_LIST, "[]"));
+            for (int i = 0; i < saved.length(); i++) {
+                String url = saved.optString(i, "").trim();
+                if (isValidSourceUrl(url) && !result.contains(url)) result.add(url);
+            }
+        } catch (Exception ignored) {
+        }
+        return result;
+    }
+
+    private String marketUrl() {
+        String current = sourcePrefs().getString(SOURCE_KEY_CURRENT, MARKET_URL);
+        return isValidSourceUrl(current) ? current.trim() : MARKET_URL;
+    }
+
+    private void saveMarketSource(String url, boolean makeCurrent) {
+        List<String> sources = marketSources();
+        if (!sources.contains(url)) sources.add(url);
+        JSONArray array = new JSONArray();
+        for (String source : sources) {
+            if (!MARKET_URL.equals(source)) array.put(source);
+        }
+        SharedPreferences.Editor editor = sourcePrefs().edit()
+                .putString(SOURCE_KEY_LIST, array.toString());
+        if (makeCurrent) editor.putString(SOURCE_KEY_CURRENT, url);
+        editor.apply();
+    }
+
+    private void deleteMarketSource(String url) {
+        if (MARKET_URL.equals(url)) return;
+        List<String> sources = marketSources();
+        sources.remove(url);
+        JSONArray array = new JSONArray();
+        for (String source : sources) {
+            if (!MARKET_URL.equals(source)) array.put(source);
+        }
+        SharedPreferences.Editor editor = sourcePrefs().edit()
+                .putString(SOURCE_KEY_LIST, array.toString());
+        if (url.equals(marketUrl())) editor.putString(SOURCE_KEY_CURRENT, MARKET_URL);
+        editor.apply();
+    }
+
+    /** 源地址校验：http/https + 有 host；格式不对不保存、不切换。 */
+    static boolean isValidSourceUrl(String url) {
+        if (url == null) return false;
+        String value = url.trim();
+        if (value.isEmpty() || value.length() > 2048) return false;
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            String scheme = uri.getScheme();
+            return ("http".equalsIgnoreCase(scheme)
+                    || "https".equalsIgnoreCase(scheme))
+                    && uri.getHost() != null && !uri.getHost().isEmpty();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String sourceLabel(String url) {
+        if (MARKET_URL.equals(url)) return "MuseTV（默认）";
+        try {
+            String host = new java.net.URI(url).getHost();
+            return host == null || host.isEmpty() ? url : host;
+        } catch (Exception e) {
+            return url;
+        }
+    }
+
+    /** 相对图标的基准：当前源 market.json 所在目录。 */
+    private String iconBase() {
+        String url = marketUrl();
+        int slash = url.lastIndexOf('/');
+        return slash > 0 ? url.substring(0, slash + 1) : ICON_BASE;
+    }
+
+    private void showSourceDialog() {
+        List<String> sources = marketSources();
+        String current = marketUrl();
+        String[] labels = new String[sources.size()];
+        int checked = 0;
+        for (int i = 0; i < sources.size(); i++) {
+            labels[i] = sourceLabel(sources.get(i)) + "\n" + sources.get(i);
+            if (sources.get(i).equals(current)) checked = i;
+        }
+        showDialog(new AlertDialog.Builder(this)
+                .setTitle("市场源（market.json 地址）")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    String url = sources.get(which);
+                    saveMarketSource(url, true);
+                    dialog.dismiss();
+                    synchronized (ICON_FAILED_AT) { ICON_FAILED_AT.clear(); }
+                    loadMarket();
+                })
+                .setNeutralButton("添加/编辑源", (dialog, which) -> showEditSourceDialog())
+                .setNegativeButton("取消", null));
+    }
+
+    private void showEditSourceDialog() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("https://…/market.json");
+        input.setText(marketUrl());
+        input.setSelection(input.getText().length());
+        int pad = dp(20);
+        input.setPadding(pad, dp(12), pad, dp(12));
+        showDialog(new AlertDialog.Builder(this)
+                .setTitle("填写市场源地址")
+                .setMessage("保存后立即切换并拉取；格式须为 http/https 的 market.json 地址。"
+                        + "删除当前自定义源后回到默认 MuseTV 源。")
+                .setView(input)
+                .setPositiveButton("保存并切换", (dialog, which) -> {
+                    String url = input.getText().toString().trim();
+                    if (!isValidSourceUrl(url)) {
+                        Notify.show("源地址格式不对：须为 http/https 地址");
+                        return;
+                    }
+                    saveMarketSource(url, true);
+                    synchronized (ICON_FAILED_AT) { ICON_FAILED_AT.clear(); }
+                    loadMarket();
+                })
+                .setNeutralButton("删除当前源", (dialog, which) -> {
+                    if (MARKET_URL.equals(marketUrl())) {
+                        Notify.show("默认源不能删除");
+                        return;
+                    }
+                    deleteMarketSource(marketUrl());
+                    loadMarket();
+                })
+                .setNegativeButton("取消", null));
+    }
+
     // ---------- 市场清单 ----------
 
     private void loadMarket() {
@@ -550,7 +706,7 @@ public class VpMarketActivity extends AppCompatActivity {
                     stateCache.clear();
                     int visible = 0;
                     for (Entry e : entries) if (!e.delisted) visible++;
-                    defaultStatus = "MuseTV 模块市场 · " + visible
+                    defaultStatus = sourceLabel(marketUrl()) + " 模块市场 · " + visible
                             + " 个适用于本机的模块 · 第三方包，安装前确认来源";
                     status.setText(defaultStatus);
                     renderRows();
@@ -569,7 +725,7 @@ public class VpMarketActivity extends AppCompatActivity {
     /** 镜像候选逐个拉取并解析：坏镜像返回垃圾/空清单也轮换下一候选/直连。 */
     private List<Entry> fetchMarketWithMirrors() throws Exception {
         Exception last = null;
-        for (String candidate : candidatesWithDirect(MARKET_URL)) {
+        for (String candidate : candidatesWithDirect(marketUrl())) {
             try {
                 Request request = new Request.Builder().url(candidate).build();
                 try (Response response = OkHttp.client().newCall(request).execute()) {
@@ -606,6 +762,7 @@ public class VpMarketActivity extends AppCompatActivity {
     static List<Entry> parseMarket(String body, String primaryAbi) throws Exception {
         JSONObject root = new JSONObject(body);
         JSONArray plugins = root.optJSONArray("plugins");
+        if (plugins == null) throw new IOException("清单格式不对：缺 plugins 数组");
         List<Entry> result = new ArrayList<>();
         if (plugins == null) return result;
         Set<String> seenIds = new HashSet<>();
@@ -1211,7 +1368,7 @@ public class VpMarketActivity extends AppCompatActivity {
 
     private void loadIcon(Entry e, ImageView view) {
         if (e.icon.isEmpty()) return;
-        String url = e.icon.startsWith("http") ? e.icon : ICON_BASE + e.icon;
+        String url = e.icon.startsWith("http") ? e.icon : iconBase() + e.icon;
         view.setTag(url);
         synchronized (ICON_CACHE) {
             Bitmap cached = ICON_CACHE.get(url);
@@ -2571,7 +2728,7 @@ public class VpMarketActivity extends AppCompatActivity {
         item.put("group", "env".equals(e.category) ? "runtime" : "tools");
         item.put("version", e.version);
         item.put("icon", e.icon.startsWith("http") || e.icon.isEmpty()
-                ? e.icon : ICON_BASE + e.icon);
+                ? e.icon : iconBase() + e.icon);
         String info = !registration.info.isEmpty() ? registration.info : e.desc;
         item.put("info", (info.isEmpty() ? e.name : info)
                 + "\n\n由模块市场安装，已登记实验室分组。"

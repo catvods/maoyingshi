@@ -47,6 +47,8 @@ public final class VpStore {
     public File assetsDir(String id) { return new File(packageDir(id), "assets"); }
     public File nativeDir(String id) { return new File(packageDir(id), "lib"); }
     /** 模块缓存根（宿主 cacheDir 下）：系统清缓存可清，模块卸载时删，不进 data/。 */
+    /** 当前激活包的 module.vpm（安装时由已验签条目重组落盘，供 env.archive()）。 */
+    public File archiveFile(String id) { return new File(moduleDir(id), "module.vpm"); }
     public File cacheDir(String id) { return new File(new File(context.getCacheDir(), "vodplus"), id); }
 
     public synchronized List<Record> records() {
@@ -87,8 +89,9 @@ public final class VpStore {
         Record existing = record(manifest.id);
         boolean update = existing != null;
         if (update) {
-            if (!existing.fingerprint.equals(verified.fingerprint)) {
-                throw new IOException("更新包发布者与已安装不一致，已拒绝（如需迁移发布者请先卸载）");
+            if (!existing.fingerprint.equals(verified.fingerprint)
+                    && !existing.fingerprint.equals(verified.previousFingerprint)) {
+                throw new IOException("更新包发布者与已安装不一致，已拒绝（无有效 publisherTransition 迁移凭证）");
             }
             if (manifest.versionCode < existing.versionCode) {
                 throw new IOException("版本不得倒退：" + manifest.version + " < 已安装 " + existing.version);
@@ -110,6 +113,7 @@ public final class VpStore {
         File packageDir = packageDir(manifest.id);
         deleteTree(packageDir);
         if (!staging.renameTo(packageDir)) throw new IOException("模块落盘失败");
+        writeArchive(manifest.id, verified);
         dataDir(manifest.id).mkdirs();
 
         JSONObject registry = readRegistry();
@@ -143,6 +147,25 @@ public final class VpStore {
         return update;
     }
 
+    /** 把已验签条目重组为 module.vpm 只读落盘；失败不阻断安装（archive 回落 package 目录）。 */
+    private void writeArchive(String id, VpPackage.Verified verified) {
+        File tmp = new File(moduleDir(id), "module.vpm.tmp");
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(new FileOutputStream(tmp))) {
+            for (Map.Entry<String, byte[]> e : verified.entries.entrySet()) {
+                zip.putNextEntry(new java.util.zip.ZipEntry(e.getKey()));
+                zip.write(e.getValue());
+                zip.closeEntry();
+            }
+        } catch (Exception ignored) {
+            tmp.delete();
+            return;
+        }
+        File target = archiveFile(id);
+        target.setWritable(true);
+        if (!tmp.renameTo(target)) { tmp.delete(); return; }
+        target.setReadOnly();
+    }
+
     public synchronized void setEnabled(String id, boolean enabled) throws Exception {
         updateRecord(id, o -> o.put("enabled", enabled));
     }
@@ -162,6 +185,7 @@ public final class VpStore {
     /** 卸载：删包、缓存与注册，保留 data/ 模块数据（外部/noBackup 文件同样保留）。 */
     public synchronized void uninstall(String id) throws Exception {
         deleteTree(packageDir(id));
+        deleteTree(archiveFile(id));
         deleteTree(cacheDir(id));
         JSONObject registry = readRegistry();
         JSONArray arr = registry.optJSONArray("modules");

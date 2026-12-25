@@ -201,6 +201,10 @@ public final class SettingSearchIndex {
         entries.add(sub(R.string.ad_block_stats, R.string.setting_ad, 9));
         entries.add(sub(R.string.setting_auto_skip_intro_outro, R.string.setting_ad, 9));
         entries.add(sub(R.string.setting_intro_skip_kinds, R.string.setting_ad, 9));
+        entries.add(sub(R.string.setting_intro_skip_sources, R.string.setting_ad, 9));
+        entries.add(sub(R.string.setting_intro_skip_highlights, R.string.setting_ad, 9));
+        entries.add(sub(R.string.setting_intro_skip_colors, R.string.setting_ad, 9));
+        entries.add(sub(R.string.setting_intro_skip_undo, R.string.setting_ad, 9));
         return entries;
     }
 

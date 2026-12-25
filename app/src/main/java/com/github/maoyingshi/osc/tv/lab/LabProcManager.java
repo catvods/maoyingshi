@@ -146,11 +146,15 @@ public final class LabProcManager {
     public static synchronized boolean trackGroup(String key, int pgid) {
         int uid = android.os.Process.myUid();
         int[] pids = LabProcessIdentity.groupPids(new File("/proc"), pgid, uid);
-        if (key == null || pids.length == 0) return false;
+        if (key == null || pgid <= 0 || pids.length == 0) return false;
 
         Map<String, JsonObject> state = loadState();
         JsonObject entry = state.get(key);
         if (entry == null) return false;
+        // 注册表已是重启后的新进程时，旧 waiter 的 pgid 与新 entry pid 不符，
+        // 不得把旧进程组成员写进新 entry（会让新服务被误判/误杀）。
+        int entryPid = entry.has("pid") ? entry.get("pid").getAsInt() : -1;
+        if (entryPid != pgid) return false;
 
         Map<Integer, Long> members = new LinkedHashMap<>();
         for (int pid : pids) members.put(pid, LabProcessIdentity.startTime(new File("/proc"), pid));
@@ -213,7 +217,8 @@ public final class LabProcManager {
         return keys;
     }
 
-    private static List<String> trackedKeys() {
+    /** 注册表里全部 key 的快照（含已死未清的），供 stopAll 逐个走代次停止。 */
+    public static List<String> trackedKeys() {
         java.util.Set<String> keys = new java.util.LinkedHashSet<>();
         keys.addAll(RECOVERED.keySet());
         keys.addAll(STARTS.keySet());
@@ -222,10 +227,38 @@ public final class LabProcManager {
         return new ArrayList<>(keys);
     }
 
+    /**
+     * 只在注册表仍属于该 pid（或已无 entry）时 untrack。
+     * 旧进程 waiter 迟到时 entry 已是重启的新 pid，直接 untrack 会
+     * 摘掉新服务的注册让它成孤儿；此时返回 false 且什么都不碰。
+     */
+    public static synchronized boolean untrackIfPid(String key, int pid) {
+        JsonObject entry = loadState().get(key);
+        if (entry != null && entry.has("pid") && entry.get("pid").getAsInt() != pid) {
+            return false;
+        }
+        untrack(key);
+        return true;
+    }
+
     public static synchronized void stop(String key) {
         Integer pid = RECOVERED.remove(key);
         Integer pgid = GROUPS.remove(key);
+        Map<Integer, Long> members = MEMBERS.get(key);
         if (pid != null && pid > 0) killTree(pid);
+        // daemon 可能已 setsid 逃出原进程组，只杀 pgid 杀不掉它；
+        // 成员按 pid+启动时间核对身份后逐个杀，防 pid 复用误杀。
+        if (members != null) {
+            int uid = android.os.Process.myUid();
+            for (Map.Entry<Integer, Long> member : members.entrySet()) {
+                int memberPid = member.getKey();
+                if (memberPid <= 0 || (pid != null && memberPid == pid)) continue;
+                if (LabProcessIdentity.pidMatches(new File("/proc"), memberPid,
+                        member.getValue(), uid)) {
+                    killTree(memberPid);
+                }
+            }
+        }
         if (pgid != null && pgid > 0 && (pid == null || pid != pgid)) {
             try {
                 Runtime.getRuntime().exec(new String[]{"kill", "-9", "-" + String.valueOf(pgid)}).waitFor();
@@ -235,8 +268,10 @@ public final class LabProcManager {
         untrack(key);
     }
 
-    public static synchronized void stopAll() {
-        for (String key : trackedKeys()) stop(key);
+    public static void stopAll() {
+        // 必须走 LabRunner 的代次/锁停止：直接遍历注册表 stop 会绕过
+        // RUNNING/stdin/代次，迟到 waiter 仍可能摘掉随后重启的注册。
+        LabRunner.stopAll();
     }
 
     public static void killTree(int pid) {
@@ -330,9 +365,23 @@ public final class LabProcManager {
     }
 
     private static void saveState(Map<String, JsonObject> state) {
-        try (FileWriter writer = new FileWriter(stateFile())) {
-            GSON.toJson(state, writer);
+        // 临时文件 + 改名原子替换：直接截断写时进程被杀会留下半截 JSON，
+        // 下次 recover 解析失败把全部注册当死进程清掉，服务成孤儿。
+        File target = stateFile();
+        File tmp = new File(target.getParentFile(),
+                target.getName() + ".tmp-" + Thread.currentThread().getId());
+        try {
+            try (FileWriter writer = new FileWriter(tmp)) {
+                GSON.toJson(state, writer);
+            }
+            if (!tmp.renameTo(target)) {
+                try (FileWriter writer = new FileWriter(target)) {
+                    GSON.toJson(state, writer);
+                }
+                tmp.delete();
+            }
         } catch (Exception ignored) {
+            tmp.delete();
         }
     }
 

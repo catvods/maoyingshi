@@ -24,6 +24,8 @@ import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.subtitle.RealtimeSubtitleController;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.dialog.AiConfigDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.IntroSkipColorDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.IntroSkipSourcesDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.LightDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SubtitleSettingsDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.TmdbSourceDialog;
@@ -497,6 +499,10 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
                 ImportedAdRuleCandidateStore.pending().size()));
         RowText autoSkip = safeRow(() -> introSkipModes[clampIndex(Setting.getIntroSkipMode(), introSkipModes.length)]);
         RowText introSkipKinds = safeRow(IntroSkipKinds::summary);
+        RowText introSkipSources = safeRow(IntroSkipSourcesDialog::summary);
+        RowText introSkipHighlights = safeRow(() -> getSwitch(Setting.isIntroSkipHighlights()));
+        RowText introSkipColors = safeRow(() -> activity.getString(R.string.intro_skip_edit_colors));
+        RowText introSkipUndo = safeRow(() -> getSwitch(Setting.isIntroSkipUndo()));
         return new B3Messages.B3AdSettings.Builder()
                 .setScreenTitle(activity.getString(R.string.setting_ad))
                 .setBasicGroupTitle(activity.getString(R.string.setting_ad_group_basic))
@@ -522,6 +528,18 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
                 .setIntroSkipKindsTitle(activity.getString(R.string.setting_intro_skip_kinds))
                 .setIntroSkipKindsText(introSkipKinds.text)
                 .setIntroSkipKindsError(introSkipKinds.error)
+                .setIntroSkipSourcesTitle(activity.getString(R.string.setting_intro_skip_sources))
+                .setIntroSkipSourcesText(introSkipSources.text)
+                .setIntroSkipSourcesError(introSkipSources.error)
+                .setIntroSkipHighlightsTitle(activity.getString(R.string.setting_intro_skip_highlights))
+                .setIntroSkipHighlightsText(introSkipHighlights.text)
+                .setIntroSkipHighlightsError(introSkipHighlights.error)
+                .setIntroSkipColorsTitle(activity.getString(R.string.setting_intro_skip_colors))
+                .setIntroSkipColorsText(introSkipColors.text)
+                .setIntroSkipColorsError(introSkipColors.error)
+                .setIntroSkipUndoTitle(activity.getString(R.string.setting_intro_skip_undo))
+                .setIntroSkipUndoText(introSkipUndo.text)
+                .setIntroSkipUndoError(introSkipUndo.error)
                 .build();
     }
 
@@ -634,6 +652,42 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
                 result.error(e);
             }
         }
+    }
+
+    @Override
+    public void openIntroSkipSources(B3Messages.VoidResult result) {
+        // Async: same contract as openIntroSkipKinds — completes only
+        // when the dialog reports a changed source order.
+        boolean[] completed = new boolean[1];
+        try {
+            IntroSkipSourcesDialog.show(activity, () -> completeOnce(result, completed));
+        } catch (Throwable e) {
+            e.printStackTrace();
+            if (!completed[0]) {
+                completed[0] = true;
+                result.error(e);
+            }
+        }
+    }
+
+    @Override
+    public void toggleIntroSkipHighlights() {
+        Setting.putIntroSkipHighlights(!Setting.isIntroSkipHighlights());
+    }
+
+    @Override
+    public void openIntroSkipColors() {
+        // Fire-and-forget: the colors row summary is static.
+        try {
+            IntroSkipColorDialog.show(activity);
+        } catch (Throwable e) {
+            e.printStackTrace();
+        }
+    }
+
+    @Override
+    public void toggleIntroSkipUndo() {
+        Setting.putIntroSkipUndo(!Setting.isIntroSkipUndo());
     }
 
     // ------------------------------------------------------------------ Danmaku

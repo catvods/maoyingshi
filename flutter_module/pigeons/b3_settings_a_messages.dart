@@ -150,6 +150,23 @@ abstract class B3HostApi {
   @async
   void openIntroSkipKinds();
 
+  /// Opens the native intro-skip segment-sources dialog. Async:
+  /// completes when the dialog reports a change.
+  @async
+  void openIntroSkipSources();
+
+  /// Flips the show-segments-on-timeline switch (Setting key
+  /// `intro_skip_highlights`, default off). Dart re-fetches afterwards.
+  void toggleIntroSkipHighlights();
+
+  /// Opens the native segment-colors dialog. Fire-and-forget: the row
+  /// summary is static, so there is nothing to refresh afterwards.
+  void openIntroSkipColors();
+
+  /// Flips the undo-auto-skip switch (Setting key `intro_skip_undo`,
+  /// default off). Dart re-fetches afterwards.
+  void toggleIntroSkipUndo();
+
   /// Danmaku settings page (native SettingDanmakuFragment): one
   /// snapshot. The four-level visibility chain (load -> api -> auto ->
   /// spider) is computed entirely by the host; Dart only renders the
@@ -299,6 +316,18 @@ class B3AdSettings {
     required this.introSkipKindsTitle,
     required this.introSkipKindsText,
     required this.introSkipKindsError,
+    required this.introSkipSourcesTitle,
+    required this.introSkipSourcesText,
+    required this.introSkipSourcesError,
+    required this.introSkipHighlightsTitle,
+    required this.introSkipHighlightsText,
+    required this.introSkipHighlightsError,
+    required this.introSkipColorsTitle,
+    required this.introSkipColorsText,
+    required this.introSkipColorsError,
+    required this.introSkipUndoTitle,
+    required this.introSkipUndoText,
+    required this.introSkipUndoError,
   });
 
   String screenTitle;
@@ -325,6 +354,18 @@ class B3AdSettings {
   String introSkipKindsTitle;
   String introSkipKindsText;
   bool introSkipKindsError;
+  String introSkipSourcesTitle;
+  String introSkipSourcesText;
+  bool introSkipSourcesError;
+  String introSkipHighlightsTitle;
+  String introSkipHighlightsText;
+  bool introSkipHighlightsError;
+  String introSkipColorsTitle;
+  String introSkipColorsText;
+  bool introSkipColorsError;
+  String introSkipUndoTitle;
+  String introSkipUndoText;
+  bool introSkipUndoError;
 }
 
 class B3DanmakuSettings {

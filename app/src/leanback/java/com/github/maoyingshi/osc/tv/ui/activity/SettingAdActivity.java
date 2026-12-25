@@ -15,6 +15,8 @@ import com.github.maoyingshi.osc.tv.api.config.RuleConfig;
 import com.github.maoyingshi.osc.tv.api.config.UserAdRuleStore;
 import com.github.maoyingshi.osc.tv.databinding.ActivitySettingAdBinding;
 import com.github.maoyingshi.osc.tv.player.IntroSkipKinds;
+import com.github.maoyingshi.osc.tv.ui.dialog.IntroSkipColorDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.IntroSkipSourcesDialog;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.ui.base.BaseActivity;
 import com.github.maoyingshi.osc.tv.ui.dialog.AdBlockStatsDialog;
@@ -55,6 +57,16 @@ public class SettingAdActivity extends BaseActivity {
         mBinding.adBlockStats.setOnClickListener(view -> AdBlockStatsDialog.create(this).show());
         mBinding.autoSkipIntroOutro.setOnClickListener(this::setAutoSkipIntroOutro);
         mBinding.introSkipKinds.setOnClickListener(view -> IntroSkipKinds.show(this, this::setText));
+        mBinding.introSkipSources.setOnClickListener(view -> IntroSkipSourcesDialog.show(this, this::setText));
+        mBinding.introSkipHighlights.setOnClickListener(view -> {
+            Setting.putIntroSkipHighlights(!Setting.isIntroSkipHighlights());
+            setText();
+        });
+        mBinding.introSkipColors.setOnClickListener(view -> IntroSkipColorDialog.show(this));
+        mBinding.introSkipUndo.setOnClickListener(view -> {
+            Setting.putIntroSkipUndo(!Setting.isIntroSkipUndo());
+            setText();
+        });
     }
 
     private void setText() {
@@ -68,6 +80,16 @@ public class SettingAdActivity extends BaseActivity {
                 ImportedAdRuleCandidateStore.pending().size()));
         safeSet("autoSkipIntroOutro", mBinding.autoSkipIntroOutroText, () -> introSkipMode[Setting.getIntroSkipMode()]);
         safeSet("introSkipKinds", mBinding.introSkipKindsText, IntroSkipKinds::summary);
+        safeSet("introSkipSources", mBinding.introSkipSourcesText, IntroSkipSourcesDialog::summary);
+        // 图形开关（UiStyleSwitchView，跟随界面风格），不显示开/关汉字。
+        safeRun("introSkipHighlights", () -> {
+            mBinding.introSkipHighlightsSwitch.refreshStyle();
+            mBinding.introSkipHighlightsSwitch.setChecked(Setting.isIntroSkipHighlights());
+        }, null);
+        safeRun("introSkipUndo", () -> {
+            mBinding.introSkipUndoSwitch.refreshStyle();
+            mBinding.introSkipUndoSwitch.setChecked(Setting.isIntroSkipUndo());
+        }, null);
     }
 
     private boolean canSetText() {

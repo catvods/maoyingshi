@@ -36,8 +36,32 @@ public final class LabRunner {
     /** key 最近一次运行用的落盘日志。{@link LabProcManager} 在进程退出/停止后摘掉映射，这里留底，清除仍能找到文件。 */
     private static final Map<String, File> LOG_FILES = new ConcurrentHashMap<>();
     private static final Map<String, java.io.OutputStream> STDIN = new ConcurrentHashMap<>();
+    /**
+     * 每 key 一把锁 + 一个代次：同一 key 的停/启串行化，旧进程的迟到回调
+     * （waiter 的 daemon 探测、untrack、onExit/onOutput）按代次丢弃。
+     * 没有它时「停了马上重启」会让旧 waiter 在 2 秒探测后 untrack 掉新进程的
+     * 注册，新服务成孤儿占端口且停不掉；用户主动停也会迟到弹「启动失败」。
+     * 锁表/代次表按命令 key 数增长（与 LOGS 同量级），不回收。
+     */
+    private static final Map<String, Object> KEY_LOCKS = new ConcurrentHashMap<>();
+    private static final Map<String, java.util.concurrent.atomic.AtomicLong> GENERATIONS =
+            new ConcurrentHashMap<>();
 
     private LabRunner() {
+    }
+
+    private static Object lockFor(String key) {
+        return KEY_LOCKS.computeIfAbsent(key, k -> new Object());
+    }
+
+    private static long nextGeneration(String key) {
+        return GENERATIONS.computeIfAbsent(key,
+                k -> new java.util.concurrent.atomic.AtomicLong()).incrementAndGet();
+    }
+
+    private static boolean isCurrentGeneration(String key, long generation) {
+        java.util.concurrent.atomic.AtomicLong current = GENERATIONS.get(key);
+        return current != null && current.get() == generation;
     }
 
     /**
@@ -83,40 +107,44 @@ public final class LabRunner {
     }
 
     public static void stop(String key) {
-        Process process = RUNNING.remove(key);
-        java.io.OutputStream stdin = STDIN.remove(key);
-        if (stdin != null) {
-            try {
-                stdin.close();
-            } catch (Throwable ignored) {
+        // 与同 key 的启动串行：先 bump 代次再杀，旧 waiter 醒来时
+        // 看到代次已变就不再 untrack/onExit，不碰随后重启的新注册。
+        synchronized (lockFor(key)) {
+            nextGeneration(key);
+            Process process = RUNNING.remove(key);
+            java.io.OutputStream stdin = STDIN.remove(key);
+            if (stdin != null) {
+                try {
+                    stdin.close();
+                } catch (Throwable ignored) {
+                }
             }
+            if (process != null) {
+                try {
+                    process.destroy();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    process.destroyForcibly();
+                } catch (Throwable ignored) {
+                }
+                LabProcManager.killTree(pidOf(process));
+                // 不只 untrack：wrapper 还活着时已 setsid 逃逸的 daemon 成员
+                // 也要按注册表杀掉，否则成孤儿占端口。stop 内部含 untrack。
+                LabProcManager.stop(key);
+            } else {
+                LabProcManager.stop(key);
+            }
+            LabProcManager.updateService();
         }
-        if (process != null) {
-            try {
-                process.destroy();
-            } catch (Throwable ignored) {
-            }
-            try {
-                process.destroyForcibly();
-            } catch (Throwable ignored) {
-            }
-            try {
-                java.lang.reflect.Field field = process.getClass().getDeclaredField("pid");
-                field.setAccessible(true);
-                int pid = field.getInt(process);
-                LabProcManager.killTree(pid);
-            } catch (Throwable ignored) {
-            }
-            LabProcManager.untrack(key);
-        } else {
-            LabProcManager.stop(key);
-        }
-        LabProcManager.updateService();
     }
 
     public static void stopAll() {
-        for (String key : new java.util.ArrayList<>(RUNNING.keySet())) stop(key);
-        LabProcManager.stopAll();
+        // 快照本进程 + 恢复注册的全部 key，逐个走 stop(key) 的代次/锁；
+        // 不能在停完后另调 LabProcManager.stopAll()，那会杀掉间隔里刚重启的服务。
+        java.util.Set<String> keys = new java.util.LinkedHashSet<>(RUNNING.keySet());
+        keys.addAll(LabProcManager.trackedKeys());
+        for (String key : keys) stop(key);
         LabProcManager.updateService();
     }
 
@@ -243,52 +271,64 @@ public final class LabRunner {
 
     public static Process runShellCommand(Context context, LabModels.Item item, String key,
                                           String command, OutputListener listener) {
-        stop(key);
-        try {
-            if (TextUtils.isEmpty(command)) throw new IOException("命令为空");
-            File cwd = LabEnv.packageRoot(context, item);
-            ProcessBuilder builder = new ProcessBuilder("/system/bin/setsid", "/system/bin/sh", "-c", command);
-            builder.directory(cwd);
-            builder.redirectErrorStream(true);
-            applyEnv(builder.environment(), context, item);
-            Process process = builder.start();
-            RUNNING.put(key, process);
+        // 停旧 + 起新 + 注册全程持同 key 锁（stop 的锁可重入）：
+        // 并发双启动不会各起一个再互相覆盖 RUNNING 成孤儿，
+        // 并发 stop 也不会落在「已 start 未 track」的窗口里被吞掉。
+        synchronized (lockFor(key)) {
+            stop(key);
+            long generation = nextGeneration(key);
             try {
-                STDIN.put(key, process.getOutputStream());
-            } catch (Throwable ignored) {
+                if (TextUtils.isEmpty(command)) throw new IOException("命令为空");
+                File cwd = LabEnv.packageRoot(context, item);
+                ProcessBuilder builder = new ProcessBuilder("/system/bin/setsid", "/system/bin/sh", "-c", command);
+                builder.directory(cwd);
+                builder.redirectErrorStream(true);
+                applyEnv(builder.environment(), context, item);
+                Process process = builder.start();
+                RUNNING.put(key, process);
+                java.io.OutputStream stdin = null;
+                try {
+                    stdin = process.getOutputStream();
+                    STDIN.put(key, stdin);
+                } catch (Throwable ignored) {
+                }
+                String cmdId = key.contains("/") ? key.substring(key.indexOf('/') + 1) : key;
+                LabProcManager.track(key, pidOf(process), item.name, cmdId);
+                LabProcManager.updateService();
+                pump(process, key, command, listener, generation, stdin, true);
+                return process;
+            } catch (Exception e) {
+                if (listener != null) {
+                    listener.onOutput("错误: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + "\n");
+                    listener.onExit(-1);
+                }
+                return null;
             }
-            String cmdId = key.contains("/") ? key.substring(key.indexOf('/') + 1) : key;
-            LabProcManager.track(key, pidOf(process), item.name, cmdId);
-            LabProcManager.updateService();
-            pump(process, key, command, listener);
-            return process;
-        } catch (Exception e) {
-            if (listener != null) {
-                listener.onOutput("错误: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + "\n");
-                listener.onExit(-1);
-            }
-            return null;
         }
     }
 
     public static Process runShell(Context context, String shell, String key, OutputListener listener) {
-        stop(key);
-        try {
-            File cwd = LabEnv.localRoot().exists() ? LabEnv.localRoot() : context.getFilesDir();
-            ProcessBuilder builder = new ProcessBuilder("/system/bin/sh", "-c", shell);
-            builder.directory(cwd);
-            builder.redirectErrorStream(true);
-            Process process = builder.start();
-            RUNNING.put(key, process);
-            LabProcManager.updateService();
-            pump(process, key, shell, listener);
-            return process;
-        } catch (Exception e) {
-            if (listener != null) {
-                listener.onOutput("错误: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + "\n");
-                listener.onExit(-1);
+        synchronized (lockFor(key)) {
+            stop(key);
+            long generation = nextGeneration(key);
+            try {
+                File cwd = LabEnv.localRoot().exists() ? LabEnv.localRoot() : context.getFilesDir();
+                ProcessBuilder builder = new ProcessBuilder("/system/bin/sh", "-c", shell);
+                builder.directory(cwd);
+                builder.redirectErrorStream(true);
+                Process process = builder.start();
+                RUNNING.put(key, process);
+                LabProcManager.updateService();
+                // runShell 不 track 注册表，waiter 不得 untrack 同 key 的注册。
+                pump(process, key, shell, listener, generation, null, false);
+                return process;
+            } catch (Exception e) {
+                if (listener != null) {
+                    listener.onOutput("错误: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()) + "\n");
+                    listener.onExit(-1);
+                }
+                return null;
             }
-            return null;
         }
     }
 
@@ -443,7 +483,8 @@ public final class LabRunner {
         }
     }
 
-    private static void pump(Process process, String key, String command, OutputListener listener) {
+    private static void pump(Process process, String key, String command, OutputListener listener,
+                             long generation, java.io.OutputStream stdin, boolean tracked) {
         StringBuilder log = LOGS.computeIfAbsent(key, k -> new StringBuilder());
         File logFile = LabProcManager.logFor(key);
         if (logFile != null) LOG_FILES.put(key, logFile);
@@ -478,7 +519,10 @@ public final class LabRunner {
                         log.append(line).append('\n');
                         if (log.length() > 200000) log.delete(0, log.length() / 2);
                         // 回调实现都是 App.post 或空实现，持锁投递不会阻塞。
-                        if (listener != null) listener.onOutput(line + "\n");
+                        // 已停/已重启的旧代次输出只留日志，不再投递给 UI 冒充新进程输出。
+                        if (listener != null && isCurrentGeneration(key, generation)) {
+                            listener.onOutput(line + "\n");
+                        }
                     }
                 }
             } catch (Exception ignored) {
@@ -502,28 +546,41 @@ public final class LabRunner {
                 } catch (InterruptedException ignored) {
                 }
                 RUNNING.remove(key, process);
-                STDIN.remove(key);
+                // 条件移除：无条件 remove 会摘掉刚重启的新进程 stdin。
+                if (stdin != null) STDIN.remove(key, stdin);
+                // 已被 stop/重启取代：注册表已由 stop 处理（或已是新进程的），
+                // 旧 waiter 不得再 trackGroup/untrack/onExit。
+                if (!isCurrentGeneration(key, generation)) return;
                 int pid = pidOf(process);
                 boolean daemon = false;
-                long deadline = System.currentTimeMillis() + 2000;
-                while (System.currentTimeMillis() < deadline) {
-                    if (LabProcManager.trackGroup(key, pid)) {
-                        daemon = true;
-                        break;
-                    }
-                    try {
-                        Thread.sleep(100);
-                    } catch (InterruptedException e) {
-                        break;
+                if (tracked) {
+                    long deadline = System.currentTimeMillis() + 2000;
+                    while (System.currentTimeMillis() < deadline) {
+                        if (!isCurrentGeneration(key, generation)) return;
+                        if (LabProcManager.trackGroup(key, pid)) {
+                            daemon = true;
+                            break;
+                        }
+                        try {
+                            Thread.sleep(100);
+                        } catch (InterruptedException e) {
+                            break;
+                        }
                     }
                 }
-                if (daemon) {
-                    if (listener != null) listener.onOutput("\n[命令已转入后台运行]\n");
-                    LabProcManager.updateService();
-                } else {
-                    LabProcManager.untrack(key);
-                    LabProcManager.updateService();
-                    if (listener != null) listener.onExit(code);
+                // 终局判定与回调同持 key 锁：stop/重启要么先 bump 代次让这里
+                // 丢弃，要么等回调投递完再执行，不存在「查完代次又被重启」的窗口。
+                synchronized (lockFor(key)) {
+                    if (!isCurrentGeneration(key, generation)) return;
+                    if (daemon) {
+                        if (listener != null) listener.onOutput("\n[命令已转入后台运行]\n");
+                        LabProcManager.updateService();
+                    } else {
+                        // pid 条件 untrack 是第二道防线：注册表已是别的 pid 时不碰。
+                        if (tracked) LabProcManager.untrackIfPid(key, pid);
+                        LabProcManager.updateService();
+                        if (listener != null) listener.onExit(code);
+                    }
                 }
             } catch (InterruptedException ignored) {
             }

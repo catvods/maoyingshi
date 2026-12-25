@@ -67,8 +67,8 @@ public class LabRuntimeService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP_ALL.equals(intent.getAction())) {
+            // stopAll 已含注册表全部 key，不要再调一次杀掉间隔里新启的服务。
             LabRunner.stopAll();
-            LabProcManager.stopAll();
             update();
             return START_NOT_STICKY;
         }

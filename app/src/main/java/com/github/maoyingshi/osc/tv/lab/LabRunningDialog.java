@@ -26,8 +26,8 @@ public final class LabRunningDialog {
                 .setView(list)
                 .setNegativeButton("关闭", null)
                 .setPositiveButton("停止全部", (d, w) -> {
+                    // stopAll 已含注册表全部 key，不要再调一次杀掉间隔里新启的服务。
                     LabRunner.stopAll();
-                    LabProcManager.stopAll();
                     refresh(adapter);
                 })
                 .create();

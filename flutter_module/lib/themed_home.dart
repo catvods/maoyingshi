@@ -781,13 +781,22 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       // The pinned header must reserve the filter panel's height
       // too: with only the classes row (54) the panel paints over
       // the first poster row instead of pushing the grid down.
+      // The panel container also carries a 4dp top + 6dp bottom
+      // margin in every template that uses these heights, so the
+      // reservation is panel height (groups * 39 + 10) plus that
+      // 10dp margin; without it the pinned box cropped the
+      // panel's bottom 10dp.
       'stickyHeaderHeight':
-          54.0 + (_showFilters ? _filterGroups.length * 39.0 + 10.0 : 0.0),
+          54.0 + (_showFilters ? _filterGroups.length * 39.0 + 20.0 : 0.0),
       // Immersive themes pin two 46dp rows (source/actions +
       // classes) above the filter panel; reserving only the
-      // classes row cropped the category capsules.
-      'immersiveStickyHeaderHeight':
-          92.0 + (_showFilters ? _filterGroups.length * 39.0 + 10.0 : 0.0),
+      // classes row cropped the category capsules. The immersive
+      // header gates the panel on having filter groups at all,
+      // so an empty group list reserves nothing extra.
+      'immersiveStickyHeaderHeight': 92.0 +
+          (_showFilters && _filterGroups.isNotEmpty
+              ? _filterGroups.length * 39.0 + 20.0
+              : 0.0),
       'darkMode': uiConfig.value.darkMode,
       'immersive': <String, Object?>{
         'active': immersiveItem != null,

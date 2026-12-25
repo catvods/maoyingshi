@@ -222,6 +222,14 @@ public class VpMarketActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 市场/实验室包目录文件系统锁（跨 Activity 实例静态）：
+     * 旧包自动迁入、安装换入、卸载删除、残留清理互斥。
+     * 没有它时多次 refreshStates 并发迁入，后到者会把先到者刚迁好的
+     * 已装包目录删掉再 rename 失败，包凭空消失（运行中服务文件也被删）。
+     */
+    private static final Object MARKET_FS_LOCK = new Object();
+
     // 图标缓存跨实例静态，带上限淘汰、去重与失败冷却。
     private static final LinkedHashMap<String, Bitmap> ICON_CACHE =
             new LinkedHashMap<String, Bitmap>(64, 0.75f, true) {
@@ -241,6 +249,8 @@ public class VpMarketActivity extends AppCompatActivity {
     private String defaultStatus = "MuseTV 模块市场 · 第三方模块，安装前请确认来源可信";
     private int loadSeq;
     private int stateSeq;
+    private int serviceTickSeq;
+    private String lastServiceSignature = "";
     private boolean dialogShowing;
     private AlertDialog currentDialog;
 
@@ -309,9 +319,45 @@ public class VpMarketActivity extends AppCompatActivity {
             refreshStates();
             renderRows();
         }
+        startServiceTicker();
+    }
+
+    @Override protected void onPause() {
+        serviceTickSeq++; // 作废在途 tick，离开页面不再轮询
+        super.onPause();
+    }
+
+    /**
+     * 服务运行态实时刷新：服务自己退出（daemon 无 onExit 回调）、或在实验室页
+     * 被启停时，市场行不能一直显示旧状态。只在签名变化时重渲染，
+     * 避免每 2 秒重建列表丢 TV 焦点/滚动位置。
+     */
+    private void startServiceTicker() {
+        final int seq = ++serviceTickSeq;
+        App.post(() -> serviceTick(seq), 2000);
+    }
+
+    private void serviceTick(int seq) {
+        if (seq != serviceTickSeq || !alive()) return;
+        if (!dialogShowing && !serviceSignature().equals(lastServiceSignature)) {
+            renderRows();
+        }
+        App.post(() -> serviceTick(seq), 2000);
+    }
+
+    private String serviceSignature() {
+        List<String> parts = new ArrayList<>();
+        for (InstallState state : stateCache.values()) {
+            if (state == null || state.serviceCommand.isEmpty()) continue;
+            parts.add(state.labName + "="
+                    + (LabRunner.isRunning(state.labName + "/market_service") ? "1" : "0"));
+        }
+        java.util.Collections.sort(parts);
+        return String.join(",", parts);
     }
 
     @Override protected void onDestroy() {
+        serviceTickSeq++;
         try {
             if (currentDialog != null && currentDialog.isShowing()) currentDialog.dismiss();
         } catch (RuntimeException ignored) {
@@ -832,8 +878,12 @@ public class VpMarketActivity extends AppCompatActivity {
                 // Older builds only landed service packages on disk;
                 // adopt them into the lab runtime on sight so the
                 // user does not have to re-download to enable them.
-                try { adoptDownloaded(e); } catch (Throwable ignored) { }
-                computed.put(e.id, computeState(e));
+                // 迁入+核对同持文件系统锁：并发 refresh 不互相删包，
+                // 也不会读到安装换入一半的目录误报未安装。
+                synchronized (MARKET_FS_LOCK) {
+                    try { adoptDownloaded(e); } catch (Throwable ignored) { }
+                    computed.put(e.id, computeState(e));
+                }
             }
             postUi(() -> {
                 if (seq != stateSeq) return;
@@ -934,6 +984,7 @@ public class VpMarketActivity extends AppCompatActivity {
 
     private void renderRows() {
         if (list == null) return;
+        lastServiceSignature = serviceSignature();
         list.removeAllViews();
         ThemeTokens tokens = ThemeController.current();
         String busy = busyId();
@@ -1291,10 +1342,14 @@ public class VpMarketActivity extends AppCompatActivity {
                     @Override public void onOutput(String text) { }
                     @Override public void onExit(int code) {
                         postUi(() -> {
-                            Notify.show(code == 0
-                                    ? "服务已退出：" + e.name
-                                    : "服务启动失败（退出码 " + code
-                                            + "），实验室详情可看日志：" + e.name);
+                            // 回调排队期间已重启且新服务在跑：旧退出提示作废，
+                            // 不能对着运行中的服务弹「启动失败」。
+                            if (!LabRunner.isRunning(key)) {
+                                Notify.show(code == 0
+                                        ? "服务已退出：" + e.name
+                                        : "服务启动失败（退出码 " + code
+                                                + "），实验室详情可看日志：" + e.name);
+                            }
                             renderRows();
                         });
                     }
@@ -1311,30 +1366,158 @@ public class VpMarketActivity extends AppCompatActivity {
                 || new File(LabEnv.sharedBin(this), "node").exists();
     }
 
-    /** 把旧版仅落盘的服务包迁入实验室运行时（同文件系统改名）。 */
+    /**
+     * 把旧版仅落盘的服务包迁入实验室运行时（同文件系统改名）。
+     *
+     * <p>并发/原子性不变量：全程持 {@link #MARKET_FS_LOCK} 并在锁内重读记录，
+     * 并发 refresh 的后到者看到已启用就退出，绝不删已装包；目标目录只要
+     * 非空（无论有无市场标记、是不是本条目）一律不删不覆盖，只删空目录；
+     * 同名包有任何命令在跑时不迁入；启用标记在改名前写进包内，改名即
+     * 原子就位，另留迁入墓碑文件，改名后崩溃也能按墓碑修复入口记录。
+     */
     private void adoptDownloaded(Entry e) throws Exception {
         if (e.isVpm() || e.isApk()) return;
-        File dir = entryDir(e);
-        JSONObject record = readRecord(dir);
-        if (record == null || record.optBoolean("enabled", false)) return;
-        LabRegistration registration = planLabRegistration(e, dir);
-        if (registration == null) return;
-        File labRoot = LabEnv.baseRoot(this);
-        File packageDir = checkedChild(labRoot, registration.labName);
-        if (packageDir.isDirectory() && readRecord(packageDir) == null
-                && packageDir.listFiles() != null
-                && packageDir.listFiles().length > 0) return;
-        if (packageDir.exists()) deleteTreeUnder(labRoot, packageDir);
-        if (!dir.renameTo(packageDir)) return;
-        linkSharedBin(packageDir);
-        registerLabEntry(e, registration);
-        LabConfig.get().saveInstalledVersion(registration.labName, e.version);
+        synchronized (MARKET_FS_LOCK) {
+            // 有安装/卸载在跑时不插手（同 labName 的异条目也可能正在换包），
+            // 下一次 refresh 再迁。
+            if (!busyId().isEmpty()) return;
+            File dir = entryDir(e);
+            JSONObject record = readRecord(dir);
+            File labRoot = LabEnv.baseRoot(this);
+            if (record == null) {
+                repairAdoptionAfterCrash(e, labRoot);
+                return;
+            }
+            LabRegistration registration = planLabRegistration(e, dir);
+            if (registration == null) return;
+            String version = record.optString("version", "");
+            if (version.isEmpty()) version = e.version;
+            File packageDir = checkedChild(labRoot, registration.labName);
+            JSONObject marker = readRecord(packageDir);
+            if (record.optBoolean("enabled", false)
+                    && marker != null && e.id.equals(marker.optString("id", ""))) {
+                adoptTombstone(e).delete(); // 已迁好，墓碑是残留
+                return;
+            }
+            // 已启用但包目录不在/标记不对，且落盘目录里还有包内容：
+            // 是改名前崩溃的待迁状态，继续走迁入；其余情况下面统一拦截。
+            if (isLabServiceRunning(registration.labName)) return;
+            if (packageDir.exists()) {
+                if (marker != null) {
+                    // 同名已装包（本条目或异条目）绝不删：同条目同版本时
+                    // 只把陈旧的未启用记录修复为已启用。
+                    if (e.id.equals(marker.optString("id", ""))
+                            && marker.optBoolean("enabled", false)
+                            && version.equals(marker.optString("version", ""))) {
+                        writeMarketRecord(dir, e, true, registration.labName,
+                                registration.binaryPath, "", version);
+                    }
+                    return;
+                }
+                File[] children = packageDir.listFiles();
+                if (!packageDir.isDirectory()
+                        || (children != null && children.length > 0)) {
+                    return; // 非市场所有的同名包/文件，不覆盖
+                }
+                if (!packageDir.delete()) return; // 只删空目录
+            }
+            if (!marketRoot().exists()) marketRoot().mkdirs();
+            writeJsonAtomic(adoptTombstone(e), new JSONObject()
+                    .put("id", e.id)
+                    .put("labName", registration.labName)
+                    .put("version", version)
+                    .put("binaryPath", registration.binaryPath));
+            // 启用标记先写进包内再改名：包目录一出现就是完整已装状态。
+            writeMarketRecord(dir, e, true, registration.labName,
+                    registration.binaryPath, "", version);
+            if (!dir.renameTo(packageDir)) {
+                try {
+                    writeMarketRecord(dir, e, false, registration.labName,
+                            registration.binaryPath, "", version);
+                } catch (Exception ignored) {
+                }
+                adoptTombstone(e).delete();
+                return;
+            }
+            linkSharedBin(packageDir);
+            registerLabEntry(e, registration);
+            LabConfig.get().saveInstalledVersion(registration.labName, version);
+            File recordDir = entryDir(e);
+            if (!recordDir.exists()) recordDir.mkdirs();
+            writeMarketRecord(recordDir, e, true, registration.labName,
+                    registration.binaryPath, "", version);
+            adoptTombstone(e).delete();
+        }
+    }
+
+    /** 改名后、入口记录写完前崩溃：按墓碑修复入口记录与登记，不动包目录。 */
+    private void repairAdoptionAfterCrash(Entry e, File labRoot) throws Exception {
+        File tombstone = adoptTombstone(e);
+        JSONObject pending = readJsonFile(tombstone);
+        if (pending == null || !e.id.equals(pending.optString("id", ""))) return;
+        String labName = pending.optString("labName", "");
+        if (!isValidId(labName) || RESERVED_LAB_NAMES.contains(labName)) {
+            tombstone.delete();
+            return;
+        }
+        File packageDir = checkedChild(labRoot, labName);
+        JSONObject marker = readRecord(packageDir);
+        if (marker == null || !e.id.equals(marker.optString("id", ""))) {
+            tombstone.delete(); // 包没迁成/已被卸，墓碑作废
+            return;
+        }
+        String version = pending.optString("version", "");
+        if (version.isEmpty()) version = marker.optString("version", e.version);
+        LabRegistration registration = planLabRegistration(e, packageDir);
+        if (registration != null) {
+            linkSharedBin(packageDir);
+            registerLabEntry(e, registration);
+            LabConfig.get().saveInstalledVersion(labName, version);
+        }
         File recordDir = entryDir(e);
         if (!recordDir.exists()) recordDir.mkdirs();
-        writeMarketRecord(recordDir, e, true, registration.labName,
-                registration.binaryPath, "");
-        writeMarketRecord(packageDir, e, true, registration.labName,
-                registration.binaryPath, "");
+        writeMarketRecord(recordDir, e, true, labName,
+                pending.optString("binaryPath", ""), "", version);
+        tombstone.delete();
+    }
+
+    private File adoptTombstone(Entry e) {
+        return new File(marketRoot(), ".adopt-" + e.id + ".json");
+    }
+
+    /** 同名实验室包有任何命令在跑（不只 market_service）就不动它的目录。 */
+    private static boolean isLabServiceRunning(String labName) {
+        String prefix = labName + "/";
+        for (String key : LabRunner.runningKeys()) {
+            if (key.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
+    private JSONObject readJsonFile(File file) {
+        if (file == null || !file.isFile()) return null;
+        try {
+            return new JSONObject(new String(readAll(file), StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** 临时文件 + 改名原子写 JSON，读者不会读到半截内容。 */
+    private static void writeJsonAtomic(File target, JSONObject json) throws Exception {
+        File parent = target.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        File tmp = new File(parent, target.getName()
+                + ".tmp-" + Thread.currentThread().getId());
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(json.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        if (!tmp.renameTo(target)) {
+            try (FileOutputStream out = new FileOutputStream(target)) {
+                out.write(json.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            tmp.delete();
+        }
     }
 
     // ---------- 安装 / 更新 / 卸载 ----------
@@ -2007,21 +2190,21 @@ public class VpMarketActivity extends AppCompatActivity {
      */
     private InstallOutcome installZip(Entry e, File file) throws Exception {
         File root = marketRoot();
-        if (!root.exists()) root.mkdirs();
-        File staging = new File(root, ".staging-" + e.id);
-        deleteTreeUnder(root, staging);
-        if (!staging.mkdirs()) throw new IOException("无法创建安装目录");
+        File staging = createStaging(root, e);
         try {
             unzipTo(e, file, staging);
             normalizeStaging(staging);
             LabRegistration registration = planLabRegistration(e, staging);
             if (registration != null) {
-                installToLab(e, staging, registration);
-                // 市场侧记录（状态核对与卸载入口），包目录里另有标记。
-                File recordDir = entryDir(e);
-                if (!recordDir.exists()) recordDir.mkdirs();
-                writeMarketRecord(recordDir, e, true, registration.labName,
-                        registration.binaryPath, "");
+                // 换入实验室 + 写市场记录与迁入/卸载互斥，不被并发 refresh 插队。
+                synchronized (MARKET_FS_LOCK) {
+                    installToLab(e, staging, registration);
+                    // 市场侧记录（状态核对与卸载入口），包目录里另有标记。
+                    File recordDir = entryDir(e);
+                    if (!recordDir.exists()) recordDir.mkdirs();
+                    writeMarketRecord(recordDir, e, true, registration.labName,
+                            registration.binaryPath, "");
+                }
                 return new InstallOutcome(true,
                         "已安装并登记实验室分组：" + e.name
                                 + (registration.serviceCommand.isEmpty() ? ""
@@ -2031,11 +2214,30 @@ public class VpMarketActivity extends AppCompatActivity {
                                                                 + registration.servicePort + "）"
                                                         : "")));
             }
-            writeMarketRecord(staging, e, false, "", "", "");
-            swapIntoPlace(root, staging, entryDir(e));
+            synchronized (MARKET_FS_LOCK) {
+                writeMarketRecord(staging, e, false, "", "", "");
+                swapIntoPlace(root, staging, entryDir(e));
+            }
             return new InstallOutcome(false, "已下载未启用（仅落盘）：" + e.name);
         } finally {
+            synchronized (MARKET_FS_LOCK) {
+                deleteTreeUnder(root, staging);
+            }
+        }
+    }
+
+    /**
+     * 暂存目录创建持文件系统锁：残留清理在同一把锁内复查 busy，
+     * 不会删掉刚建好正在解压的 staging（清理先跑则创建等它跑完，
+     * 安装先占 busy 则清理直接跳过）。
+     */
+    private File createStaging(File root, Entry e) throws IOException {
+        synchronized (MARKET_FS_LOCK) {
+            if (!root.exists()) root.mkdirs();
+            File staging = new File(root, ".staging-" + e.id);
             deleteTreeUnder(root, staging);
+            if (!staging.mkdirs()) throw new IOException("无法创建安装目录");
+            return staging;
         }
     }
 
@@ -2260,6 +2462,10 @@ public class VpMarketActivity extends AppCompatActivity {
      */
     private void installToLab(Entry e, File staging, LabRegistration registration)
             throws Exception {
+        // 该包全部命令都停再换目录，不只 market_service。
+        for (String key : LabRunner.runningKeys()) {
+            if (key.startsWith(registration.labName + "/")) LabRunner.stop(key);
+        }
         LabRunner.stop(registration.labName + "/market_service");
         File labRoot = LabEnv.baseRoot(this);
         File packageDir = checkedChild(labRoot, registration.labName);
@@ -2398,16 +2604,17 @@ public class VpMarketActivity extends AppCompatActivity {
     /** 非 zip/vpm/apk 单文件包（live json 等）：暂存后换入，只落盘未启用。 */
     private void installFile(Entry e, File file) throws Exception {
         File root = marketRoot();
-        if (!root.exists()) root.mkdirs();
-        File staging = new File(root, ".staging-" + e.id);
-        deleteTreeUnder(root, staging);
-        if (!staging.mkdirs()) throw new IOException("无法创建安装目录");
+        File staging = createStaging(root, e);
         try {
             copyFile(file, new File(staging, urlFileName(e)));
-            writeMarketRecord(staging, e, false, "", "", "");
-            swapIntoPlace(root, staging, entryDir(e));
+            synchronized (MARKET_FS_LOCK) {
+                writeMarketRecord(staging, e, false, "", "", "");
+                swapIntoPlace(root, staging, entryDir(e));
+            }
         } finally {
-            deleteTreeUnder(root, staging);
+            synchronized (MARKET_FS_LOCK) {
+                deleteTreeUnder(root, staging);
+            }
         }
     }
 
@@ -2449,10 +2656,17 @@ public class VpMarketActivity extends AppCompatActivity {
 
     private void writeMarketRecord(File dir, Entry e, boolean enabled, String labName,
                                    String binaryPath, String pkg) throws Exception {
+        writeMarketRecord(dir, e, enabled, labName, binaryPath, pkg, e.version);
+    }
+
+    /** version 显式传入：迁入旧包时记录的是落盘版本，不是市场最新版。 */
+    private void writeMarketRecord(File dir, Entry e, boolean enabled, String labName,
+                                   String binaryPath, String pkg, String version)
+            throws Exception {
         JSONObject record = new JSONObject();
         record.put("id", e.id);
         record.put("name", e.name);
-        record.put("version", e.version);
+        record.put("version", version);
         record.put("type", e.type);
         record.put("category", e.category);
         record.put("sha256", e.sha256);
@@ -2463,9 +2677,7 @@ public class VpMarketActivity extends AppCompatActivity {
         record.put("binaryPath", binaryPath);
         record.put("pkg", pkg);
         record.put("installedAt", System.currentTimeMillis());
-        try (FileOutputStream out = new FileOutputStream(new File(dir, ".market.json"))) {
-            out.write(record.toString().getBytes(StandardCharsets.UTF_8));
-        }
+        writeJsonAtomic(new File(dir, ".market.json"), record);
     }
 
     private void confirmUninstall(Entry e, InstallState state) {
@@ -2512,7 +2724,11 @@ public class VpMarketActivity extends AppCompatActivity {
         renderRows();
         Task.execute(() -> {
             try {
-                boolean ok = true;
+                boolean ok;
+                // 删除与迁入/安装换入互斥：并发 refresh 不会把正在卸的包又迁回来，
+                // 也不删到刚换入的新包。
+                synchronized (MARKET_FS_LOCK) {
+                ok = true;
                 if (e.isVpm()) {
                     VpRuntime.get().beforeUninstall(e.id);
                     VpRuntime.get().store().uninstall(e.id);
@@ -2522,6 +2738,10 @@ public class VpMarketActivity extends AppCompatActivity {
                     cached.delete();
                     partFileFor(e, cached).delete();
                 } else if (state.kind == StateKind.INSTALLED && !state.labName.isEmpty()) {
+                    // 该包全部命令都停（不只 market_service），再删目录。
+                    for (String key : LabRunner.runningKeys()) {
+                        if (key.startsWith(state.labName + "/")) LabRunner.stop(key);
+                    }
                     LabRunner.stop(state.labName + "/market_service");
                     File labRoot = LabEnv.baseRoot(this);
                     File packageDir = checkedChild(labRoot, state.labName);
@@ -2539,6 +2759,8 @@ public class VpMarketActivity extends AppCompatActivity {
                 } else {
                     ok = deleteTreeUnder(marketRoot(), entryDir(e));
                 }
+                adoptTombstone(e).delete();
+                }
                 if (!ok) throw new IOException("文件删除不干净，请重试");
                 finishOk(e, uninstallLabel(e, state) + "完成：" + e.name);
             } catch (Throwable ex) {
@@ -2555,26 +2777,31 @@ public class VpMarketActivity extends AppCompatActivity {
     /** 启动清理：staging/backup 残留与过期下载缓存（有任务在跑时跳过）。 */
     private void cleanupLeftoversAsync() {
         Task.execute(() -> {
+            // 锁内复查 busy 并删残留：与 staging 创建/换入备份互斥，
+            // 不删正在解压的 staging 或正在回滚的 backup。
+            synchronized (MARKET_FS_LOCK) {
+                if (!busyId().isEmpty()) return;
+                File root = marketRoot();
+                File[] children = root.isDirectory() ? root.listFiles() : null;
+                if (children != null) {
+                    for (File child : children) {
+                        String name = child.getName();
+                        if (name.startsWith(".staging-") || name.startsWith(".backup-")) {
+                            deleteTreeUnder(root, child);
+                        }
+                    }
+                }
+                File labRoot = LabEnv.baseRoot(this);
+                File[] labChildren = labRoot.isDirectory() ? labRoot.listFiles() : null;
+                if (labChildren != null) {
+                    for (File child : labChildren) {
+                        if (child.getName().startsWith(".backup-")) {
+                            deleteTreeUnder(labRoot, child);
+                        }
+                    }
+                }
+            }
             if (!busyId().isEmpty()) return;
-            File root = marketRoot();
-            File[] children = root.isDirectory() ? root.listFiles() : null;
-            if (children != null) {
-                for (File child : children) {
-                    String name = child.getName();
-                    if (name.startsWith(".staging-") || name.startsWith(".backup-")) {
-                        deleteTreeUnder(root, child);
-                    }
-                }
-            }
-            File labRoot = LabEnv.baseRoot(this);
-            File[] labChildren = labRoot.isDirectory() ? labRoot.listFiles() : null;
-            if (labChildren != null) {
-                for (File child : labChildren) {
-                    if (child.getName().startsWith(".backup-")) {
-                        deleteTreeUnder(labRoot, child);
-                    }
-                }
-            }
             File cacheDir = new File(getCacheDir(), "market");
             File[] cached = cacheDir.isDirectory() ? cacheDir.listFiles(File::isFile) : null;
             if (cached == null) return;

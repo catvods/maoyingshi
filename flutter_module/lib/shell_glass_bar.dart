@@ -288,6 +288,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ? Colors.white.withAlpha(184)
           : Colors.black.withAlpha(205),
     };
+    // Reference bar texture (user-supplied, exact): pale-blue glass
+    // capsule, grey-blue oval selection lens, filled glyphs —
+    // selected blue, unselected black — sharp labels, soft shadow.
+    // Applies whenever liquid glass is on (incl. the 液态玻璃 preset
+    // forcing it); every preset keeps its own geometry. Glass off
+    // returns each style's solid face unchanged.
+    final bool glassRef = uiConfig.value.glassEnabled || spec.forceGlass;
+    final Color refBlue =
+        dark ? const Color(0xFF409CFF) : const Color(0xFF0A84FF);
+    final Color refUnselected = dark ? Colors.white : Colors.black;
+    final Color refPill = dark
+        ? const Color(0xFF3A4453).withAlpha(235)
+        : const Color(0xFFD8DEE8).withAlpha(242);
     final BorderRadius capsule = widget.edgeToEdge
         ? BorderRadius.zero
         : BorderRadius.circular(barHeight / 2);
@@ -308,7 +321,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final Widget rowContent = Row(
         children: items.map((B11NavItem item) {
           final bool selected = item.token == effToken;
-          final Color color = selected ? accent : unselected;
+          final Color color =
+              glassRef ? (selected ? refBlue : refUnselected) : selected ? accent : unselected;
           final Widget label = Text(
             item.label,
             style: TextStyle(
@@ -318,11 +332,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 _ => 11.0,
               },
               color: color,
-              fontWeight: selected && skin == UiStyle.harmony
-                  ? FontWeight.w600
-                  : selected && skin == UiStyle.material
-                      ? FontWeight.w500
-                      : FontWeight.normal,
+              height: 1.0,
+              fontWeight: glassRef
+                  ? (selected ? FontWeight.w600 : FontWeight.w500)
+                  : selected && skin == UiStyle.harmony
+                      ? FontWeight.w600
+                      : selected && skin == UiStyle.material
+                          ? FontWeight.w500
+                          : FontWeight.normal,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -338,7 +355,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           final Widget icon = Stack(
             clipBehavior: Clip.none,
             children: [
-              Icon(uiStyleTabIcon(item.token, skin, selected: selected),
+              Icon(
+                  uiStyleTabIcon(item.token, skin,
+                      selected: selected || glassRef,
+                      currentFilled: glassRef),
                   size: tabIconSize, color: color),
               if (item.badgeCount > 0)
                 Positioned(
@@ -394,10 +414,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 // iOS selected face: the shared pale accent
                 // tint (reference pale blue), solid enough to
                 // pair with the accent icon/label on it.
-                color: skin == UiStyle.ios
-                    ? glassSelectedTint(accent, dark)
-                    : accent.withAlpha(dark ? 70 : 40),
-                borderRadius: BorderRadius.circular(16),
+                color: glassRef
+                    ? refPill
+                    : skin == UiStyle.ios
+                        ? glassSelectedTint(accent, dark)
+                        : accent.withAlpha(dark ? 70 : 40),
+                borderRadius: BorderRadius.circular(999),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -570,12 +592,29 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     child: IgnorePointer(
                       child: Container(
                         decoration: BoxDecoration(
+                          // Reference selection lens: grey-blue oval,
+                          // lit top fading to a slightly deeper foot.
+                          gradient: glassRef
+                              ? LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: <Color>[
+                                    Color.lerp(refPill, Colors.white,
+                                        dark ? 0.10 : 0.35)!,
+                                    refPill,
+                                    Color.lerp(refPill, Colors.black,
+                                        dark ? 0.18 : 0.06)!,
+                                  ],
+                                )
+                              : null,
                           // Silver-gray selection pill (the accent
                           // blue read as a watermark smudge on the
                           // glass; the selected icon/label keep the
                           // accent color) — except 液态玻璃, whose
                           // flowing lens is accent-tinted.
-                          color: widget.style == BottomNavStyle.liquid
+                          color: glassRef
+                              ? null
+                              : widget.style == BottomNavStyle.liquid
                               ? accent.withAlpha(dark ? 70 : 60)
                               : switch (skin) {
                                   // iOS: pale accent-tinted
@@ -598,7 +637,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                           .withAlpha(235),
                                 },
                           borderRadius: BorderRadius.circular(
-                            skin == UiStyle.harmony ||
+                            glassRef ||
+                                    skin == UiStyle.harmony ||
                                     skin == UiStyle.ios ||
                                     skin == UiStyle.material
                                 ? pillHeight / 2
@@ -933,7 +973,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     offset: const Offset(0, 3),
                   ),
                 ]
-              : skin == UiStyle.ios && !widget.edgeToEdge
+              : !widget.edgeToEdge
                   ? glassSoftShadow(false)
                   : const [],
         ),
@@ -978,16 +1018,17 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           // the bar reads as bright, clear glass rather
                           // than tinted plastic over the backdrop.
                           color: (dark
-                                  ? surface
+                                  ? Color.lerp(surface,
+                                      const Color(0xFF2C3E55), 0.55)!
                                   : Color.lerp(
                                       surface,
-                                      Colors.white,
+                                      const Color(0xFFDCE9F7),
                                       // iOS white glass: whiter
                                       // face than the historical
                                       // frost, so the capsule
                                       // reads as the reference
                                       // white glass over colour.
-                                      skin == UiStyle.ios ? 0.88 : 0.78,
+                                      0.88,
                                     )!)
                               .withAlpha((effTintAlpha * 255).round()),
                         ),
@@ -1118,9 +1159,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    boxShadow: uiStyle.value == UiStyle.ios
-                        ? glassSoftShadow(dark)
-                        : const [],
+                    boxShadow: glassOn ? glassSoftShadow(dark) : const [],
                   ),
                   child: _glassCircle(
                   glassOn: glassOn,
@@ -1136,8 +1175,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     // the selected circle used to stay a solid
                     // block over the blur, ignoring the slider.
                     // Glass off: both solid, barOpacity included.
-                    color: items[i].token == effToken
-                        ? uiStyle.value == UiStyle.ios
+                    color: glassOn && items[i].token == effToken
+                        ? (dark
+                            ? const Color(0xFF3A4453).withAlpha(235)
+                            : const Color(0xFFD8DEE8).withAlpha(242))
+                        : items[i].token == effToken
+                            ? uiStyle.value == UiStyle.ios
                             // iOS selected circle: the shared
                             // pale accent tint, same face as
                             // the capsule pill.
@@ -1155,10 +1198,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                   _ => 0.20,
                                 },
                               )
-                        : (glassOn
-                            ? surface.withValues(
-                                alpha: _safeOpacity(sepAlpha))
-                            : surface),
+                            : (glassOn
+                                ? Color.lerp(
+                                        surface,
+                                        dark
+                                            ? const Color(0xFF2C3E55)
+                                            : const Color(0xFFDCE9F7),
+                                        dark ? 0.55 : 0.88)!
+                                    .withValues(
+                                        alpha: _safeOpacity(sepAlpha))
+                                : surface),
                     shape: BoxShape.circle,
                     border: Border.all(
                       color: Colors.white.withAlpha(36),
@@ -1174,7 +1223,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           children: [
                             Icon(
                               uiStyleTabIcon(items[i].token, uiStyle.value,
-                                  selected: items[i].token == effToken),
+                                  selected:
+                                      items[i].token == effToken || glassOn,
+                                  currentFilled: glassOn),
                               size: switch (uiStyle.value) {
                                 UiStyle.ios => 23.0,
                                 UiStyle.harmony ||
@@ -1182,9 +1233,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                   22.0,
                                 UiStyle.current => 20.0,
                               },
-                              color: items[i].token == effToken
-                                  ? accent
-                                  : unselected,
+                              color: glassOn
+                                  ? (items[i].token == effToken
+                                      ? (dark
+                                          ? const Color(0xFF409CFF)
+                                          : const Color(0xFF0A84FF))
+                                      : (dark ? Colors.white : Colors.black))
+                                  : items[i].token == effToken
+                                      ? accent
+                                      : unselected,
                             ),
                             if (items[i].badgeCount > 0)
                               Positioned(
@@ -1217,9 +1274,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           items[i].label,
                           style: TextStyle(
                             fontSize: 10,
-                            color: items[i].token == effToken
-                                ? accent
-                                : unselected,
+                            color: glassOn
+                                ? (items[i].token == effToken
+                                    ? (dark
+                                        ? const Color(0xFF409CFF)
+                                        : const Color(0xFF0A84FF))
+                                    : (dark ? Colors.white : Colors.black))
+                                : items[i].token == effToken
+                                    ? accent
+                                    : unselected,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

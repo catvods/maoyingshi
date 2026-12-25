@@ -431,7 +431,9 @@ class SettingsGroup extends StatelessWidget {
               // (the scheme's lowest container read gray over
               // the warm page), no border/rim, whisper shadow.
               showRim: false,
-              solidColor: dark
+              // Pure white is the iOS reference texture only;
+              // HarmonyOS keeps its own lowest-container card.
+              solidColor: dark || style != UiStyle.ios
                   ? scheme.surfaceContainerLowest
                   : Colors.white,
               // iOS grouped glass card: frosts with the global

@@ -692,7 +692,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 // pill settles with a slight overshoot (rebound).
                 // Geometry is the preset's own pill; only the
                 // drag texture is borrowed.
-                if (showPill && _dragging)
+                if ((showPill || showUnderline) && _dragging &&
+                    (uiConfig.value.glassEnabled || spec.forceGlass))
                   TweenAnimationBuilder<double>(
                     tween: Tween<double>(end: _pillTarget),
                     duration: Duration.zero,
@@ -700,6 +701,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         Widget? _) {
                       final double frac =
                           pillIndex - pillIndex.floorToDouble();
+                      // Lens blur follows the user's glass blur
+                      // value (half strength: the lens sits over
+                      // icons, full bar blur would erase them).
+                      final double lensSigma =
+                          (uiConfig.value.glassBlur / 2)
+                              .clamp(0.0, 14.0)
+                              .toDouble();
                       final double stretch =
                           1 + 0.10 * (frac * (1 - frac) * 4);
                       return Positioned(
@@ -740,7 +748,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                     pillHeight / 2),
                                 child: BackdropFilter(
                                   filter: ImageFilter.blur(
-                                      sigmaX: 5, sigmaY: 5),
+                                      sigmaX: lensSigma,
+                                      sigmaY: lensSigma),
                                   child: Container(
                                     decoration: BoxDecoration(
                                       gradient: LinearGradient(

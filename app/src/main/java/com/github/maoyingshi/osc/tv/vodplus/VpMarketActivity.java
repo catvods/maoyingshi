@@ -35,6 +35,7 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.lab.LabConfig;
 import com.github.maoyingshi.osc.tv.lab.LabEnv;
 import com.github.maoyingshi.osc.tv.lab.LabModels;
+import com.github.maoyingshi.osc.tv.lab.LabRunner;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.utils.GithubProxy;
@@ -181,6 +182,8 @@ public class VpMarketActivity extends AppCompatActivity {
         final String pkg;
         final String labName;
         final JSONObject record;
+        String serviceCommand = "";
+        int servicePort = 0;
 
         InstallState(StateKind kind, String version, String pkg, String labName, JSONObject record) {
             this.kind = kind;
@@ -801,7 +804,14 @@ public class VpMarketActivity extends AppCompatActivity {
                 item.name = labName;
                 item.binary_path = record.optString("binaryPath", "");
                 if (marker != null && LabEnv.installed(this, item)) {
-                    return new InstallState(StateKind.INSTALLED, version, "", labName, record);
+                    InstallState state = new InstallState(
+                            StateKind.INSTALLED, version, "", labName, record);
+                    LabRegistration service = planLabRegistration(e, packageDir);
+                    if (service != null) {
+                        state.serviceCommand = service.serviceCommand;
+                        state.servicePort = service.servicePort;
+                    }
+                    return state;
                 }
                 // 实验室包已被别处卸载：记录陈旧，按未安装处理（重装覆盖）。
                 return InstallState.notInstalled();
@@ -818,7 +828,13 @@ public class VpMarketActivity extends AppCompatActivity {
         final List<Entry> snapshot = new ArrayList<>(entries);
         Task.execute(() -> {
             Map<String, InstallState> computed = new HashMap<>();
-            for (Entry e : snapshot) computed.put(e.id, computeState(e));
+            for (Entry e : snapshot) {
+                // Older builds only landed service packages on disk;
+                // adopt them into the lab runtime on sight so the
+                // user does not have to re-download to enable them.
+                try { adoptDownloaded(e); } catch (Throwable ignored) { }
+                computed.put(e.id, computeState(e));
+            }
             postUi(() -> {
                 if (seq != stateSeq) return;
                 stateCache.clear();
@@ -1045,6 +1061,14 @@ public class VpMarketActivity extends AppCompatActivity {
                             v -> confirmInstall(e, state)));
                 }
             }
+            if (state.kind == StateKind.INSTALLED
+                    && !state.serviceCommand.isEmpty()) {
+                boolean running = LabRunner.isRunning(
+                        state.labName + "/market_service");
+                actions.addView(actionButton(
+                        running ? "停止服务" : "启动服务",
+                        v -> toggleService(e, state)));
+            }
             actions.addView(actionButton(uninstallLabel(e, state),
                     v -> confirmUninstall(e, state)));
         }
@@ -1077,9 +1101,18 @@ public class VpMarketActivity extends AppCompatActivity {
         return layers;
     }
 
-    private static String stateLabel(InstallState state) {
+    private String stateLabel(InstallState state) {
         switch (state.kind) {
-            case INSTALLED: return "已安装";
+            case INSTALLED:
+                if (!state.serviceCommand.isEmpty()) {
+                    boolean running = LabRunner.isRunning(
+                            state.labName + "/market_service");
+                    return "已安装 · 服务" + (running ? "运行中" : "已停止")
+                            + (state.servicePort > 0
+                                    ? " · http://127.0.0.1:" + state.servicePort
+                                    : "");
+                }
+                return "已安装";
             case DOWNLOADED_NOT_ENABLED: return "已下载未启用（仅落盘）";
             case APK_DOWNLOADED: return "已下载未安装";
             default: return "";
@@ -1232,6 +1265,76 @@ public class VpMarketActivity extends AppCompatActivity {
                 .setTitle(title)
                 .setMessage(text)
                 .setPositiveButton("关闭", null));
+    }
+
+    private void toggleService(Entry e, InstallState state) {
+        String key = state.labName + "/market_service";
+        if (LabRunner.isRunning(key)) {
+            LabRunner.stop(key);
+            Notify.show("服务已停止：" + e.name);
+            renderRows();
+            return;
+        }
+        if (state.serviceCommand.contains("exec node")
+                && !nodeAvailable()) {
+            Notify.show("需先在市场安装 Node.js 运行时，再启动 " + e.name);
+            return;
+        }
+        LabModels.Item item = new LabModels.Item();
+        item.name = state.labName;
+        item.binary_path = state.record == null ? ""
+                : state.record.optString("binaryPath", "");
+        item.var_path = new java.util.HashMap<>();
+        item.var_path.put("LD_LIBRARY_PATH", "bin");
+        LabRunner.runShellCommand(this, item, key, state.serviceCommand,
+                new LabRunner.OutputListener() {
+                    @Override public void onOutput(String text) { }
+                    @Override public void onExit(int code) {
+                        postUi(() -> {
+                            Notify.show(code == 0
+                                    ? "服务已退出：" + e.name
+                                    : "服务启动失败（退出码 " + code
+                                            + "），实验室详情可看日志：" + e.name);
+                            renderRows();
+                        });
+                    }
+                });
+        Notify.show("服务启动中：" + e.name
+                + (state.servicePort > 0
+                        ? " · http://127.0.0.1:" + state.servicePort : ""));
+        renderRows();
+    }
+
+    private boolean nodeAvailable() {
+        File base = LabEnv.baseRoot(this);
+        return new File(base, "nodejs/bin/node").isFile()
+                || new File(LabEnv.sharedBin(this), "node").exists();
+    }
+
+    /** 把旧版仅落盘的服务包迁入实验室运行时（同文件系统改名）。 */
+    private void adoptDownloaded(Entry e) throws Exception {
+        if (e.isVpm() || e.isApk()) return;
+        File dir = entryDir(e);
+        JSONObject record = readRecord(dir);
+        if (record == null || record.optBoolean("enabled", false)) return;
+        LabRegistration registration = planLabRegistration(e, dir);
+        if (registration == null) return;
+        File labRoot = LabEnv.baseRoot(this);
+        File packageDir = checkedChild(labRoot, registration.labName);
+        if (packageDir.isDirectory() && readRecord(packageDir) == null
+                && packageDir.listFiles() != null
+                && packageDir.listFiles().length > 0) return;
+        if (packageDir.exists()) deleteTreeUnder(labRoot, packageDir);
+        if (!dir.renameTo(packageDir)) return;
+        linkSharedBin(packageDir);
+        registerLabEntry(e, registration);
+        LabConfig.get().saveInstalledVersion(registration.labName, e.version);
+        File recordDir = entryDir(e);
+        if (!recordDir.exists()) recordDir.mkdirs();
+        writeMarketRecord(recordDir, e, true, registration.labName,
+                registration.binaryPath, "");
+        writeMarketRecord(packageDir, e, true, registration.labName,
+                registration.binaryPath, "");
     }
 
     // ---------- 安装 / 更新 / 卸载 ----------
@@ -1920,8 +2023,13 @@ public class VpMarketActivity extends AppCompatActivity {
                 writeMarketRecord(recordDir, e, true, registration.labName,
                         registration.binaryPath, "");
                 return new InstallOutcome(true,
-                        "已安装并登记实验室分组：" + e.name + "（实验室 → "
-                                + ("env".equals(e.category) ? "运行环境" : "工具插件") + "）");
+                        "已安装并登记实验室分组：" + e.name
+                                + (registration.serviceCommand.isEmpty() ? ""
+                                        : "，点「启动服务」运行"
+                                                + (registration.servicePort > 0
+                                                        ? "（http://127.0.0.1:"
+                                                                + registration.servicePort + "）"
+                                                        : "")));
             }
             writeMarketRecord(staging, e, false, "", "", "");
             swapIntoPlace(root, staging, entryDir(e));
@@ -1977,11 +2085,13 @@ public class VpMarketActivity extends AppCompatActivity {
 
     /** 单层顶目录包（<包名>/plugin.json…）把内容提升一层。 */
     private void normalizeStaging(File staging) throws IOException {
-        if (new File(staging, "plugin.json").isFile()) return;
+        if (new File(staging, "plugin.json").isFile()
+                || new File(staging, "server.json").isFile()) return;
         File[] children = staging.listFiles();
         if (children == null || children.length != 1 || !children[0].isDirectory()) return;
         File only = children[0];
         if (!new File(only, "plugin.json").isFile()
+                && !new File(only, "server.json").isFile()
                 && !new File(only, "bin").isDirectory()) return;
         File[] inner = only.listFiles();
         if (inner == null) return;
@@ -1999,6 +2109,8 @@ public class VpMarketActivity extends AppCompatActivity {
         String binaryPath = "";
         String title = "";
         String info = "";
+        String serviceCommand = "";
+        int servicePort = 0;
     }
 
     /**
@@ -2006,39 +2118,128 @@ public class VpMarketActivity extends AppCompatActivity {
      * 二进制的包。server/source/live 本机无对应运行时，不登记假入口。
      */
     private LabRegistration planLabRegistration(Entry e, File staging) {
-        if (!"import".equals(e.type) && !e.type.isEmpty()) return null;
-        File binDir = new File(staging, "bin");
-        File[] bins = binDir.isDirectory() ? binDir.listFiles(File::isFile) : null;
-        if (bins == null || bins.length == 0) return null;
+        // Service packages declare how to run: plugin.json
+        // (runtime=binary + binaries.android + params/env/port) or
+        // server.json (runtime=node/python + workDir/entry/port).
+        // Plain import packages with bin/ register as before.
+        // source/live packages without either declaration have no
+        // runtime here and stay downloaded-not-enabled.
         LabRegistration registration = new LabRegistration();
         String pluginName = "";
-        String binary = "";
         File pluginJson = new File(staging, "plugin.json");
-        if (pluginJson.isFile()) {
-            try {
+        File serverJson = new File(staging, "server.json");
+        try {
+            if (pluginJson.isFile()) {
                 JSONObject plugin = new JSONObject(
                         new String(readAll(pluginJson), StandardCharsets.UTF_8));
                 pluginName = plugin.optString("name", "").trim();
                 registration.title = plugin.optString("title", "").trim();
                 registration.info = plugin.optString("desc", "").trim();
+                String binary = "";
                 JSONObject binaries = plugin.optJSONObject("binaries");
                 if (binaries != null) binary = binaries.optString("android", "").trim();
-            } catch (Exception ignored) {
-                // plugin.json 坏则按市场 id 推导，不因此拒绝落盘。
+                File binFile = resolvePackageFile(staging, binary);
+                if (binFile == null) binFile = firstBinFile(staging);
+                if (binFile != null) {
+                    registration.binaryPath = relativePath(staging, binFile);
+                    if ("binary".equals(plugin.optString("runtime", ""))
+                            || !plugin.optString("params", "").isEmpty()) {
+                        StringBuilder cmd = new StringBuilder();
+                        JSONObject env = plugin.optJSONObject("env");
+                        if (env != null) {
+                            java.util.Iterator<String> keys = env.keys();
+                            while (keys.hasNext()) {
+                                String key = keys.next();
+                                // HOME points at the other host's data
+                                // dir; the package dir is cwd instead.
+                                if ("HOME".equals(key)
+                                        || !key.matches("[A-Za-z_][A-Za-z0-9_]*")) continue;
+                                cmd.append(key).append("=")
+                                        .append(shellQuote(env.optString(key, "")))
+                                        .append(' ');
+                            }
+                        }
+                        cmd.append("exec ./").append(registration.binaryPath);
+                        String params = plugin.optString("params", "").trim();
+                        if (!params.isEmpty()) cmd.append(' ').append(params);
+                        registration.serviceCommand = cmd.toString();
+                        JSONObject health = plugin.optJSONObject("healthCheck");
+                        if (health != null) registration.servicePort = health.optInt("port", 0);
+                    }
+                }
+            } else if (serverJson.isFile()) {
+                JSONObject server = new JSONObject(
+                        new String(readAll(serverJson), StandardCharsets.UTF_8));
+                String runtime = server.optString("runtime", "").trim();
+                String workDir = server.optString("workDir", "").trim();
+                String entry = server.optString("entry", "").trim();
+                registration.info = server.optString("desc", "").trim();
+                registration.title = server.optString("serviceName", "").trim();
+                if (("node".equals(runtime) || "python".equals(runtime))
+                        && isSafeRelative(entry) && isSafeRelative(workDir)) {
+                    File entryFile = new File(new File(staging, workDir), entry);
+                    if (entryFile.isFile()) {
+                        registration.binaryPath = (workDir.isEmpty()
+                                ? entry : workDir + "/" + entry);
+                        StringBuilder cmd = new StringBuilder();
+                        if (!workDir.isEmpty()) {
+                            cmd.append("cd ").append(shellQuote(workDir))
+                                    .append(" && ");
+                        }
+                        cmd.append("exec ")
+                                .append("node".equals(runtime) ? "node" : "python3")
+                                .append(' ').append(shellQuote(entry));
+                        registration.serviceCommand = cmd.toString();
+                        registration.servicePort = server.optInt("port", 0);
+                    }
+                }
             }
+        } catch (Exception ignored) {
+            // Declaration unreadable: fall through to bin/ detection.
+        }
+        if (registration.binaryPath.isEmpty()) {
+            if (!"import".equals(e.type) && !e.type.isEmpty()) return null;
+            File binFile = firstBinFile(staging);
+            if (binFile == null) return null;
+            registration.binaryPath = relativePath(staging, binFile);
         }
         String labName = isValidId(pluginName) ? pluginName : baseLabName(e.id);
         if (!isValidId(labName) || RESERVED_LAB_NAMES.contains(labName)) return null;
         registration.labName = labName;
-        if (!binary.isEmpty()) {
-            String base = new File(binary).getName();
-            if (new File(binDir, base).isFile()) registration.binaryPath = "bin/" + base;
-        }
-        if (registration.binaryPath.isEmpty()) {
-            Arrays.sort(bins, (a, b) -> a.getName().compareTo(b.getName()));
-            registration.binaryPath = "bin/" + bins[0].getName();
-        }
         return registration;
+    }
+
+    private static boolean isSafeRelative(String path) {
+        return path != null && !path.startsWith("/") && !path.contains("..");
+    }
+
+    private static String shellQuote(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
+    }
+
+    private File resolvePackageFile(File staging, String binary) {
+        if (binary == null || binary.isEmpty()) return null;
+        String base = new File(binary).getName();
+        File inBin = new File(new File(staging, "bin"), base);
+        if (inBin.isFile()) return inBin;
+        File atRoot = new File(staging, base);
+        return atRoot.isFile() ? atRoot : null;
+    }
+
+    private File firstBinFile(File staging) {
+        File binDir = new File(staging, "bin");
+        File[] bins = binDir.isDirectory() ? binDir.listFiles(File::isFile) : null;
+        if (bins == null || bins.length == 0) return null;
+        Arrays.sort(bins, (a, b) -> a.getName().compareTo(b.getName()));
+        return bins[0];
+    }
+
+    private static String relativePath(File root, File file) {
+        String rootPath = root.getAbsolutePath();
+        String path = file.getAbsolutePath();
+        return path.startsWith(rootPath + File.separator)
+                ? path.substring(rootPath.length() + 1).replace(File.separatorChar, '/')
+                : file.getName();
     }
 
     /** nodejs-arm32 与 nodejs 落同一实验室包目录，与清单说明一致。 */
@@ -2059,6 +2260,7 @@ public class VpMarketActivity extends AppCompatActivity {
      */
     private void installToLab(Entry e, File staging, LabRegistration registration)
             throws Exception {
+        LabRunner.stop(registration.labName + "/market_service");
         File labRoot = LabEnv.baseRoot(this);
         File packageDir = checkedChild(labRoot, registration.labName);
         if (packageDir.isDirectory()) {
@@ -2088,8 +2290,15 @@ public class VpMarketActivity extends AppCompatActivity {
                 ? e.icon : ICON_BASE + e.icon);
         String info = !registration.info.isEmpty() ? registration.info : e.desc;
         item.put("info", (info.isEmpty() ? e.name : info)
-                + "\n\n由模块市场安装，已登记实验室分组；二进制在包目录 bin/ 下，"
-                + "可在详情页开终端或添加自定义命令运行。");
+                + "\n\n由模块市场安装，已登记实验室分组。"
+                + (registration.serviceCommand.isEmpty()
+                        ? "二进制在包目录 bin/ 下，可在详情页开终端或添加自定义命令运行。"
+                        : "市场页或本页命令可启动/停止服务"
+                                + (registration.servicePort > 0
+                                        ? "（http://127.0.0.1:"
+                                                + registration.servicePort + "）"
+                                        : "")
+                                + "。"));
         item.put("available", true);
         item.put("show", true);
         item.put("auto_install", false);
@@ -2098,6 +2307,19 @@ public class VpMarketActivity extends AppCompatActivity {
         varPath.put("LD_LIBRARY_PATH", "bin");
         item.put("var_path", varPath);
         JSONArray commands = new JSONArray();
+        if (!registration.serviceCommand.isEmpty()) {
+            JSONObject service = new JSONObject();
+            service.put("id", "market_service");
+            service.put("name", "启动服务");
+            service.put("description", registration.servicePort > 0
+                    ? "后台运行，http://127.0.0.1:" + registration.servicePort
+                    : "后台运行服务");
+            service.put("command", registration.serviceCommand);
+            service.put("auto_execute", false);
+            service.put("background", true);
+            service.put("show_output", false);
+            commands.put(service);
+        }
         JSONObject listFiles = new JSONObject();
         listFiles.put("id", "market_files");
         listFiles.put("name", "查看包文件");
@@ -2300,6 +2522,7 @@ public class VpMarketActivity extends AppCompatActivity {
                     cached.delete();
                     partFileFor(e, cached).delete();
                 } else if (state.kind == StateKind.INSTALLED && !state.labName.isEmpty()) {
+                    LabRunner.stop(state.labName + "/market_service");
                     File labRoot = LabEnv.baseRoot(this);
                     File packageDir = checkedChild(labRoot, state.labName);
                     // 只删市场所有的包目录（有市场标记），防误删实验室自装包。

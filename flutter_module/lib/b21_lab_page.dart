@@ -1028,16 +1028,28 @@ class _B21LabListViewState extends State<_B21LabListView>
     required VoidCallback onTap,
     VoidCallback? onLongPress,
   }) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool iosCard = uiStyle.value == UiStyle.ios;
     return Card(
       margin: const EdgeInsets.symmetric(
         horizontal: 12,
         vertical: 6,
       ),
+      // iOS style: warm-page pure-white grouped card (reference
+      // texture, large radius, no rim); other styles unchanged.
       color: glassButtonColor(
         context,
-        Theme.of(context).colorScheme.surfaceContainerLow,
+        iosCard && scheme.brightness == Brightness.light
+            ? Colors.white
+            : scheme.surfaceContainerLow,
       ),
-      shape: glassFrameShape(context, 12),
+      elevation: iosCard ? 0 : null,
+      shape: iosCard
+          ? RoundedRectangleBorder(
+              borderRadius:
+                  BorderRadius.circular(GlassParams.groupRadius),
+            )
+          : glassFrameShape(context, 12),
       child: ListTile(
         leading: leading,
         title: Text(title),

@@ -783,14 +783,21 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       // the first poster row instead of pushing the grid down.
       'stickyHeaderHeight':
           54.0 + (_showFilters ? _filterGroups.length * 39.0 + 10.0 : 0.0),
+      // Immersive themes pin two 46dp rows (source/actions +
+      // classes) above the filter panel; reserving only the
+      // classes row cropped the category capsules.
       'immersiveStickyHeaderHeight':
-          54.0 + (_showFilters ? _filterGroups.length * 39.0 + 10.0 : 0.0),
+          92.0 + (_showFilters ? _filterGroups.length * 39.0 + 10.0 : 0.0),
+      'darkMode': uiConfig.value.darkMode,
       'immersive': <String, Object?>{
         'active': immersiveItem != null,
         'imageUrl': immersiveItem?.picUrl ?? '',
-        'primaryColor': _immersivePrimary,
-        'secondaryColor': _immersiveSecondary,
-        'backgroundColor': _immersiveBackground,
+        // Light mode: the palette lightens toward white so the
+        // immersive page follows the light theme instead of
+        // staying a dark slab (poster hue still drives it).
+        'primaryColor': _immersiveForMode(_immersivePrimary),
+        'secondaryColor': _immersiveForMode(_immersiveSecondary),
+        'backgroundColor': _immersiveForMode(_immersiveBackground),
       },
       'icons': <String, Object?>{
         'search': _iconData(Icons.search),
@@ -903,6 +910,15 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     } catch (_) {
       // The dialog failed to open; the themed home stays as it was.
     }
+  }
+
+  int _immersiveForMode(int argb) {
+    if (uiConfig.value.darkMode) return argb;
+    int lift(int channel) => (channel + (255 - channel) * 0.82).round();
+    return 0xFF000000 |
+        (lift((argb >> 16) & 0xFF) << 16) |
+        (lift((argb >> 8) & 0xFF) << 8) |
+        lift(argb & 0xFF);
   }
 
   void _onEvent(String name, Map<String, Object?> arguments) {

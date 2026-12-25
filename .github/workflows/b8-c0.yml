@@ -387,4 +387,24 @@ jobs:
       - name: Run module unit tests
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testMobileArm64_v8aDebugUnitTest --tests "com.github.maoyingshi.osc.tv.module.*" --no-daemon
+          set +e
+          ./gradlew :app:testMobileArm64_v8aDebugUnitTest --tests "com.github.maoyingshi.osc.tv.module.*" --no-daemon 2>&1 | tee /tmp/module-tests.log
+          code=${PIPESTATUS[0]}
+          {
+            echo "## Module JVM unit tests (exit $code)"
+            echo '```'
+            grep -E "FAILED|tests? (completed|failed)|BUILD" /tmp/module-tests.log | tail -40
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+      - name: Upload module test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: module-test-reports
+          path: |
+            app/build/reports/tests/**
+            app/build/test-results/**
+            /tmp/module-tests.log
+          if-no-files-found: ignore

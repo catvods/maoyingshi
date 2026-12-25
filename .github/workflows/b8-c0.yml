@@ -394,9 +394,9 @@ jobs:
             echo "## Module JVM unit tests (exit $code)"
             echo '```'
             grep -E "FAILED|tests? (completed|failed)|BUILD" /tmp/module-tests.log | tail -40
-            grep -E "FAILED" /tmp/module-tests.log | head -20 | while IFS= read -r line; do echo "::error title=Module test failure::$line"; done
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "FAILED" /tmp/module-tests.log | head -20 | while IFS= read -r line; do echo "::error title=Module test failure::$line"; done
           exit $code
 
       - name: Upload module test reports

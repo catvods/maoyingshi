@@ -15,6 +15,7 @@ import com.github.maoyingshi.osc.tv.databinding.AdapterEpisodeHoriBinding;
 import com.github.maoyingshi.osc.tv.ui.adapter.EpisodeAdapter;
 import com.github.maoyingshi.osc.tv.ui.base.BaseEpisodeHolder;
 import com.github.maoyingshi.osc.tv.ui.dialog.EpisodeDetailDialog;
+import com.github.maoyingshi.osc.tv.ui.helper.EpisodeCardImagePolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeCardPolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeMatcher;
 import com.github.maoyingshi.osc.tv.utils.ImgUtil;
@@ -61,7 +62,7 @@ public class EpisodeHoriHolder extends BaseEpisodeHolder {
             tmdbEpisode = null;
         }
         if (EpisodeCardPolicy.shouldShowCard(useTmdbCard, tmdbEpisode != null, !TextUtils.isEmpty(fallbackStillUrl))) bindCard(item, tmdbEpisode);
-        else bindText(item);
+        else bindText(item, tmdbEpisode);
     }
 
     private void bindCard(Episode item, TmdbEpisode tmdbEpisode) {
@@ -79,21 +80,25 @@ public class EpisodeHoriHolder extends BaseEpisodeHolder {
         binding.cardTitle.setSelected(item.isSelected());
 
         String rawStillUrl = tmdbEpisode == null ? "" : tmdbEpisode.getStillUrl();
-        String stillUrl = TextUtils.isEmpty(rawStillUrl) ? fallbackStillUrl : rawStillUrl;
+        boolean sharedFallback = TextUtils.isEmpty(rawStillUrl) && !TextUtils.isEmpty(fallbackStillUrl);
+        String stillUrl = sharedFallback ? fallbackStillUrl : rawStillUrl;
         String errorStillUrl = TextUtils.isEmpty(rawStillUrl) ? "" : fallbackStillUrl;
         binding.still.setVisibility(TextUtils.isEmpty(stillUrl) ? View.GONE : View.VISIBLE);
+        int position = getBindingAdapterPosition();
+        String badge = EpisodeCardImagePolicy.episodeBadge(item, tmdbEpisode, position);
+        binding.episodeBadge.setText(badge);
+        binding.episodeBadge.setVisibility(
+                !TextUtils.isEmpty(stillUrl) && !badge.isEmpty() ? View.VISIBLE : View.GONE);
         if (!TextUtils.isEmpty(stillUrl)) {
-            ImgUtil.load(cardTitle, stillUrl, errorStillUrl, binding.still, true, 0, 0);
+            ImgUtil.loadEpisodeStill(cardTitle, stillUrl, errorStillUrl, binding.still,
+                    EpisodeCardImagePolicy.cropSeed(item, tmdbEpisode, position, sharedFallback));
         } else {
             ImgUtil.clear(binding.still);
         }
 
-        if (tmdbEpisode != null && !TextUtils.isEmpty(tmdbEpisode.getOverview())) {
-            binding.overview.setVisibility(View.VISIBLE);
-            binding.overview.setText(tmdbEpisode.getOverview());
-        } else {
-            binding.overview.setVisibility(View.GONE);
-        }
+        String overview = EpisodeCardImagePolicy.episodeOverview(item, tmdbEpisode, cardTitle);
+        binding.overview.setVisibility(TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
+        binding.overview.setText(overview);
 
         if (tmdbEpisode != null && tmdbEpisode.getVoteAverage() > 0) {
             binding.rating.setVisibility(View.VISIBLE);
@@ -105,7 +110,7 @@ public class EpisodeHoriHolder extends BaseEpisodeHolder {
         setCardMarquee(true);
     }
 
-    private void bindText(Episode item) {
+    private void bindText(Episode item, TmdbEpisode tmdbEpisode) {
         binding.text.setVisibility(View.VISIBLE);
         binding.card.setVisibility(View.GONE);
         setCardMarquee(false);
@@ -113,7 +118,9 @@ public class EpisodeHoriHolder extends BaseEpisodeHolder {
         binding.text.setMaxWidth(maxWidth);
         binding.text.setActivated(item.isSelected());
         setTextMarquee(binding.text.isActivated() || binding.text.hasFocus());
-        binding.text.setText(EpisodeAdapter.getNativeDisplayTitle(item));
+        binding.text.setText(tmdbEpisode == null
+                ? EpisodeAdapter.getNativeDisplayTitle(item)
+                : EpisodeAdapter.getCardTitle(item, tmdbEpisode));
         bindNativeFileSize(EpisodeAdapter.getNativeFileSize(item));
         binding.text.setOnFocusChangeListener((view, hasFocus) -> setTextMarquee(binding.text.isActivated() || hasFocus));
         binding.text.setOnClickListener(v -> listener.onItemClick(item));
@@ -149,7 +156,8 @@ public class EpisodeHoriHolder extends BaseEpisodeHolder {
         binding.fileSize.setVisibility(TextUtils.isEmpty(fileSize) ? View.GONE : View.VISIBLE);
         ViewGroup.LayoutParams params = binding.fileSize.getLayoutParams();
         if (params instanceof ViewGroup.MarginLayoutParams marginParams) {
-            marginParams.topMargin = ResUtil.dp2px(8);
+            // 集号徽标占左上第一档，fileSize 下移第二档。
+            marginParams.topMargin = ResUtil.dp2px(40);
             binding.fileSize.setLayoutParams(marginParams);
         }
     }

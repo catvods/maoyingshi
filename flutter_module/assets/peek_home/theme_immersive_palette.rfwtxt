@@ -1,4 +1,6 @@
 // 沉浸光影：参考 TMDB 详情页主视觉，顶部 Hero 独立承载海报与取色。
+// 浅色模式下 immersive palette 向白色提亮（近白底），页面文字/玻璃面
+// 按 data.home.darkMode 配对深墨色；压海报图/深色渐变的白字保持不变。
 import core.widgets;
 import peek.home;
 
@@ -25,13 +27,13 @@ widget HeroTitlePortrait = switch args.item.titleLogo {
     overflow: "ellipsis",
     textAlign: "center",
     style: {
-      color: 0xFFFFFFFF,
+      color: switch data.home.darkMode { true: 0xFFFFFFFF, false: 0xFF1C1B1F },
       fontSize: 28.0,
       fontWeight: "w900",
       height: 1.02,
       shadows: [
-        { color: 0xAA000000, blurRadius: 12.0 },
-        { color: 0x66000000, blurRadius: 28.0 },
+        { color: switch data.home.darkMode { true: 0xAA000000, false: 0x00000000 }, blurRadius: 12.0 },
+        { color: switch data.home.darkMode { true: 0x66000000, false: 0x00000000 }, blurRadius: 28.0 },
       ],
     },
   ),
@@ -52,13 +54,13 @@ widget HeroTitleLandscape = switch args.item.titleLogo {
     overflow: "ellipsis",
     textAlign: "left",
     style: {
-      color: 0xFFFFFFFF,
+      color: switch data.home.darkMode { true: 0xFFFFFFFF, false: 0xFF1C1B1F },
       fontSize: 25.0,
       fontWeight: "w900",
       height: 1.02,
       shadows: [
-        { color: 0xAA000000, blurRadius: 12.0 },
-        { color: 0x66000000, blurRadius: 28.0 },
+        { color: switch data.home.darkMode { true: 0xAA000000, false: 0x00000000 }, blurRadius: 12.0 },
+        { color: switch data.home.darkMode { true: 0x66000000, false: 0x00000000 }, blurRadius: 28.0 },
       ],
     },
   ),
@@ -88,16 +90,16 @@ widget HeroMetaPortrait = Align(
               padding: [ 12.0, 5.0 ],
               decoration: {
                 type: "box",
-                color: 0x2BFFFFFF,
+                color: switch data.home.darkMode { true: 0x2BFFFFFF, false: 0x2B000000 },
                 borderRadius: [ { x: 16.0 } ],
-                border: [ { color: 0x30FFFFFF, width: 1.0 } ],
+                border: [ { color: switch data.home.darkMode { true: 0x30FFFFFF, false: 0x30000000 }, width: 1.0 } ],
               },
               child: Text(
                 text: args.item.typeName,
                 maxLines: 1,
                 overflow: "ellipsis",
                 style: {
-                  color: 0xF5FFFFFF,
+                  color: switch data.home.darkMode { true: 0xF5FFFFFF, false: 0xF51C1B1F },
                   fontSize: 11.0,
                   fontWeight: "w700",
                   letterSpacing: 0.8,
@@ -109,9 +111,9 @@ widget HeroMetaPortrait = Align(
             padding: [ 12.0, 5.0 ],
             decoration: {
               type: "box",
-              color: 0x2BFFFFFF,
+              color: switch data.home.darkMode { true: 0x2BFFFFFF, false: 0x2B000000 },
               borderRadius: [ { x: 16.0 } ],
-              border: [ { color: 0x30FFFFFF, width: 1.0 } ],
+              border: [ { color: switch data.home.darkMode { true: 0x30FFFFFF, false: 0x30000000 }, width: 1.0 } ],
             },
             child: Text(
               text: switch args.item.typeName {
@@ -121,7 +123,7 @@ widget HeroMetaPortrait = Align(
               maxLines: 1,
               overflow: "ellipsis",
               style: {
-                color: 0xF5FFFFFF,
+                color: switch data.home.darkMode { true: 0xF5FFFFFF, false: 0xF51C1B1F },
                 fontSize: 11.0,
                 fontWeight: "w700",
                 letterSpacing: 0.8,
@@ -143,10 +145,10 @@ widget HeroMetaPortrait = Align(
               overflow: "ellipsis",
               textAlign: "center",
               style: {
-                color: 0xEBFFFFFF,
+                color: switch data.home.darkMode { true: 0xEBFFFFFF, false: 0xEB1C1B1F },
                 fontSize: 13.0,
                 height: 1.22,
-                shadows: [ { color: 0x88000000, blurRadius: 10.0 } ],
+                shadows: [ { color: switch data.home.darkMode { true: 0x88000000, false: 0x00000000 }, blurRadius: 10.0 } ],
               },
             ),
           ),
@@ -173,16 +175,16 @@ widget HeroMetaLandscape = Align(
                 padding: [ 12.0, 5.0 ],
                 decoration: {
                   type: "box",
-                  color: 0x2BFFFFFF,
+                  color: switch data.home.darkMode { true: 0x2BFFFFFF, false: 0x2B000000 },
                   borderRadius: [ { x: 16.0 } ],
-                  border: [ { color: 0x30FFFFFF, width: 1.0 } ],
+                  border: [ { color: switch data.home.darkMode { true: 0x30FFFFFF, false: 0x30000000 }, width: 1.0 } ],
                 },
                 child: Text(
                   text: args.item.typeName,
                   maxLines: 1,
                   overflow: "ellipsis",
                   style: {
-                    color: 0xF5FFFFFF,
+                    color: switch data.home.darkMode { true: 0xF5FFFFFF, false: 0xF51C1B1F },
                     fontSize: 11.0,
                     fontWeight: "w700",
                     letterSpacing: 0.8,
@@ -194,9 +196,9 @@ widget HeroMetaLandscape = Align(
               padding: [ 12.0, 5.0 ],
               decoration: {
                 type: "box",
-                color: 0x2BFFFFFF,
+                color: switch data.home.darkMode { true: 0x2BFFFFFF, false: 0x2B000000 },
                 borderRadius: [ { x: 16.0 } ],
-                border: [ { color: 0x30FFFFFF, width: 1.0 } ],
+                border: [ { color: switch data.home.darkMode { true: 0x30FFFFFF, false: 0x30000000 }, width: 1.0 } ],
               },
               child: Text(
                 text: switch args.item.typeName {
@@ -206,7 +208,7 @@ widget HeroMetaLandscape = Align(
                 maxLines: 1,
                 overflow: "ellipsis",
                 style: {
-                  color: 0xF5FFFFFF,
+                  color: switch data.home.darkMode { true: 0xF5FFFFFF, false: 0xF51C1B1F },
                   fontSize: 11.0,
                   fontWeight: "w700",
                   letterSpacing: 0.8,
@@ -228,10 +230,10 @@ widget HeroMetaLandscape = Align(
                 overflow: "ellipsis",
                 textAlign: "left",
                 style: {
-                  color: 0xEBFFFFFF,
+                  color: switch data.home.darkMode { true: 0xEBFFFFFF, false: 0xEB1C1B1F },
                   fontSize: 12.0,
                   height: 1.22,
-                  shadows: [ { color: 0x88000000, blurRadius: 10.0 } ],
+                  shadows: [ { color: switch data.home.darkMode { true: 0x88000000, false: 0x00000000 }, blurRadius: 10.0 } ],
                 },
               ),
             ),
@@ -254,11 +256,11 @@ widget CategoryChip = GestureDetector(
     radius: 18.0,
     tintColor: switch args.item.selected {
       true: 0xD9FFFFFF,
-      false: 0x1EFFFFFF,
+      false: switch data.home.darkMode { true: 0x1EFFFFFF, false: 0x1E000000 },
     },
     borderColor: switch args.item.selected {
       true: 0x40FFFFFF,
-      false: 0x18FFFFFF,
+      false: switch data.home.darkMode { true: 0x18FFFFFF, false: 0x18000000 },
     },
     child: Container(
       height: 30.0,
@@ -271,7 +273,7 @@ widget CategoryChip = GestureDetector(
         style: {
           color: switch args.item.selected {
             true: 0xFF221A17,
-            false: 0xF5FFFFFF,
+            false: switch data.home.darkMode { true: 0xF5FFFFFF, false: 0xF51C1B1F },
           },
           fontSize: 12.0,
           fontWeight: "w800",
@@ -287,8 +289,8 @@ widget ToolButton = GestureDetector(
   child: PeekGlass(
     blur: 14.0,
     radius: 13.0,
-    tintColor: 0x20FFFFFF,
-    borderColor: 0x1EFFFFFF,
+    tintColor: switch data.home.darkMode { true: 0x20FFFFFF, false: 0x20000000 },
+    borderColor: switch data.home.darkMode { true: 0x1EFFFFFF, false: 0x1E000000 },
     child: Container(
       width: 26.0,
       height: 26.0,
@@ -297,7 +299,7 @@ widget ToolButton = GestureDetector(
         icon: args.icon,
         fontFamily: "MaterialIcons",
         size: 14.0,
-        color: 0xF7FFFFFF,
+        color: switch data.home.darkMode { true: 0xF7FFFFFF, false: 0xF71C1B1F },
       ),
     ),
   ),
@@ -308,8 +310,8 @@ widget TinyToolButton = GestureDetector(
   child: PeekGlass(
     blur: 14.0,
     radius: 12.0,
-    tintColor: 0x20FFFFFF,
-    borderColor: 0x1EFFFFFF,
+    tintColor: switch data.home.darkMode { true: 0x20FFFFFF, false: 0x20000000 },
+    borderColor: switch data.home.darkMode { true: 0x1EFFFFFF, false: 0x1E000000 },
     child: Container(
       width: 23.0,
       height: 26.0,
@@ -318,7 +320,7 @@ widget TinyToolButton = GestureDetector(
         icon: args.icon,
         fontFamily: "MaterialIcons",
         size: 13.0,
-        color: 0xF7FFFFFF,
+        color: switch data.home.darkMode { true: 0xF7FFFFFF, false: 0xF71C1B1F },
       ),
     ),
   ),
@@ -331,11 +333,11 @@ widget FilterOption = GestureDetector(
     radius: 13.0,
     tintColor: switch args.item.selected {
       true: 0xD9FFFFFF,
-      false: 0x18FFFFFF,
+      false: switch data.home.darkMode { true: 0x18FFFFFF, false: 0x18000000 },
     },
     borderColor: switch args.item.selected {
       true: 0x38FFFFFF,
-      false: 0x16FFFFFF,
+      false: switch data.home.darkMode { true: 0x16FFFFFF, false: 0x16000000 },
     },
     child: Container(
       height: 26.0,
@@ -348,7 +350,7 @@ widget FilterOption = GestureDetector(
         style: {
           color: switch args.item.selected {
             true: 0xFF251C19,
-            false: 0xF2FFFFFF,
+            false: switch data.home.darkMode { true: 0xF2FFFFFF, false: 0xF21C1B1F },
           },
           fontSize: 10.0,
           fontWeight: "w700",
@@ -362,8 +364,8 @@ widget FilterOption = GestureDetector(
 widget FilterLabel = PeekGlass(
   blur: 12.0,
   radius: 13.0,
-  tintColor: 0x12FFFFFF,
-  borderColor: 0x10FFFFFF,
+  tintColor: switch data.home.darkMode { true: 0x12FFFFFF, false: 0x12000000 },
+  borderColor: switch data.home.darkMode { true: 0x10FFFFFF, false: 0x10000000 },
   child: Container(
     height: 28.0,
     padding: [ 10.0, 0.0 ],
@@ -373,7 +375,7 @@ widget FilterLabel = PeekGlass(
       maxLines: 1,
       overflow: "ellipsis",
       style: {
-        color: 0xCCFFFFFF,
+        color: switch data.home.darkMode { true: 0xCCFFFFFF, false: 0xCC1C1B1F },
         fontSize: 10.0,
         fontWeight: "w800",
         height: 1.0,
@@ -423,7 +425,7 @@ widget CategoryHeader = Container(
           blur: 16.0,
           radius: 22.0,
           tintColor: 0x16111418,
-          borderColor: 0x14FFFFFF,
+          borderColor: switch data.home.darkMode { true: 0x14FFFFFF, false: 0x14000000 },
           child: Container(
             padding: [ 8.0, 0.0 ],
             child: ListView(
@@ -449,7 +451,7 @@ widget CategoryHeader = Container(
             blur: 18.0,
             radius: 18.0,
             tintColor: 0x1811161B,
-            borderColor: 0x18FFFFFF,
+            borderColor: switch data.home.darkMode { true: 0x18FFFFFF, false: 0x18000000 },
             child: Container(
               height: switch data.home.gridColumns {
                 3: data.home.immersiveFilterPanelHeight,
@@ -493,7 +495,7 @@ widget SectionTitleSource = GestureDetector(
         maxLines: 1,
         overflow: "ellipsis",
         style: {
-          color: 0xFFFFFFFF,
+          color: switch data.home.darkMode { true: 0xFFFFFFFF, false: 0xFF1C1B1F },
           fontSize: 19.0,
           fontWeight: "w900",
           shadows: [ { color: 0x33000000, blurRadius: 6.0 } ],
@@ -506,7 +508,7 @@ widget SectionTitleSource = GestureDetector(
           maxLines: 1,
           overflow: "ellipsis",
           style: {
-            color: 0xAFFFFFFF,
+            color: switch data.home.darkMode { true: 0xAFFFFFFF, false: 0xAF1C1B1F },
             fontSize: 10.0,
             letterSpacing: 0.4,
           },
@@ -525,7 +527,7 @@ widget SectionTitleRecommend = Column(
       maxLines: 1,
       overflow: "ellipsis",
       style: {
-        color: 0xFFFFFFFF,
+        color: switch data.home.darkMode { true: 0xFFFFFFFF, false: 0xFF1C1B1F },
         fontSize: 19.0,
         fontWeight: "w900",
         shadows: [ { color: 0x33000000, blurRadius: 6.0 } ],
@@ -538,7 +540,7 @@ widget SectionTitleRecommend = Column(
         maxLines: 1,
         overflow: "ellipsis",
         style: {
-          color: 0xAFFFFFFF,
+          color: switch data.home.darkMode { true: 0xAFFFFFFF, false: 0xAF1C1B1F },
           fontSize: 10.0,
           letterSpacing: 0.4,
         },
@@ -775,7 +777,7 @@ widget PosterCard = GestureDetector(
     decoration: {
       type: "box",
       borderRadius: [ { x: 18.0 } ],
-      color: 0x1AFFFFFF,
+      color: switch data.home.darkMode { true: 0x1AFFFFFF, false: 0x1A000000 },
       boxShadow: [ { color: 0x2210151A, blurRadius: 14.0, offset: { x: 0.0, y: 10.0 } } ],
     },
     child: Column(
@@ -830,7 +832,7 @@ widget PosterCard = GestureDetector(
                 maxLines: 1,
                 overflow: "ellipsis",
                 style: {
-                  color: 0xFFFFFFFF,
+                  color: switch data.home.darkMode { true: 0xFFFFFFFF, false: 0xFF1C1B1F },
                   fontSize: 12.0,
                   fontWeight: "w800",
                   height: 1.0,
@@ -924,8 +926,8 @@ widget ListCard = GestureDetector(
   child: PeekGlass(
     blur: 16.0,
     radius: 20.0,
-    tintColor: 0x1FFFFFFF,
-    borderColor: 0x1CFFFFFF,
+    tintColor: switch data.home.darkMode { true: 0x1FFFFFFF, false: 0x1F000000 },
+    borderColor: switch data.home.darkMode { true: 0x1CFFFFFF, false: 0x1C000000 },
     child: Container(
       padding: [ 10.0 ],
       child: Row(
@@ -952,7 +954,7 @@ widget ListCard = GestureDetector(
                       maxLines: 2,
                       overflow: "ellipsis",
                       style: {
-                        color: 0xFFFFFFFF,
+                        color: switch data.home.darkMode { true: 0xFFFFFFFF, false: 0xFF1C1B1F },
                         fontSize: 16.0,
                         fontWeight: "w800",
                         height: 1.08,
@@ -968,7 +970,7 @@ widget ListCard = GestureDetector(
                         maxLines: 2,
                         overflow: "ellipsis",
                         style: {
-                          color: 0xD6FFFFFF,
+                          color: switch data.home.darkMode { true: 0xD6FFFFFF, false: 0xD61C1B1F },
                           fontSize: 11.0,
                           height: 1.2,
                         },
@@ -983,7 +985,7 @@ widget ListCard = GestureDetector(
             icon: data.home.icons.open,
             fontFamily: "MaterialIcons",
             size: 18.0,
-            color: 0xBBFFFFFF,
+            color: switch data.home.darkMode { true: 0xBBFFFFFF, false: 0xBB1C1B1F },
           ),
         ],
       ),
@@ -997,8 +999,8 @@ widget CompactCard = GestureDetector(
   child: PeekGlass(
     blur: 14.0,
     radius: 18.0,
-    tintColor: 0x1BFFFFFF,
-    borderColor: 0x18FFFFFF,
+    tintColor: switch data.home.darkMode { true: 0x1BFFFFFF, false: 0x1B000000 },
+    borderColor: switch data.home.darkMode { true: 0x18FFFFFF, false: 0x18000000 },
     child: Container(
       padding: [ 8.0 ],
       child: Row(
@@ -1016,7 +1018,7 @@ widget CompactCard = GestureDetector(
             child: Text(
               text: args.item.rankLabel,
               style: {
-                color: 0xD7FFFFFF,
+                color: switch data.home.darkMode { true: 0xD7FFFFFF, false: 0xD71C1B1F },
                 fontSize: 16.0,
                 fontWeight: "w900",
               },
@@ -1028,7 +1030,7 @@ widget CompactCard = GestureDetector(
               maxLines: 1,
               overflow: "ellipsis",
               style: {
-                color: 0xFFFFFFFF,
+                color: switch data.home.darkMode { true: 0xFFFFFFFF, false: 0xFF1C1B1F },
                 fontSize: 13.0,
                 fontWeight: "w700",
               },
@@ -1043,7 +1045,7 @@ widget CompactCard = GestureDetector(
                 maxLines: 1,
                 overflow: "ellipsis",
                 style: {
-                  color: 0xBEFFFFFF,
+                  color: switch data.home.darkMode { true: 0xBEFFFFFF, false: 0xBE1C1B1F },
                   fontSize: 10.0,
                 },
               ),
@@ -1061,8 +1063,8 @@ widget TextCard = GestureDetector(
   child: PeekGlass(
     blur: 14.0,
     radius: 18.0,
-    tintColor: 0x18FFFFFF,
-    borderColor: 0x16FFFFFF,
+    tintColor: switch data.home.darkMode { true: 0x18FFFFFF, false: 0x18000000 },
+    borderColor: switch data.home.darkMode { true: 0x16FFFFFF, false: 0x16000000 },
     child: Container(
       padding: [ 16.0, 10.0 ],
       child: Row(
@@ -1072,7 +1074,7 @@ widget TextCard = GestureDetector(
             child: Text(
               text: args.item.rankLabel,
               style: {
-                color: 0xCDFFFFFF,
+                color: switch data.home.darkMode { true: 0xCDFFFFFF, false: 0xCD1C1B1F },
                 fontSize: 18.0,
                 fontWeight: "w900",
               },
@@ -1084,7 +1086,7 @@ widget TextCard = GestureDetector(
               maxLines: 1,
               overflow: "ellipsis",
               style: {
-                color: 0xFFFFFFFF,
+                color: switch data.home.darkMode { true: 0xFFFFFFFF, false: 0xFF1C1B1F },
                 fontSize: 14.0,
                 fontWeight: "w700",
               },
@@ -1099,7 +1101,7 @@ widget TextCard = GestureDetector(
                 maxLines: 1,
                 overflow: "ellipsis",
                 style: {
-                  color: 0xBCFFFFFF,
+                  color: switch data.home.darkMode { true: 0xBCFFFFFF, false: 0xBC1C1B1F },
                   fontSize: 10.0,
                 },
               ),
@@ -1117,8 +1119,8 @@ widget WideCard = GestureDetector(
   child: PeekGlass(
     blur: 16.0,
     radius: 20.0,
-    tintColor: 0x1DFFFFFF,
-    borderColor: 0x18FFFFFF,
+    tintColor: switch data.home.darkMode { true: 0x1DFFFFFF, false: 0x1D000000 },
+    borderColor: switch data.home.darkMode { true: 0x18FFFFFF, false: 0x18000000 },
     child: Container(
       padding: [ 8.0 ],
       child: ClipRRect(
@@ -1199,14 +1201,14 @@ widget EmptyState = switch data.home.loading {
   true: Center(
     child: Text(
       text: "正在载入…",
-      style: { color: 0xD9FFFFFF, fontSize: 13.0 },
+      style: { color: switch data.home.darkMode { true: 0xD9FFFFFF, false: 0xD91C1B1F }, fontSize: 13.0 },
     ),
   ),
   false: switch data.home.errorMessage {
     "": Center(
       child: Text(
         text: "暂无内容",
-        style: { color: 0xC8FFFFFF, fontSize: 13.0 },
+        style: { color: switch data.home.darkMode { true: 0xC8FFFFFF, false: 0xC81C1B1F }, fontSize: 13.0 },
       ),
     ),
     default: GestureDetector(
@@ -1217,7 +1219,7 @@ widget EmptyState = switch data.home.loading {
           maxLines: 2,
           overflow: "ellipsis",
           textAlign: "center",
-          style: { color: 0xE6FFFFFF, fontSize: 12.0, height: 1.25 },
+          style: { color: switch data.home.darkMode { true: 0xE6FFFFFF, false: 0xE61C1B1F }, fontSize: 12.0, height: 1.25 },
         ),
       ),
     ),
@@ -1311,8 +1313,8 @@ widget root = Container(
                   syncImmersivePalette: true,
                   interval: 5200,
                   viewportFraction: 1.0,
-                  activeColor: 0xFFFFFFFF,
-                  inactiveColor: 0x55FFFFFF,
+                  activeColor: switch data.home.darkMode { true: 0xFFFFFFFF, false: 0xFF1C1B1F },
+                  inactiveColor: switch data.home.darkMode { true: 0x55FFFFFF, false: 0x55000000 },
                   children: [
                     ...for item in data.home.home.recommend:
                       HeroTapLayer(item: item),

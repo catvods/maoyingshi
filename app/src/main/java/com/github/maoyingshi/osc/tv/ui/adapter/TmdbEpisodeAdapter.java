@@ -1,7 +1,6 @@
 package com.github.maoyingshi.osc.tv.ui.adapter;
 
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -18,6 +17,7 @@ import com.github.maoyingshi.osc.tv.bean.TmdbEpisode;
 import com.github.maoyingshi.osc.tv.databinding.AdapterTmdbEpisodeBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.ui.helper.EpisodeCardImagePolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeGridPolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeMatcher;
 import com.github.maoyingshi.osc.tv.utils.EpisodeTitleFormatter;
@@ -240,7 +240,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         String title = titleWithFileSize(episode, cleanTitle);
         String fileSize = episodeFileSize(episode);
         String date = tmdbEpisode != null ? tmdbEpisode.getDate() : "";
-        String overview = tmdbEpisode != null ? tmdbEpisode.getOverview() : episode.getDesc();
+        String overview = EpisodeCardImagePolicy.episodeOverview(episode, tmdbEpisode, cleanTitle);
         boolean activated = episode.equals(selected);
         boolean compact = compactPlain && tmdbEpisode == null && TextUtils.isEmpty(overview);
         String stillUrl = tmdbEpisode != null ? tmdbEpisode.getStillUrl() : "";
@@ -275,12 +275,12 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
             holder.binding.title.setVisibility(View.GONE);
             holder.binding.date.setText(date);
             holder.binding.date.setVisibility(TextUtils.isEmpty(date) ? View.GONE : View.VISIBLE);
-            if (suppressSharedFallback && usingSharedFallback && !TextUtils.isEmpty(overview)) {
-                holder.binding.overview.setText(overview);
-                holder.binding.overview.setVisibility(View.VISIBLE);
-            } else {
-                holder.binding.overview.setVisibility(View.GONE);
-            }
+            // GRID 大卡同样显示每集简介（此前只在共享图被抑制时才露，
+            // 有剧照时反而藏简介）；卡高在 applyCardSize 按有无
+            // TMDB 数据统一加高，行内等高不跳。
+            holder.binding.overview.setText(overview);
+            holder.binding.overview.setVisibility(
+                    TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
         } else if (compact) {
             holder.binding.index.setText(title);
             holder.binding.index.setTextSize(14f);
@@ -307,13 +307,22 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
             holder.binding.badge.setText(episodeBadge(tmdbEpisode));
             holder.binding.badge.setVisibility(TextUtils.isEmpty(holder.binding.badge.getText()) ? View.GONE : View.VISIBLE);
         }
+        // 集号叠加在剧照左上角，date/fileSize 徽标下移一档避让。
+        String episodeBadge = EpisodeCardImagePolicy.episodeBadge(episode, tmdbEpisode, position);
+        holder.binding.episodeBadge.setText(episodeBadge);
+        holder.binding.episodeBadge.setVisibility(
+                showVisual && !episodeBadge.isEmpty() ? View.VISIBLE : View.GONE);
+        shiftBadge(holder.binding.date, 40);
+        applyBadgeStyle(holder.binding.episodeBadge, darkSurface);
         applyBadgeStyle(holder.binding.date, darkSurface);
         applyBadgeStyle(holder.binding.badge, darkSurface);
         applyBadgeStyle(holder.binding.fileSize, darkSurface);
         applyCardFocus(holder, activated);
         if (showVisual) {
             holder.binding.stillFrame.setVisibility(View.VISIBLE);
-            loadStillIfChanged(holder, title, imageUrl, errorImageUrl);
+            loadStillIfChanged(holder, title, imageUrl, errorImageUrl,
+                    EpisodeCardImagePolicy.cropSeed(episode, tmdbEpisode, position,
+                            usingSharedFallback && !suppressSharedFallback));
         } else {
             holder.binding.stillFrame.setVisibility(View.GONE);
             holder.binding.still.setTag(R.id.tmdb_episode_still_request_key, null);
@@ -341,7 +350,9 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
                     : 160);
         } else if (mode == Mode.GRID) {
             width = ViewGroup.LayoutParams.MATCH_PARENT;
-            height = dp(holder.itemView, 118);
+            // 有 TMDB 数据时大卡要放标题+两行简介，统一 148dp；
+            // 无数据保持 118dp 紧凑格。整页同高，不逐集跳。
+            height = dp(holder.itemView, hasTmdbEpisodeData ? 148 : 118);
         } else {
             width = compact ? dp(holder.itemView, 220) : listCardWidth(holder.itemView);
             height = dp(holder.itemView, compact ? 78 : (isPhoneWidth(holder.itemView) ? 172 : 190));
@@ -459,14 +470,33 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         return false;
     }
 
-    private void loadStillIfChanged(ViewHolder holder, String title, String imageUrl, String errorImageUrl) {
+    private void loadStillIfChanged(ViewHolder holder, String title, String imageUrl,
+                                    String errorImageUrl, int cropSeed) {
         int width = imageWidth(holder);
         int height = imageHeight(holder);
-        String key = imageUrl + '\n' + errorImageUrl + '\n' + width + 'x' + height + '\n' + title;
+        String key = imageUrl + '\n' + errorImageUrl + '\n' + width + 'x' + height
+                + '\n' + title + '\n' + cropSeed;
         Object previous = holder.binding.still.getTag(R.id.tmdb_episode_still_request_key);
         if (TextUtils.equals(key, previous instanceof String ? (String) previous : null)) return;
         holder.binding.still.setTag(R.id.tmdb_episode_still_request_key, key);
-        ImgUtil.load(title, imageUrl, errorImageUrl, holder.binding.still, true, width, height);
+        if (cropSeed >= 0) {
+            // 共享海报/backdrop 按集号种子裁切取景，读作每集高光帧。
+            ImgUtil.loadEpisodeStill(title, imageUrl, errorImageUrl,
+                    holder.binding.still, cropSeed);
+        } else {
+            ImgUtil.load(title, imageUrl, errorImageUrl, holder.binding.still, true, width, height);
+        }
+    }
+
+    private void shiftBadge(View badge, int topMarginDp) {
+        ViewGroup.LayoutParams params = badge.getLayoutParams();
+        if (params instanceof ViewGroup.MarginLayoutParams marginParams) {
+            int top = dp(badge, topMarginDp);
+            if (marginParams.topMargin != top) {
+                marginParams.topMargin = top;
+                badge.setLayoutParams(marginParams);
+            }
+        }
     }
 
     private boolean sameItems(List<Episode> episodes, Map<Integer, TmdbEpisode> tmdbEpisodes, Map<Episode, Integer> numbers) {
@@ -538,10 +568,13 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
     private void applyBadgeStyle(TextView view, boolean darkSurface) {
         boolean darkBadge = darkSurface;
         view.setTextColor(darkBadge ? 0xE6FFFFFF : 0xCC15202B);
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(darkBadge ? 0xB3000000 : 0x1F15202B);
-        background.setCornerRadius(dp(view, 12));
-        view.setBackground(background);
+        // 徽标也是浮雕面：顶高光/底暗边与 chip 同语言，深/浅成对。
+        view.setBackground(new com.github.maoyingshi.osc.tv.ui.helper.EmbossDrawable(
+                darkBadge ? 0xB3000000 : 0x1F15202B,
+                darkBadge ? 0x66FFFFFF : 0x3315202B,
+                Math.max(1, dp(view, 1)), dp(view, 12), false,
+                view.getResources().getDisplayMetrics().density));
+        view.setElevation(dp(view, 2));
     }
 
     private void setMarquee(ViewHolder holder, boolean activated, boolean focused) {
@@ -662,7 +695,8 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         holder.binding.fileSize.setVisibility(TextUtils.isEmpty(fileSize) ? View.GONE : View.VISIBLE);
         ViewGroup.LayoutParams params = holder.binding.fileSize.getLayoutParams();
         if (params instanceof ViewGroup.MarginLayoutParams marginParams) {
-            marginParams.topMargin = dp(holder.itemView, belowDate ? 36 : 8);
+            // 集号徽标占左上第一档，date 第二档，fileSize 随之下移。
+            marginParams.topMargin = dp(holder.itemView, belowDate ? 68 : 40);
             holder.binding.fileSize.setLayoutParams(marginParams);
         }
     }

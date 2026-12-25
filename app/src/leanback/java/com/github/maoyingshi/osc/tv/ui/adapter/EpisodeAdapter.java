@@ -21,7 +21,9 @@ import com.github.maoyingshi.osc.tv.databinding.AdapterEpisodeBinding;
 import com.github.maoyingshi.osc.tv.databinding.AdapterEpisodeCardBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.ui.custom.RecyclerSafe;
+import com.github.maoyingshi.osc.tv.ui.helper.EpisodeCardImagePolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeMatcher;
+import com.github.maoyingshi.osc.tv.utils.ImgUtil;
 import com.github.maoyingshi.osc.tv.utils.EpisodeTitleCompact;
 import com.github.maoyingshi.osc.tv.utils.EpisodeTitleFormatter;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
@@ -353,7 +355,15 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
         textView.setMaxLines(1);
         textView.setEllipsize(TextUtils.TruncateAt.MARQUEE);
         applyTextActive(holder, item, textView.hasFocus());
-        textView.setText(getNativeDisplayTitle(item));
+        // 文本模式也显示每集标题：TMDB 已匹配（集号校验通过）时用
+        // 刮削标题，校验不过退原生名，不把错位剧集名显示出来。
+        TmdbEpisode textTmdb = item.getTmdbEpisode();
+        boolean textValid = item.isTmdbEpisodeMapped()
+                ? TmdbEpisodeMatcher.shouldApply(item, textTmdb)
+                : TmdbEpisodeMatcher.shouldApply(item, textTmdb,
+                        item.getNumber() > 0 ? item.getNumber() : position + 1);
+        textView.setText(textValid && textTmdb != null
+                ? getCardTitle(item, textTmdb) : getNativeDisplayTitle(item));
         textView.setOnFocusChangeListener((view, hasFocus) -> applyTextActive(holder, item, hasFocus));
         textView.setOnKeyListener(keyListener);
         textView.setOnClickListener(v -> mListener.onItemClick(item));
@@ -407,14 +417,25 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
         // 而 getTitle 仍读 item.getTmdbEpisode()，会把刚否决的错位剧集名重新显示出来。
         String cardTitle = tmdbEpisode == null ? getNativeDisplayTitle(item) : getCardTitle(item, tmdbEpisode);
         String stillUrl = tmdbEpisode == null ? "" : tmdbEpisode.getStillUrl();
-        String imageUrl = TextUtils.isEmpty(stillUrl) ? fallbackStillUrl : stillUrl;
+        boolean sharedFallback = TextUtils.isEmpty(stillUrl) && !TextUtils.isEmpty(fallbackStillUrl);
+        String imageUrl = sharedFallback ? fallbackStillUrl : stillUrl;
         String errorImageUrl = TextUtils.isEmpty(stillUrl) ? "" : fallbackStillUrl;
         // 对齐详情页 TmdbEpisodeAdapter 的 showVisual：无图时隐藏图层并清掉复用的剧照，
         // 否则 still 铺满整卡会留下上一条的图，scrim 渐变也会压在纯色底上形成暗角。
         boolean showVisual = !TextUtils.isEmpty(imageUrl);
         binding.still.setVisibility(showVisual ? View.VISIBLE : View.GONE);
         binding.scrim.setVisibility(showVisual ? View.VISIBLE : View.GONE);
-        if (showVisual) {
+        // 集号叠加在剧照左上角；date/fileSize 徽标下移一档避让。
+        String episodeBadge = EpisodeCardImagePolicy.episodeBadge(item, tmdbEpisode, position);
+        binding.episodeBadge.setText(episodeBadge);
+        binding.episodeBadge.setVisibility(
+                showVisual && !episodeBadge.isEmpty() ? View.VISIBLE : View.GONE);
+        shiftBadge(binding.dateBadge, 46);
+        if (showVisual && sharedFallback) {
+            // 共享海报/backdrop 按集号种子裁切取景，读作每集高光帧。
+            ImgUtil.loadEpisodeStill(cardTitle, imageUrl, errorImageUrl, binding.still,
+                    EpisodeCardImagePolicy.cropSeed(item, tmdbEpisode, position, true));
+        } else if (showVisual) {
             loadStill(binding, imageUrl, errorImageUrl);
         } else {
             Glide.with(binding.still.getContext()).clear(binding.still);
@@ -437,9 +458,11 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
         binding.runtimeBadge.setVisibility(View.GONE);
         bindFileSize(binding, getCardFileSize(item, cardTitle), showMeta);
 
-        // 播放器/弹层网格上下移动焦点时，长简介会放大文本重绘和视觉闪烁；完整简介保留在长按详情里。
-        binding.overview.setText("");
-        binding.overview.setVisibility(View.GONE);
+        // 每集简介直接上卡（两行省略，静态文本不跑马灯，焦点移动
+        // 不重排）；完整简介仍在长按详情里。TMDB 无简介时退源 desc。
+        String overview = EpisodeCardImagePolicy.episodeOverview(item, tmdbEpisode, cardTitle);
+        binding.overview.setText(overview);
+        binding.overview.setVisibility(TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
 
         // 点击和长按事件
         binding.cardContainer.setOnClickListener(v -> mListener.onItemClick(item));
@@ -484,8 +507,18 @@ public class EpisodeAdapter extends RecyclerView.Adapter<EpisodeAdapter.ViewHold
         binding.fileSize.setVisibility(TextUtils.isEmpty(fileSize) ? View.GONE : View.VISIBLE);
         ViewGroup.LayoutParams params = binding.fileSize.getLayoutParams();
         if (params instanceof ViewGroup.MarginLayoutParams marginParams) {
-            marginParams.topMargin = ResUtil.dp2px(belowMeta ? 46 : 10);
+            // 集号徽标占左上第一档，date 第二档，fileSize 随之下移。
+            marginParams.topMargin = ResUtil.dp2px(belowMeta ? 82 : 46);
             binding.fileSize.setLayoutParams(marginParams);
+        }
+    }
+
+    private void shiftBadge(View badge, int topMarginDp) {
+        ViewGroup.LayoutParams params = badge.getLayoutParams();
+        if (params instanceof ViewGroup.MarginLayoutParams marginParams
+                && marginParams.topMargin != ResUtil.dp2px(topMarginDp)) {
+            marginParams.topMargin = ResUtil.dp2px(topMarginDp);
+            badge.setLayoutParams(marginParams);
         }
     }
 

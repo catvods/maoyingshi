@@ -59,7 +59,9 @@ public class Episode implements Parcelable, Diffable<Episode> {
     }
 
     public String getName() {
-        return isEmpty(name) ? "" : name;
+        // 源站集名可能带实体（&quot; 等）；解码在 getter 统一做，
+        // 原始字段不动，匹配/身份比较走的也是解码后的同一口径。
+        return isEmpty(name) ? "" : com.github.maoyingshi.osc.tv.utils.HtmlEntities.cleanInline(name);
     }
 
     public void setName(String name) {
@@ -81,7 +83,7 @@ public class Episode implements Parcelable, Diffable<Episode> {
     }
 
     public String getDesc() {
-        return isEmpty(desc) ? "" : desc;
+        return isEmpty(desc) ? "" : com.github.maoyingshi.osc.tv.utils.HtmlEntities.clean(desc);
     }
 
     public String getRawDisplayName() {

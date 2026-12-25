@@ -1958,8 +1958,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     /** VodPlus 详情槽位：带真实播放桥挂载，详情到达后重挂以补全 media 信息。 */
     private void mountVodPlusSlots() {
-        if (mBinding == null || mBinding.actionRow == null) return;
-        com.github.maoyingshi.osc.tv.vodplus.VpDetailSlots.mount(this, mBinding.actionRow,
+        if (mBinding == null || mBinding.actionRowSecondary == null) return;
+        // 插件动作按钮进次操作行，与短显/投屏/设置同格；内嵌块仍挂
+        // 在整个操作区下方（VpDetailSlots 以父容器定位）。
+        com.github.maoyingshi.osc.tv.vodplus.VpDetailSlots.mount(this, mBinding.actionRowSecondary,
                 getKey(), getId(), getName(), getPic(), mVod, vodPlusPlaybackBridge());
     }
 
@@ -3517,7 +3519,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void initMetadataMatchAction() {
-        if (mMetadataMatchButton != null || mBinding.actionRow == null) return;
+        if (mMetadataMatchButton != null || mBinding.actionRowSecondary == null) return;
         mMetadataMatchButton = new com.google.android.material.textview.MaterialTextView(this);
         mMetadataMatchButton.setText(R.string.metadata_match_action);
         mMetadataMatchButton.setContentDescription(getString(R.string.metadata_match_action));
@@ -3535,12 +3537,14 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         // dynamically added seventh button follows the same theme token
         // and text size instead of a hard-coded white/12sp.
         mMetadataMatchButton.setTextColor(mBinding.search.getTextColors());
-        mMetadataMatchButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, mBinding.search.getTextSize());
+        // 次操作格 12sp（search 已是主操作 14sp，不能再照抄）。
+        mMetadataMatchButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         mMetadataMatchButton.setOnClickListener(view -> showMetadataMatch());
-        // No side margins: the seven weight-1 cells share the full row
-        // width, same as the XML buttons in actionRow.
-        LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(0, ResUtil.dp2px(48), 1);
-        mBinding.actionRow.addView(mMetadataMatchButton, params);
+        // 次操作行同格：56dp 高、weight 1、4dp 间距，与 XML 次操作一致。
+        LinearLayoutCompat.LayoutParams params = new LinearLayoutCompat.LayoutParams(0, ResUtil.dp2px(56), 1);
+        params.setMarginStart(ResUtil.dp2px(4));
+        params.setMarginEnd(ResUtil.dp2px(4));
+        mBinding.actionRowSecondary.addView(mMetadataMatchButton, params);
         mMetadataMatchButton.setVisibility(View.GONE);
     }
 
@@ -4965,6 +4969,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void setShortDisplay() {
         mBinding.shortDisplay.setSelected(Setting.isCompactEpisodeTitle());
+        // 选中态面色（primaryContainer）跟着开关走。
+        applyDetailActionGlass();
         // 原生模式下铅笔按钮就是短显开关，图标要跟着一起翻。
         updateEpisodeFileNameButton();
     }
@@ -7879,6 +7885,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.following.setEnabled(true);
         mBinding.following.setSelected(followed);
         mBinding.following.setText(followed ? R.string.following_added : R.string.following_add);
+        // 已追更主操作切 primary 实底，状态变了面也要跟着变。
+        applyDetailActionGlass();
         if (mTmdbHeaderView != null) {
             mTmdbHeaderView.setFollowingVisible(eligible);
             mTmdbHeaderView.setFollowingSelected(followed);
@@ -10407,69 +10415,91 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     /**
-     * Detail action rows （短显/搜索/投屏/一起看/设置/匹配资料 and the audio
-     * rows): global glass on gives every cell a glass capsule face +
-     * rim instead of bare icon+label floating on the poster; off
-     * restores the borderless ripple. Face follows the detail
-     * light/dark (translucent white on the dark poster, translucent
-     * black on a light detail) so the existing paired text/icon
-     * colours stay readable in both.
+     * 详情操作区（主操作追更/搜索 + 次操作短显/投屏/一起看/设置/
+     * 匹配资料/插件槽位）与音频行：每格都是玻璃浮雕面
+     * （EmbossDrawable 顶高光/底暗边 + 柔影），玻璃开/关都成立，
+     * 区别只在填充 alpha 地板（开 0xE0、关全不透明，压在海报上
+     * 不透字）。面色/字色/图标 tint 成对走详情 token：主操作
+     * primaryContainer/onPrimaryContainer（已追更 primary/onPrimary
+     * 实底突出），次操作 surfaceContainerHigh/onSurface，浅/深与
+     * 自定义主题都成对，不再是裸图标浮在海报上或半透明白面配白字。
      */
     private void applyDetailActionGlass() {
         if (mBinding == null) return;
         boolean glass = ThemeController.glassEnabled();
         boolean light = currentVideoDetailLight();
-        android.view.ViewGroup[] rows = {mBinding.actionRow, mBinding.audioActionRow, mBinding.audioToolRow, mBinding.audioTransport};
-        for (android.view.ViewGroup row : rows) {
-            if (row == null) continue;
-            for (int i = 0; i < row.getChildCount(); i++) {
-                View child = row.getChildAt(i);
-                if (glass) {
-                    GradientDrawable capsule = new GradientDrawable();
-                    capsule.setColor(light ? 0x14000000 : 0x2EFFFFFF);
-                    capsule.setCornerRadius(ResUtil.dp2px(14));
-                    capsule.setStroke(ResUtil.dp2px(1), light ? 0x40000000 : 0x66FFFFFF);
-                    child.setBackground(capsule);
-                    child.setElevation(ResUtil.dp2px(2));
-                } else {
-                    android.util.TypedValue ripple = new android.util.TypedValue();
-                    getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
-                    child.setBackgroundResource(ripple.resourceId);
-                    child.setElevation(0);
-                }
-                if (child.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams margin) {
-                    // Remember stock margins once so glass off restores
-                    // the exact original spacing (audio rows carry 4dp).
-                    Object saved = child.getTag(R.id.actionRow);
-                    if (!(saved instanceof int[])) {
-                        saved = new int[]{margin.getMarginStart(), margin.getMarginEnd()};
-                        child.setTag(R.id.actionRow, saved);
-                    }
-                    int[] stock = (int[]) saved;
-                    int gap = ResUtil.dp2px(3);
-                    margin.setMarginStart(glass ? gap : stock[0]);
-                    margin.setMarginEnd(glass ? gap : stock[1]);
-                    child.setLayoutParams(margin);
-                }
-            }
-        }
-        // Episode title-bar icon actions share the same capsule.
+        ThemeTokens tokens = detailThemeTokens(light);
+        float density = getResources().getDisplayMetrics().density;
+        int alpha = glass ? 0xE0 : 0xFF;
+        applyActionRow(mBinding.actionRowPrimary, true, tokens, alpha, density);
+        applyActionRow(mBinding.actionRowSecondary, false, tokens, alpha, density);
+        applyActionRow(mBinding.audioActionRow, false, tokens, alpha, density);
+        applyActionRow(mBinding.audioToolRow, false, tokens, alpha, density);
+        applyActionRow(mBinding.audioTransport, false, tokens, alpha, density);
+        // Episode title-bar icon actions share the same emboss cell.
         View[] episodeIcons = {mBinding.episodeDownload, mBinding.reverse,
                 mBinding.episodeFileName, mBinding.episodeViewMode, mBinding.more};
         for (View icon : episodeIcons) {
             if (icon == null) continue;
-            if (glass) {
-                GradientDrawable capsule = new GradientDrawable();
-                capsule.setColor(light ? 0x14000000 : 0x2EFFFFFF);
-                capsule.setCornerRadius(ResUtil.dp2px(14));
-                capsule.setStroke(ResUtil.dp2px(1), light ? 0x40000000 : 0x66FFFFFF);
-                icon.setBackground(capsule);
-                icon.setElevation(ResUtil.dp2px(2));
+            icon.setBackground(new com.github.maoyingshi.osc.tv.ui.helper.EmbossDrawable(
+                    withAlpha(tokens.colorSurfaceContainerHigh(), alpha),
+                    withAlpha(tokens.colorOutlineVariant(), 0x99),
+                    ResUtil.dp2px(1), ResUtil.dp2px(14), false, density));
+            icon.setElevation(ResUtil.dp2px(3));
+            if (icon instanceof android.widget.ImageView image) {
+                image.setImageTintList(android.content.res.ColorStateList.valueOf(
+                        tokens.colorOnSurface()));
+            }
+        }
+    }
+
+    private void applyActionRow(android.view.ViewGroup row, boolean primary,
+                                ThemeTokens tokens, int alpha, float density) {
+        if (row == null) return;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            boolean selected = child.isSelected();
+            // 音频播放键是该行主操作，面色按主操作档。
+            boolean primaryCell = primary || child.getId() == R.id.audioPlay;
+            int fill;
+            int foreground;
+            int stroke;
+            if (primaryCell && selected) {
+                fill = withAlpha(tokens.colorPrimary(), 0xFF);
+                foreground = tokens.colorOnPrimary();
+                stroke = tokens.colorPrimary();
+            } else if (primaryCell) {
+                fill = withAlpha(tokens.colorPrimaryContainer(), alpha);
+                foreground = tokens.colorOnPrimaryContainer();
+                stroke = withAlpha(tokens.colorPrimary(), 0x99);
+            } else if (selected) {
+                fill = withAlpha(tokens.colorPrimaryContainer(), alpha);
+                foreground = tokens.colorOnPrimaryContainer();
+                stroke = tokens.colorPrimary();
             } else {
-                android.util.TypedValue ripple = new android.util.TypedValue();
-                getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true);
-                icon.setBackgroundResource(ripple.resourceId);
-                icon.setElevation(0);
+                fill = withAlpha(tokens.colorSurfaceContainerHigh(), alpha);
+                foreground = tokens.colorOnSurface();
+                stroke = withAlpha(tokens.colorOutlineVariant(), 0x99);
+            }
+            child.setBackground(new com.github.maoyingshi.osc.tv.ui.helper.EmbossDrawable(
+                    fill, stroke, ResUtil.dp2px(selected || primaryCell ? 2 : 1),
+                    ResUtil.dp2px(primaryCell ? 16 : 14), selected || primaryCell, density));
+            child.setElevation(ResUtil.dp2px(primaryCell ? 4 : 3));
+            if (child instanceof TextView text) {
+                text.setTextColor(foreground);
+                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(text,
+                        android.content.res.ColorStateList.valueOf(foreground));
+                text.setShadowLayer(0, 0, 0, 0);
+            } else if (child instanceof android.widget.ImageView image) {
+                image.setImageTintList(android.content.res.ColorStateList.valueOf(foreground));
+            }
+            if (child.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams margin) {
+                int gap = ResUtil.dp2px(4);
+                if (margin.getMarginStart() != gap || margin.getMarginEnd() != gap) {
+                    margin.setMarginStart(gap);
+                    margin.setMarginEnd(gap);
+                    child.setLayoutParams(margin);
+                }
             }
         }
     }
@@ -11216,6 +11246,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.progressLayout.showProgress();
         scheduleTmdbDetailFallback();
         mPendingTmdbSeasonChoice = item.isTv() ? item : null;
+        // The TMDB match just changed: any intro-skip identity resolved from the old
+        // match (manual/auto cache) is stale and must not seed the next plan query.
+        IntroSkipIdentityResolver.invalidateCached(getKey(), getId());
+        mIntroSkipIdentity.reset();
         mTmdbUIAdapter.rememberManualMatch(mVod, item);
         if (reloadHistoryAfterTmdbMatch(item)) resumeHistoryAfterTmdbMatch();
         mTmdbUIAdapter.load(item, mVod);
@@ -11813,11 +11847,16 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         super.onResume();
         if(isTmdbSourceEnabled() && mTmdbUIAdapter!=null)mTmdbUIAdapter.refreshManualEpisodeMatches();
         refreshVideoDetailThemeIfChanged();
-        if (mIntroSkipPlayback.refreshSourceRules()) {
+        // Highlights/colour/mode may have been toggled in settings mid-playback.
+        // Always refresh on return: requestIntroSkipPlan repaints the seek bar from the
+        // loaded plan (deduped, no network) and loads one if highlights were just
+        // turned on while both highlights and skipping were off at start.
+        mIntroSkipPlayback.refreshSourceRules();
+        if (Setting.shouldLoadIntroSkipPlan() && player() != null) {
             if (!shouldLoadTmdbDetail()) requestDirectIntroSkipIdentityIfNeeded();
             requestIntroSkipPlan();
-        } else if (Setting.shouldLoadIntroSkipPlan() && !shouldLoadTmdbDetail() && mVod != null) {
-            requestDirectIntroSkipIdentityIfNeeded();
+        } else {
+            setOpeningEndingText();
         }
         republishPluginEpisodeContext();
         if (wasMini) updateAudioOnlyState();

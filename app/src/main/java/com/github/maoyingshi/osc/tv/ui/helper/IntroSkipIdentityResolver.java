@@ -257,6 +257,49 @@ public final class IntroSkipIdentityResolver {
         return new Resolution(item, imdb, mediaType, matched);
     }
 
+    private static String idType(@Nullable TmdbItem item) {
+        return valid(item) ? item.getTmdbId() + ":" + item.getMediaType() : "0:";
+    }
+
+    /**
+     * Identity cache key. The manual and auto TMDB match ids are part of the key:
+     * re-matching a title to a different TMDB entry must not reuse an identity
+     * (tmdb/imdb/media type) resolved from the previous match. Media type rides
+     * along because the same numeric id exists as both a movie and a TV show.
+     */
+    static String identityKey(String baseKey, @Nullable TmdbItem manual, @Nullable TmdbItem autoCached) {
+        return baseKey + "|manual=" + idType(manual) + "|auto=" + idType(autoCached);
+    }
+
+    static String identityBaseKey(String siteKey, String vodId, String title,
+                                  @Nullable TmdbItem explicit, @Nullable TmdbItem embeddedItem,
+                                  boolean configured, boolean siteAllowed,
+                                  boolean needsImdb, boolean needsTmdb,
+                                  long policyRevision, long sourceRevision, String language,
+                                  @Nullable Identity pinned) {
+        return (siteKey == null ? "" : siteKey) + "|" + (vodId == null ? "" : vodId) + "|" + title
+                + "|explicit=" + idType(explicit) + "|embedded=" + idType(embeddedItem)
+                + "|" + configured + "|" + siteAllowed
+                + "|" + needsImdb + "|" + needsTmdb
+                + "|" + policyRevision + "|" + sourceRevision + "|" + language
+                + "|" + (pinned == null ? "" : pinned.source() + ":" + pinned.type() + ":" + pinned.id());
+    }
+
+    /** Drops every cached identity for one source entry, e.g. after a manual re-match. */
+    public static void invalidateCached(String siteKey, String vodId) {
+        String prefix = (siteKey == null ? "" : siteKey) + "|" + (vodId == null ? "" : vodId) + "|";
+        synchronized (CACHE) {
+            CACHE.keySet().removeIf(key -> key.startsWith(prefix));
+        }
+    }
+
+    private static void evictStaleIdentities(String baseKey, String currentKey) {
+        String prefix = baseKey + "|";
+        synchronized (CACHE) {
+            CACHE.keySet().removeIf(key -> key.startsWith(prefix) && !key.equals(currentKey));
+        }
+    }
+
     public void request(String siteKey, String vodId, Vod vod, @Nullable TmdbItem explicit,
                         @Nullable TmdbBundle embedded, Runnable onResolved) {
         if (vod == null) return;
@@ -276,49 +319,62 @@ public final class IntroSkipIdentityResolver {
         boolean wikidataEnabled = MetadataPreferences.isWikidataEnabled();
         String language = TmdbLanguagePolicy.requestLanguage(config, Setting.getLanguage());
         String title = vod.getName() == null ? "" : vod.getName();
-        int embeddedId = embedded != null && embedded.item() != null ? embedded.item().getTmdbId() : 0;
-        int explicitId = valid(explicit) ? explicit.getTmdbId() : 0;
-        String key = (siteKey == null ? "" : siteKey) + "|" + (vodId == null ? "" : vodId) + "|" + title
-                + "|" + explicitId + "|" + embeddedId + "|" + configured + "|" + siteAllowed
-                + "|" + needsImdb(rules) + "|" + needsTmdb(rules)
-                + "|" + MetadataPreferences.policyRevision() + "|" + (pinned == null ? "" : pinned.source() + ":" + pinned.id());
+        String baseKey = identityBaseKey(siteKey, vodId, title, explicit,
+                embedded == null ? null : embedded.item(), configured, siteAllowed,
+                needsImdb(rules), needsTmdb(rules), MetadataPreferences.policyRevision(),
+                IntroSkipSourcePreferences.revision(), language, pinned);
         int token;
         synchronized (this) {
-            if (key.equals(loadedKey) || (loading && key.equals(activeKey))) return;
-            token = ++generation;
-            loading = true;
-            activeKey = key;
+            token = generation;
         }
-        Resolution cachedResolution = CACHE.get(key);
-        if (cachedResolution != null) {
-            synchronized (this) {
-                if (token != generation || !key.equals(activeKey)) return;
-                loading = false;
-                loadedKey = key;
-                current = cachedResolution;
-            }
-            if (onResolved != null) App.post(onResolved);
-            return;
-        }
+        // The match cache is file-backed JSON, so reading the manual/auto match that
+        // completes the identity key stays on a background thread. Dedup therefore
+        // happens inside the task, once the full key (with tmdb ids) is known.
         Task.execute(() -> {
-            Resolution resolved = Resolution.EMPTY;
+            TmdbItem manual = null;
+            TmdbItem autoCached = null;
             try {
                 TmdbMatchCache matchCache = Setting.getTmdbMatchCache();
-                TmdbItem manual = matchCache.findManual(siteKey, vodId, title, language);
-                TmdbItem autoCached = matchCache.find(siteKey, vodId, title, language);
-                Vod safeVod = SiteApi.PUSH.equals(siteKey) && !TmdbMatchPolicy.shouldAutoMatchPushTitle(title) ? null : vod;
-                resolved = resolve(rules, fieldRules, metadataEnabled, wikidataEnabled, language,
-                        config, siteAllowed, safeVod, explicit, manual, pinned, embedded, autoCached);
-                if (resolved.hasLookupKey() || !configured) CACHE.put(key, resolved);
+                manual = matchCache.findManual(siteKey, vodId, title, language);
+                autoCached = matchCache.find(siteKey, vodId, title, language);
             } catch (Throwable e) {
-                SpiderDebug.log("intro-skip", "direct identity failed site=%s id=%s error=%s", siteKey, vodId, e.getMessage());
+                SpiderDebug.log("intro-skip", "direct identity match read failed site=%s id=%s error=%s",
+                        siteKey, vodId, e.getMessage());
+            }
+            String key = identityKey(baseKey, manual, autoCached);
+            evictStaleIdentities(baseKey, key);
+            Resolution cachedResolution = CACHE.get(key);
+            synchronized (this) {
+                if (token != generation) return;
+                if (key.equals(loadedKey)) return;
+                if (loading && key.equals(activeKey)) return;
+                loading = true;
+                activeKey = key;
+                // The previous identity belongs to a different match/key; never let
+                // it seed a plan query while the new one resolves.
+                loadedKey = "";
+                current = Resolution.EMPTY;
+            }
+            Resolution resolved = cachedResolution;
+            if (resolved == null) {
+                resolved = Resolution.EMPTY;
+                try {
+                    Vod safeVod = SiteApi.PUSH.equals(siteKey) && !TmdbMatchPolicy.shouldAutoMatchPushTitle(title) ? null : vod;
+                    resolved = resolve(rules, fieldRules, metadataEnabled, wikidataEnabled, language,
+                            config, siteAllowed, safeVod, explicit, manual, pinned, embedded, autoCached);
+                    if (resolved.hasLookupKey() || !configured) CACHE.put(key, resolved);
+                } catch (Throwable e) {
+                    SpiderDebug.log("intro-skip", "direct identity failed site=%s id=%s error=%s", siteKey, vodId, e.getMessage());
+                }
             }
             Resolution finalResolved = resolved;
             App.post(() -> {
-                if (configured && config.isTransientSubscriptionCredential() && !SubscriptionTmdbCredentialStore.isCurrent(scope)) return;
                 synchronized (this) {
                     if (token != generation || !key.equals(activeKey)) return;
                     loading = false;
+                    activeKey = "";
+                    if (configured && config.isTransientSubscriptionCredential()
+                            && !SubscriptionTmdbCredentialStore.isCurrent(scope)) return;
                     loadedKey = key;
                     current = finalResolved;
                 }

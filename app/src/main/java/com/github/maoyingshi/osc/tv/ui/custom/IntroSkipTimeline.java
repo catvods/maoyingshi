@@ -14,7 +14,9 @@ import java.util.List;
 
 /** Display-only intervals. Never feed these ranges back into the skip decision. */
 final class IntroSkipTimeline {
-    private record Range(Kind kind, long start, long end, int color) {
+    // Colour is deliberately not captured here: editing a segment colour mid-playback
+    // must repaint the existing ranges on the next draw, without rebuilding the plan.
+    private record Range(Kind kind, long start, long end) {
         long left(long duration) { return start < 0 ? Math.max(0, duration + start) : start; }
         long right(long duration) { return Math.min(duration, end); }
     }
@@ -36,7 +38,7 @@ final class IntroSkipTimeline {
     }
 
     private void add(Kind kind, long start, long end) {
-        if (end > start) ranges.add(new Range(kind, start, end, IntroSkipSegmentColors.get(kind)));
+        if (end > start) ranges.add(new Range(kind, start, end));
     }
 
     Kind kindAt(long position, long duration) {
@@ -56,7 +58,7 @@ final class IntroSkipTimeline {
             if (start >= end) continue;
             float left = track.left + track.width() * (start / (float) duration);
             float right = track.left + track.width() * (end / (float) duration);
-            paint.setColor(range.color());
+            paint.setColor(IntroSkipSegmentColors.get(range.kind()));
             // Show the segment hue without flattening the native played/buffered/unplayed states.
             paint.setAlpha(192);
             canvas.drawRect(Math.min(left, track.right - 1), track.top,

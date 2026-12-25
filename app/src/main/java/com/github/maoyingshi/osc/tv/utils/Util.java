@@ -10,7 +10,6 @@ import android.content.res.Resources;
 import android.os.Build;
 import android.os.IBinder;
 import android.provider.Settings;
-import android.text.Html;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.Window;
@@ -379,13 +378,19 @@ public class Util {
         }
     }
 
+    /**
+     * 简介类文本清洗的共享入口：实体解码（含双重编码）+ 标签剥离，
+     * 机制在 {@link HtmlEntities}。旧实现无 {@code <} 时直接返回，
+     * 纯实体简介（{@code &quot;} 等）原样上屏——全应用简介/标题
+     * 都应走这里或 {@link #cleanInline}，不要再各自 fromHtml。
+     */
     public static String clean(String text) {
-        if (TextUtils.isEmpty(text)) return "";
-        if (!text.contains("<")) return text.replace('\u00A0', ' ').replace('\u3000', ' ').trim();
-        text = Html.fromHtml(text, Html.FROM_HTML_MODE_LEGACY).toString().replace('\u00A0', ' ').replace('\u3000', ' ');
-        StringBuilder sb = new StringBuilder();
-        for (String line : text.split("\\r?\\n")) sb.append(line.trim()).append('\n');
-        return sb.toString().trim();
+        return HtmlEntities.clean(text);
+    }
+
+    /** 标题/人名/备注类单行文本：同 {@link #clean} 并压平换行。 */
+    public static String cleanInline(String text) {
+        return HtmlEntities.cleanInline(text);
     }
 
     public static String getAndroidId() {

@@ -116,6 +116,24 @@ public class IntroSkipIdentityResolverTest {
         assertTrue(result.hasLookupKey());
     }
 
+    @Test public void identityKeyIncludesManualAndAutoTmdbIds() {
+        String base = IntroSkipIdentityResolver.identityBaseKey("site", "vod", "title",
+                null, null, true, true, true, true, 1, 2, "zh-CN", null);
+        String first = IntroSkipIdentityResolver.identityKey(base, item(10, "tv"), item(10, "tv"));
+        // Re-matching to another TMDB entry, clearing the manual match, or the same
+        // numeric id as a different media type must all miss the old identity cache.
+        assertNotEquals(first, IntroSkipIdentityResolver.identityKey(base, item(11, "tv"), item(11, "tv")));
+        assertNotEquals(first, IntroSkipIdentityResolver.identityKey(base, null, item(10, "tv")));
+        assertNotEquals(first, IntroSkipIdentityResolver.identityKey(base, item(10, "movie"), item(10, "movie")));
+        assertNotEquals(first, IntroSkipIdentityResolver.identityKey(base, item(10, "tv"), item(12, "tv")));
+        assertEquals(first, IntroSkipIdentityResolver.identityKey(base, item(10, "tv"), item(10, "tv")));
+        // Explicit/embedded identity and source-rule changes also re-key.
+        assertNotEquals(base, IntroSkipIdentityResolver.identityBaseKey("site", "vod", "title",
+                item(10, "movie"), null, true, true, true, true, 1, 2, "zh-CN", null));
+        assertNotEquals(base, IntroSkipIdentityResolver.identityBaseKey("site", "vod", "title",
+                null, null, true, true, true, true, 1, 3, "zh-CN", null));
+    }
+
     @Test public void playersWireDirectIdentitySeasonFallbackAndSourceRefresh() throws Exception {
         java.nio.file.Path root = java.nio.file.Files.isDirectory(java.nio.file.Path.of("src"))
                 ? java.nio.file.Path.of("src") : java.nio.file.Path.of("app/src");
@@ -126,6 +144,7 @@ public class IntroSkipIdentityResolverTest {
             assertTrue(flavor, source.contains("int sourceSeason = currentSourceSeasonNumber();"));
             assertTrue(flavor, source.contains("mIntroSkipPlayback.refreshSourceRules()"));
             assertTrue(flavor, source.contains("mIntroSkipIdentity.reset();"));
+            assertTrue(flavor, source.contains("IntroSkipIdentityResolver.invalidateCached(getKey(), getId());"));
         }
         String inline = java.nio.file.Files.readString(root.resolve("main/java/com/github/maoyingshi/osc/tv/ui/activity/TmdbDetailActivity.java"));
         assertTrue(inline.contains("introSkipPlayback.refreshSourceRules()"));

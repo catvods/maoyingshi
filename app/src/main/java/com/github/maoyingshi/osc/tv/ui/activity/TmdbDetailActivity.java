@@ -12367,8 +12367,12 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         refreshSelectionAfterExternalPlayback();
         refreshDownloadButton();
         if (vod != null && binding.loading.getVisibility() != View.VISIBLE) revealDefaultPlaybackLoadingPage();
-        if (isInlinePlayerMode() && inlineStarted && introSkipPlayback.refreshSourceRules()) {
-            requestIntroSkipPlan();
+        if (isInlinePlayerMode() && inlineStarted) {
+            // Same mid-playback settings return as the playback pages: repaint the
+            // seek bar now, and load a plan if highlights were just turned on.
+            introSkipPlayback.refreshSourceRules();
+            if (Setting.shouldLoadIntroSkipPlan() && player() != null) requestIntroSkipPlan();
+            else updateInlineOpeningEndingText();
         }
         scheduleBackdropSlide(BACKDROP_SLIDE_DELAY_MS);
     }

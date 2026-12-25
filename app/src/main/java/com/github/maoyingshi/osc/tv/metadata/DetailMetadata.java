@@ -8,14 +8,16 @@ public record DetailMetadata(String title, String overview, String poster, Strin
     public static final DetailMetadata EMPTY = new DetailMetadata("", "", "", "", 0, "", "", "", "", null);
 
     public DetailMetadata {
-        title = text(title);
-        overview = text(overview);
+        // 标题/简介/人名走全应用实体解码入口（豆瓣等源常带 &quot;）；
+        // poster/backdrop 是 URL，只 trim 不解码，避免动签名参数。
+        title = com.github.maoyingshi.osc.tv.utils.HtmlEntities.cleanInline(title);
+        overview = com.github.maoyingshi.osc.tv.utils.HtmlEntities.clean(overview);
         poster = text(poster);
         backdrop = text(backdrop);
-        genre = text(genre);
-        region = text(region);
-        actors = text(actors);
-        directors = text(directors);
+        genre = com.github.maoyingshi.osc.tv.utils.HtmlEntities.cleanInline(genre);
+        region = com.github.maoyingshi.osc.tv.utils.HtmlEntities.cleanInline(region);
+        actors = com.github.maoyingshi.osc.tv.utils.HtmlEntities.cleanInline(actors);
+        directors = com.github.maoyingshi.osc.tv.utils.HtmlEntities.cleanInline(directors);
         year = validYear(year);
         java.util.LinkedHashMap<RatingSource, Rating> bySource = new java.util.LinkedHashMap<>();
         if (ratings != null) for (Rating value : ratings) if (value != null) bySource.putIfAbsent(value.source(), value);
@@ -85,11 +87,11 @@ public record DetailMetadata(String title, String overview, String poster, Strin
 
         public Candidate {
             Objects.requireNonNull(identity);
-            title = text(title);
+            title = com.github.maoyingshi.osc.tv.utils.HtmlEntities.cleanInline(title);
             year = validYear(year);
             poster = text(poster);
-            subtitle = text(subtitle);
-            overview = text(overview);
+            subtitle = com.github.maoyingshi.osc.tv.utils.HtmlEntities.cleanInline(subtitle);
+            overview = com.github.maoyingshi.osc.tv.utils.HtmlEntities.clean(overview);
         }
     }
 

@@ -609,53 +609,76 @@
 
                     </androidx.appcompat.widget.LinearLayoutCompat>
 
+                    <!-- 详情操作区：主操作（追更/搜索）一行突出，
+                         次操作（短显/投屏/一起看/设置 + 动态匹配资料/
+                         插件槽位）第二行玻璃浮雕格，标签完整不挤。 -->
                     <androidx.appcompat.widget.LinearLayoutCompat
                         android:id="@+id/actionRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginTop="10dp"
-                        android:layout_marginEnd="4dp"
-                        android:gravity="center"
-                        android:orientation="horizontal">
+                        android:layout_marginStart="12dp"
+                        android:layout_marginTop="12dp"
+                        android:layout_marginEnd="12dp"
+                        android:orientation="vertical">
 
-                        <com.google.android.material.textview.MaterialTextView
-                            android:id="@+id/shortDisplay"
-                            style="@style/VideoActionButton"
-                            android:text="@string/play_short_display"
-                            app:drawableTopCompat="@drawable/ic_action_short_display_shadow" />
+                        <androidx.appcompat.widget.LinearLayoutCompat
+                            android:id="@+id/actionRowPrimary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:orientation="horizontal">
 
-                        <com.google.android.material.textview.MaterialTextView
-                            android:id="@+id/following"
-                            style="@style/VideoActionButton"
-                            android:visibility="gone"
-                            android:text="@string/following_add"
-                            app:drawableTopCompat="@drawable/ic_home_following_shadow" />
+                            <com.google.android.material.textview.MaterialTextView
+                                android:id="@+id/following"
+                                style="@style/VideoPrimaryActionButton"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone"
+                                android:text="@string/following_add"
+                                app:drawableStartCompat="@drawable/ic_home_following_shadow" />
 
-                        <com.google.android.material.textview.MaterialTextView
-                            android:id="@+id/search"
-                            style="@style/VideoActionButton"
-                            android:text="@string/play_search"
-                            app:drawableTopCompat="@drawable/ic_action_search_shadow" />
+                            <com.google.android.material.textview.MaterialTextView
+                                android:id="@+id/search"
+                                style="@style/VideoPrimaryActionButton"
+                                android:layout_marginStart="4dp"
+                                android:text="@string/play_search"
+                                app:drawableStartCompat="@drawable/ic_action_search_shadow" />
 
-                        <com.google.android.material.textview.MaterialTextView
-                            android:id="@+id/castAction"
-                            style="@style/VideoActionButton"
-                            android:text="@string/play_cast"
-                            app:drawableTopCompat="@drawable/ic_control_cast_shadow" />
+                        </androidx.appcompat.widget.LinearLayoutCompat>
 
-                        <com.google.android.material.textview.MaterialTextView
-                            android:id="@+id/watchAction"
-                            style="@style/VideoActionButton"
-                            android:visibility="gone"
-                            android:text="@string/watch_entry"
-                            app:drawableTopCompat="@drawable/ic_watch_together_shadow" />
+                        <androidx.appcompat.widget.LinearLayoutCompat
+                            android:id="@+id/actionRowSecondary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center"
+                            android:orientation="horizontal">
 
-                        <com.google.android.material.textview.MaterialTextView
-                            android:id="@+id/settingAction"
-                            style="@style/VideoActionButton"
-                            android:text="@string/nav_setting"
-                            app:drawableTopCompat="@drawable/ic_control_setting_shadow" />
+                            <com.google.android.material.textview.MaterialTextView
+                                android:id="@+id/shortDisplay"
+                                style="@style/VideoActionButton"
+                                android:text="@string/play_short_display"
+                                app:drawableTopCompat="@drawable/ic_action_short_display_shadow" />
+
+                            <com.google.android.material.textview.MaterialTextView
+                                android:id="@+id/castAction"
+                                style="@style/VideoActionButton"
+                                android:text="@string/play_cast"
+                                app:drawableTopCompat="@drawable/ic_control_cast_shadow" />
+
+                            <com.google.android.material.textview.MaterialTextView
+                                android:id="@+id/watchAction"
+                                style="@style/VideoActionButton"
+                                android:visibility="gone"
+                                android:text="@string/watch_entry"
+                                app:drawableTopCompat="@drawable/ic_watch_together_shadow" />
+
+                            <com.google.android.material.textview.MaterialTextView
+                                android:id="@+id/settingAction"
+                                style="@style/VideoActionButton"
+                                android:text="@string/nav_setting"
+                                app:drawableTopCompat="@drawable/ic_control_setting_shadow" />
+
+                        </androidx.appcompat.widget.LinearLayoutCompat>
 
                     </androidx.appcompat.widget.LinearLayoutCompat>
 

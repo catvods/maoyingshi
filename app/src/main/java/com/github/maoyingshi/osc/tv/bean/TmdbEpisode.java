@@ -37,7 +37,7 @@ public class TmdbEpisode {
     }
 
     public String getTitle() {
-        return TextUtils.isEmpty(title) ? "" : title;
+        return com.github.maoyingshi.osc.tv.utils.HtmlEntities.cleanInline(title);
     }
 
     public String getDate() {
@@ -45,7 +45,7 @@ public class TmdbEpisode {
     }
 
     public String getOverview() {
-        return TextUtils.isEmpty(overview) ? "" : overview;
+        return com.github.maoyingshi.osc.tv.utils.HtmlEntities.clean(overview);
     }
 
     public String getStillUrl() {

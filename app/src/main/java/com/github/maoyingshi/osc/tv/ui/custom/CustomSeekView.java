@@ -24,7 +24,9 @@ import androidx.media3.ui.TimeBar;
 
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.player.IntroSkipKinds;
+import com.github.maoyingshi.osc.tv.player.IntroSkipSegmentColors;
 import com.github.maoyingshi.osc.tv.service.IntroSkipService.IntroSkipPlan;
+import com.github.maoyingshi.osc.tv.service.IntroSkipService.Segment.Kind;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.player.cache.PlaybackDiskBufferStore;
 import com.github.catvod.crawler.SpiderDebug;
@@ -56,6 +58,13 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
     private final TextView durationView;
     private final SegmentTimeBar timeBar;
     private IntroSkipTimeline timeline;
+    // Last timeline input, retained so a highlights/colour change made mid-playback
+    // (settings page, colour dialog) can repaint without waiting for a plan reload.
+    private IntroSkipPlan introSkipPlan;
+    private long introSkipOpening;
+    private long introSkipEnding;
+    private boolean introSkipHighlightsApplied;
+    private int introSkipColorSignature;
     private final Runnable runnable;
     private long currentDuration;
     private long currentPosition;
@@ -99,13 +108,46 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
     }
 
     public void setIntroSkipTimeline(IntroSkipPlan plan, long opening, long ending) {
-        if (Setting.isIntroSkipHighlights()) {
+        introSkipPlan = plan;
+        introSkipOpening = opening;
+        introSkipEnding = ending;
+        applyIntroSkipTimeline();
+    }
+
+    private void applyIntroSkipTimeline() {
+        introSkipHighlightsApplied = Setting.isIntroSkipHighlights();
+        introSkipColorSignature = introSkipColorSignature();
+        if (introSkipHighlightsApplied) {
             if (timeline == null) timeline = new IntroSkipTimeline();
-            timeline.update(plan, opening, ending);
+            timeline.update(introSkipPlan == null ? IntroSkipPlan.empty() : introSkipPlan,
+                    introSkipOpening, introSkipEnding);
         } else {
             timeline = null;
+            // A scrub in progress may be showing a segment name in the duration slot.
+            if (scrubbing) durationView.setText(stringToTime(currentDuration));
         }
         timeBar.setSegments(timeline);
+    }
+
+    private static int introSkipColorSignature() {
+        int signature = 1;
+        for (Kind kind : Kind.values()) signature = 31 * signature + IntroSkipSegmentColors.get(kind);
+        return signature;
+    }
+
+    /**
+     * Repaints segment highlights when the toggle or a colour changed since they were
+     * last applied. Runs from the existing progress loop (at most once a second while
+     * paused), so returning from settings needs no plan reload to take effect; loading
+     * a plan that was never requested remains the activity's onResume job.
+     */
+    private void refreshIntroSkipTimelineIfChanged() {
+        if (Setting.isIntroSkipHighlights() != introSkipHighlightsApplied) {
+            applyIntroSkipTimeline();
+        } else if (timeline != null && introSkipColorSignature() != introSkipColorSignature) {
+            introSkipColorSignature = introSkipColorSignature();
+            timeBar.invalidate();
+        }
     }
 
     private void showScrubPosition(long position) {
@@ -202,6 +244,7 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
     }
 
     private void updateProgress() {
+        refreshIntroSkipTimelineIfChanged();
         removeCallbacks(runnable);
         Player progress = getProgressPlayer();
         if (!attached || progress == null) return;
@@ -393,6 +436,7 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
             timeBar.setNextFocusDownId(nextFocusDownId);
             Log.d(TAG, "Set timeBar nextFocusDownId to: " + nextFocusDownId);
         }
+        refreshIntroSkipTimelineIfChanged();
         updateTimeline();
     }
 
@@ -433,11 +477,9 @@ public class CustomSeekView extends FrameLayout implements Player.Listener, Time
     @Override
     public void onScrubStop(@NonNull TimeBar timeBar, long position, boolean canceled) {
         scrubbing = false;
-        if (timeline != null) {
-            durationView.setMinWidth(0);
-            durationView.setMaxWidth(Integer.MAX_VALUE);
-            durationView.setText(stringToTime(currentDuration));
-        }
+        durationView.setMinWidth(0);
+        durationView.setMaxWidth(Integer.MAX_VALUE);
+        durationView.setText(stringToTime(currentDuration));
         if (!canceled) seekToTimeBarPosition(position);
         else updateProgress();
     }

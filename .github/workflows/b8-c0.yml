@@ -393,10 +393,12 @@ jobs:
           {
             echo "## Module JVM unit tests (exit $code)"
             echo '```'
-            grep -E "FAILED|tests? (completed|failed)|BUILD" /tmp/module-tests.log | tail -40
+            # 编译失败时只有 error: 行能定位（如 package exists in
+            # another module），只抓 FAILED 看不出根因，一并抓取。
+            grep -E "error:|FAILED|tests? (completed|failed)|BUILD|FAILURE:" /tmp/module-tests.log | tail -80
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          grep -E "FAILED" /tmp/module-tests.log | head -20 | while IFS= read -r line; do echo "::error title=Module test failure::$line"; done
+          grep -E "error:|FAILED" /tmp/module-tests.log | sort -u | head -30 | while IFS= read -r line; do echo "::error title=Module test failure::${line//%/%25}"; done
           exit $code
 
       - name: Upload module test reports

@@ -2,7 +2,6 @@ package com.github.maoyingshi.osc.tv.bean;
 
 import android.os.Parcel;
 import android.os.Parcelable;
-import android.text.Html;
 import android.text.TextUtils;
 import android.view.View;
 
@@ -138,7 +137,7 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public String getName() {
-        return TextUtils.isEmpty(vodName) ? "" : Html.fromHtml(vodName, Html.FROM_HTML_MODE_LEGACY).toString().trim();
+        return Util.cleanInline(vodName);
     }
 
     public void setName(String vodName) {
@@ -146,7 +145,7 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public String getTypeName() {
-        return TextUtils.isEmpty(typeName) ? "" : typeName.trim();
+        return Util.cleanInline(typeName);
     }
 
     public void setTypeName(String typeName) {
@@ -162,7 +161,7 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public String getRemarks() {
-        return TextUtils.isEmpty(vodRemarks) ? "" : vodRemarks.trim();
+        return Util.cleanInline(vodRemarks);
     }
 
     public void setRemarks(String vodRemarks) {
@@ -170,7 +169,7 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public String getYear() {
-        return TextUtils.isEmpty(vodYear) ? "" : vodYear.trim();
+        return Util.cleanInline(vodYear);
     }
 
     public void setYear(String vodYear) {
@@ -178,7 +177,7 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public String getArea() {
-        return TextUtils.isEmpty(vodArea) ? "" : vodArea.trim();
+        return Util.cleanInline(vodArea);
     }
 
     public void setArea(String vodArea) {
@@ -186,7 +185,7 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public String getDirector() {
-        return TextUtils.isEmpty(vodDirector) ? "" : vodDirector.trim();
+        return Util.cleanInline(vodDirector);
     }
 
     public void setDirector(String vodDirector) {
@@ -194,7 +193,7 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public String getActor() {
-        return TextUtils.isEmpty(vodActor) ? "" : vodActor.trim();
+        return Util.cleanInline(vodActor);
     }
 
     public void setActor(String vodActor) {
@@ -202,7 +201,7 @@ public class Vod implements Parcelable, Diffable<Vod> {
     }
 
     public String getContent() {
-        return TextUtils.isEmpty(vodContent) ? "" : Util.clean(vodContent);
+        return Util.clean(vodContent);
     }
 
     public void setContent(String vodContent) {

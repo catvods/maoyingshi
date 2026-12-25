@@ -5,6 +5,9 @@ import static android.widget.ImageView.ScaleType.FIT_CENTER;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.view.View;
@@ -20,6 +23,8 @@ import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.load.model.GlideUrl;
 import com.bumptech.glide.load.model.LazyHeaders;
+import com.bumptech.glide.load.resource.bitmap.BitmapTransformation;
+import com.bumptech.glide.load.engine.bitmap_recycle.BitmapPool;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.github.maoyingshi.osc.tv.App;
@@ -118,6 +123,87 @@ public class ImgUtil {
 
     public static void load(String text, String url, ImageView view, boolean vod, int width, int height) {
         load(text, url, "", view, vod, width, height);
+    }
+
+    /**
+     * 选集大卡剧照：专属 still 原图 centerCrop；共享海报/backdrop
+     * 兜底（cropSeed &gt;= 0）按集号种子在 3x3 取景网格轮换焦点
+     * 裁切，同一张海报每集裁出不同区域，读作高光帧。失败回落到
+     * 普通 {@link #load} 链（镜像/冷却逻辑不丢）。
+     */
+    public static void loadEpisodeStill(String text, String url, String fallbackUrl,
+                                        ImageView view, int cropSeed) {
+        if (cropSeed < 0 || TextUtils.isEmpty(url)) {
+            load(text, url, fallbackUrl, view, true, 0, 0);
+            return;
+        }
+        view.setScaleType(CENTER_CROP);
+        try {
+            Glide.with(view).load(getUrl(url))
+                    .transform(new FocalCropTransformation(cropSeed))
+                    .error(Glide.with(view).load(getUrl(
+                            TextUtils.isEmpty(fallbackUrl) ? url : fallbackUrl))
+                            .centerCrop())
+                    .into(view);
+        } catch (Throwable e) {
+            e.printStackTrace();
+            load(text, url, fallbackUrl, view, true, 0, 0);
+        }
+    }
+
+    /** 按种子焦点裁到目标宽高比的 Glide transformation，缓存键含种子。 */
+    static final class FocalCropTransformation extends BitmapTransformation {
+        private final int seed;
+
+        FocalCropTransformation(int seed) {
+            this.seed = Math.floorMod(seed, 9);
+        }
+
+        @Override
+        protected Bitmap transform(@NonNull BitmapPool pool, @NonNull Bitmap source,
+                                   int outWidth, int outHeight) {
+            float targetAspect = outWidth > 0 && outHeight > 0
+                    ? (float) outWidth / outHeight : 16f / 9f;
+            int sourceWidth = source.getWidth();
+            int sourceHeight = source.getHeight();
+            int cropWidth = sourceWidth;
+            int cropHeight = Math.round(sourceWidth / targetAspect);
+            if (cropHeight > sourceHeight) {
+                cropHeight = sourceHeight;
+                cropWidth = Math.round(sourceHeight * targetAspect);
+            }
+            // 只裁掉多余部分的一部分（保留 72% 余量作取景行程），
+            // 焦点在 3x3 网格轮换；全裁到目标比时行程为零也无妨。
+            float focalX = 0.22f + 0.28f * (seed % 3);
+            float focalY = 0.22f + 0.28f * (seed / 3);
+            int left = Math.round((sourceWidth - cropWidth) * focalX);
+            int top = Math.round((sourceHeight - cropHeight) * focalY);
+            left = Math.max(0, Math.min(left, sourceWidth - cropWidth));
+            top = Math.max(0, Math.min(top, sourceHeight - cropHeight));
+            Bitmap result = pool.get(cropWidth, cropHeight,
+                    source.getConfig() != null ? source.getConfig() : Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(result);
+            canvas.drawBitmap(source,
+                    new Rect(left, top, left + cropWidth, top + cropHeight),
+                    new Rect(0, 0, cropWidth, cropHeight),
+                    new Paint(Paint.FILTER_BITMAP_FLAG));
+            return result;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof FocalCropTransformation that && seed == that.seed;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * FocalCropTransformation.class.hashCode() + seed;
+        }
+
+        @Override
+        public void updateDiskCacheKey(@NonNull java.security.MessageDigest messageDigest) {
+            messageDigest.update(("focal-crop-" + seed).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
     }
 
     public static void load(String text, String url, String fallbackUrl, ImageView view, boolean vod, int width, int height) {

@@ -61,23 +61,44 @@
         <item name="android:textSize">13sp</item>
     </style>
 
+    <!-- 详情次操作格：两行布局后每格更宽，56dp 高 + 12sp 标签完整显示；
+         玻璃浮雕面由 VideoActivity.applyDetailActionGlass 按主题 token 画，
+         这里只定几何与兜底字色。 -->
     <style name="VideoActionButton" parent="Video.ContextText">
         <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_height">56dp</item>
         <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">4dp</item>
+        <item name="android:layout_marginEnd">4dp</item>
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
-        <item name="android:drawablePadding">3dp</item>
+        <item name="android:drawablePadding">4dp</item>
         <item name="android:ellipsize">end</item>
         <item name="android:gravity">center</item>
         <item name="android:maxLines">1</item>
-        <item name="android:paddingTop">3dp</item>
-        <item name="android:paddingBottom">3dp</item>
-        <item name="android:shadowColor">@color/black_90</item>
-        <item name="android:shadowDx">0</item>
-        <item name="android:shadowDy">2</item>
-        <item name="android:shadowRadius">4</item>
+        <item name="android:paddingStart">6dp</item>
+        <item name="android:paddingTop">6dp</item>
+        <item name="android:paddingEnd">6dp</item>
+        <item name="android:paddingBottom">6dp</item>
         <item name="android:textColor">@color/webhtv_color_player_control</item>
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+
+    <!-- 详情主操作（追更/搜索）：横排图标+标签、14sp 粗体、52dp 高，
+         面色 primaryContainer（已追更时 primary 实底），与次操作拉开层级。 -->
+    <style name="VideoPrimaryActionButton" parent="Video.ContextText">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:textColor">@color/webhtv_color_player_control</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
     </style>
 
     <style name="AudioActionButton" parent="Video.ContextText">

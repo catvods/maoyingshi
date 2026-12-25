@@ -117,11 +117,13 @@ public final class VpDetailSlots {
                     int dp = com.fongmi.vodplus.module.ModuleUi.dp(activity, 1);
                     button.setPadding(14 * dp, 8 * dp, 14 * dp, 8 * dp);
                     button.setTextColor(tokens.colorOnSurface());
-                    android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-                    bg.setCornerRadius(999 * dp);
-                    bg.setColor(tokens.colorSurfaceContainerHigh());
-                    bg.setStroke(Math.max(1, dp), tokens.colorOutlineVariant());
-                    button.setBackground(bg);
+                    // 与详情次操作同款玻璃浮雕格（顶高光/底暗边+柔影），
+                    // 不再是平胶囊贴在操作行里。
+                    button.setBackground(new com.github.maoyingshi.osc.tv.ui.helper.EmbossDrawable(
+                            tokens.colorSurfaceContainerHigh(),
+                            tokens.colorOutlineVariant(),
+                            Math.max(1, dp), 14 * dp, false,
+                            activity.getResources().getDisplayMetrics().density));
                     button.setElevation(3 * dp);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

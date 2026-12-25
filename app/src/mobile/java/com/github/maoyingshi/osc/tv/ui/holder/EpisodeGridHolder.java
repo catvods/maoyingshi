@@ -22,6 +22,7 @@ import com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme;
 import com.github.maoyingshi.osc.tv.ui.adapter.EpisodeAdapter;
 import com.github.maoyingshi.osc.tv.ui.base.BaseEpisodeHolder;
 import com.github.maoyingshi.osc.tv.ui.dialog.EpisodeDetailDialog;
+import com.github.maoyingshi.osc.tv.ui.helper.EpisodeCardImagePolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeCardPolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeMatcher;
 import com.github.maoyingshi.osc.tv.utils.ImgUtil;
@@ -94,10 +95,10 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
             episode = null;
         }
         if (EpisodeCardPolicy.shouldShowCard(useTmdbCard, episode != null, !TextUtils.isEmpty(fallbackStillUrl))) bindCard(item, episode);
-        else bindText(item);
+        else bindText(item, episode);
     }
 
-    private void bindText(Episode item) {
+    private void bindText(Episode item, TmdbEpisode episode) {
         binding.card.setVisibility(View.GONE);
         binding.text.setVisibility(View.VISIBLE);
         setCardMarquee(false);
@@ -105,7 +106,11 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         PlaybackPanelTheme.applyChip(binding.text, panelTokens);
         boundItem = item;
         applyNativeLayout(EpisodeAdapter.getNativeFileSize(item));
-        binding.text.setText(EpisodeAdapter.getNativeDisplayTitle(item));
+        // 文本模式也显示每集标题：TMDB 已匹配时用刮削标题（含集号），
+        // 不再只剩源集名；简介在文本格放不下，长按详情与大卡模式可见。
+        binding.text.setText(episode == null
+                ? EpisodeAdapter.getNativeDisplayTitle(item)
+                : EpisodeAdapter.getCardTitle(item, episode));
         // 首帧宽度为 0、或列数刚变过时估算可能失准，等布局落定后按真实宽度再纠正一次。
         // 复用后 boundItem 已经指向新 item，这里必须重新取值，不能捕获旧的 fileSize。
         binding.text.post(() -> {
@@ -142,24 +147,30 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         binding.cardTitle.setSelected(item.isSelected());
 
         String stillUrl = episode == null ? "" : episode.getStillUrl();
-        String imageUrl = TextUtils.isEmpty(stillUrl) ? fallbackStillUrl : stillUrl;
+        boolean sharedFallback = TextUtils.isEmpty(stillUrl) && !TextUtils.isEmpty(fallbackStillUrl);
+        String imageUrl = sharedFallback ? fallbackStillUrl : stillUrl;
         String errorImageUrl = TextUtils.isEmpty(stillUrl) ? "" : fallbackStillUrl;
         boolean hasStill = !TextUtils.isEmpty(imageUrl);
         binding.imageFrame.setVisibility(hasStill ? View.VISIBLE : View.GONE);
         binding.textPanel.setGravity(hasStill ? Gravity.NO_GRAVITY : Gravity.CENTER_VERTICAL);
+        // 集号叠加在剧照左上角；meta/fileSize 徽标整体下移一档避让。
+        int position = getBindingAdapterPosition();
+        String badge = EpisodeCardImagePolicy.episodeBadge(item, episode, position);
+        binding.episodeBadge.setText(badge);
+        binding.episodeBadge.setVisibility(hasStill && !badge.isEmpty() ? View.VISIBLE : View.GONE);
+        shiftBadge(binding.meta, 40);
         if (!hasStill) {
             Glide.with(binding.still.getContext()).clear(binding.still);
             binding.still.setImageDrawable(null);
         } else {
-            ImgUtil.load(cardTitle, imageUrl, errorImageUrl, binding.still, true, 0, 0);
+            // 专属 still 原图；共享海报/backdrop 按集号种子裁切取景。
+            ImgUtil.loadEpisodeStill(cardTitle, imageUrl, errorImageUrl, binding.still,
+                    EpisodeCardImagePolicy.cropSeed(item, episode, position, sharedFallback));
         }
 
-        if (episode == null || TextUtils.isEmpty(episode.getOverview())) {
-            binding.overview.setVisibility(View.GONE);
-        } else {
-            binding.overview.setVisibility(View.VISIBLE);
-            binding.overview.setText(episode.getOverview());
-        }
+        String overview = EpisodeCardImagePolicy.episodeOverview(item, episode, cardTitle);
+        binding.overview.setVisibility(TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
+        binding.overview.setText(overview);
 
         if (episode != null && episode.getVoteAverage() > 0) {
             binding.rating.setVisibility(View.VISIBLE);
@@ -174,6 +185,15 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         binding.meta.setText(meta);
         bindFileSize(EpisodeAdapter.getCardFileSize(item, cardTitle), showMeta);
         setCardMarquee(true);
+    }
+
+    private void shiftBadge(View badge, int topMarginDp) {
+        ViewGroup.LayoutParams params = badge.getLayoutParams();
+        if (params instanceof ViewGroup.MarginLayoutParams marginParams
+                && marginParams.topMargin != ResUtil.dp2px(topMarginDp)) {
+            marginParams.topMargin = ResUtil.dp2px(topMarginDp);
+            badge.setLayoutParams(marginParams);
+        }
     }
 
     private String getMeta(TmdbEpisode episode) {
@@ -246,7 +266,8 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         binding.fileSize.setVisibility(TextUtils.isEmpty(fileSize) ? View.GONE : View.VISIBLE);
         ViewGroup.LayoutParams params = binding.fileSize.getLayoutParams();
         if (params instanceof ViewGroup.MarginLayoutParams marginParams) {
-            marginParams.topMargin = ResUtil.dp2px(belowMeta ? 36 : 8);
+            // 集号徽标占左上第一档，meta 第二档，fileSize 随之下移。
+            marginParams.topMargin = ResUtil.dp2px(belowMeta ? 68 : 40);
             binding.fileSize.setLayoutParams(marginParams);
         }
     }

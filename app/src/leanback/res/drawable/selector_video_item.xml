@@ -8,6 +8,7 @@
     - 当前播放/当前生效：@dimen/webhtv_focus_ring_width ?attr/tvCurrentRing
     - 常态：1dp ?attr/tvNormalStroke
     - 圆角：8dp
+    - 面：垂直浮雕渐变（顶受光/底 shaded，alpha 地板不变不透字），与全应用 emboss 同语言
 
     **本文件是「应用表面」一族**（与 selector_episode_card / selector_tmdb_cast_focus 同族）：
     它的宿主都画在页面背景（壁纸/磨砂底）上，不是叠在视频画面或固定深色玻璃上——
@@ -31,7 +32,7 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="#E616202A" />
+            <gradient android:angle="270" android:startColor="#F02E3B4A" android:centerColor="#E616202A" android:endColor="#E60C1219" />
             <corners android:radius="8dp" />
             <padding
                 android:bottom="8dp"
@@ -45,7 +46,7 @@
     </item>
     <item android:state_activated="true">
         <shape android:shape="rectangle">
-            <solid android:color="#E616202A" />
+            <gradient android:angle="270" android:startColor="#F02E3B4A" android:centerColor="#E616202A" android:endColor="#E60C1219" />
             <corners android:radius="8dp" />
             <padding
                 android:bottom="8dp"
@@ -59,7 +60,7 @@
     </item>
     <item android:state_selected="true">
         <shape android:shape="rectangle">
-            <solid android:color="#CC101820" />
+            <gradient android:angle="270" android:startColor="#D9263342" android:centerColor="#CC101820" android:endColor="#CC0A1016" />
             <corners android:radius="8dp" />
             <padding
                 android:bottom="8dp"
@@ -70,7 +71,7 @@
     </item>
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#B3101820" />
+            <gradient android:angle="270" android:startColor="#C424303E" android:centerColor="#B3101820" android:endColor="#B3080E14" />
             <corners android:radius="8dp" />
             <padding
                 android:bottom="8dp"

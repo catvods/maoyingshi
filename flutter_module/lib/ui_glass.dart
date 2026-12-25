@@ -698,11 +698,11 @@ class _GlassSurfaceState extends State<GlassSurface> {
                           end: Alignment.bottomCenter,
                           colors: <Color>[
                             Color.lerp(base, Colors.white,
-                                    cfg.darkMode ? 0.10 : 0.18)!
+                                    cfg.darkMode ? 0.20 : 0.30)!
                                 .withAlpha((tintAlpha * 255).round()),
                             base.withAlpha((tintAlpha * 255).round()),
                             Color.lerp(base, Colors.black,
-                                    cfg.darkMode ? 0.08 : 0.04)!
+                                    cfg.darkMode ? 0.16 : 0.10)!
                                 .withAlpha((tintAlpha * 255).round()),
                           ],
                           stops: const <double>[0.0, 0.45, 1.0],
@@ -737,12 +737,12 @@ class _GlassSurfaceState extends State<GlassSurface> {
                       border: Border(
                         top: BorderSide(
                           color: Colors.white
-                              .withAlpha(cfg.darkMode ? 150 : 230),
+                              .withAlpha(cfg.darkMode ? 180 : 245),
                           width: 1,
                         ),
                         bottom: BorderSide(
                           color: Colors.black
-                              .withAlpha(cfg.darkMode ? 90 : 46),
+                              .withAlpha(cfg.darkMode ? 130 : 72),
                           width: 1,
                         ),
                         left: BorderSide(
@@ -780,7 +780,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
                       gradient: LinearGradient(
                         colors: <Color>[
                           Colors.white.withAlpha(0),
-                          Colors.white.withAlpha(cfg.darkMode ? 110 : 190),
+                          Colors.white.withAlpha(cfg.darkMode ? 150 : 220),
                           Colors.white.withAlpha(0),
                         ],
                       ),
@@ -800,7 +800,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
                       gradient: LinearGradient(
                         colors: <Color>[
                           Colors.black.withAlpha(0),
-                          Colors.black.withAlpha(cfg.darkMode ? 70 : 34),
+                          Colors.black.withAlpha(cfg.darkMode ? 110 : 56),
                           Colors.black.withAlpha(0),
                         ],
                       ),
@@ -872,11 +872,8 @@ class _GlassSurfaceState extends State<GlassSurface> {
               // glass plate depth survives the change.
               boxShadow: _glassShadows(
                 cfg.darkMode,
-                cast: widget.shadow &&
-                    !clearFace &&
-                    !nested &&
-                    !_belowBlurThreshold &&
-                    !iosFrost,
+                cast: widget.shadow && !clearFace && !nested && !iosFrost,
+                small: _belowBlurThreshold,
               ),
             ),
             child: ClipRRect(
@@ -1042,13 +1039,130 @@ Color _glassFrameColor(bool darkMode, [ColorScheme? scheme]) {
 /// (below the size threshold, or nested inside an already
 /// blurred surface): they get no shadow at all, keeping dense
 /// lists of small surfaces free of shadow raster cost.
-List<BoxShadow> _glassShadows(bool darkMode, {required bool cast}) {
+List<BoxShadow> _glassShadows(bool darkMode, {required bool cast, bool small = false}) {
   if (!cast) return const <BoxShadow>[];
+  if (small) {
+    // Below-threshold chips/buttons: a cheap contact shadow so the
+    // embossed face still lifts off the panel. One tight shadow,
+    // no wide ambient layer — dense chip rows stay affordable.
+    return <BoxShadow>[
+      BoxShadow(
+        color: Colors.black.withAlpha(darkMode ? 72 : 30),
+        offset: const Offset(0, 2),
+        blurRadius: 6,
+      ),
+    ];
+  }
   // The shared soft diffuse shadow (ui_style.dart
   // glassSoftShadow): the same shadow the grouped cards and
   // the bottom-bar capsule cast, so every glass plate in the
   // app floats at the same height.
   return glassSoftShadow(darkMode);
+}
+
+/// The one embossed face gradient every button/chip/capsule shares:
+/// lit top, base at 45%, shaded foot. Dark faces lift more and
+/// shade less, light faces the reverse; [selected] strengthens
+/// both ends so a picked cell reads raised, not just recoloured.
+/// Alpha of [base] is preserved on every stop.
+LinearGradient embossGradient(Color base, bool dark, {bool selected = false}) {
+  final double lift = (dark ? 0.20 : 0.30) + (selected ? 0.08 : 0);
+  final double shade = (dark ? 0.16 : 0.10) + (selected ? 0.06 : 0);
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: <Color>[
+      Color.lerp(base, Colors.white, lift > 0.42 ? 0.42 : lift)!,
+      base,
+      Color.lerp(base, Colors.black, shade > 0.26 ? 0.26 : shade)!,
+    ],
+    stops: const <double>[0.0, 0.45, 1.0],
+  );
+}
+
+/// The one emboss shadow pair: a contact layer grounding the cell
+/// plus a soft ambient layer; selected cells add an accent glow
+/// under the face. Light mode stays faint (a strong gray pool
+/// under light glass read as dirt), dark mode carries more.
+List<BoxShadow> embossShadows(bool dark, {bool selected = false, Color? accent}) {
+  return <BoxShadow>[
+    BoxShadow(
+      color: Colors.black.withAlpha(dark ? 84 : 36),
+      offset: const Offset(0, 3),
+      blurRadius: 9,
+    ),
+    BoxShadow(
+      color: Colors.black.withAlpha(dark ? 48 : 16),
+      offset: const Offset(0, 8),
+      blurRadius: 20,
+      spreadRadius: -6,
+    ),
+    if (selected && accent != null)
+      BoxShadow(
+        color: accent.withAlpha(dark ? 72 : 52),
+        offset: const Offset(0, 5),
+        blurRadius: 14,
+        spreadRadius: -4,
+      ),
+  ];
+}
+
+/// Top highlight + bottom shade edge lines for an embossed cell,
+/// as a Stack overlay (BoxDecoration borders are uniform, so the
+/// lit-top/dark-foot pair cannot live in the border). Lines fade
+/// at both ends and inset past the corner radius, so they read as
+/// edge light, never as a band across the face.
+class EmbossEdgeLines extends StatelessWidget {
+  const EmbossEdgeLines({super.key, required this.dark, this.selected = false});
+
+  final bool dark;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Stack(
+        children: <Widget>[
+          Positioned(
+            top: 1,
+            left: 12,
+            right: 12,
+            height: 1,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: <Color>[
+                    Colors.white.withAlpha(0),
+                    Colors.white.withAlpha(
+                        dark ? (selected ? 190 : 150) : (selected ? 235 : 205)),
+                    Colors.white.withAlpha(0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 1,
+            left: 12,
+            right: 12,
+            height: 1,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: <Color>[
+                    Colors.black.withAlpha(0),
+                    Colors.black.withAlpha(
+                        dark ? (selected ? 150 : 110) : (selected ? 84 : 56)),
+                    Colors.black.withAlpha(0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The frame as a [BorderSide] for tint-only controls that have a
@@ -1454,36 +1568,23 @@ class GlassPickerOption extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: borderRadius,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[
-            Color.lerp(base, Colors.white, dark ? 0.10 : 0.14)!,
-            base,
-            Color.lerp(base, Colors.black, dark ? 0.12 : 0.07)!,
-          ],
-          stops: const <double>[0.0, 0.45, 1.0],
-        ),
+        gradient: embossGradient(base, dark, selected: selected),
         border: Border.all(
           color: selected ? scheme.primary : scheme.outlineVariant,
           width: selected ? 1.5 : 1,
         ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withAlpha(dark ? 72 : 36),
-            offset: const Offset(0, 2),
-            blurRadius: 6,
-          ),
-          if (selected)
-            BoxShadow(
-              color: scheme.primary.withAlpha(dark ? 56 : 40),
-              offset: const Offset(0, 4),
-              blurRadius: 12,
-              spreadRadius: -4,
-            ),
-        ],
+        boxShadow: embossShadows(dark,
+            selected: selected, accent: scheme.primary),
       ),
-      child: Material(
+      child: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            child: ClipRRect(
+              borderRadius: borderRadius,
+              child: EmbossEdgeLines(dark: dark, selected: selected),
+            ),
+          ),
+          Material(
         type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
@@ -1512,7 +1613,9 @@ class GlassPickerOption extends StatelessWidget {
               ],
             ),
           ),
-        ),
+          ),
+          ),
+        ],
       ),
     );
   }
@@ -1644,15 +1747,19 @@ _FloatingChromeFace _navPresetFace(
             offset: const Offset(0, 6),
           ),
         ]
-      : (glassOn
-          ? const <BoxShadow>[]
-          : <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withAlpha(28),
-                blurRadius: 12,
-                offset: const Offset(0, 3),
-              ),
-            ]);
+      : <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withAlpha(glassOn ? 24 : 36),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+          BoxShadow(
+            color: Colors.black.withAlpha(14),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+            spreadRadius: -8,
+          ),
+        ];
   return _FloatingChromeFace(
     background,
     pill && preset != BottomNavStyle.labels
@@ -1759,12 +1866,23 @@ Widget _floatingChromeShell(
         Positioned.fill(
           child: Container(
             decoration: BoxDecoration(
-              color: face.background,
+              // Embossed face even in the preset material: lit top,
+              // shaded foot, same language as every other button.
+              gradient: embossGradient(
+                  face.background,
+                  Theme.of(context).brightness == Brightness.dark),
               borderRadius: radius,
               border: face.borderColor == null
                   ? null
                   : Border.all(color: face.borderColor!, width: 1),
             ),
+          ),
+        ),
+        Positioned.fill(
+          child: ClipRRect(
+            borderRadius: radius,
+            child: EmbossEdgeLines(
+                dark: Theme.of(context).brightness == Brightness.dark),
           ),
         ),
         if (face.dispersion)
@@ -2270,27 +2388,30 @@ class CategoryPillChip extends StatelessWidget {
             color: foreground,
           ),
         );
-        // Embossed face like every other button: top light, shaded
-        // foot, soft cast shadow. Flat fills read as stickers.
+        // Embossed face like every other button: shared gradient
+        // (lit top, shaded foot, stronger when selected), shared
+        // shadow pair with an accent glow on the selected cell,
+        // edge lines below. Flat fills read as stickers. Even the
+        // near-transparent wallpaper faces (iOS/Material/native
+        // unselected) keep their border and gain the contact
+        // shadow, so the pill lifts off the wallpaper instead of
+        // floating as bare text.
         if (gradient == null && fill.a > 0.05) {
-          gradient = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: <Color>[
-              Color.lerp(fill, Colors.white, 0.20)!,
-              fill,
-              Color.lerp(fill, Colors.black, 0.10)!,
-            ],
-          );
-          if (shadows.isEmpty) {
-            shadows = <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withAlpha(cfg.darkMode ? 70 : 32),
-                offset: const Offset(0, 3),
-                blurRadius: 9,
-              ),
-            ];
-          }
+          gradient = embossGradient(fill, cfg.darkMode, selected: selected);
+        }
+        if (shadows.isEmpty) {
+          shadows = embossShadows(cfg.darkMode,
+              selected: selected, accent: accentColor);
+        } else if (selected) {
+          shadows = <BoxShadow>[
+            ...shadows,
+            BoxShadow(
+              color: accentColor.withAlpha(cfg.darkMode ? 72 : 52),
+              offset: const Offset(0, 5),
+              blurRadius: 14,
+              spreadRadius: -4,
+            ),
+          ];
         }
         final Widget pill = AnimatedContainer(
           duration: const Duration(milliseconds: 200),
@@ -2306,19 +2427,32 @@ class CategoryPillChip extends StatelessWidget {
             border: border,
             boxShadow: shadows,
           ),
-          child: Row(
-            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-            mainAxisAlignment:
-                expand ? MainAxisAlignment.center : MainAxisAlignment.start,
+          child: Stack(
+            clipBehavior: Clip.none,
             children: <Widget>[
-              if (selected && style == UiStyle.material) ...<Widget>[
-                Icon(Icons.check, size: 15, color: foreground),
-                const SizedBox(width: 4),
-              ],
-              if (expand)
-                Flexible(child: labelText)
-              else
-                labelText,
+              Positioned.fill(
+                child: ClipRRect(
+                  borderRadius: borderRadius,
+                  child: EmbossEdgeLines(
+                      dark: cfg.darkMode, selected: selected),
+                ),
+              ),
+              Row(
+                mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+                mainAxisAlignment: expand
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.start,
+                children: <Widget>[
+                  if (selected && style == UiStyle.material) ...<Widget>[
+                    Icon(Icons.check, size: 15, color: foreground),
+                    const SizedBox(width: 4),
+                  ],
+                  if (expand)
+                    Flexible(child: labelText)
+                  else
+                    labelText,
+                ],
+              ),
             ],
           ),
         );

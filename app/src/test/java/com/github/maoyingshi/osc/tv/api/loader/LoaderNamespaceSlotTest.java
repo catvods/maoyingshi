@@ -52,7 +52,7 @@ public class LoaderNamespaceSlotTest {
             }
         };
         assertTrue(loader.publishSharedForTest(loader.currentClearEpoch(), JarLoader.md5String(jar),
-                new DexClassLoader("", "", null, null) {}));
+                TestDexClassLoaders.create()));
         loader.getSpider(activeSite.getKey(), "csp_Demo", "", jar);
         loader.getSpider(alphaSite.getNamespace(), alphaSite.getKey(), "csp_Demo", "", jar);
         loader.getSpider(betaSite.getNamespace(), betaSite.getKey(), "csp_Demo", "", jar);

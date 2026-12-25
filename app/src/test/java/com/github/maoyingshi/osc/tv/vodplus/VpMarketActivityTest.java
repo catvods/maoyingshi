@@ -148,6 +148,55 @@ public final class VpMarketActivityTest {
     }
 
     @Test
+    public void isolatedLabNameSeparatesSameNameEntries() {
+        String a = VpMarketActivity.isolatedLabName("filebrowser", "filebrowser-a");
+        String b = VpMarketActivity.isolatedLabName("filebrowser", "filebrowser-b");
+        assertFalse(a.equals(b));
+        assertFalse(a.equals("filebrowser"));
+        // Deterministic: updating the same entry lands in the same dir.
+        assertEquals(a, VpMarketActivity.isolatedLabName("filebrowser", "filebrowser-a"));
+        assertTrue(VpMarketActivity.isValidId(a));
+        assertTrue(VpMarketActivity.isValidId(b));
+        // Long desired + long id still fit the 64-char id whitelist.
+        String longName = VpMarketActivity.isolatedLabName(
+                "a".repeat(64), "entry-" + "b".repeat(58));
+        assertTrue(longName.length() <= 64);
+        assertTrue(VpMarketActivity.isValidId(longName));
+    }
+
+    @Test
+    public void recoverBackupsRestoresSoleCopyAndDropsSuperseded() throws Exception {
+        File root = Files.createTempDirectory("market-recover").toFile();
+        try {
+            // Killed mid-update: dest missing, backup is the only old copy.
+            File backup = new File(root, ".backup-filebrowser");
+            assertTrue(backup.mkdirs());
+            assertTrue(new File(backup, "bin").mkdirs());
+            assertTrue(new File(backup, ".market.json").createNewFile());
+            // Update finished: dest present, backup is a superseded copy.
+            File dest2 = new File(root, "openlist");
+            assertTrue(dest2.mkdirs());
+            File backup2 = new File(root, ".backup-openlist");
+            assertTrue(backup2.mkdirs());
+            assertTrue(new File(backup2, "old.txt").createNewFile());
+            // Illegal backup name is left alone.
+            File stray = new File(root, ".backup-..");
+            assertTrue(stray.mkdirs());
+
+            assertEquals(1, MarketSwapRecovery.recoverBackups(root));
+
+            File restored = new File(root, "filebrowser");
+            assertTrue(new File(restored, ".market.json").isFile());
+            assertFalse(backup.exists());
+            assertTrue(dest2.isDirectory());
+            assertFalse(backup2.exists());
+            assertTrue(stray.isDirectory());
+        } finally {
+            VpMarketActivity.deleteTreeUnder(root.getParentFile(), root);
+        }
+    }
+
+    @Test
     public void shortDownloadReasonStripsUrls() {
         assertEquals("Failed to connect to [地址]",
                 VpMarketActivity.shortDownloadReason(

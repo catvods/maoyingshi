@@ -16,6 +16,8 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
 
+    <gradient android:angle="270" android:startColor="#D92E3B4A" android:centerColor="#CC16202A" android:endColor="#CC0C1219" />
+
     <corners android:radius="4dp" />
 
     <padding

@@ -5107,11 +5107,16 @@ private boolean runtimeHasSourceBundle;
     protected void onResume() {
         super.onResume();
         if(isTmdbSourceEnabled() && mTmdbUIAdapter!=null)mTmdbUIAdapter.refreshManualEpisodeMatches();
-        if (mIntroSkipPlayback.refreshSourceRules()) {
+        // Highlights/colour/mode may have been toggled in settings mid-playback.
+        // Always refresh on return: requestIntroSkipPlan repaints the seek bar from the
+        // loaded plan (deduped, no network) and loads one if highlights were just
+        // turned on while both highlights and skipping were off at start.
+        mIntroSkipPlayback.refreshSourceRules();
+        if (Setting.shouldLoadIntroSkipPlan() && player() != null) {
             if (!shouldLoadTmdbDetail()) requestDirectIntroSkipIdentityIfNeeded();
             requestIntroSkipPlan();
-        } else if (Setting.shouldLoadIntroSkipPlan() && !shouldLoadTmdbDetail() && mVod != null) {
-            requestDirectIntroSkipIdentityIfNeeded();
+        } else {
+            setOpeningEndingText();
         }
     }
 
@@ -9197,6 +9202,10 @@ private boolean runtimeHasSourceBundle;
         // 让新数据到达时由 VOD_CORE 就地重绑，空区域走各自 else 分支隐藏、不残留旧数据。
         clearTmdbDetailViews();
         mPendingTmdbSeasonChoice = item.isTv() ? item : null;
+        // The TMDB match just changed: any intro-skip identity resolved from the old
+        // match (manual/auto cache) is stale and must not seed the next plan query.
+        IntroSkipIdentityResolver.invalidateCached(getKey(), getId());
+        mIntroSkipIdentity.reset();
         mTmdbUIAdapter.rememberManualMatch(mVod, item);
         if (reloadHistoryAfterTmdbMatch(item)) resumeHistoryAfterTmdbMatch();
         mTmdbUIAdapter.load(item, mVod);

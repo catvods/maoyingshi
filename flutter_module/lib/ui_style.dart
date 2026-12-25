@@ -95,16 +95,18 @@ abstract final class GlassParams {
 /// settings grouped cards and the bottom-bar capsule so every
 /// floating glass plate casts the same shadow.
 List<BoxShadow> glassSoftShadow(bool dark) => <BoxShadow>[
+      // Contact layer: grounds the plate (emboss depth cue).
       BoxShadow(
-        color: Colors.black.withAlpha(dark ? 64 : 12),
+        color: Colors.black.withAlpha(dark ? 84 : 28),
         offset: const Offset(0, 3),
-        blurRadius: 18,
+        blurRadius: 10,
       ),
+      // Ambient layer: the wide soft lift.
       BoxShadow(
-        color: Colors.black.withAlpha(dark ? 44 : 8),
-        offset: const Offset(0, 16),
-        blurRadius: 44,
-        spreadRadius: -10,
+        color: Colors.black.withAlpha(dark ? 56 : 18),
+        offset: const Offset(0, 14),
+        blurRadius: 36,
+        spreadRadius: -8,
       ),
     ];
 
@@ -614,10 +616,34 @@ ThemeData uiStyleTheme(
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(shape: buttonShape),
+      style: FilledButton.styleFrom(
+        shape: buttonShape,
+        // Emboss lift in every style, glass or not: soft shadow at
+        // rest, settles when pressed. Light mode shadow stays
+        // faint so it never reads as a gray pool.
+        elevation: 3,
+        shadowColor: Colors.black.withAlpha(dark ? 84 : 36),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        shape: buttonShape,
+        elevation: 3,
+        shadowColor: Colors.black.withAlpha(dark ? 84 : 36),
+      ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(shape: buttonShape),
+      style: OutlinedButton.styleFrom(
+        shape: buttonShape,
+        elevation: 2,
+        shadowColor: Colors.black.withAlpha(dark ? 64 : 28),
+        side: BorderSide(
+          color: dark
+              ? Colors.white.withAlpha(72)
+              : Color.lerp(Colors.white, scheme.outlineVariant, 0.35)!
+                  .withAlpha(210),
+        ),
+      ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
@@ -633,6 +659,10 @@ ThemeData uiStyleTheme(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(t.chipRadius),
       ),
+      elevation: 3,
+      pressElevation: 1,
+      shadowColor: Colors.black.withAlpha(dark ? 84 : 36),
+      selectedShadowColor: scheme.primary.withAlpha(dark ? 72 : 52),
     ),
     inputDecorationTheme: _inputTheme(style, scheme),
     dividerTheme: DividerThemeData(
@@ -739,9 +769,9 @@ ThemeData glassifyTheme(
       // Emboss lift: glass buttons float on a soft shadow and
       // settle when pressed, instead of lying flat on the panel.
       elevation: WidgetStateProperty.resolveWith<double>((states) =>
-          states.contains(WidgetState.pressed) ? 1 : 3),
-      shadowColor:
-          WidgetStatePropertyAll<Color>(Colors.black.withAlpha(72)),
+          states.contains(WidgetState.pressed) ? 1 : 4),
+      shadowColor: WidgetStatePropertyAll<Color>(
+          Colors.black.withAlpha(scheme.brightness == Brightness.dark ? 96 : 44)),
     );
   }
 
@@ -813,8 +843,9 @@ ThemeData glassifyTheme(
     cardTheme: (base.cardTheme).copyWith(
       color: tint(base.cardTheme.color ?? scheme.surfaceContainerLow),
       shape: shapeOf(base.cardTheme.shape, 12),
-      elevation: 3,
-      shadowColor: Colors.black.withAlpha(64),
+      elevation: 4,
+      shadowColor: Colors.black
+          .withAlpha(scheme.brightness == Brightness.dark ? 84 : 32),
     ),
     chipTheme: (base.chipTheme).copyWith(
       backgroundColor: tint(scheme.surfaceContainerHigh),
@@ -836,10 +867,13 @@ ThemeData glassifyTheme(
       iconTheme: IconThemeData(color: scheme.onSurfaceVariant),
       side: side,
       shape: shapeOf(base.chipTheme.shape, 999),
-      elevation: 2,
+      elevation: 3,
       pressElevation: 1,
-      shadowColor: Colors.black.withAlpha(64),
-      selectedShadowColor: Colors.black.withAlpha(72),
+      shadowColor: Colors.black
+          .withAlpha(scheme.brightness == Brightness.dark ? 84 : 36),
+      // Selected chip glows in the accent, like CategoryPillChip.
+      selectedShadowColor: scheme.primary
+          .withAlpha(scheme.brightness == Brightness.dark ? 72 : 52),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: glassButton(
@@ -895,9 +929,10 @@ ThemeData glassifyTheme(
         shape: base.textButtonTheme.style?.shape ??
             WidgetStatePropertyAll<OutlinedBorder>(shapeOf(null, 999)),
         elevation: WidgetStateProperty.resolveWith<double>((states) =>
-            states.contains(WidgetState.pressed) ? 1 : 2),
+            states.contains(WidgetState.pressed) ? 1 : 3),
         shadowColor:
-            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(64)),
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(
+                scheme.brightness == Brightness.dark ? 84 : 36)),
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
@@ -916,9 +951,10 @@ ThemeData glassifyTheme(
                 : scheme.onSurface),
         side: WidgetStatePropertyAll<BorderSide>(side),
         elevation: WidgetStateProperty.resolveWith<double>((states) =>
-            states.contains(WidgetState.pressed) ? 1 : 3),
+            states.contains(WidgetState.pressed) ? 1 : 4),
         shadowColor:
-            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(72)),
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(
+                scheme.brightness == Brightness.dark ? 96 : 44)),
       ),
     ),
     floatingActionButtonTheme: (base.floatingActionButtonTheme).copyWith(
@@ -1049,9 +1085,10 @@ ThemeData glassifyTheme(
           CircleBorder(),
         ),
         elevation: WidgetStateProperty.resolveWith<double>((states) =>
-            states.contains(WidgetState.pressed) ? 1 : 3),
+            states.contains(WidgetState.pressed) ? 1 : 4),
         shadowColor:
-            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(72)),
+            WidgetStatePropertyAll<Color>(Colors.black.withAlpha(
+                scheme.brightness == Brightness.dark ? 96 : 44)),
       ),
     ),
     // Switch: every state painted explicitly. The old copyWith

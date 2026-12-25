@@ -35,6 +35,27 @@
             android:layout_gravity="bottom"
             android:background="@drawable/shape_episode_card_overlay" />
 
+
+        <com.google.android.material.textview.MaterialTextView
+            android:id="@+id/episodeBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_gravity="top|start"
+            android:layout_margin="10dp"
+            android:background="@drawable/shape_episode_card_badge"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:minWidth="40dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:singleLine="true"
+            android:textColor="?attr/webhtvColorOnWallpaper"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="E12"
+            tools:visibility="visible" />
+
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/dateBadge"
             android:layout_width="wrap_content"

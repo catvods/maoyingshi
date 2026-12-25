@@ -391,7 +391,7 @@ public class JarLoaderCacheTest {
             loader.clearNowAndReturnCleanup().run();
             int epochB = loader.prepareRecent("keyB", "https://example.com/b.jar");
             assertEquals("keyB", loader.getRecentKey());
-            assertTrue("Current epochB must publish cleanly", loader.publishForTest(epochB, "keyB", new dalvik.system.DexClassLoader("", "", null, null) {}));
+            assertTrue("Current epochB must publish cleanly", loader.publishForTest(epochB, "keyB", TestDexClassLoaders.create()));
 
             // Release delayed A
             releaseA.countDown();
@@ -405,7 +405,7 @@ public class JarLoaderCacheTest {
             // Switch to config without spider -> clearRecent invalidates B
             loader.clearRecent();
             assertNull(loader.getRecentKey());
-            assertFalse(loader.publishForTest(epochB, "keyB", new dalvik.system.DexClassLoader("", "", null, null) {}));
+            assertFalse(loader.publishForTest(epochB, "keyB", TestDexClassLoaders.create()));
         } finally {
             pool.shutdownNow();
         }
@@ -424,7 +424,7 @@ public class JarLoaderCacheTest {
         assertEquals("Identical spider prepareRecent must keep recentEpoch unchanged",
                 vodRecentEpoch, loader.prepareRecent("vodKey", "https://example.com/vod.jar"));
 
-        DexClassLoader dummy = new DexClassLoader("", "", null, null) {};
+        DexClassLoader dummy = TestDexClassLoaders.create();
         assertTrue("Live shared JAR prewarm must succeed after VOD prepareRecent",
                 loader.publishSharedForTest(liveClearEpoch, "liveKey", dummy));
         assertTrue(loader.isLoadedKey("liveKey"));
@@ -496,7 +496,7 @@ public class JarLoaderCacheTest {
 
             @Override
             protected void loadResolvedFile(int expectedClearEpoch, int expectedRecentEpoch, String key, File resolved) {
-                publishSharedForTest(expectedClearEpoch, key, new DexClassLoader("", "", null, null) {});
+                publishSharedForTest(expectedClearEpoch, key, TestDexClassLoaders.create());
             }
 
             @Override
@@ -555,8 +555,8 @@ public class JarLoaderCacheTest {
             }
         };
         int clearEpoch = loader.currentClearEpoch();
-        assertTrue(loader.publishSharedForTest(clearEpoch, JarLoader.md5String(jar), new DexClassLoader("", "", null, null) {}));
-        assertTrue(loader.publishSharedForTest(clearEpoch, JarLoader.md5String(nextJar), new DexClassLoader("", "", null, null) {}));
+        assertTrue(loader.publishSharedForTest(clearEpoch, JarLoader.md5String(jar), TestDexClassLoaders.create()));
+        assertTrue(loader.publishSharedForTest(clearEpoch, JarLoader.md5String(nextJar), TestDexClassLoaders.create()));
 
         Spider first = loader.getSpider("demo", "csp_Demo", "old", jar);
         Spider other = loader.getSpider("other", "csp_Other", "keep", jar);
@@ -580,7 +580,7 @@ public class JarLoaderCacheTest {
         assertEquals(created.size(), new HashSet<>(destroyed).size());
         assertTrue(destroyed.containsAll(created));
 
-        assertTrue(loader.publishSharedForTest(loader.currentClearEpoch(), JarLoader.md5String(jar), new DexClassLoader("", "", null, null) {}));
+        assertTrue(loader.publishSharedForTest(loader.currentClearEpoch(), JarLoader.md5String(jar), TestDexClassLoaders.create()));
         assertNotSame("A cleared spider must never be handed out again", first, loader.getSpider("demo", "csp_Demo", "old", jar));
     }
 
@@ -706,7 +706,7 @@ public class JarLoaderCacheTest {
 
                 @Override
                 protected void loadResolvedFile(int expectedClearEpoch, int expectedRecentEpoch, String key, File resolved) {
-                    publishSharedForTest(expectedClearEpoch, key, new DexClassLoader("", "", null, null) {});
+                    publishSharedForTest(expectedClearEpoch, key, TestDexClassLoaders.create());
                 }
             };
 

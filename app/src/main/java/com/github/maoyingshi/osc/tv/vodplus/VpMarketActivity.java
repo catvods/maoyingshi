@@ -228,7 +228,7 @@ public class VpMarketActivity extends AppCompatActivity {
      * 没有它时多次 refreshStates 并发迁入，后到者会把先到者刚迁好的
      * 已装包目录删掉再 rename 失败，包凭空消失（运行中服务文件也被删）。
      */
-    private static final Object MARKET_FS_LOCK = new Object();
+    private static final Object MARKET_FS_LOCK = MarketSwapRecovery.LOCK;
 
     // 图标缓存跨实例静态，带上限淘汰、去重与失败冷却。
     private static final LinkedHashMap<String, Bitmap> ICON_CACHE =
@@ -849,7 +849,10 @@ public class VpMarketActivity extends AppCompatActivity {
                 LabModels.Item item = new LabModels.Item();
                 item.name = labName;
                 item.binary_path = record.optString("binaryPath", "");
-                if (marker != null && LabEnv.installed(this, item)) {
+                // 标记必须属于本条目：同名包被另一条目占用时，本条目
+                // 不能冒充已安装（否则卸载会删掉另一个包）。
+                if (marker != null && e.id.equals(marker.optString("id", ""))
+                        && LabEnv.installed(this, item)) {
                     InstallState state = new InstallState(
                             StateKind.INSTALLED, version, "", labName, record);
                     LabRegistration service = planLabRegistration(e, packageDir);
@@ -1392,6 +1395,9 @@ public class VpMarketActivity extends AppCompatActivity {
             if (registration == null) return;
             String version = record.optString("version", "");
             if (version.isEmpty()) version = e.version;
+            // 同名隔离：目标名被另一市场条目占用时迁入隔离目录，
+            // 不覆盖、不删除对方的包。
+            registration.labName = resolveLabName(e, registration.labName, labRoot);
             File packageDir = checkedChild(labRoot, registration.labName);
             JSONObject marker = readRecord(packageDir);
             if (record.optBoolean("enabled", false)
@@ -1470,6 +1476,9 @@ public class VpMarketActivity extends AppCompatActivity {
         if (version.isEmpty()) version = marker.optString("version", e.version);
         LabRegistration registration = planLabRegistration(e, packageDir);
         if (registration != null) {
+            // 登记名以墓碑为准（同名隔离目录），不能用重算的包内名，
+            // 否则入口会指向另一个同名包的目录。
+            registration.labName = labName;
             linkSharedBin(packageDir);
             registerLabEntry(e, registration);
             LabConfig.get().saveInstalledVersion(labName, version);
@@ -2234,7 +2243,7 @@ public class VpMarketActivity extends AppCompatActivity {
     private File createStaging(File root, Entry e) throws IOException {
         synchronized (MARKET_FS_LOCK) {
             if (!root.exists()) root.mkdirs();
-            File staging = new File(root, ".staging-" + e.id);
+            File staging = new File(root, MarketSwapRecovery.STAGING_PREFIX + e.id);
             deleteTreeUnder(root, staging);
             if (!staging.mkdirs()) throw new IOException("无法创建安装目录");
             return staging;
@@ -2457,25 +2466,94 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     /**
+     * 同名隔离目录名：包内名（plugin.json name）或去 ABI 后缀的 id
+     * 相同的不同市场条目，各自落 {@code <包名>--<条目id>-<id哈希>}，
+     * 互不覆盖。确定性命名：同一条目更新时仍落同一隔离目录；
+     * 哈希后缀防截断后撞名。结果过 isValidId（<=64、合法字符）。
+     */
+    static String isolatedLabName(String desired, String entryId) {
+        String base = desired == null ? "" : desired;
+        String id = entryId == null ? "" : entryId;
+        String snippet = id.replaceAll("[^A-Za-z0-9_-]", "-");
+        String hash;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(id.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 4; i++) hex.append(String.format(Locale.ROOT, "%02x", digest[i]));
+            hash = hex.toString();
+        } catch (Exception ignored) {
+            hash = String.format(Locale.ROOT, "%08x", id.hashCode());
+        }
+        String suffix = "--" + snippet + "-" + hash;
+        if (base.length() + suffix.length() > 64) {
+            int keep = Math.max(1, 64 - suffix.length());
+            base = base.substring(0, Math.min(base.length(), keep));
+        }
+        String name = base + suffix;
+        if (name.length() > 64) name = name.substring(0, 64);
+        // 截断可能切出连续点/尾点，收尾保证过白名单。
+        while (name.contains("..")) name = name.replace("..", ".");
+        while (name.endsWith(".")) name = name.substring(0, name.length() - 1);
+        return name;
+    }
+
+    /**
+     * 决定本条目的实验室目录名（调用方须持 MARKET_FS_LOCK）：
+     * 已装记录指向的目录标记属于本条目时沿用（更新不搬家，对方
+     * 卸载后也不漂移）；期望名被另一市场条目占用时用隔离名；
+     * 期望名是本条目的或空闲/非市场占用时用期望名（非市场占用
+     * 由 installToLab 明确报错、adoptDownloaded 静默跳过，不静默
+     * 复制一份运行时）。
+     */
+    private String resolveLabName(Entry e, String desired, File labRoot) {
+        JSONObject record = readRecord(entryDir(e));
+        if (record != null) {
+            String previous = record.optString("labName", "");
+            if (isValidId(previous) && !RESERVED_LAB_NAMES.contains(previous)) {
+                JSONObject marker = readRecord(checkedChild(labRoot, previous));
+                if (marker != null && e.id.equals(marker.optString("id", ""))) {
+                    return previous;
+                }
+            }
+        }
+        JSONObject marker = readRecord(checkedChild(labRoot, desired));
+        if (marker != null) {
+            String owner = marker.optString("id", "");
+            if (!owner.isEmpty() && !owner.equals(e.id) && isValidId(owner)) {
+                return isolatedLabName(desired, e.id);
+            }
+        }
+        return desired;
+    }
+
+    /**
      * 把暂存内容换入实验室包目录并登记分组入口。已有非市场所有的
-     * 实验室包（模板下载等）不覆盖，明确报错让用户先在实验室处理。
+     * 实验室包（模板下载等）不覆盖，明确报错让用户先在实验室处理；
+     * 同名但属于另一市场条目的包走隔离目录，互不覆盖/删除。
      */
     private void installToLab(Entry e, File staging, LabRegistration registration)
             throws Exception {
+        File labRoot = LabEnv.baseRoot(this);
+        // 先定目录名再停服务：同名异条目时停的是隔离目录的服务，
+        // 不能把对方正在跑的服务停掉。
+        registration.labName = resolveLabName(e, registration.labName, labRoot);
         // 该包全部命令都停再换目录，不只 market_service。
         for (String key : LabRunner.runningKeys()) {
             if (key.startsWith(registration.labName + "/")) LabRunner.stop(key);
         }
         LabRunner.stop(registration.labName + "/market_service");
-        File labRoot = LabEnv.baseRoot(this);
         File packageDir = checkedChild(labRoot, registration.labName);
         if (packageDir.isDirectory()) {
             File[] existing = packageDir.listFiles();
             boolean hasContent = existing != null && existing.length > 0;
             JSONObject marker = readRecord(packageDir);
-            if (hasContent && marker == null) {
+            // 只覆盖本条目自己的旧版：无标记（非市场包）或标记属于
+            // 另一条目（隔离名撞名/篡改）一律拒绝，绝不删对方的包。
+            if (hasContent && (marker == null
+                    || !e.id.equals(marker.optString("id", "")))) {
                 throw new IOException("实验室已有同名包「" + registration.labName
-                        + "」（非市场安装），不覆盖；请先在实验室卸载或改名后再装");
+                        + "」（非本条目所有），不覆盖；请先在实验室卸载或改名后再装");
             }
         }
         writeMarketRecord(staging, e, true, registration.labName,
@@ -2584,8 +2662,16 @@ public class VpMarketActivity extends AppCompatActivity {
         if (!isUnder(root, dest) || !isUnder(root, staging)) {
             throw new IOException("安装路径越界，已拒绝");
         }
-        File backup = new File(root, ".backup-" + dest.getName());
-        deleteTreeUnder(root, backup);
+        File backup = new File(root, MarketSwapRecovery.backupName(dest.getName()));
+        if (backup.exists() && !dest.exists()) {
+            // 上次更新中断留下的备份是旧版唯一副本：先恢复回目标，
+            // 再走正常备份换入，绝不直接删掉。
+            if (!backup.renameTo(dest)) {
+                throw new IOException("旧版备份恢复失败，未改动旧版");
+            }
+        } else if (backup.exists() && !deleteTreeUnder(root, backup)) {
+            throw new IOException("旧版备份清理失败，未改动旧版");
+        }
         boolean backedUp = false;
         if (dest.exists()) {
             if (!dest.renameTo(backup)) throw new IOException("旧目录备份失败，未改动旧版");
@@ -2745,11 +2831,14 @@ public class VpMarketActivity extends AppCompatActivity {
                     LabRunner.stop(state.labName + "/market_service");
                     File labRoot = LabEnv.baseRoot(this);
                     File packageDir = checkedChild(labRoot, state.labName);
-                    // 只删市场所有的包目录（有市场标记），防误删实验室自装包。
-                    if (readRecord(packageDir) == null && packageDir.isDirectory()
+                    // 只删本条目自己的包目录（标记 id 必须等于本条目），
+                    // 防同名异条目/实验室自装包被误删。
+                    JSONObject marker = readRecord(packageDir);
+                    if ((marker == null || !e.id.equals(marker.optString("id", "")))
+                            && packageDir.isDirectory()
                             && packageDir.listFiles() != null
                             && packageDir.listFiles().length > 0) {
-                        throw new IOException("实验室同名包非市场所有，已拒绝删除");
+                        throw new IOException("实验室同名包非本条目所有，已拒绝删除");
                     }
                     unlinkSharedBin(packageDir);
                     ok = deleteTreeUnder(labRoot, packageDir);
@@ -2774,29 +2863,25 @@ public class VpMarketActivity extends AppCompatActivity {
         });
     }
 
-    /** 启动清理：staging/backup 残留与过期下载缓存（有任务在跑时跳过）。 */
+    /**
+     * 启动恢复+清理：先恢复中断更新的备份（目标缺失时备份是旧版
+     * 唯一副本，改名回滚，绝不删），再删 staging 残留与过期下载
+     * 缓存（有任务在跑时跳过）。
+     */
     private void cleanupLeftoversAsync() {
         Task.execute(() -> {
-            // 锁内复查 busy 并删残留：与 staging 创建/换入备份互斥，
-            // 不删正在解压的 staging 或正在回滚的 backup。
+            // 锁内复查 busy 并恢复/删残留：与 staging 创建/换入备份
+            // 互斥，不删正在解压的 staging 或正在回滚的 backup。
             synchronized (MARKET_FS_LOCK) {
                 if (!busyId().isEmpty()) return;
                 File root = marketRoot();
+                File labRoot = LabEnv.baseRoot(this);
+                MarketSwapRecovery.recoverBackups(labRoot, root);
                 File[] children = root.isDirectory() ? root.listFiles() : null;
                 if (children != null) {
                     for (File child : children) {
-                        String name = child.getName();
-                        if (name.startsWith(".staging-") || name.startsWith(".backup-")) {
+                        if (child.getName().startsWith(MarketSwapRecovery.STAGING_PREFIX)) {
                             deleteTreeUnder(root, child);
-                        }
-                    }
-                }
-                File labRoot = LabEnv.baseRoot(this);
-                File[] labChildren = labRoot.isDirectory() ? labRoot.listFiles() : null;
-                if (labChildren != null) {
-                    for (File child : labChildren) {
-                        if (child.getName().startsWith(".backup-")) {
-                            deleteTreeUnder(labRoot, child);
                         }
                     }
                 }

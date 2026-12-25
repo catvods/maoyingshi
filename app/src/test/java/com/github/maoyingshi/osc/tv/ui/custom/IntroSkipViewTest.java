@@ -95,6 +95,26 @@ public class IntroSkipViewTest {
     }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void segmentColourChangeRepaintsExistingTimelineWithoutPlanReload() {
+        var plan = IntroSkipService.parseTheIntroDb(
+                "{\"intro\":[{\"start_ms\":0,\"end_ms\":45000}]}", 100_000);
+        var rail = new IntroSkipTimeline();
+        rail.update(plan, 0, 0);
+        Rect track = new Rect(0, 0, 480, 8);
+        Bitmap before = Bitmap.createBitmap(480, 8, Bitmap.Config.ARGB_8888);
+        before.eraseColor(0xFF000000);
+        rail.draw(new Canvas(before), track, 100_000);
+        IntroSkipSegmentColors.put(Kind.INTRO, 0xFF123456);
+        Bitmap after = Bitmap.createBitmap(480, 8, Bitmap.Config.ARGB_8888);
+        after.eraseColor(0xFF000000);
+        // No rail.update() here: colour is read at draw time.
+        rail.draw(new Canvas(after), track, 100_000);
+        assertNotEquals(0xFF000000, before.getPixel(48, 4));
+        assertNotEquals(before.getPixel(48, 4), after.getPixel(48, 4));
+        assertEquals(before.getPixel(470, 4), after.getPixel(470, 4));
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void segmentTintOccupiesTheNativeTrackAndKeepsThePlayheadReadable() {
         var host = Robolectric.buildActivity(Activity.class);
         host.get().setTheme(R.style.Theme_App);

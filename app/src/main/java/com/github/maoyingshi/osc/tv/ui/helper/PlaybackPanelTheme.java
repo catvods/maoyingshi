@@ -3,7 +3,6 @@ package com.github.maoyingshi.osc.tv.ui.helper;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.View;
@@ -20,9 +19,10 @@ import com.github.maoyingshi.osc.tv.utils.ResUtil;
  * 播放器浮层面板（选集/线路、直播选源/EPG/线路/节目单、TMDB 播放弹窗等）
  * 的主题取色，与播放设置面板（ControlDialog.applyControlPanelTheme）同一套
  * 逻辑：亮/暗取全局主题（ThemeController.isNight），色值取详情页 token
- * （ThemeController.tokensForDetail），面板保留原玻璃面板的
- * 315° 三段渐变 + 1dp 描边结构，只把写死的深蓝换成主题 surface 系，
- * alpha 阶梯 E6/D6/CC 沿用原值，压在视频上仍可读。
+ * （ThemeController.tokensForDetail），面板与 chip 的面统一走
+ * {@link EmbossDrawable} 浮雕（垂直顶高光/底暗边 + 柔影，玻璃开/关
+ * 都成立，区别只在填充 alpha 地板），色值取主题 surface 系，
+ * 压在视频/海报上不透字。
  * 圆角跟界面风格走（iOS 20 / 鸿蒙 24 / Material 28 / 原生 22），
  * chip 圆角同理（10 / 14 / 8 / 8）。
  */
@@ -45,19 +45,19 @@ public final class PlaybackPanelTheme {
     /** 面板背景：主题 surface 三段渐变 + outline 描边，四角圆角跟风格。 */
     public static Drawable panelBackground(Context context, ThemeTokens tokens) {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
-        return panelGradient(tokens, new float[]{radius, radius, radius, radius, radius, radius, radius, radius});
+        return panelGradient(context, tokens, new float[]{radius, radius, radius, radius, radius, radius, radius, radius});
     }
 
     /** 底部浮层背景：只有上两角圆角（与原 shape_dialog_control_glass_panel 一致），半径跟风格。 */
     public static Drawable sheetBackground(Context context, ThemeTokens tokens) {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
-        return panelGradient(tokens, new float[]{radius, radius, radius, radius, 0f, 0f, 0f, 0f});
+        return panelGradient(context, tokens, new float[]{radius, radius, radius, radius, 0f, 0f, 0f, 0f});
     }
 
     /** 右侧抽屉背景：只有左两角圆角，半径跟风格。 */
     public static Drawable drawerBackground(Context context, ThemeTokens tokens) {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
-        return panelGradient(tokens, new float[]{radius, radius, 0f, 0f, 0f, 0f, radius, radius});
+        return panelGradient(context, tokens, new float[]{radius, radius, 0f, 0f, 0f, 0f, radius, radius});
     }
 
     /**
@@ -70,14 +70,12 @@ public final class PlaybackPanelTheme {
      */
     public static Drawable filterSheetBackground(Context context, ThemeTokens tokens, boolean glassOn) {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xF8 : 0xFF),
-                        withAlpha(tokens.colorSurface(), glassOn ? 0xF6 : 0xFF),
-                        withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xF5 : 0xFF)});
-        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0f, 0f, 0f, 0f});
-        background.setStroke(ResUtil.dp2px(1), withAlpha(tokens.colorOutline(), 0x66));
-        return background;
+        // alpha 地板 0xF5 不降：筛选面板压在海报网格上，透字即叠字。
+        int fill = withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xF6 : 0xFF);
+        return new EmbossDrawable(fill, withAlpha(tokens.colorOutline(), 0x66),
+                ResUtil.dp2px(1),
+                new float[]{radius, radius, radius, radius, 0f, 0f, 0f, 0f},
+                false, density(context));
     }
 
     /**
@@ -93,12 +91,15 @@ public final class PlaybackPanelTheme {
     public static void applyPillChip(TextView chip, ThemeTokens tokens) {
         if (chip == null || tokens == null) return;
         float radius = ResUtil.dp2px("material".equals(uiStyle(chip.getContext())) ? 9 : 17);
-        GradientDrawable pressed = shape(withAlpha(tokens.colorSurfaceContainerHighest(), 0xFF),
-                tokens.colorPrimary(), 2, radius);
-        GradientDrawable selected = shape(withAlpha(tokens.colorPrimaryContainer(), 0xFF),
-                tokens.colorPrimary(), 2, radius);
-        GradientDrawable def = shape(withAlpha(tokens.colorSurfaceContainerHigh(), 0xFF),
-                tokens.colorOutlineVariant(), 1, radius);
+        Drawable pressed = shape(chip.getContext(),
+                withAlpha(tokens.colorSurfaceContainerHighest(), 0xFF),
+                tokens.colorPrimary(), 2, radius, true);
+        Drawable selected = shape(chip.getContext(),
+                withAlpha(tokens.colorPrimaryContainer(), 0xFF),
+                tokens.colorPrimary(), 2, radius, true);
+        Drawable def = shape(chip.getContext(),
+                withAlpha(tokens.colorSurfaceContainerHigh(), 0xFF),
+                tokens.colorOutlineVariant(), 1, radius, false);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);
         states.addState(new int[]{android.R.attr.state_activated}, selected);
@@ -111,29 +112,21 @@ public final class PlaybackPanelTheme {
         glassElevation(chip);
     }
 
-    private static Drawable panelGradient(ThemeTokens tokens, float[] radii) {
+    private static Drawable panelGradient(Context context, ThemeTokens tokens, float[] radii) {
         // Glass on: alpha follows the translucency slider within
-        // a readable band floored at 0.92; off: fully solid.
+        // a readable band floored at 0xF5; off: fully solid. The
+        // emboss face (top highlight / shaded foot) is drawn either
+        // way — only the fill alpha changes, so panels never go
+        // flat when the glass switch is off and never show the
+        // text underneath when it is on.
         boolean glass = ThemeController.glassEnabled();
         float t = glass ? ThemeController.glassTranslucency() : 0f;
-        // Alpha floor 0.92 (0xEB) on every stop, same as the station
-        // panel: the old ladder bottomed at 0.72 at full translucency
-        // and page text showed through the selection panel. Glass off
-        // is fully solid (global-off = solid controls), not the old
-        // translucent E6/D6/CC ladder.
-        int hi = glass ? Math.max(0xF5, (int) (0xFF * (0.99f - 0.03f * t))) : 0xFF;
-        int mid = glass ? Math.max(0xF5, (int) (0xFF * (0.98f - 0.03f * t))) : 0xFF;
-        int lo = glass ? Math.max(0xF5, (int) (0xFF * (0.97f - 0.02f * t))) : 0xFF;
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{withAlpha(tokens.colorSurfaceContainer(), hi),
-                        withAlpha(tokens.colorSurface(), mid),
-                        withAlpha(tokens.colorSurfaceContainer(), lo)});
-        background.setCornerRadii(radii);
-        background.setStroke(ResUtil.dp2px(1),
-                ThemeController.glassEnabled() ? ThemeTokens.GLASS_OUTLINE
-                        : withAlpha(tokens.colorOutline(), 0x66));
-        return background;
+        int alpha = glass ? Math.max(0xF5, (int) (0xFF * (0.98f - 0.03f * t))) : 0xFF;
+        int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
+        int stroke = glass ? ThemeTokens.GLASS_OUTLINE
+                : withAlpha(tokens.colorOutline(), 0x66);
+        return new EmbossDrawable(fill, stroke, ResUtil.dp2px(1), radii,
+                false, density(context));
     }
 
     /**
@@ -199,39 +192,42 @@ public final class PlaybackPanelTheme {
 
     /** 输入框底：surfaceContainerHigh + outlineVariant 描边，圆角跟风格。 */
     public static Drawable inputBackground(Context context, ThemeTokens tokens) {
-        return shape(tokens.colorSurfaceContainerHigh(), tokens.colorOutlineVariant(), 1,
-                ResUtil.dp2px(chipRadiusDp(context)));
+        return shape(context, tokens.colorSurfaceContainerHigh(),
+                tokens.colorOutlineVariant(), 1,
+                ResUtil.dp2px(chipRadiusDp(context)), false);
     }
 
-    /** 标题栏底（TMDB 播放弹窗）：surfaceContainer 半透明，与面板同族。 */
+    /** 标题栏底（TMDB 播放弹窗）：surfaceContainer 浮雕面，与面板同族、不透字。 */
+    public static Drawable toolbarBackground(Context context, ThemeTokens tokens) {
+        int alpha = ThemeController.glassEnabled()
+                ? Math.max(0xF5, (int) (0xFF * (1f - 0.04f * ThemeController.glassTranslucency())))
+                : 0xFF;
+        int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
+        int stroke = ThemeController.glassEnabled() ? ThemeTokens.GLASS_OUTLINE
+                : withAlpha(tokens.colorOutlineVariant(), 0x80);
+        return new EmbossDrawable(fill, stroke, ResUtil.dp2px(1), 0f,
+                false, density(context));
+    }
+
+    /** 旧签名兼容：无 Context 时密度按 2 估，浮雕线宽略粗但不崩。 */
     public static Drawable toolbarBackground(ThemeTokens tokens) {
-        if (ThemeController.glassEnabled()) {
-            // Same glass capsule treatment as shape(): soft top-light
-            // gradient, translucency-slider alpha with a readability floor,
-            // 1dp glass rim. Tokens may already be glass-derived, so the
-            // alpha is recomputed from the slider instead of stacked.
-            int alpha = Math.max(0xF5, (int) (0xFF * (1f - 0.04f * ThemeController.glassTranslucency())));
-            int base = withAlpha(tokens.colorSurfaceContainer(), alpha);
-            int light = blend(base, 0xFFFFFFFF, 0.22f);
-            int shade = blend(base, 0xFF000000, 0.10f);
-            GradientDrawable glass = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR, new int[]{light, base, shade});
-            glass.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
-            return glass;
-        }
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(withAlpha(tokens.colorSurfaceContainer(), 0xFF));
-        return background;
+        int alpha = ThemeController.glassEnabled()
+                ? Math.max(0xF5, (int) (0xFF * (1f - 0.04f * ThemeController.glassTranslucency())))
+                : 0xFF;
+        int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
+        int stroke = ThemeController.glassEnabled() ? ThemeTokens.GLASS_OUTLINE
+                : withAlpha(tokens.colorOutlineVariant(), 0x80);
+        return new EmbossDrawable(fill, stroke, ResUtil.dp2px(1), 0f, false, 2f);
     }
 
     private static Drawable chipBackground(Context context, ThemeTokens tokens) {
         float radius = ResUtil.dp2px(chipRadiusDp(context));
-        GradientDrawable pressed = shape(tokens.colorSurfaceContainerHighest(),
-                tokens.colorPrimary(), 2, radius);
-        GradientDrawable selected = shape(tokens.colorPrimaryContainer(),
-                tokens.colorPrimary(), 2, radius);
-        GradientDrawable def = shape(tokens.colorSurfaceContainerHigh(),
-                tokens.colorOutlineVariant(), 1, radius);
+        Drawable pressed = shape(context, tokens.colorSurfaceContainerHighest(),
+                tokens.colorPrimary(), 2, radius, true);
+        Drawable selected = shape(context, tokens.colorPrimaryContainer(),
+                tokens.colorPrimary(), 2, radius, true);
+        Drawable def = shape(context, tokens.colorSurfaceContainerHigh(),
+                tokens.colorOutlineVariant(), 1, radius, false);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);
         states.addState(new int[]{android.R.attr.state_activated}, selected);
@@ -256,44 +252,37 @@ public final class PlaybackPanelTheme {
         return new ColorStateList(textStates, colors);
     }
 
-    private static GradientDrawable shape(int fill, int stroke, int strokeWidthDp, float radius) {
-        if (ThemeController.glassEnabled()) {
-            // Reference glass capsule: soft top-light gradient
-            // (lighter at top-left, never a band across the face),
-            // translucent fill with a readability floor, 1dp
-            // highlight rim. Selected faces keep their accent
-            // stroke; neutral faces take the glass outline.
-            int alpha = Math.max(0xF0, (int) (0xFF * (1f - 0.05f * ThemeController.glassTranslucency())));
-            int base = withAlpha(fill, alpha);
-            int light = blend(base, 0xFFFFFFFF, 0.12f);
-            GradientDrawable glass = new GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR, new int[]{light, base});
-            glass.setCornerRadius(radius);
-            int rim = strokeWidthDp > 1 ? stroke : ThemeTokens.GLASS_OUTLINE;
-            glass.setStroke(ResUtil.dp2px(strokeWidthDp > 1 ? 2 : 1), rim);
-            return glass;
-        }
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(fill);
-        shape.setCornerRadius(radius);
-        shape.setStroke(ResUtil.dp2px(strokeWidthDp), stroke);
-        return shape;
+    /**
+     * chip/行/图标按钮的浮雕面：玻璃开时填充 alpha 跟通透度滑杆但
+     * 地板 0xF0（压在面板上再透一层，海报字会从 chip 底透出来），
+     * 关时全不透明；两种情况都画顶高光/底暗边，选中态加强一档且
+     * 保留 accent 描边，常态描边走玻璃 rim / outlineVariant。
+     */
+    private static Drawable shape(Context context, int fill, int stroke,
+                                  int strokeWidthDp, float radius, boolean selected) {
+        boolean glass = ThemeController.glassEnabled();
+        int alpha = glass
+                ? Math.max(0xF0, (int) (0xFF * (1f - 0.05f * ThemeController.glassTranslucency())))
+                : 0xFF;
+        int base = withAlpha(fill, alpha);
+        int rim = strokeWidthDp > 1 ? stroke
+                : (glass ? ThemeTokens.GLASS_OUTLINE : stroke);
+        return new EmbossDrawable(base, rim, ResUtil.dp2px(strokeWidthDp),
+                radius, selected, density(context));
     }
 
-    private static int blend(int color, int over, float amount) {
-        int a = android.graphics.Color.alpha(color);
-        int r = (int) (android.graphics.Color.red(color) * (1 - amount)
-                + android.graphics.Color.red(over) * amount);
-        int g = (int) (android.graphics.Color.green(color) * (1 - amount)
-                + android.graphics.Color.green(over) * amount);
-        int b = (int) (android.graphics.Color.blue(color) * (1 - amount)
-                + android.graphics.Color.blue(over) * amount);
-        return android.graphics.Color.argb(a, r, g, b);
+    private static float density(Context context) {
+        return context == null ? 2f
+                : context.getResources().getDisplayMetrics().density;
     }
 
-    /** Soft lift for glass chips/rows (reference panel shadow). */
+    /**
+     * 浮雕柔影：玻璃开/关都给（关时面是实色浮雕，影子是它离开面板
+     * 的唯一深度线索）；3dp 与 Flutter chip 的 offset 3/blur 9 同档，
+     * 列表行靠 RepaintBoundary 等价物（硬件层）滚动不重绘影子形状。
+     */
     private static void glassElevation(View view) {
-        view.setElevation(ThemeController.glassEnabled() ? ResUtil.dp2px(3) : 0);
+        view.setElevation(ResUtil.dp2px(3));
     }
 
     private static int withAlpha(int color, int alpha) {

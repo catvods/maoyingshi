@@ -44,6 +44,7 @@ import com.github.maoyingshi.osc.tv.utils.PreviousProcessCrashRecovery;
 import com.github.maoyingshi.osc.tv.utils.PreviousProcessExitLogger;
 import com.github.maoyingshi.osc.tv.utils.Task;
 import com.github.maoyingshi.osc.tv.utils.WebViewDataDirectoryGuard;
+import com.github.maoyingshi.osc.tv.vodplus.MarketSwapRecovery;
 import com.fongmi.hook.Hook;
 import com.github.catvod.crawler.DebugLogStore;
 import com.github.catvod.crawler.SpiderDebug;
@@ -239,6 +240,12 @@ public class App extends Application implements Application.ActivityLifecycleCal
             warmDeviceIdentity();
             warmMediaBadgePatterns();
             // 插件装载会读盘并初始化脚本引擎（阻塞），必须离开主线程；失败也已在本层吞掉。
+            // 市场包更新中断恢复：旧目录已改名备份、暂存未换入时被杀，
+            // 备份是旧版唯一副本，启动即改名回滚（目标已存在则删被取代
+            // 的备份）。不等用户打开市场页，实验室入口不指向缺失目录。
+            File labRoot = new File(getFilesDir(), "lab");
+            Task.execute(() -> MarketSwapRecovery.recoverBackups(
+                    labRoot, new File(labRoot, "market")));
             Task.execute(PluginBootstrap::installAndReloadQuietly);
             Task.execute(() -> com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().start());
             post(() -> CacheScheduler.get().start(), 30_000L);

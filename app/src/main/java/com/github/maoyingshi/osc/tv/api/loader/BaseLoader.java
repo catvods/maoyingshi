@@ -205,7 +205,7 @@ public class BaseLoader {
         try {
             com.github.catvod.crawler.Spider moduleSpider = com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get()
                     .createSpider(new com.fongmi.vodplus.module.SourceRequest(key, api, ext, jar,
-                            com.github.maoyingshi.osc.tv.setting.String.valueOf(com.github.maoyingshi.osc.tv.setting.Setting.getLanguage())));
+                            String.valueOf(com.github.maoyingshi.osc.tv.setting.Setting.getLanguage())));
             if (moduleSpider != null) return moduleSpider;
         } catch (Throwable ignored) {}
         OwnerSet current = owners;

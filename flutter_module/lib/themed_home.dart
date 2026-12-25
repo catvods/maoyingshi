@@ -98,6 +98,14 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   bool _showFilters = true;
   List<B12BannerItem> _recommend = <B12BannerItem>[];
   List<B11TabVideoItem> _items = <B11TabVideoItem>[];
+
+  /// Per-category section rows for the immersive-home theme
+  /// (内地/电影/动漫/综艺… horizontal poster rows under the hero,
+  /// like the reference home). Loaded only for themes that ask
+  /// for them (_wantsSections); every other theme keeps the
+  /// single-tab grid and pays no extra host calls.
+  List<_HomeSection> _sections = <_HomeSection>[];
+  int _sectionsSerial = 0;
   String _siteKey = '';
   int _tabIndex = 0;
   bool _loading = true;
@@ -167,8 +175,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   int _restoreTabIndex(List<B11HomeTab> tabs) {
     final String remembered = rememberedHomeTabKey;
     if (remembered.isNotEmpty) {
-      final int found = tabs.indexWhere((B11HomeTab tab) =>
-          homeTabKey(tab.typeId, tab.typeJson) == remembered);
+      final int found = tabs.indexWhere(
+        (B11HomeTab tab) => homeTabKey(tab.typeId, tab.typeJson) == remembered,
+      );
       if (found >= 0) return found;
       forgetHomeTabKey();
     }
@@ -238,6 +247,12 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
           PeekHomeHooks.titleFontFamily = effectiveTitleFontFamily(family);
         }
         _runtime.update(_themeName, parseLibraryFile(text));
+        // The design params (hence _wantsSections) are only known
+        // once the source lands; kick the section load here if
+        // _loadAll already ran without them.
+        if (_wantsSections && _sections.isEmpty) {
+          unawaited(_loadSections());
+        }
         if (mounted) {
           setState(() {
             _themeReady = true;
@@ -297,6 +312,8 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
 
   Future<void> _loadAll() async {
     final int serial = ++_loadSerial;
+    _sectionsSerial++;
+    _sections = <_HomeSection>[];
     setState(() {
       _loading = true;
       _errorMessage = '';
@@ -312,6 +329,98 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     }
     _syncImmersivePalette();
     await _loadPage(1, serial);
+    if (_wantsSections) unawaited(_loadSections());
+  }
+
+  /// Only the immersive-home design (the imported 沉浸轮播
+  /// pack) renders per-category
+  /// section rows; gating on it keeps every other theme on the
+  /// exact host-call pattern it had before sections existed.
+  // Only the template that actually renders rows: the built-in
+  // immersive palette keeps its single-tab grid (and load-more),
+  // so it must not trip _sectionsActive.
+  bool get _wantsSections => _designParams?.designStyle == 'immersive-home';
+
+  /// True while the section rows own the grid area (sections
+  /// loaded and the plain grid display style): the bridge then
+  /// feeds gridItems empty so the template renders rows only,
+  /// and grid-end load-more stays off (rows are first pages).
+  bool get _sectionsActive =>
+      _wantsSections && _sections.isNotEmpty && _displayStyle == 'grid';
+
+  /// First page of each of the first few category tabs, as
+  /// horizontal section rows in tab order (the reference home's
+  /// 内地/电影/动漫/综艺 rows are simply the site's own
+  /// categories). Sequential on purpose: getTabVideos is the
+  /// same host call the grid makes, and firing it for several
+  /// tabs at once would race the host's per-tab state. Folder /
+  /// action cards are dropped (a row poster must open detail);
+  /// empty categories drop out. A stale serial (site switch /
+  /// reload mid-load) discards the result.
+  Future<void> _loadSections() async {
+    final int serial = ++_sectionsSerial;
+    final List<B11HomeTab> tabs = widget.screen.tabs;
+    final List<_HomeSection> loaded = <_HomeSection>[];
+    final int count = tabs.length < 6 ? tabs.length : 6;
+    for (int i = 0; i < count; i++) {
+      B11TabVideos? videos;
+      try {
+        videos = await _b11Api.getTabVideos(
+          tabs[i].typeId,
+          tabs[i].typeJson,
+          1,
+        );
+      } catch (_) {
+        videos = null;
+      }
+      if (!mounted || serial != _sectionsSerial) return;
+      if (videos == null || videos.errorMessage.isNotEmpty) continue;
+      final List<B11TabVideoItem> items = <B11TabVideoItem>[
+        for (final B11TabVideoItem item in videos.items)
+          if (!item.isFolder && !item.isAction) item,
+      ].take(12).toList();
+      if (items.isEmpty) continue;
+      loaded.add(
+        _HomeSection(
+          tabIndex: i,
+          typeId: tabs[i].typeId,
+          title: tabs[i].typeName,
+          siteKey: videos.siteKey,
+          items: items,
+        ),
+      );
+      // Publish progressively: the first row replaces the plain
+      // grid as soon as it lands instead of waiting for all tabs.
+      _sections = List<_HomeSection>.of(loaded);
+      _pushData();
+    }
+  }
+
+  /// Douban-style rating parsed out of remarks — the host model
+  /// carries no score field, but many sites put 豆瓣8.5 / 评分:8.5
+  /// / 8.5分 (or a bare 8.5) in remarks. Returns '' when remarks
+  /// holds no plausible score, so themes hide the rating slot
+  /// instead of inventing one.
+  static String _ratingOf(String remarks) {
+    final RegExpMatch? labelled = RegExp(
+      r'(?:豆瓣|评分|score)[:：\s]*([0-9]+(?:\.[0-9]+)?)',
+      caseSensitive: false,
+    ).firstMatch(remarks);
+    final RegExpMatch? suffixed = RegExp(r'([0-9]+(?:\.[0-9]+)?)\s*分')
+        .firstMatch(remarks);
+    final RegExpMatch? bare = RegExp(r'^\s*([0-9]\.[0-9])\s*$')
+        .firstMatch(remarks);
+    final String? raw =
+        labelled?.group(1) ?? suffixed?.group(1) ?? bare?.group(1);
+    if (raw == null) return '';
+    final double? value = double.tryParse(raw);
+    if (value == null || value <= 0 || value > 10) return '';
+    return value.toStringAsFixed(1);
+  }
+
+  static String _ratingLabelOf(String remarks) {
+    final String rating = _ratingOf(remarks);
+    return rating.isEmpty ? '' : '豆瓣 $rating';
   }
 
   Future<void> _loadPage(int page, [int? serial]) async {
@@ -327,11 +436,14 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       return;
     }
     final int mySerial = serial ?? _loadSerial;
-    final B11HomeTab tab = screen.tabs[_tabIndex.clamp(0, screen.tabs.length - 1)];
+    final B11HomeTab tab =
+        screen.tabs[_tabIndex.clamp(0, screen.tabs.length - 1)];
     if (page == 1) {
       try {
-        final B11TabFilters filters =
-            await _b11Api.getTabFilters(tab.typeId, tab.typeJson);
+        final B11TabFilters filters = await _b11Api.getTabFilters(
+          tab.typeId,
+          tab.typeJson,
+        );
         if (mounted && mySerial == _loadSerial) {
           _filterGroups = filters.groups;
         }
@@ -371,6 +483,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   }
 
   void _loadMore() {
+    if (_sectionsActive) return;
     if (_loading || _loadingMore || !_hasMore) return;
     _loadingMore = true;
     unawaited(_loadPage(_nextPage));
@@ -441,15 +554,14 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       final ui.Canvas canvas = ui.Canvas(recorder);
       canvas.drawImageRect(
         image,
-        ui.Rect.fromLTWH(
-            0, 0, image.width.toDouble(), image.height.toDouble()),
+        ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
         ui.Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
         ui.Paint()..filterQuality = ui.FilterQuality.low,
       );
-      final ui.Image small =
-          await recorder.endRecording().toImage(size, size);
-      final ByteData? bytes =
-          await small.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final ui.Image small = await recorder.endRecording().toImage(size, size);
+      final ByteData? bytes = await small.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
       if (bytes == null) return null;
       return _paletteFromPixels(bytes, size * size);
     } catch (_) {
@@ -459,8 +571,8 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
 
   Future<ui.Image?> _loadNetworkImage(String url) {
     final Completer<ui.Image?> completer = Completer<ui.Image?>();
-    final ImageStream stream =
-        NetworkImage(url).resolve(const ImageConfiguration());
+    final ImageStream stream = NetworkImage(url)
+        .resolve(const ImageConfiguration());
     late final ImageStreamListener listener;
     listener = ImageStreamListener(
       (ImageInfo info, bool synchronousCall) {
@@ -479,8 +591,10 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   List<int>? _paletteFromPixels(ByteData bytes, int pixelCount) {
     final Uint8List data = bytes.buffer.asUint8List();
     // 4x4x4 RGB buckets, each [count, rSum, gSum, bSum].
-    final List<List<int>> buckets =
-        List<List<int>>.generate(64, (_) => <int>[0, 0, 0, 0]);
+    final List<List<int>> buckets = List<List<int>>.generate(
+      64,
+      (_) => <int>[0, 0, 0, 0],
+    );
     int opaque = 0;
     for (int i = 0; i < pixelCount; i++) {
       final int offset = i * 4;
@@ -517,8 +631,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     for (int i = 0; i < buckets.length; i++) {
       if (i == dominant || buckets[i][0] == 0) continue;
       final List<int> color = bucketColor(i);
-      double hueDiff =
-          (_hue(color[0], color[1], color[2]) - primaryHue).abs();
+      double hueDiff = (_hue(color[0], color[1], color[2]) - primaryHue).abs();
       if (hueDiff > 180) hueDiff = 360 - hueDiff;
       if (hueDiff < 24) continue;
       final double score =
@@ -528,8 +641,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
         secondaryIndex = i;
       }
     }
-    final List<int> secondary =
-        secondaryIndex >= 0 ? bucketColor(secondaryIndex) : primary;
+    final List<int> secondary = secondaryIndex >= 0
+        ? bucketColor(secondaryIndex)
+        : primary;
     final List<int> background = <int>[
       (primary[0] * 0.30).round(),
       (primary[1] * 0.30).round(),
@@ -660,11 +774,28 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     final B12BannerItem? immersiveItem = _recommend.isEmpty
         ? null
         : _recommend[_immersiveIndex.clamp(0, _recommend.length - 1)];
+    final bool hasRecommend =
+        _paramHero && _recommend.isNotEmpty && !PeekHomeHooks.nativeFeature;
+    // Immersive filter panel caps at four group rows and scrolls
+    // inside: an uncapped panel (a site with eight filter groups)
+    // filled the whole screen under the pinned header.
+    final double immersiveFilterHeight =
+        (_filterGroups.length < 4 ? _filterGroups.length : 4) * 39.0 + 10.0;
+    final double immersiveFilterReserve =
+        _showFilters && _filterGroups.isNotEmpty
+        ? immersiveFilterHeight + 10.0
+        : 0.0;
+    // Hero takes ~55% of the first screen (the reference home),
+    // clamped so short landscape windows keep the sections in
+    // reach and tall phones do not stretch the poster forever.
+    final double screenHeight = MediaQuery.sizeOf(context).height;
+    final double immersiveHeroHeight = landscape
+        ? (screenHeight * 0.72).clamp(240.0, 360.0)
+        : (screenHeight * 0.55).clamp(380.0, 600.0);
     // The filter groups are fed twice: 'filters' (every group) and
     // 'visibleFilters' (the groups currently shown — empty while
     // the panel is collapsed). One list, built once.
-    final List<Map<String, Object?>> filterGroups =
-        <Map<String, Object?>>[
+    final List<Map<String, Object?>> filterGroups = <Map<String, Object?>>[
       for (final B11FilterGroup group in _filterGroups)
         <String, Object?>{
           'key': group.key,
@@ -690,6 +821,10 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
               'name': _recommend[i].name,
               'pic': _recommend[i].picUrl,
               'remarks': _recommend[i].remarks,
+              'rating': _ratingOf(_recommend[i].remarks),
+              'ratingLabel': _ratingLabelOf(_recommend[i].remarks),
+              'year': '',
+              'typeName': '',
               'titleLogo': '',
               // PeekPro item badges the host model does not carry:
               // an empty style type / vodTag takes the themes'
@@ -706,6 +841,8 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
             'name': _items[i].name,
             'pic': _items[i].picUrl,
             'remarks': _items[i].remarks,
+            'rating': _ratingOf(_items[i].remarks),
+            'ratingLabel': _ratingLabelOf(_items[i].remarks),
             'year': _items[i].year,
             'rankLabel': '${i + 1}',
             'indexLabel': (i + 1).toString().padLeft(2, '0'),
@@ -716,6 +853,52 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
             'vodTag': '',
           },
       ],
+      // Section rows (immersive-home only; empty for every other
+      // theme). gridItems is the plain grid's feed: while the
+      // rows own the area it is empty, so a template rendering
+      // both loops shows exactly one of them; before the rows
+      // land (or in a non-grid display style) it carries items.
+      'sections': <Map<String, Object?>>[
+        if (_sectionsActive)
+          for (final _HomeSection section in _sections)
+            <String, Object?>{
+              'title': section.title,
+              'typeId': section.typeId,
+              'tabIndex': section.tabIndex,
+              'items': <Map<String, Object?>>[
+                for (int i = 0; i < section.items.length; i++)
+                  <String, Object?>{
+                    'index': i,
+                    'tabIndex': section.tabIndex,
+                    'name': section.items[i].name,
+                    'pic': section.items[i].picUrl,
+                    'remarks': section.items[i].remarks,
+                    'rating': _ratingOf(section.items[i].remarks),
+                    'ratingLabel': _ratingLabelOf(section.items[i].remarks),
+                    'year': section.items[i].year,
+                  },
+              ],
+            },
+      ],
+      'hasSections': _sectionsActive,
+      'gridItems': <Map<String, Object?>>[
+        if (!_sectionsActive)
+          for (int i = 0; i < _items.length; i++)
+            <String, Object?>{
+              'index': i,
+              'name': _items[i].name,
+              'pic': _items[i].picUrl,
+              'remarks': _items[i].remarks,
+              'rating': _ratingOf(_items[i].remarks),
+              'ratingLabel': _ratingLabelOf(_items[i].remarks),
+              'year': _items[i].year,
+              'rankLabel': '${i + 1}',
+              'indexLabel': (i + 1).toString().padLeft(2, '0'),
+              'selected': false,
+              'style': <String, Object?>{'type': ''},
+              'vodTag': '',
+            },
+      ],
       'classes': <Map<String, Object?>>[
         for (int i = 0; i < screen.tabs.length; i++)
           <String, Object?>{
@@ -725,12 +908,11 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
           },
       ],
       'filters': filterGroups,
-      'visibleFilters':
-          _showFilters ? filterGroups : <Map<String, Object?>>[],
+      'visibleFilters': _showFilters ? filterGroups : <Map<String, Object?>>[],
       'hasFilters': _filterGroups.isNotEmpty,
       'showFilters': _showFilters,
       'filterPanelHeight': _filterGroups.length * 39.0 + 10.0,
-      'immersiveFilterPanelHeight': _filterGroups.length * 39.0 + 10.0,
+      'immersiveFilterPanelHeight': immersiveFilterHeight,
       'source': <String, Object?>{'name': screen.title},
       'totalLabel': '${_items.length}',
       // The themed home is the root page: there is no drill-in
@@ -748,9 +930,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       // themes keep the template hero carousel — like LeeCat,
       // recommend appears both in the hero and in the section
       // below the filters.
-      'hasRecommend': _paramHero &&
-          _recommend.isNotEmpty &&
-          !PeekHomeHooks.nativeFeature,
+      'hasRecommend': hasRecommend,
       'hasManyClasses': screen.tabs.length > 5,
       'displayStyle': _displayStyle,
       // The grid column key resolves through this data field (every
@@ -761,8 +941,8 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       // default gave three — so a native-design theme feeds 2 here.
       // An editor theme's own gridColumns (its meta) still wins
       // when set; classic and PeekPro themes keep 3.
-      'gridColumns': _paramGridColumns ??
-          (_designParams?.nativeDesign == true ? 2 : 3),
+      'gridColumns':
+          _paramGridColumns ?? (_designParams?.nativeDesign == true ? 2 : 3),
       'largeGridColumns': 2,
       'bannerColumns': 2,
       // The native design layer's column/ratio fields: the
@@ -793,13 +973,30 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       // classes row cropped the category capsules. The immersive
       // header gates the panel on having filter groups at all,
       // so an empty group list reserves nothing extra.
-      'immersiveStickyHeaderHeight': 92.0 +
-          (_showFilters && _filterGroups.isNotEmpty
-              ? _filterGroups.length * 39.0 + 20.0
-              : 0.0),
+      'immersiveStickyHeaderHeight': 92.0 + immersiveFilterReserve,
+      // 沉浸轮播 pins only the category row (the source/search
+      // capsules float over the hero); with no hero to float on,
+      // the capsule row joins the pinned header instead.
+      'immersiveHomeStickyHeight':
+          (hasRecommend ? 46.0 : 92.0) + immersiveFilterReserve,
+      'immersiveHeroHeight': immersiveHeroHeight,
       'darkMode': uiConfig.value.darkMode,
       'immersive': <String, Object?>{
-        'active': immersiveItem != null,
+        // The active recommend item itself (the palette template
+        // reads name/year/typeName/titleLogo off it); it used to
+        // be a bare bool, which left the hero meta blank.
+        'active': <String, Object?>{
+          'index': immersiveItem?.index ?? 0,
+          'name': immersiveItem?.name ?? '',
+          'pic': immersiveItem?.picUrl ?? '',
+          'remarks': immersiveItem?.remarks ?? '',
+          'rating': _ratingOf(immersiveItem?.remarks ?? ''),
+          'ratingLabel': _ratingLabelOf(immersiveItem?.remarks ?? ''),
+          'year': '',
+          'typeName': '',
+          'titleLogo': '',
+        },
+        'hasActive': immersiveItem != null,
         'imageUrl': immersiveItem?.picUrl ?? '',
         // Light mode: the palette lightens toward white so the
         // immersive page follows the light theme instead of
@@ -846,12 +1043,49 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     return value is num ? value.toInt() : -1;
   }
 
+  _HomeSection? _sectionOf(Map<String, Object?> arguments) {
+    final Object? tabIndex = arguments['tabIndex'];
+    if (tabIndex is! num) return null;
+    for (final _HomeSection section in _sections) {
+      if (section.tabIndex == tabIndex.toInt()) return section;
+    }
+    return null;
+  }
+
+  /// Section poster tap: same detail chain as a grid tap, with
+  /// the section's own site key (each section page echoes it).
+  Future<void> _openSectionItem(Map<String, Object?> arguments) async {
+    final _HomeSection? section = _sectionOf(arguments);
+    final int index = _eventIndex(arguments);
+    if (section == null || index < 0 || index >= section.items.length) {
+      return;
+    }
+    final B11TabVideoItem item = section.items[index];
+    try {
+      await _b8Api.openCategoryItem(
+        section.siteKey,
+        item.id,
+        item.name,
+        item.rawPic,
+        item.isFolder,
+        item.isAction,
+        item.action,
+        -1,
+        '',
+        -1,
+      );
+    } catch (_) {
+      // The host navigation failed; the home stays as it was.
+    }
+  }
+
   Future<void> _openItem(int index) async {
     if (index < 0 || index >= _items.length) return;
     final B11TabVideoItem item = _items[index];
     final B11HomeScreen screen = widget.screen;
     if (screen.tabs.isEmpty) return;
-    final B11HomeTab tab = screen.tabs[_tabIndex.clamp(0, screen.tabs.length - 1)];
+    final B11HomeTab tab =
+        screen.tabs[_tabIndex.clamp(0, screen.tabs.length - 1)];
     if (item.isFolder) {
       try {
         await _b11Api.openTabCategory(item.id, tab.typeJson);
@@ -904,8 +1138,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
 
   Future<void> _openFilterDialog() async {
     try {
-      final B11TypeFilterState state =
-          await _b11Api.openTypeFilterDialog(_tabIndex);
+      final B11TypeFilterState state = await _b11Api.openTypeFilterDialog(
+        _tabIndex,
+      );
       if (!mounted) return;
       if (state.selectedTabIndex >= 0 &&
           state.selectedTabIndex < widget.screen.tabs.length) {
@@ -948,6 +1183,23 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
             }());
           }
         }
+      case 'openSectionItem':
+        unawaited(_openSectionItem(arguments));
+      case 'longPressSectionItem':
+        final _HomeSection? section = _sectionOf(arguments);
+        final int index = _eventIndex(arguments);
+        if (section != null && index >= 0 && index < section.items.length) {
+          unawaited(() async {
+            try {
+              await _b8Api.searchCategoryItem(
+                section.items[index].name,
+                -1,
+                '',
+                -1,
+              );
+            } catch (_) {}
+          }());
+        }
       case 'openRecommend':
         final int index = _eventIndex(arguments);
         if (index >= 0) {
@@ -961,8 +1213,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
         }
       case 'selectType':
         final Object? typeId = arguments['typeId'];
-        final int index = widget.screen.tabs
-            .indexWhere((B11HomeTab tab) => tab.typeId == typeId);
+        final int index = widget.screen.tabs.indexWhere(
+          (B11HomeTab tab) => tab.typeId == typeId,
+        );
         if (index >= 0 && index != _tabIndex) {
           _tabIndex = index;
           final B11HomeTab tab = widget.screen.tabs[index];
@@ -1065,8 +1318,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     // Dual-palette themes: paint the set the system appearance
     // picks (the meta headline fields are the light set), and keep
     // the peek library's hook on the same resolved set.
-    final ThemeDesignParams? params =
-        _designParams?.resolvedFor(uiConfig.value.darkMode);
+    final ThemeDesignParams? params = _designParams?.resolvedFor(
+      uiConfig.value.darkMode,
+    );
     if (params != null) {
       PeekHomeHooks.designParams = params;
       // The design layer's page base: the meta's background pair
@@ -1083,12 +1337,12 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       // template texts specify colour/size/weight but no family,
       // so they inherit this; the library's caption widgets set
       // the same family explicitly through the hook.
-      final String? fontFamily =
-          effectiveTitleFontFamily(params.titleFontFamily);
+      final String? fontFamily = effectiveTitleFontFamily(
+        params.titleFontFamily,
+      );
       if (fontFamily != null) {
         view = DefaultTextStyle(
-          style: DefaultTextStyle.of(context)
-              .style
+          style: DefaultTextStyle.of(context).style
               .copyWith(fontFamily: fontFamily),
           child: view,
         );
@@ -1123,4 +1377,23 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       child: view,
     );
   }
+}
+
+/// One per-category section row of the immersive-home theme:
+/// the tab it came from (全部> switches to it, poster taps open
+/// detail under its site key) and its first-page posters.
+class _HomeSection {
+  const _HomeSection({
+    required this.tabIndex,
+    required this.typeId,
+    required this.title,
+    required this.siteKey,
+    required this.items,
+  });
+
+  final int tabIndex;
+  final String typeId;
+  final String title;
+  final String siteKey;
+  final List<B11TabVideoItem> items;
 }

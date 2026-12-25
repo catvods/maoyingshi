@@ -776,7 +776,7 @@ widget PosterCard = GestureDetector(
   child: Container(
     decoration: {
       type: "box",
-      borderRadius: [ { x: 18.0 } ],
+      borderRadius: [ { x: 20.0 } ],
       color: switch data.home.darkMode { true: 0x1AFFFFFF, false: 0x1A000000 },
       boxShadow: [ { color: 0x2210151A, blurRadius: 14.0, offset: { x: 0.0, y: 10.0 } } ],
     },
@@ -785,7 +785,7 @@ widget PosterCard = GestureDetector(
       children: [
         Expanded(
           child: ClipRRect(
-            borderRadius: [ { x: 18.0 }, { x: 18.0, y: 0.0 } ],
+            borderRadius: [ { x: 20.0 }, { x: 20.0, y: 0.0 } ],
             child: Stack(
               fit: "expand",
               children: [
@@ -1240,11 +1240,12 @@ widget root = Container(
       PeekStickyGrid(
         heroHeight: switch data.home.hasRecommend {
           true: switch data.home.gridColumns {
-            3: 272.0,
+            // 竖屏轮播占首屏约 55%（桥按屏高算），与沉浸轮播包一致。
+            3: data.home.immersiveHeroHeight,
             4: 338.0,
             5: 372.0,
             6: 404.0,
-            default: 272.0,
+            default: data.home.immersiveHeroHeight,
           },
           false: 0.0,
         },

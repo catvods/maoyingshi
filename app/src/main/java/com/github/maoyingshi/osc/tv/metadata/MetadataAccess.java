@@ -28,7 +28,11 @@ public final class MetadataAccess {
             new MetadataPreferences(),
             source -> MetadataPreferences.isEnabled() && MetadataPreferences.isSourceEnabled(source),
             Clock.systemUTC(), MetadataPreferences::fieldRules, MetadataPreferences::policyRevision)
-            .withPlatformRatings(MetadataAccess::resolveRatings);
+            .withPlatformRatings(MetadataAccess::resolveRatings)
+            .withPlatformRatingsAvailable(() -> {
+                TmdbConfig config = TmdbConfig.effectiveCurrent();
+                return MetadataExternalRatings.hasUsableKeys(config.getMdblistApiKey(), config.getOmdbApiKey());
+            });
 
     private MetadataAccess() {}
 

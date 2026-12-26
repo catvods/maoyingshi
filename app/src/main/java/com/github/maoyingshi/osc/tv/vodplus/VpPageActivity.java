@@ -82,10 +82,14 @@ public class VpPageActivity extends AppCompatActivity {
         String route = getIntent().getStringExtra(EXTRA_ROUTE);
         String instanceId = getIntent().getStringExtra(EXTRA_INSTANCE);
         boolean sheet = getIntent().getBooleanExtra(EXTRA_SHEET, false);
+        homeMode = getIntent().getBooleanExtra("vp_home", false);
         VpRuntime.Loaded loaded = moduleId == null ? null : VpRuntime.get().loaded(moduleId);
         if (loaded == null || loaded.entry == null
                 || (loaded.entry.pages() == null && loaded.entry.detail() == null)) {
-            Notify.show(loaded != null && loaded.error != null ? "模块加载失败：" + loaded.error : "模块不可用");
+            String reason = loaded != null && loaded.error != null
+                    ? "模块加载失败：" + loaded.error : "模块不可用";
+            if (homeMode && moduleId != null) { fallbackOfficialHome(moduleId, reason); return; }
+            Notify.show(reason);
             finish();
             return;
         }
@@ -98,7 +102,6 @@ public class VpPageActivity extends AppCompatActivity {
         contentHost = contentHandler == null ? null
                 : new VpContentHost(this, loaded, contentHandler, selection);
         loadedRef = loaded;
-        homeMode = getIntent().getBooleanExtra("vp_home", false);
         try {
             String routeName = route == null ? "" : route;
             if (contentHost != null) {
@@ -121,11 +124,13 @@ public class VpPageActivity extends AppCompatActivity {
                         VpDetailSlots.detailHost(selection, null));
             }
         } catch (Throwable e) {
+            if (homeMode) { fallbackOfficialHome(moduleId, "模块页面创建失败：" + e.getMessage()); return; }
             Notify.show("模块页面创建失败：" + e.getMessage());
             finish();
             return;
         }
         if (page == null) {
+            if (homeMode) { fallbackOfficialHome(moduleId, "模块没有这个页面"); return; }
             Notify.show("模块没有这个页面");
             finish();
             return;
@@ -136,17 +141,28 @@ public class VpPageActivity extends AppCompatActivity {
         try {
             content = page.createView(host, savedInstanceState);
         } catch (Throwable e) {
+            if (homeMode) { fallbackOfficialHome(moduleId, "模块页面打开失败：" + e.getMessage()); return; }
             Notify.show("模块页面打开失败：" + e.getMessage());
             finish();
             return;
         }
+        if (content == null) {
+            if (homeMode) { fallbackOfficialHome(moduleId, "模块首页为空"); return; }
+            Notify.show("模块页面为空");
+            finish();
+            return;
+        }
+        if (homeMode) VpRuntime.get().noteHomeSuccess(moduleId);
         ThemeTokens tokens = ThemeController.current();
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         if (!page.edgeToEdge()) root.setBackgroundColor(tokens.colorSurface());
         // SDK 12：二级页/面板默认无宿主工具栏，显式 showHostToolbar 才建。
+        // SDK<12 旧插件按旧契约依赖宿主工具栏（返回/标题），恢复默认显示；
+        // 默认首页接管是 SDK 12 功能，homeMode 不加工具栏。
         boolean showToolbar = false;
         try { showToolbar = page.showHostToolbar(); } catch (Throwable ignored) {}
+        if (!showToolbar && !homeMode && loaded.record.manifest.sdk < 12) showToolbar = true;
         if (showToolbar && !sheet) {
             toolbar = new LinearLayout(this);
             toolbar.setOrientation(LinearLayout.HORIZONTAL);
@@ -207,10 +223,72 @@ public class VpPageActivity extends AppCompatActivity {
             frame.setOnClickListener(v -> finish());
             root.setOnClickListener(v -> {});
             setContentView(frame);
+        } else if (homeMode) {
+            FrameLayout frame = new FrameLayout(this);
+            frame.addView(root, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            frame.addView(escapePill(moduleId, tokens));
+            setContentView(frame);
         } else {
             setContentView(root);
         }
         ThemeController.bindTheme(root);
+    }
+
+    /**
+     * 默认首页逃生开关：半透明小 pill，点按回官方首页（本次），
+     * 长按恢复官方首页（解除接管）。插件首页损坏/空白时不必清数据。
+     */
+    private TextView escapePill(String moduleId, ThemeTokens tokens) {
+        TextView pill = new TextView(this);
+        pill.setText("官方首页");
+        pill.setTextSize(12);
+        pill.setTextColor(tokens.colorOnSurface());
+        pill.setAlpha(0.55f);
+        pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(dp(999));
+        bg.setColor(tokens.colorSurfaceContainer());
+        bg.setStroke(Math.max(1, dp(1)), tokens.colorOutlineVariant());
+        pill.setBackground(bg);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        lp.setMargins(dp(12), dp(12), dp(12), dp(28));
+        pill.setLayoutParams(lp);
+        pill.setOnClickListener(v -> openOfficialHome());
+        pill.setOnLongClickListener(v -> {
+            try { VpRuntime.get().store().setDefaultHome(moduleId, false); }
+            catch (Exception ignored) {}
+            VpRuntime.get().fire("home");
+            Notify.show("已恢复官方首页");
+            openOfficialHome();
+            return true;
+        });
+        return pill;
+    }
+
+    private void openOfficialHome() {
+        try {
+            Class<?> clazz = Class.forName(
+                    "com.github.maoyingshi.osc.tv.flutter.C1ScreenActivity");
+            Intent intent = new Intent(this, clazz);
+            intent.putExtra("b8_c1_route", "/home");
+            intent.putExtra("vp_skip_home", true);
+            startActivity(intent);
+        } catch (Throwable e) {
+            Notify.show("无法打开官方首页");
+            return;
+        }
+        finish();
+    }
+
+    /** 默认首页打开失败：计数（连续失败自动解除接管）并回落官方首页，不留死页。 */
+    private void fallbackOfficialHome(String moduleId, String reason) {
+        boolean released = VpRuntime.get().noteHomeFailure(moduleId, reason);
+        Notify.show(reason + (released
+                ? "，已自动恢复官方首页" : "，已回落官方首页"));
+        openOfficialHome();
     }
 
     private int dp(int v) { return com.fongmi.vodplus.module.ModuleUi.dp(this, v); }

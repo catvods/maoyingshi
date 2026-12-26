@@ -81,8 +81,8 @@ public final class VpEnvironment implements ModuleEnvironment {
     @Override public HostServices host() { return runtime.hostServices(record.id); }
     @Override public boolean supports(String name) { return name != null && SUPPORTED.contains(name); }
     @Override public CatalogHost catalog() { return new VpCatalog(); }
-    @Override public SettingsHost settings() { return new VpSettings(); }
-    @Override public ConfigHost config() { return new VpConfig(record.id); }
+    @Override public SettingsHost settings() { return new VpSettings(record.manifest); }
+    @Override public ConfigHost config() { return new VpConfig(record.id, record.manifest); }
     @Override public FontHost fonts() { return new VpFonts(); }
     @Override public ModuleTasks tasks() {
         if (loaded == null || loaded.tasks == null) {

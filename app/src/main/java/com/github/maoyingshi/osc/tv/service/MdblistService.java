@@ -44,9 +44,9 @@ public final class MdblistService {
     private static final DateTimeFormatter ASCTIME_TWO_DIGIT_FORMATTER = DateTimeFormatter.ofPattern("EEE MMM dd HH:mm:ss yyyy", Locale.US);
 
     private static final OkHttpClient DEFAULT_CLIENT = new OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .callTimeout(10, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(6, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
             .build();
@@ -112,7 +112,7 @@ public final class MdblistService {
 
         if (existing != null) {
             try {
-                RatingResult joined = existing.get();
+                RatingResult joined = existing.get(7, TimeUnit.SECONDS);
                 return joined == null ? RatingResult.EMPTY : joined;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -124,7 +124,7 @@ public final class MdblistService {
 
         RatingResult result = RatingResult.EMPTY;
         try {
-            result = executeRequest(route, type, key);
+            result = executeRequest(route, type, key, tmdbId, imdbId);
         } finally {
             synchronized (stateLock) {
                 if (inFlight.get(cacheKey) == owned) inFlight.remove(cacheKey);
@@ -140,7 +140,7 @@ public final class MdblistService {
         return result;
     }
 
-    private RatingResult executeRequest(Route route, MediaType type, String key) {
+    private RatingResult executeRequest(Route route, MediaType type, String key, int tmdbId, String imdbId) {
         HttpUrl url = baseUrl.newBuilder()
                 .addPathSegment(route.provider())
                 .addPathSegment(route.mediaType())
@@ -178,7 +178,7 @@ public final class MdblistService {
                 LOG.warning("MDBList response is not a JSON object");
                 return RatingResult.EMPTY;
             }
-            return MetadataRatingParser.parseMdblist(parsed.getAsJsonObject(), type);
+            return MetadataRatingParser.parseMdblist(parsed.getAsJsonObject(), type, tmdbId, imdbId);
         } catch (Exception e) {
             LOG.warning("MDBList request error: " + e.getClass().getSimpleName());
             return RatingResult.EMPTY;

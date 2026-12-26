@@ -197,6 +197,35 @@ public final class VpMarketActivityTest {
     }
 
     @Test
+    public void sourceScopedIdIsolatesCrossSourceSameId() {
+        String custom = "https://example.com/market.json";
+        String other = "https://other.example/market.json";
+        // Default source keeps the legacy bare id (no directory move).
+        assertEquals("filebrowser",
+                VpMarketActivity.sourceScopedId("filebrowser", VpMarketActivity.MARKET_URL));
+        assertEquals("filebrowser", VpMarketActivity.sourceScopedId("filebrowser", ""));
+        String a = VpMarketActivity.sourceScopedId("filebrowser", custom);
+        String b = VpMarketActivity.sourceScopedId("filebrowser", other);
+        assertFalse(a.equals("filebrowser"));
+        assertFalse(a.equals(b));
+        assertEquals(a, VpMarketActivity.sourceScopedId("filebrowser", custom));
+        assertTrue(VpMarketActivity.isValidId(a));
+        String longId = VpMarketActivity.sourceScopedId("a".repeat(64), custom);
+        assertTrue(longId.length() <= 64);
+        assertTrue(VpMarketActivity.isValidId(longId));
+    }
+
+    @Test
+    public void sourceTrustLineNamesActualSource() {
+        assertTrue(VpMarketActivity.sourceTrustLine("")
+                .contains("MuseTV 模块市场（kuby007/musetv-modules）"));
+        String custom = VpMarketActivity.sourceTrustLine("https://example.com/market.json");
+        assertTrue(custom.contains("自定义市场源 example.com"));
+        assertTrue(custom.contains("https://example.com/market.json"));
+        assertTrue(custom.contains("非默认 MuseTV 源"));
+    }
+
+    @Test
     public void shortDownloadReasonStripsUrls() {
         assertEquals("Failed to connect to [地址]",
                 VpMarketActivity.shortDownloadReason(

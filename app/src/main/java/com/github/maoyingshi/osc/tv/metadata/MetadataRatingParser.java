@@ -54,7 +54,18 @@ public final class MetadataRatingParser {
     private MetadataRatingParser() {}
 
     public static RatingResult parseMdblist(JsonObject json, MediaType mediaType) {
+        return parseMdblist(json, mediaType, 0, "");
+    }
+
+    /**
+     * Identity-checked variant: when the payload carries ids/type that
+     * contradict the requested work, the whole result is dropped instead of
+     * showing another title's scores and external links.
+     */
+    public static RatingResult parseMdblist(JsonObject json, MediaType mediaType,
+                                            int expectedTmdbId, String expectedImdbId) {
         if (json == null || json.isEmpty()) return RatingResult.EMPTY;
+        if (!identityMatches(json, mediaType, expectedTmdbId, expectedImdbId)) return RatingResult.EMPTY;
         MediaType effectiveType = resolveMediaType(mediaType, json);
         Map<RatingSource, ParsedScore> scores = new LinkedHashMap<>();
         Map<RatingSource, String> links = new EnumMap<>(RatingSource.class);
@@ -183,6 +194,38 @@ public final class MetadataRatingParser {
             ratings.add(new Rating(RatingSource.METACRITIC, mcValue, 100, 0L, ""));
         }
         return ratings.isEmpty() && links.isEmpty() ? RatingResult.EMPTY : new RatingResult(ratings, links);
+    }
+
+    private static boolean identityMatches(JsonObject json, MediaType mediaType,
+                                           int expectedTmdbId, String expectedImdbId) {
+        if (mediaType == MediaType.MOVIE || mediaType == MediaType.TV) {
+            String rawType = cleanText(json.get("type")).toLowerCase(Locale.ROOT);
+            if (!rawType.isEmpty()) {
+                MediaType payloadType = switch (rawType) {
+                    case "show", "tv" -> MediaType.TV;
+                    case "movie" -> MediaType.MOVIE;
+                    default -> MediaType.UNKNOWN;
+                };
+                if (payloadType != MediaType.UNKNOWN && payloadType != mediaType) return false;
+            }
+        }
+        JsonObject ids = json.get("ids") != null && json.get("ids").isJsonObject()
+                ? json.getAsJsonObject("ids") : null;
+        if (expectedTmdbId > 0) {
+            String payloadTmdb = firstNonEmpty(cleanId(ids == null ? null : ids.get("tmdb")),
+                    cleanId(json.get("tmdb_id")));
+            if (!payloadTmdb.isEmpty() && !payloadTmdb.equals(String.valueOf(expectedTmdbId))) return false;
+        }
+        if (expectedImdbId != null && IMDB_ID.matcher(expectedImdbId).matches()) {
+            String payloadImdb = firstNonEmpty(cleanId(ids == null ? null : ids.get("imdb")),
+                    cleanId(json.get("imdb_id")));
+            if (!payloadImdb.isEmpty() && !payloadImdb.equals(expectedImdbId)) return false;
+        }
+        return true;
+    }
+
+    private static String firstNonEmpty(String first, String second) {
+        return first == null || first.isEmpty() ? (second == null ? "" : second) : first;
     }
 
     private static MediaType resolveMediaType(MediaType mediaType, JsonObject json) {

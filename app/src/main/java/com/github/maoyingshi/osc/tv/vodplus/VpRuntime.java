@@ -103,6 +103,9 @@ public final class VpRuntime {
 
     /** 冷启动/宿主就绪：加载全部已启用模块并发 onHostReady（lifecycle 模块）。 */
     public synchronized void start() {
+        // 先清上个进程残留再加载模块：死代理回环地址、已停用模块的独占配置。
+        VpProxy.recoverStaleOnProcessStart();
+        VpConfig.recoverStaleOnProcessStart(store);
         for (VpStore.Record record : store.records()) {
             if (record.enabled) load(record);
         }
@@ -163,10 +166,9 @@ public final class VpRuntime {
         Loaded l = loaded.remove(id);
         sources.removeIf(s -> id.equals(s.moduleId));
         if (l != null && l.tasks != null) l.tasks.close();
-        if (l != null) {
-            VpProxy.release(id, l.environment == null ? context : l.environment.context());
-            if (VpVpnService.isRunning(id)) VpVpnService.stop(id);
-        }
+        // 即使本进程没加载过（l==null）也要释放：代理标记可能来自上个进程。
+        VpProxy.release(id, l == null || l.environment == null ? context : l.environment.context());
+        if (VpVpnService.isRunning(id)) VpVpnService.stop(id);
         if (l == null || l.entry == null) return;
         if (l.record.manifest.hasKind("proxy")) {
             runQuietly("stopProxy", l, () -> l.entry.stopProxy());
@@ -219,11 +221,13 @@ public final class VpRuntime {
     }
 
     public void afterDisable(String id) {
+        VpConfig.revokeExclusive(id);
         unload(id, true);
         fire("modules");
     }
 
     public void beforeUninstall(String id) {
+        VpConfig.revokeExclusive(id);
         Loaded l = loaded.get(id);
         if (l != null && l.entry != null && l.record.manifest.lifecycle) {
             runQuietly("onDisable", l, () -> l.entry.onDisable());
@@ -298,6 +302,22 @@ public final class VpRuntime {
         return null;
     }
 
+    /**
+     * 默认首页打开失败：计数，连续失败达上限自动解除接管。
+     * 返回是否已自动解除（调用方应回落官方首页）。
+     */
+    public boolean noteHomeFailure(String id, String reason) {
+        boolean released = store.noteHomeFailure(id);
+        Log.e(TAG, "home takeover failed " + id + ": " + reason
+                + (released ? " (auto-released)" : ""));
+        if (released) fire("home");
+        return released;
+    }
+
+    public void noteHomeSuccess(String id) {
+        store.clearHomeFailures(id);
+    }
+
     /** 完整皮肤互斥：启用 homeRoute 模块时停用其他完整皮肤并转移默认首页。 */
     public synchronized void enforceSkinExclusive(String keepId) {
         for (VpStore.Record record : store.records()) {
@@ -338,9 +358,13 @@ public final class VpRuntime {
     public List<ModuleSource> sources() { return new ArrayList<>(sources); }
 
     // ---- 引擎分发 ----
+    /** 引擎是站源劫持面：清单未声明 engine 的模块不参与分发。 */
+    private static boolean engineAllowed(Loaded l) {
+        return l.entry != null && l.record.manifest.canEngine();
+    }
     public String normalizeConfig(String content, String sourceUrl) {
         for (Loaded l : enabledModules()) {
-            if (l.entry == null) continue;
+            if (!engineAllowed(l)) continue;
             try {
                 CrawlerEngine engine = l.entry.engine();
                 if (engine == null) continue;
@@ -355,7 +379,7 @@ public final class VpRuntime {
 
     public Spider createSpider(SourceRequest request) {
         for (Loaded l : enabledModules()) {
-            if (l.entry == null) continue;
+            if (!engineAllowed(l)) continue;
             try {
                 CrawlerEngine engine = l.entry.engine();
                 if (engine == null || !engine.supports(request)) continue;
@@ -371,7 +395,7 @@ public final class VpRuntime {
     /** 引擎本地流代理分发：首个非空结果为准。 */
     public Object[] engineProxy(String protocol, Map<String, String> parameters) {
         for (Loaded l : enabledModules()) {
-            if (l.entry == null) continue;
+            if (!engineAllowed(l)) continue;
             try {
                 CrawlerEngine engine = l.entry.engine();
                 if (engine == null) continue;
@@ -386,7 +410,7 @@ public final class VpRuntime {
 
     public void engineRecent(String key) {
         for (Loaded l : enabledModules()) {
-            if (l.entry == null) continue;
+            if (!engineAllowed(l)) continue;
             try {
                 CrawlerEngine engine = l.entry.engine();
                 if (engine != null) engine.recent(key);
@@ -396,7 +420,7 @@ public final class VpRuntime {
 
     public void engineRelease(String key) {
         for (Loaded l : enabledModules()) {
-            if (l.entry == null) continue;
+            if (!engineAllowed(l)) continue;
             try {
                 CrawlerEngine engine = l.entry.engine();
                 if (engine != null) engine.release(key);
@@ -406,7 +430,7 @@ public final class VpRuntime {
 
     public void engineClear() {
         for (Loaded l : loaded.values()) {
-            if (l.entry == null) continue;
+            if (!engineAllowed(l)) continue;
             try {
                 CrawlerEngine engine = l.entry.engine();
                 if (engine != null) engine.clear();

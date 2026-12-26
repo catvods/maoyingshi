@@ -58,6 +58,8 @@ public final class VpManifest {
     public final boolean lifecycle;
     public final int sheetHeightPercent;
     public final List<String> categories = new ArrayList<>();
+    /** 清单显式能力声明（capabilities/permissions 数组，可选）；kind 亦是能力声明。 */
+    public final List<String> capabilities = new ArrayList<>();
     public final List<String> compactSheets = new ArrayList<>();
     public final List<DetailSlotDecl> detailSlots = new ArrayList<>();
     public final List<MenuDecl> menus = new ArrayList<>();
@@ -117,12 +119,21 @@ public final class VpManifest {
             f.asset = o.optString("asset", o.optString("path", o.optString("regular", "")));
             if (!f.id.isEmpty() && !f.asset.isEmpty()) fonts.add(f);
         }
+        // files 协议形态是 {路径: sha256} 哈希表；旧包也可能写成数组，两种都认。
+        // 只按数组解析会让 files 恒空，activateAsset 的声明校验永远失败。
+        JSONObject filesObj = raw.optJSONObject("files");
+        if (filesObj != null) {
+            java.util.Iterator<String> keys = filesObj.keys();
+            while (keys.hasNext()) files.add(keys.next());
+        }
         JSONArray filesArr = raw.optJSONArray("files");
         if (filesArr != null) for (int i = 0; i < filesArr.length(); i++) {
             Object entry = filesArr.opt(i);
             if (entry instanceof JSONObject o) files.add(o.optString("path", ""));
             else if (entry != null) files.add(String.valueOf(entry));
         }
+        readStrings(raw.optJSONArray("capabilities"), capabilities);
+        readStrings(raw.optJSONArray("permissions"), capabilities);
         lifecycle = raw.optBoolean("lifecycle", false);
         manageDetailSlots = raw.optBoolean("manageDetailSlots", false);
         inheritHostTheme = raw.optBoolean("inheritHostTheme", false);
@@ -189,6 +200,36 @@ public final class VpManifest {
             String s = arr.optString(i, "");
             if (!s.isEmpty()) out.add(s);
         }
+    }
+
+    /** 能力是否已在清单声明：capabilities/permissions 数组或 kind 组合任一命中。 */
+    public boolean declares(String... names) {
+        for (String name : names) {
+            if (capabilities.contains(name) || hasKind(name)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 可否切换/激活点播配置与站源（劫持面）：协议里模块配置归 lifecycle
+     * 内容源模块（SDK 11），故 lifecycle、engine、source/tool 分类或显式
+     * config 能力任一声明才放行；纯 ui 增强模块不放行。
+     */
+    public boolean canConfig() {
+        return lifecycle || declares("config", "engine")
+                || categories.contains("source") || categories.contains("tool");
+    }
+
+    /** 可否注册站源/提供爬虫引擎：kind 必须声明 engine（或显式 source/engine 能力）。 */
+    public boolean canEngine() {
+        return declares("engine", "source", "crawler");
+    }
+
+    /** 可否写宿主设置/主题：ui/skin 类模块或带页面/首页/插槽/菜单声明。 */
+    public boolean canSettings() {
+        return declares("ui", "skin", "settings", "theme") || skinEnabled
+                || !homeRoute.isEmpty() || !desktopRoute.isEmpty()
+                || !detailSlots.isEmpty() || !menus.isEmpty();
     }
 
     public boolean hasKind(String k) {

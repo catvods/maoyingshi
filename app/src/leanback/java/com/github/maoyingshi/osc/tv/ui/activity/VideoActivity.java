@@ -3164,8 +3164,19 @@ private boolean runtimeHasSourceBundle;
         View ratings = mBinding.getRoot().findViewById(R.id.tmdbOmdbRatings);
         View ratingsScroll = mBinding.getRoot().findViewById(R.id.tmdbOmdbRatingsScroll);
         if (ratingsLabel != null) ratingsLabel.setVisibility(View.GONE);
+        if (ratings instanceof ViewGroup ratingsGroup) {
+            // Remove (not just hide) the previous work's rating chips so
+            // their external links cannot be reached or resurfaced.
+            ratingsGroup.removeAllViews();
+            ratingsGroup.setTag(null);
+        }
         if (ratings != null) ratings.setVisibility(View.GONE);
         if (ratingsScroll != null) ratingsScroll.setVisibility(View.GONE);
+        mMetadataRatingViews.clear();
+        mLegacyRatingVisibility.clear();
+        mDetailMetadataOverlay = null;
+        mTmdbRatingContextKey = "";
+        mTmdbRatingTasks.cancelAll();
         setTmdbRematchVisible(false);
     }
 
@@ -3794,15 +3805,23 @@ private boolean runtimeHasSourceBundle;
         restoreMetadataRatingDisplay();
     }
 
+    private java.util.List<DetailMetadata.Rating> overlayRatings() {
+        return mDetailMetadataOverlay == null ? java.util.List.of() : mDetailMetadataOverlay.ratings();
+    }
+
     private void applyDetailMetadataOverlay(DetailMetadata metadata) {
-        mDetailMetadataOverlay = metadata;
         if (!shouldLoadTmdbDetail() && mVod != null) requestDirectIntroSkipIdentityIfNeeded();
         if (metadata == null) {
+            mDetailMetadataOverlay = null;
             restoreLegacyMetadataDisplay();
             updateVideoCover();
             return;
         }
+        // Identity check: never store an overlay for a session that is no
+        // longer bound to the current work; it would resurface as the
+        // previous title's ratings/external links on the next render.
         if (!isMetadataSessionBound() || mAudioStageVisible || isFinishing() || isDestroyed()) return;
+        mDetailMetadataOverlay = metadata;
         mBinding.name.setText(metadata.title());
         setText(mBinding.year, R.string.detail_year, metadata.year() == 0 ? "" : Integer.toString(metadata.year()));
         setText(mBinding.area, R.string.detail_area, metadata.region());
@@ -3891,12 +3910,12 @@ private boolean runtimeHasSourceBundle;
             if (label != null) {
                 mLegacyRatingVisibility.put(label, label.getVisibility());
             }
-            boolean sessionBound = isMetadataSessionBound();
             for (int i = 0; i < container.getChildCount(); i++) {
                 View child = container.getChildAt(i);
                 Object tag = child.getTag(R.id.tmdbOmdbRatings);
-                if (sessionBound && tag instanceof String name
-                        && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.isManagedLegacyLabel(name)) {
+                if (tag instanceof String name
+                        && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.isManagedLegacyLabel(name)
+                        && !com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(name, overlayRatings())) {
                     mLegacyRatingVisibility.put(child, child.getVisibility());
                     child.setVisibility(View.GONE);
                     continue;
@@ -3917,7 +3936,15 @@ private boolean runtimeHasSourceBundle;
                 String ratingUrl = com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.resolveRatingUrl(rating, mDetailMetadataOverlay.ratingLinks());
                 if (!TextUtils.isEmpty(ratingUrl)) {
                     chip.setClickable(true);
-                    chip.setOnClickListener(v -> openRatingLink(ratingUrl));
+                    DetailMetadata overlayAtBind = mDetailMetadataOverlay;
+                    String contextAtBind = mTmdbRatingContextKey;
+                    chip.setOnClickListener(v -> {
+                        // Identity check at click time: the work (or match)
+                        // may have changed since this chip was bound.
+                        if (mDetailMetadataOverlay != overlayAtBind
+                                || !TextUtils.equals(mTmdbRatingContextKey, contextAtBind)) return;
+                        openRatingLink(ratingUrl);
+                    });
                 }
                 mMetadataRatingViews.add(chip);
                 container.addView(chip);
@@ -4957,8 +4984,9 @@ private boolean runtimeHasSourceBundle;
             boolean waitTmdbEpisodes = EpisodeDisplayPolicy.shouldWaitForTmdbEpisodes(tmdbMode, tmdbEpisodeEnrichmentPending, tmdbAdapterReady, tmdbEpisodeMetadataLoaded, items);
             // chrome 跟随「富集中」而非「隐藏中」：站源选集先上屏时表头就位，TMDB 卡片到达后
             // 不再二次插入表头造成列表跳动。
-            boolean showTmdbEpisodeChrome = EpisodeDisplayPolicy.shouldShowTmdbEpisodeChrome(tmdbMode, tmdbEpisodeEnrichmentPending, items);
-            boolean useTmdbCards = EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(tmdbMode, items);
+            boolean showTmdbEpisodeChrome = EpisodeDisplayPolicy.shouldShowTmdbEpisodeChrome(tmdbMode, tmdbEpisodeEnrichmentPending, items)
+                    || (hasMultiple && hasEpisodeFallbackStill());
+            boolean useTmdbCards = shouldUseTmdbEpisodeCardsTv(items, Setting.getTmdbEpisodeGridMode());
             mBinding.episodeContainer.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
             PlayerButtonSetting.apply(mBinding.control.action.episodes, PlayerButtonSetting.EPISODES, items.size() >= 2);
             applyActionButtonVisibility();
@@ -5062,14 +5090,26 @@ private boolean runtimeHasSourceBundle;
                 && mTmdbUIAdapter.isReady()
                 && !mTmdbEpisodeFallbackReleased
                 && !mTmdbUIAdapter.isEpisodeMetadataLoaded()) return;
-        episodeGridMode = false;
-        mEpisodeAdapter.setUseTmdbCard(false);
-        mEpisodeGridAdapter.setUseTmdbCard(false);
+        // TMDB 没等到分集数据也不等于没卡：网格 + 海报兜底仍出剧照
+        // 大卡，表头保留给网格切换；真没图才退纯文本。
+        List<Episode> currentItems = mFlagAdapter != null && mFlagAdapter.getItemCount() > 0
+                ? getFlag().getEpisodes() : List.of();
+        boolean useTmdbCards = shouldUseTmdbEpisodeCardsTv(
+                currentItems, Setting.getTmdbEpisodeGridMode());
+        episodeGridMode = useTmdbCards && Setting.getTmdbEpisodeGridMode();
+        updateEpisodeFallbackStillUrl();
+        mEpisodeAdapter.setUseTmdbCard(useTmdbCards);
+        mEpisodeGridAdapter.setUseTmdbCard(useTmdbCards);
         applyEpisodeViewMode(false);
-        mBinding.episodeHeader.setVisibility(View.GONE);
-        mBinding.episodeReverse.setVisibility(View.GONE);
-        mBinding.episodeViewMode.setVisibility(View.GONE);
-        mBinding.episodeFileName.setVisibility(View.GONE);
+        boolean showChrome = useTmdbCards
+                || (currentItems.size() > 1 && hasEpisodeFallbackStill());
+        mBinding.episodeHeader.setVisibility(showChrome ? View.VISIBLE : View.GONE);
+        mBinding.episodeReverse.setVisibility(
+                showChrome && currentItems.size() > 1 ? View.VISIBLE : View.GONE);
+        mBinding.episodeViewMode.setVisibility(
+                showChrome && currentItems.size() > 1 ? View.VISIBLE : View.GONE);
+        mBinding.episodeFileName.setVisibility(
+                showChrome && currentItems.size() > 1 ? View.VISIBLE : View.GONE);
         mBinding.episodeLoadingIndicator.setVisibility(View.GONE);
         setEpisodeContentVisible(true);
         if (mEpisodeAdapter != null) mEpisodeAdapter.notifyDataSetChanged();
@@ -5272,6 +5312,15 @@ private boolean runtimeHasSourceBundle;
         if (mBinding.episodeViewMode.getVisibility() != View.VISIBLE) return;
         episodeGridMode = !episodeGridMode;
         Setting.putTmdbEpisodeGridMode(episodeGridMode);
+        // 大卡判据随网格开关重算：横排切网格时兜底剧照卡要进来，
+        // 网格切横排时无匹配的兜底卡退回文本小格（与手机一致）。
+        if (mFlagAdapter != null && mFlagAdapter.getItemCount() > 0) {
+            boolean useTmdbCards = shouldUseTmdbEpisodeCardsTv(
+                    getFlag().getEpisodes(), episodeGridMode);
+            updateEpisodeFallbackStillUrl();
+            mEpisodeAdapter.setUseTmdbCard(useTmdbCards);
+            mEpisodeGridAdapter.setUseTmdbCard(useTmdbCards);
+        }
         applyEpisodeViewMode(true);
     }
 
@@ -6201,7 +6250,8 @@ private boolean runtimeHasSourceBundle;
         if (mFlagAdapter.getItemCount() == 0 || mEpisodeAdapter.getItemCount() < 2) return;
         hideControl();
         Flag flag = getFlag();
-        boolean tmdbCard = flag != null && EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(isTmdbSourceEnabled(), flag.getEpisodes());
+        // 播放选集弹窗本身是网格：无 TMDB 匹配时有兜底图也出剧照大卡。
+        boolean tmdbCard = flag != null && shouldUseTmdbEpisodeCardsTv(flag.getEpisodes(), true);
         EpisodeListDialog.create().flags(mFlagAdapter.getItems()).tmdbCard(tmdbCard)
                 .fallbackStill(getEpisodeFallbackStillUrl())
                 .seasons(getEpisodeDialogSeasons(), getEpisodeDialogSeasonCounts()).show(this);
@@ -7236,6 +7286,24 @@ private boolean runtimeHasSourceBundle;
         if (!TextUtils.isEmpty(getPic())) return getPic();
         if (mHistory != null && !TextUtils.isEmpty(mHistory.getVodPic())) return mHistory.getVodPic();
         return "";
+    }
+
+    /**
+     * TV 选集大卡判据与手机详情网格一致：TMDB 分集匹配到就出卡；
+     * 没匹配到时网格模式 + 有海报/backdrop 兜底也出剧照大卡
+     * （此前 TV 只认匹配数据，网格大框里只有集名）。横排小格仍
+     * 只认匹配数据。gridMode 传 true 表示该面本身是网格（弹窗）。
+     */
+    private boolean shouldUseTmdbEpisodeCardsTv(List<Episode> items, boolean gridMode) {
+        return EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(
+                isTmdbSourceEnabled(), items, gridMode,
+                !TextUtils.isEmpty(getEpisodeFallbackStillUrl()));
+    }
+
+    /** 有兜底图时表头也要露面，否则网格/横排切换钮藏着、用户进不了网格大卡。 */
+    private boolean hasEpisodeFallbackStill() {
+        return isTmdbSourceEnabled()
+                && !TextUtils.isEmpty(getEpisodeFallbackStillUrl());
     }
 
     private void updateEpisodeFallbackStillUrl() {
@@ -8700,8 +8768,9 @@ private boolean runtimeHasSourceBundle;
         List<Episode> items = flag.getEpisodes();
         boolean hasMultiple = items.size() > 1;
         boolean tmdbMode = isTmdbSourceEnabled();
-        boolean useTmdbCards = EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(tmdbMode, items);
-        boolean showTmdbEpisodeChrome = EpisodeDisplayPolicy.shouldShowTmdbEpisodeChrome(tmdbMode, false, items);
+        boolean useTmdbCards = shouldUseTmdbEpisodeCardsTv(items, Setting.getTmdbEpisodeGridMode());
+        boolean showTmdbEpisodeChrome = EpisodeDisplayPolicy.shouldShowTmdbEpisodeChrome(tmdbMode, false, items)
+                || (hasMultiple && hasEpisodeFallbackStill());
         // 与 setEpisodeAdapter 保持同一判据：网格模式只跟随「真有卡片数据」。此处 chrome
         // 参数传 false 时两者恰好等价，显式写成 useTmdbCards 是为了以后改策略时不会漏掉这里。
         if (useTmdbCards && hasMultiple) episodeGridMode = Setting.getTmdbEpisodeGridMode();
@@ -8926,10 +8995,13 @@ private boolean runtimeHasSourceBundle;
         }
 
         TmdbItem ratingItem = mTmdbUIAdapter.getTmdbItem();
-        String ratingContextKey = ratingItem == null ? "" : ratingItem.getMediaType() + "|" + ratingItem.getTmdbId();
+        String ratingContextKey = getKey() + "|" + getId() + "|"
+                + (ratingItem == null ? "" : ratingItem.getMediaType() + "|" + ratingItem.getTmdbId());
         if (!TextUtils.equals(mTmdbRatingContextKey, ratingContextKey)) {
             mTmdbRatingContextKey = ratingContextKey;
             mTmdbRatingTasks.cancelAll();
+            container.setTag(null);
+            container.removeAllViews();
         }
 
         com.google.gson.JsonObject detail = mTmdbUIAdapter.getTmdbDetail();
@@ -8940,11 +9012,11 @@ private boolean runtimeHasSourceBundle;
         }
 
         java.util.List<String[]> baseChips = buildTmdbRatingChips();
-        if (isMetadataSessionBound()) {
-            renderTmdbRatingChips(label, container, baseChips);
-            return;
+        // Legacy Douban/OMDb fill whatever the session (or a missing
+        // MDBList/OMDb key) leaves missing; display filters per-source.
+        if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip("豆瓣", overlayRatings())) {
+            fetchTmdbDoubanRating();
         }
-        fetchTmdbDoubanRating();
 
         com.google.gson.JsonObject externalIds = detail.has("external_ids") && !detail.get("external_ids").isJsonNull()
                 ? detail.getAsJsonObject("external_ids") : null;
@@ -8958,12 +9030,12 @@ private boolean runtimeHasSourceBundle;
             renderTmdbRatingChips(label, container, baseChips);
             return;
         }
-        if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowAnyLegacyOmdb(false)) {
+        if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowAnyLegacyOmdb(overlayRatings())) {
             renderTmdbRatingChips(label, container, baseChips);
             return;
         }
 
-        com.github.maoyingshi.osc.tv.bean.TmdbConfig tmdbConfig = com.github.maoyingshi.osc.tv.bean.TmdbConfig.objectFrom(Setting.getTmdbConfig());
+        com.github.maoyingshi.osc.tv.bean.TmdbConfig tmdbConfig = com.github.maoyingshi.osc.tv.bean.TmdbConfig.effectiveCurrent();
         String omdbApiKey = tmdbConfig.getOmdbApiKey();
         if (TextUtils.isEmpty(omdbApiKey)) {
             renderTmdbRatingChips(label, container, baseChips);
@@ -9263,6 +9335,7 @@ private boolean runtimeHasSourceBundle;
 
     private void fetchTmdbOmdbRatings(String imdbId, String omdbApiKey, String cacheKey, View label, ViewGroup container) {
         long policyRevision = MetadataPreferences.policyRevision();
+        String contextKey = mTmdbRatingContextKey;
         mTmdbRatingTasks.submit(() -> {
             try {
                 com.google.gson.JsonObject jsonObj = OmdbService.fetch(imdbId, omdbApiKey);
@@ -9282,7 +9355,8 @@ private boolean runtimeHasSourceBundle;
 
                 runOnUiThread(() -> {
                     if (isPlaybackExiting() || isFinishing() || isDestroyed()) return;
-                    if (policyRevision != MetadataPreferences.policyRevision() || !cacheKey.equals(container.getTag())) return;
+                    if (policyRevision != MetadataPreferences.policyRevision() || !cacheKey.equals(container.getTag())
+                            || !TextUtils.equals(contextKey, mTmdbRatingContextKey)) return;
                     renderTmdbRatingChips(label, container, mergeRatingChips(buildTmdbRatingChips(), omdbChips));
                 });
             } catch (Exception e) {
@@ -9310,7 +9384,20 @@ private boolean runtimeHasSourceBundle;
     }
 
     private String omdbRatingCacheKey(String imdbId, String omdbApiKey) {
-        return imdbId + "|" + omdbApiKey + "|" + MetadataPreferences.policyRevision() + "|" + isMetadataSessionBound();
+        // Never retain the raw API key in a cache key / view tag.
+        String fingerprint = "";
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((omdbApiKey == null ? "" : omdbApiKey).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) {
+                hex.append(Character.forDigit((hash[i] >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(hash[i] & 0xF, 16));
+            }
+            fingerprint = hex.toString();
+        } catch (java.security.NoSuchAlgorithmException ignored) {
+        }
+        return imdbId + "|" + fingerprint + "|" + MetadataPreferences.policyRevision();
     }
 
     private void renderTmdbRatingChips(View label, ViewGroup container, java.util.List<String[]> chips) {
@@ -9327,9 +9414,8 @@ private boolean runtimeHasSourceBundle;
                 applyMetadataRatingDisplay();
                 return;
             }
-            boolean sessionBound = isMetadataSessionBound();
             for (String[] chip : chips) {
-                if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(chip[0], false, sessionBound)) continue;
+                if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(chip[0], overlayRatings())) continue;
                 container.addView(createOmdbRatingChip(chip[0], chip[1], chip[2]));
             }
             boolean hasAny = container.getChildCount() > 0;
@@ -9395,6 +9481,7 @@ private boolean runtimeHasSourceBundle;
         String mediaType = currentTmdbMediaType();
         int year = parseTmdbYear(mTmdbUIAdapter.getYear());
         String cacheKey = tmdbDoubanRatingCacheKey(title, mediaType, year);
+        String contextKey = mTmdbRatingContextKey;
         if (mTmdbDoubanRatingCache.containsKey(cacheKey) || !mTmdbDoubanRatingLoading.add(cacheKey)) return;
         mTmdbRatingTasks.submit(() -> {
             try {
@@ -9411,7 +9498,8 @@ private boolean runtimeHasSourceBundle;
                 mTmdbDoubanRatingCache.put(cacheKey, rating);
                 runOnUiThread(() -> {
                     if (isPlaybackExiting() || isFinishing() || isDestroyed()) return;
-                    if (!cacheKey.equals(currentTmdbDoubanRatingKey())) return;
+                    if (!cacheKey.equals(currentTmdbDoubanRatingKey())
+                            || !TextUtils.equals(contextKey, mTmdbRatingContextKey)) return;
                     bindTmdbOmdbRatings();
                 });
             } finally {
@@ -9466,11 +9554,9 @@ private boolean runtimeHasSourceBundle;
      */
     private java.util.List<String[]> buildOmdbRatingChips(com.google.gson.JsonObject jsonObj) {
         java.util.List<String[]> chips = new java.util.ArrayList<>();
-        boolean sessionBound = isMetadataSessionBound();
-
         String imdbRating = optOmdbString(jsonObj, "imdbRating");
         if (OmdbService.rating(jsonObj) != null
-                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, sessionBound)) {
+                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, overlayRatings())) {
             String votes = optOmdbString(jsonObj, "imdbVotes");
             String text = buildImdbRatingText(imdbRating, votes);
             chips.add(new String[]{"IMDb", text, "#F5C518"});
@@ -9485,16 +9571,16 @@ private boolean runtimeHasSourceBundle;
                 if (TextUtils.isEmpty(source) || TextUtils.isEmpty(value)) continue;
                 if ("Internet Movie Database".equals(source)) continue;
                 if ("Rotten Tomatoes".equals(source)) {
-                    if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.ROTTEN_TOMATOES, sessionBound)) {
+                    if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.ROTTEN_TOMATOES, overlayRatings())) {
                         chips.add(new String[]{"烂番茄", value, "#FA320A"});
                     }
                 } else if ("Metacritic".equals(source)) {
-                    if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, sessionBound)) {
+                    if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, overlayRatings())) {
                         chips.add(new String[]{"Metacritic", value, "#FFCC33"});
                     }
-                } else {
-                    chips.add(new String[]{source, value, "#21D07A"});
                 }
+                // Unknown OMDb sources are dropped: an unmanaged chip would
+                // bypass the rating-source rules entirely.
             }
         }
 
@@ -9502,7 +9588,7 @@ private boolean runtimeHasSourceBundle;
         boolean hasMetacritic = false;
         for (String[] chip : chips) if ("Metacritic".equals(chip[0])) hasMetacritic = true;
         if (!TextUtils.isEmpty(metascore) && !hasMetacritic
-                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, sessionBound)) {
+                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, overlayRatings())) {
             chips.add(new String[]{"Metacritic", metascore + "/100", "#FFCC33"});
         }
 

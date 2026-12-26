@@ -210,18 +210,30 @@ LocalWidgetLibrary createPeekHomeWidgets() =>
             ),
           );
         }
+        // Global glass off: the theme's own PeekGlass still blurs
+        // its backdrop, but the foreground must paint OUTSIDE the
+        // filter (same rule as GlassSurface). Wrapping the child
+        // in the BackdropFilter put text/icons inside its
+        // save-layer and they rasterised soft — 沉浸主题关玻璃发虚.
         return ClipRRect(
           borderRadius: BorderRadius.circular(radius),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-            child: Container(
-              decoration: BoxDecoration(
-                color: tint,
-                borderRadius: BorderRadius.circular(radius),
-                border: Border.all(color: border),
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                  child: const SizedBox.expand(),
+                ),
               ),
-              child: source.optionalChild(<Object>['child']),
-            ),
+              Container(
+                decoration: BoxDecoration(
+                  color: tint,
+                  borderRadius: BorderRadius.circular(radius),
+                  border: Border.all(color: border),
+                ),
+                child: source.optionalChild(<Object>['child']),
+              ),
+            ],
           ),
         );
       },

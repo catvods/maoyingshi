@@ -26,11 +26,11 @@ public class MetadataImdbContractTest {
         String tv = Files.readString(sourceFile("app/src/leanback/java/com/github/maoyingshi/osc/tv/ui/activity/VideoActivity.java"));
         String access = Files.readString(sourceFile("app/src/main/java/com/github/maoyingshi/osc/tv/metadata/MetadataAccess.java"));
         assertTrue(access.contains(".withPlatformRatings(MetadataAccess::resolveRatings)"));
-        assertTrue(header.contains("metadataRatingsOwned.getAsBoolean()"));
+        assertTrue(header.contains("allowLegacyChip(\"豆瓣\", metadataRatings)"));
         assertTrue(header.contains("MetadataRatingPresentation.allowLegacyChip("));
-        assertTrue(mobile.contains("setMetadataRatingsOwned(this::isMetadataSessionBound)"));
+        assertTrue(mobile.contains("allowLegacyChip(label, metadata.ratings())"));
         assertTrue(standalone.contains("metadataSession != null && metadataSession.isBound()"));
-        assertTrue(tv.contains("MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, sessionBound)"));
+        assertTrue(tv.contains("MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, overlayRatings())"));
         for (String code : List.of(header, standalone, tv)) {
             assertTrue(code.contains("Rotten Tomatoes"));
             assertTrue(code.contains("Metacritic"));

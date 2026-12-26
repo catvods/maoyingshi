@@ -23,6 +23,19 @@ import java.util.function.IntSupplier;
  */
 public final class VpSettings implements SettingsHost {
 
+    private final VpManifest manifest;
+
+    VpSettings() { this(null); }
+
+    VpSettings(VpManifest manifest) { this.manifest = manifest; }
+
+    /** 写宿主设置/主题需清单声明 ui/skin 等能力；读快照不限。 */
+    private void requireSettingsCapability() {
+        if (manifest == null || !manifest.canSettings()) {
+            throw new UnsupportedOperationException("模块未在清单声明界面能力，不能修改宿主设置或主题");
+        }
+    }
+
     private static final class BoolSetting {
         final String title;
         final BooleanSupplier get;
@@ -109,6 +122,7 @@ public final class VpSettings implements SettingsHost {
     }
 
     @Override public JSONObject update(JSONObject values) throws Exception {
+        requireSettingsCapability();
         if (values == null) throw new IllegalArgumentException("设置为空");
         Map<String, BoolSetting> bools = bools();
         Map<String, IntSetting> ints = ints();
@@ -163,6 +177,7 @@ public final class VpSettings implements SettingsHost {
     }
 
     @Override public void applyTheme(JSONObject theme) throws Exception {
+        requireSettingsCapability();
         if (theme == null) throw new IllegalArgumentException("主题为空");
         if (theme.has("mode")) Setting.putThemeMode(theme.optInt("mode", -1));
         if (theme.has("night")) Setting.putThemeMode(theme.optBoolean("night") ? 1 : 0);
@@ -186,6 +201,7 @@ public final class VpSettings implements SettingsHost {
     }
 
     @Override public void resetTheme() {
+        requireSettingsCapability();
         Setting.putThemeMode(-1);
         Setting.putThemeColorEnabled(false);
         App.post(() -> {

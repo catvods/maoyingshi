@@ -43,14 +43,29 @@ public final class VpHostServices implements HostServices {
     }
 
     @Override public void registerSource(ModuleSource source) {
-        if (source != null) runtime.registerSource(source);
+        if (source == null) return;
+        // 站源是劫持面：只能以自己 ID 注册，且清单须声明 engine 能力。
+        if (!moduleId.equals(source.moduleId)) {
+            throw new UnsupportedOperationException("不能以其他模块 ID 注册站源");
+        }
+        VpStore.Record record = runtime.store().record(moduleId);
+        if (record == null || !record.manifest.canEngine()) {
+            throw new UnsupportedOperationException("模块未在清单声明 engine 能力，不能注册站源");
+        }
+        runtime.registerSource(source);
     }
 
     @Override public void removeSource(String moduleId, String instanceId) {
+        if (!this.moduleId.equals(moduleId)) {
+            throw new UnsupportedOperationException("不能移除其他模块的站源");
+        }
         runtime.removeSource(moduleId, instanceId);
     }
 
     @Override public void showModulePage(String moduleId, String route, String instanceId) {
+        if (!this.moduleId.equals(moduleId)) {
+            throw new UnsupportedOperationException("不能打开其他模块的页面");
+        }
         VpPageActivity.start(com.github.maoyingshi.osc.tv.App.get(), moduleId, route, instanceId, false);
     }
 }

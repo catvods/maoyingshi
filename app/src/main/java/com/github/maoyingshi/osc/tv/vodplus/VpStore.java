@@ -41,7 +41,26 @@ public final class VpStore {
         registryFile = new File(root, "registry.json");
     }
 
-    public File moduleDir(String id) { return new File(new File(root, "modules"), id); }
+    /** 模块 ID 合法形态：点分段，每段字母数字开头；拒绝 "."/".." 等路径穿越段。 */
+    public static boolean isValidId(String id) {
+        return id != null && id.length() <= 128
+                && id.matches("[A-Za-z0-9][A-Za-z0-9_-]*(\\.[A-Za-z0-9][A-Za-z0-9_-]*)*");
+    }
+
+    public File moduleDir(String id) {
+        if (!isValidId(id)) throw new IllegalArgumentException("模块 ID 不合法: " + id);
+        File modules = new File(root, "modules");
+        File dir = new File(modules, id);
+        try {
+            String parent = modules.getCanonicalPath();
+            if (!dir.getCanonicalPath().startsWith(parent + File.separator)) {
+                throw new IllegalArgumentException("模块 ID 路径越界: " + id);
+            }
+        } catch (IOException e) {
+            throw new IllegalArgumentException("模块 ID 路径无效: " + id, e);
+        }
+        return dir;
+    }
     public File packageDir(String id) { return new File(moduleDir(id), "package"); }
     public File dataDir(String id) { return new File(moduleDir(id), "data"); }
     public File assetsDir(String id) { return new File(packageDir(id), "assets"); }
@@ -49,7 +68,10 @@ public final class VpStore {
     /** 模块缓存根（宿主 cacheDir 下）：系统清缓存可清，模块卸载时删，不进 data/。 */
     /** 当前激活包的 module.vpm（安装时由已验签条目重组落盘，供 env.archive()）。 */
     public File archiveFile(String id) { return new File(moduleDir(id), "module.vpm"); }
-    public File cacheDir(String id) { return new File(new File(context.getCacheDir(), "vodplus"), id); }
+    public File cacheDir(String id) {
+        if (!isValidId(id)) throw new IllegalArgumentException("模块 ID 不合法: " + id);
+        return new File(new File(context.getCacheDir(), "vodplus"), id);
+    }
 
     public synchronized List<Record> records() {
         List<Record> out = new ArrayList<>();
@@ -61,6 +83,7 @@ public final class VpStore {
             if (o == null) continue;
             Record r = new Record();
             r.id = o.optString("id", "");
+            if (!isValidId(r.id)) continue; // 注册表被改坏/旧穿越 ID：跳过不崩全表
             r.enabled = o.optBoolean("enabled", true);
             r.fingerprint = o.optString("fingerprint", "");
             r.versionCode = o.optInt("versionCode", 0);
@@ -100,8 +123,12 @@ public final class VpStore {
         File staging = new File(moduleDir(manifest.id), "package.tmp");
         deleteTree(staging);
         staging.mkdirs();
+        String stagingPath = staging.getCanonicalPath();
         for (Map.Entry<String, byte[]> e : verified.entries.entrySet()) {
-            File target = new File(staging, e.getKey());
+            File target = new File(staging, e.getKey()).getCanonicalFile();
+            if (!target.getPath().startsWith(stagingPath + File.separator)) {
+                throw new IOException("包内路径越界：" + e.getKey());
+            }
             File parent = target.getParentFile();
             if (parent != null) parent.mkdirs();
             try (FileOutputStream out = new FileOutputStream(target)) {
@@ -177,9 +204,62 @@ public final class VpStore {
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
-            o.put("defaultHome", value && id.equals(o.optString("id", "")));
+            boolean target = value && id.equals(o.optString("id", ""));
+            o.put("defaultHome", target);
+            if (id.equals(o.optString("id", ""))) o.put("homeFailures", 0);
         }
         writeRegistry(registry);
+    }
+
+    /** 默认首页连续失败上限：达到即自动解除接管，回落官方首页。 */
+    public static final int HOME_FAILURE_LIMIT = 3;
+
+    /**
+     * 记录一次默认首页打开失败；连续达到上限自动解除 defaultHome。
+     * 返回是否已自动解除。成功打开时由 clearHomeFailures 清零。
+     */
+    public synchronized boolean noteHomeFailure(String id) {
+        try {
+            JSONObject registry = readRegistry();
+            JSONArray arr = registry.optJSONArray("modules");
+            if (arr == null) return false;
+            boolean released = false;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null || !id.equals(o.optString("id", ""))) continue;
+                int failures = o.optInt("homeFailures", 0) + 1;
+                if (failures >= HOME_FAILURE_LIMIT && o.optBoolean("defaultHome", false)) {
+                    o.put("defaultHome", false);
+                    o.put("homeFailures", 0);
+                    released = true;
+                } else {
+                    o.put("homeFailures", failures);
+                }
+            }
+            writeRegistry(registry);
+            return released;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public synchronized void clearHomeFailures(String id) {
+        try {
+            JSONObject registry = readRegistry();
+            JSONArray arr = registry.optJSONArray("modules");
+            if (arr == null) return;
+            boolean changed = false;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null && id.equals(o.optString("id", ""))
+                        && o.optInt("homeFailures", 0) != 0) {
+                    o.put("homeFailures", 0);
+                    changed = true;
+                }
+            }
+            if (changed) writeRegistry(registry);
+        } catch (Exception ignored) {
+        }
     }
 
     /** 卸载：删包、缓存与注册，保留 data/ 模块数据（外部/noBackup 文件同样保留）。 */

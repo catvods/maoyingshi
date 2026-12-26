@@ -70,22 +70,48 @@ public class MetadataRatingPresentationTest {
         assertFalse(MetadataRatingPresentation.isTrustedImdbId("../tt1375666"));
     }
 
-    @Test public void overlaySuppressesAllManagedLegacyLabelsButRetainsBoxOffice() {
-        for (String managed : List.of("TMDB", "豆瓣", "Douban", "Bangumi", "IMDB", "IMDb",
-                "烂番茄", "爆米花", "Metacritic", "Metascore", "Trakt", "Letterboxd", "MyAnimeList", "Roger Ebert", "MDBList")) {
-            assertTrue(managed, MetadataRatingPresentation.isManagedLegacyLabel(managed));
-            assertFalse(managed, MetadataRatingPresentation.allowLegacyChip(managed, true, true));
-            assertFalse(managed, MetadataRatingPresentation.allowLegacyChip(managed, true, false));
-        }
-        assertFalse(MetadataRatingPresentation.isManagedLegacyLabel("票房"));
-        assertTrue(MetadataRatingPresentation.allowLegacyChip("票房", true, true));
-        assertFalse(MetadataRatingPresentation.allowLegacyChip("TMDB", false, true));
-        assertFalse(MetadataRatingPresentation.allowLegacyChip("豆瓣", false, true));
-        assertFalse(MetadataRatingPresentation.allowLegacyChip("Bangumi", false, true));
+    @Test public void legacyChipsFillMissingOverlaySourcesButNeverDuplicate() {
         MetadataFieldRules defaults = MetadataFieldRules.defaults();
-        assertFalse(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES, false, defaults, false));
-        assertFalse(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.METACRITIC, false, defaults, false));
-        assertTrue(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES, false, defaults, true));
+        List<Rating> tmdbOnly = List.of(new Rating(RatingSource.TMDB, 8.0, 10));
+        // Keyless/session-only-TMDB case: legacy Douban and Rotten Tomatoes
+        // fallback stays available instead of showing TMDB alone.
+        assertTrue(MetadataRatingPresentation.allowLegacyChip("豆瓣", tmdbOnly, defaults, true));
+        assertTrue(MetadataRatingPresentation.allowLegacyChip("烂番茄", tmdbOnly, defaults, true));
+        assertTrue(MetadataRatingPresentation.allowLegacyChip("TMDB", List.of(), defaults, true));
+        assertFalse(MetadataRatingPresentation.allowLegacyChip("TMDB", tmdbOnly, defaults, true));
+        List<Rating> withDouban = List.of(new Rating(RatingSource.TMDB, 8.0, 10),
+                new Rating(RatingSource.DOUBAN, 7.5, 10));
+        assertFalse(MetadataRatingPresentation.allowLegacyChip("豆瓣", withDouban, defaults, true));
+        assertTrue(MetadataRatingPresentation.allowLegacyChip("票房", withDouban, defaults, true));
+        // PRIORITY mode: a non-empty overlay already decided the one score.
+        MetadataFieldRules priority = defaults.withRule(MetadataFieldRules.Field.RATING,
+                new MetadataFieldRules.Rule(MetadataFieldRules.Mode.PRIORITY,
+                        defaults.rule(MetadataFieldRules.Field.RATING).order()));
+        assertFalse(MetadataRatingPresentation.allowLegacyChip("豆瓣", tmdbOnly, priority, true));
+        // External metadata disabled: native legacy sources remain, OMDb ones do not.
+        assertTrue(MetadataRatingPresentation.allowLegacyChip("豆瓣", List.of(), defaults, false));
+        assertFalse(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES, List.of(), defaults, false));
+        assertFalse(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.METACRITIC, List.of(), defaults, false));
+        assertTrue(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES, tmdbOnly, defaults, true));
+        assertFalse(MetadataRatingPresentation.allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES,
+                List.of(new Rating(RatingSource.ROTTEN_TOMATOES, 90, 100)), defaults, true));
+    }
+
+    @Test public void externalLinksDropDirectLinksForADifferentWork() {
+        DetailMetadata stale = new DetailMetadata(
+                "Previous", "", "", "", 2000, "", "", "", "", null,
+                List.of(new Rating(RatingSource.IMDB, 9.0, 10, 0, "https://www.imdb.com/title/tt9999999/")),
+                List.of(),
+                Map.of(RatingSource.TMDB, "https://www.themoviedb.org/movie/999",
+                        RatingSource.IMDB, "https://www.imdb.com/title/tt9999999/"));
+        List<MetadataRatingPresentation.ExternalLink> links = MetadataRatingPresentation.buildExternalLinks(
+                27205, "movie", "tt1375666", "盗梦空间", "Inception", stale,
+                MetadataFieldRules.defaults().rule(MetadataFieldRules.Field.RATING).order(), Map.of());
+        assertTrue(links.stream().anyMatch(l -> l.source() == RatingSource.TMDB
+                && "https://www.themoviedb.org/movie/27205".equals(l.url())));
+        assertTrue(links.stream().anyMatch(l -> l.source() == RatingSource.IMDB
+                && "https://www.imdb.com/title/tt1375666".equals(l.url())));
+        assertTrue(links.stream().noneMatch(l -> l.url().contains("999")));
     }
 
     @Test public void externalLinksIncludeStaticMdblistOverrideWithDirectUrlsMergePopcornAndFollowOrder() {

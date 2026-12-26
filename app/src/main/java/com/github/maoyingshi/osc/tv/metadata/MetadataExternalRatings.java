@@ -5,23 +5,63 @@ import com.github.maoyingshi.osc.tv.metadata.DetailMetadata.MediaType;
 import com.github.maoyingshi.osc.tv.metadata.DetailMetadata.RatingResult;
 import com.github.maoyingshi.osc.tv.metadata.DetailMetadata.RatingSource;
 import com.github.maoyingshi.osc.tv.metadata.DetailMetadata.Source;
+import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 
-/** One optional, identity-aware MDBList lookup followed by an OMDb fill-only fallback. */
+/**
+ * Optional MDBList/OMDb multi-platform ratings.
+ *
+ * <p>The two providers (plus the Wikidata identity bridge when the IMDb id is
+ * not known yet) run concurrently under one hard time budget instead of
+ * serially, so a slow network cannot stall the detail overlay for the sum of
+ * every provider timeout. OMDb is hedged: it only starts once MDBList has
+ * had a short grace period without completing (or completed without the
+ * OMDb-covered scores), which keeps the common fast path from spending OMDb
+ * quota on scores MDBList already returned. MDBList scores always win;
+ * OMDb only fills missing sources.
+ */
 public final class MetadataExternalRatings {
     private static final Set<RatingSource> OMDB_SOURCES = Set.of(RatingSource.IMDB,
             RatingSource.ROTTEN_TOMATOES, RatingSource.METACRITIC);
+    static final long BUDGET_MILLIS = 8_000L;
+    static final long HEDGE_MILLIS = 1_500L;
+    private static final ThreadPoolExecutor EXECUTOR = new ThreadPoolExecutor(
+            4, 4, 30L, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), runnable -> {
+                Thread thread = new Thread(runnable, "rating-external");
+                thread.setDaemon(true);
+                return thread;
+            }, new ThreadPoolExecutor.AbortPolicy());
+
     interface Bridge { String resolve(Identity identity, String language) throws Exception; }
     interface MdblistFetch { RatingResult fetch(int tmdbId, String imdbId, MediaType type, String key) throws Exception; }
     interface OmdbFetch { RatingResult fetch(String imdbId, String key) throws Exception; }
 
     private MetadataExternalRatings() {}
 
+    public static boolean hasUsableKeys(String mdblistKey, String omdbKey) {
+        return validMdblistKey(mdblistKey) || validOmdbKey(omdbKey);
+    }
+
     static RatingResult resolve(Identity identity, String language, String trustedImdbId, Set<RatingSource> enabled,
                                 String mdblistKey, String omdbKey, boolean wikidataEnabled, LongSupplier policyRevision,
                                 Bridge bridge, MdblistFetch mdblist, OmdbFetch omdb) {
+        return resolve(identity, language, trustedImdbId, enabled, mdblistKey, omdbKey, wikidataEnabled,
+                policyRevision, bridge, mdblist, omdb, BUDGET_MILLIS, HEDGE_MILLIS);
+    }
+
+    static RatingResult resolve(Identity identity, String language, String trustedImdbId, Set<RatingSource> enabled,
+                                String mdblistKey, String omdbKey, boolean wikidataEnabled, LongSupplier policyRevision,
+                                Bridge bridge, MdblistFetch mdblist, OmdbFetch omdb,
+                                long budgetMillis, long hedgeMillis) {
         if (enabled == null || enabled.isEmpty() || Thread.currentThread().isInterrupted()) return RatingResult.EMPTY;
         boolean useMdblist = validMdblistKey(mdblistKey) && enabled.stream().anyMatch(source ->
                 source != RatingSource.DOUBAN && source != RatingSource.BANGUMI);
@@ -31,39 +71,139 @@ public final class MetadataExternalRatings {
         int tmdbId = tmdbId(identity);
         MediaType mediaType = identity == null ? MediaType.UNKNOWN : identity.type();
         String imdbId = validImdbId(trustedImdbId) ? trustedImdbId : "";
-        boolean bridgeAttempted = tmdbId == 0 && imdbId.isEmpty() && wikidataEnabled && identity != null;
-        if (bridgeAttempted)
-            imdbId = bridgeId(identity, language, bridge);
-        if (!current(revision, policyRevision)) return RatingResult.EMPTY;
+        boolean canBridge = wikidataEnabled && identity != null;
+        if (tmdbId == 0 && imdbId.isEmpty() && !canBridge) return RatingResult.EMPTY;
 
-        RatingResult result = RatingResult.EMPTY;
-        if (useMdblist && (tmdbId > 0 || validImdbId(imdbId))) {
-            try {
-                RatingResult loaded = mdblist.fetch(tmdbId, imdbId, mediaType, DetailMetadata.text(mdblistKey));
-                if (loaded != null) result = loaded.filtered(enabled);
-            } catch (CancellationException e) { throw e; }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); return RatingResult.EMPTY; }
-            catch (Exception ignored) { /* Optional enhancement; allow the independent fallback. */ }
-            if (!current(revision, policyRevision)) return RatingResult.EMPTY;
-        }
-        Set<RatingSource> present = new java.util.HashSet<>();
-        result.ratings().forEach(rating -> present.add(rating.source()));
-        boolean missingOmdbSource = enabled.stream().anyMatch(source -> OMDB_SOURCES.contains(source) && !present.contains(source));
-        if (useOmdb && missingOmdbSource) {
-            if (!validImdbId(imdbId)) imdbId = imdbIdFrom(result);
-            if (!validImdbId(imdbId) && !bridgeAttempted && wikidataEnabled && identity != null)
-                imdbId = bridgeId(identity, language, bridge);
-            if (!current(revision, policyRevision)) return RatingResult.EMPTY;
-            if (validImdbId(imdbId)) {
-                try {
-                    RatingResult loaded = omdb.fetch(imdbId, DetailMetadata.text(omdbKey));
-                    if (loaded != null) result = result.mergeMissing(loaded.filtered(enabled));
-                } catch (CancellationException e) { throw e; }
-                catch (InterruptedException e) { Thread.currentThread().interrupt(); return RatingResult.EMPTY; }
-                catch (Exception ignored) { /* Keep the preceding MDBList scores. */ }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(1L, budgetMillis));
+        Future<RatingResult> mdbFuture = null;
+        Future<RatingResult> omdbFuture = null;
+        Future<String> bridgeFuture = null;
+        RatingResult mdbResult = null;
+        boolean bridgeAttempted = false;
+        try {
+            if (useMdblist && (tmdbId > 0 || validImdbId(imdbId))) {
+                String routeImdbId = imdbId;
+                mdbFuture = submit(() -> mdblist.fetch(tmdbId, routeImdbId, mediaType, DetailMetadata.text(mdblistKey)));
             }
+            if (mdbFuture != null && useOmdb) {
+                mdbResult = await(mdbFuture, Math.min(deadline,
+                        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0L, hedgeMillis))));
+                if (mdbResult != null && !current(revision, policyRevision)) return RatingResult.EMPTY;
+            }
+            if (mdbFuture == null && useMdblist && !validImdbId(imdbId) && canBridge) {
+                // Non-TMDB identity: MDBList needs the bridged IMDb id first,
+                // then it can run in parallel with OMDb below.
+                bridgeAttempted = true;
+                bridgeFuture = submit(() -> bridgeId(identity, language, bridge));
+                String bridged = await(bridgeFuture, deadline);
+                if (validImdbId(bridged)) imdbId = bridged;
+                bridgeFuture = null;
+                if (validImdbId(imdbId) && current(revision, policyRevision)) {
+                    String routeImdbId = imdbId;
+                    mdbFuture = submit(() -> mdblist.fetch(tmdbId, routeImdbId, mediaType, DetailMetadata.text(mdblistKey)));
+                }
+            }
+            if (useOmdb && !omdbComplete(mdbResult, enabled)) {
+                if (!validImdbId(imdbId) && mdbResult != null) imdbId = imdbIdFrom(mdbResult);
+                if (!validImdbId(imdbId) && canBridge) {
+                    bridgeAttempted = true;
+                    bridgeFuture = submit(() -> bridgeId(identity, language, bridge));
+                    if (mdbFuture == null || mdbResult != null) {
+                        String bridged = await(bridgeFuture, deadline);
+                        if (validImdbId(bridged)) imdbId = bridged;
+                        bridgeFuture = null;
+                    }
+                }
+                if (validImdbId(imdbId) && current(revision, policyRevision)) {
+                    String routeImdbId = imdbId;
+                    omdbFuture = submit(() -> omdb.fetch(routeImdbId, DetailMetadata.text(omdbKey)));
+                }
+            }
+            if (mdbFuture != null && mdbResult == null) mdbResult = await(mdbFuture, deadline);
+            if (bridgeFuture != null) {
+                String bridged = await(bridgeFuture, deadline);
+                if (validImdbId(bridged)) imdbId = bridged;
+                bridgeFuture = null;
+                if (useOmdb && omdbFuture == null && validImdbId(imdbId)
+                        && !omdbComplete(mdbResult, enabled) && current(revision, policyRevision)) {
+                    String routeImdbId = imdbId;
+                    omdbFuture = submit(() -> omdb.fetch(routeImdbId, DetailMetadata.text(omdbKey)));
+                }
+            }
+            if (!bridgeAttempted && useOmdb && omdbFuture == null && mdbResult != null
+                    && !omdbComplete(mdbResult, enabled) && current(revision, policyRevision)) {
+                if (!validImdbId(imdbId)) imdbId = imdbIdFrom(mdbResult);
+                if (validImdbId(imdbId)) {
+                    String routeImdbId = imdbId;
+                    omdbFuture = submit(() -> omdb.fetch(routeImdbId, DetailMetadata.text(omdbKey)));
+                }
+            }
+            RatingResult result = mdbResult == null ? RatingResult.EMPTY : mdbResult.filtered(enabled);
+            if (omdbFuture != null) {
+                RatingResult omdbResult = await(omdbFuture, deadline);
+                if (omdbResult != null) result = result.mergeMissing(omdbResult.filtered(enabled));
+            }
+            return current(revision, policyRevision) ? result.filtered(enabled) : RatingResult.EMPTY;
+        } catch (CancellationException e) {
+            cancel(mdbFuture); cancel(omdbFuture); cancel(bridgeFuture);
+            throw e;
+        } finally {
+            cancelIfRunning(mdbFuture); cancelIfRunning(omdbFuture); cancelIfRunning(bridgeFuture);
         }
-        return current(revision, policyRevision) ? result.filtered(enabled) : RatingResult.EMPTY;
+    }
+
+    private interface Call<T> { T run() throws Exception; }
+
+    private static <T> Future<T> submit(Call<T> call) {
+        try {
+            return EXECUTOR.submit(() -> {
+                try {
+                    return call.run();
+                } catch (CancellationException e) {
+                    throw e;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                } catch (Exception ignored) {
+                    return null;
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            return null;
+        }
+    }
+
+    private static <T> T await(Future<T> future, long deadlineNanos) {
+        if (future == null) return null;
+        long remaining = deadlineNanos - System.nanoTime();
+        try {
+            if (future.isDone()) return future.get();
+            if (remaining <= 0) return null;
+            return future.get(remaining, TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("External ratings interrupted");
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof CancellationException cancellation) throw cancellation;
+            return null;
+        }
+    }
+
+    private static void cancel(Future<?> future) {
+        if (future != null) future.cancel(true);
+    }
+
+    private static void cancelIfRunning(Future<?> future) {
+        if (future != null && !future.isDone()) future.cancel(true);
+    }
+
+    private static boolean omdbComplete(RatingResult result, Set<RatingSource> enabled) {
+        if (result == null) return false;
+        Set<RatingSource> present = new HashSet<>();
+        result.ratings().forEach(rating -> present.add(rating.source()));
+        return enabled.stream().noneMatch(source -> OMDB_SOURCES.contains(source) && !present.contains(source));
     }
 
     private static int tmdbId(Identity identity) {

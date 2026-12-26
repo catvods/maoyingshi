@@ -4210,15 +4210,17 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         syncLegacyRatingVisibility();
     }
 
+    private List<DetailMetadata.Rating> overlayRatings() {
+        return metadataOverlay == null ? List.of() : metadataOverlay.ratings();
+    }
+
     private void syncLegacyRatingVisibility() {
-        boolean hasOverlay = metadataOverlay != null;
-        boolean sessionBound = metadataSession != null && metadataSession.isBound();
         List<TextView> eligible = new ArrayList<>();
         for (int i = 0; i < binding.ratingsContainer.getChildCount(); i++) {
             View chip = binding.ratingsContainer.getChildAt(i);
             if (!(chip instanceof TextView text) || !(chip.getTag() instanceof RatingChipTag tag)) continue;
             if (!tag.platform().startsWith("metadata:")) {
-                boolean allowed = com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(tag.platform(), hasOverlay, sessionBound);
+                boolean allowed = com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(tag.platform(), overlayRatings());
                 if (allowed && "IMDB".equalsIgnoreCase(tag.platform()) && !showImdbRating()) allowed = false;
                 chip.setVisibility(allowed ? View.VISIBLE : View.GONE);
                 if (!allowed) continue;
@@ -5161,12 +5163,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         String tmdb = tmdbRatingValue();
         if (!TextUtils.isEmpty(tmdb)) addRatingChip(key, "TMDB", tmdb + "/10", 0xFF21D07A);
         if (mobileRatingStrip == null) addRatingChip(key, "票房", boxOfficeValue(), 0xFF9C27B0);
-        boolean sessionBound = metadataSession != null && metadataSession.isBound();
         if (!isTmdbSourceOnly()) {
-            if (!sessionBound) {
-                fetchDoubanRating(key);
-                fetchOmdbRating(key);
-            }
+            // Legacy Douban/OMDb fill whatever the session (or a missing
+            // MDBList/OMDb key) leaves missing; display filters per-source.
+            fetchDoubanRating(key);
+            fetchOmdbRating(key);
         }
         bindExternalLinks();
         applyOverlayRating(metadataOverlay);
@@ -5386,6 +5387,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void fetchDoubanRating(String key) {
         if (isTmdbSourceOnly()) return;
+        if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip("豆瓣", overlayRatings())) return;
         String title = ratingTitle();
         if (TextUtils.isEmpty(title)) return;
         String mediaType = matchedTmdbItem == null ? "" : matchedTmdbItem.getMediaType();
@@ -5402,18 +5404,16 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private boolean showImdbRating() {
-        boolean sessionBound = metadataSession != null && metadataSession.isBound();
         return MetadataPreferences.isSourceEnabled(DetailMetadata.Source.TMDB)
-                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, sessionBound);
+                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, overlayRatings());
     }
 
     private void fetchOmdbRating(String key) {
         long policyRevision = MetadataPreferences.policyRevision();
         if (isTmdbSourceOnly()) return;
-        boolean sessionBound = metadataSession != null && metadataSession.isBound();
-        if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowAnyLegacyOmdb(sessionBound)) return;
+        if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowAnyLegacyOmdb(overlayRatings())) return;
         String imdb = string(object(matchedTmdbDetail, "external_ids"), "imdb_id");
-        String omdbApiKey = tmdbConfig == null ? "" : tmdbConfig.getOmdbApiKey();
+        String omdbApiKey = TmdbConfig.effectiveCurrent().getOmdbApiKey();
         if (TextUtils.isEmpty(imdb) || TextUtils.isEmpty(omdbApiKey)) return;
         detailTasks.submit(Task.recommendationExecutor(), () -> {
             try {
@@ -5429,7 +5429,6 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void addOmdbRatingChips(String key, JsonObject body) {
-        boolean sessionBound = metadataSession != null && metadataSession.isBound();
         String imdbRating = string(body, "imdbRating");
         if (OmdbService.rating(body) != null && showImdbRating()) addRatingChip(key, "IMDb", imdbRating + "/10", 0xFFF5C518);
         for (JsonElement element : array(body, "Ratings")) {
@@ -5439,10 +5438,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
             String value = string(rating, "Value");
             if (TextUtils.isEmpty(value) || "N/A".equalsIgnoreCase(value)) continue;
             if ("Rotten Tomatoes".equals(source)
-                    && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.ROTTEN_TOMATOES, sessionBound)) {
+                    && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.ROTTEN_TOMATOES, overlayRatings())) {
                 addRatingChip(key, "烂番茄", value, 0xFFFA320A);
             } else if ("Metacritic".equals(source)
-                    && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, sessionBound)) {
+                    && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, overlayRatings())) {
                 addRatingChip(key, "Metacritic", value, 0xFFFFCC33);
             }
         }

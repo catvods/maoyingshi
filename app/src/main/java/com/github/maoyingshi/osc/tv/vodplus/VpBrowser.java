@@ -22,6 +22,7 @@ import com.github.maoyingshi.osc.tv.App;
 import org.json.JSONObject;
 
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -54,7 +55,7 @@ final class VpBrowser {
             BrowserSession session = provider.create(owner == null ? "" : owner);
             if (session != null) return session;
         }
-        return new WebViewSession();
+        return new WebViewSession(owner == null ? "" : owner);
     }
 
     static void installLegado() {
@@ -108,8 +109,20 @@ final class VpBrowser {
         });
     }
 
-    /** 宿主 WebView 会话：工作线程调用 open/evaluate，UI 操作切主线程。 */
+    /**
+     * 宿主 WebView 会话：工作线程调用 open/evaluate，UI 操作切主线程。
+     * Cookie 隔离：CookieManager 是进程全局的，无法按模块分 profile，
+     * 故会话串行（静态锁，open 到 close），进场清全局并注入本 owner 的
+     * cookie jar，退场把当前站 cookie 收回 jar 再清全局，其他插件/宿主
+     * 页面拿不到本 owner 的 cookie，本 owner 也拿不到别人的。
+     * jar 按 owner+host 落私有 prefs。残留：DOM storage 仍按 origin 共享，
+     * 会话期间宿主其他 WebView 的 cookie 会被清（隔离的代价）。
+     */
     static final class WebViewSession implements BrowserSession {
+        private static final ReentrantLock SESSION_LOCK = new ReentrantLock();
+        private static final String JAR_PREFS = "vodplus_browser_cookies";
+
+        private final String owner;
         private final Handler main = new Handler(Looper.getMainLooper());
         private WebView webView;
         private AlertDialog dialog;
@@ -117,6 +130,91 @@ final class VpBrowser {
         private volatile boolean closed;
         private volatile String lastUrl = "";
         private volatile int lastStatus;
+        private boolean lockHeld;
+        private boolean jarSwappedIn;
+
+        WebViewSession(String owner) { this.owner = owner; }
+
+        private android.content.SharedPreferences jar() {
+            return App.get().getSharedPreferences(JAR_PREFS, Context.MODE_PRIVATE);
+        }
+
+        private String jarKey(String url) {
+            try {
+                String host = android.net.Uri.parse(url).getHost();
+                return owner + "\n" + (host == null ? "" : host.toLowerCase(java.util.Locale.ROOT));
+            } catch (Throwable e) {
+                return owner + "\n";
+            }
+        }
+
+        /** 串行占会话并换入本 owner jar（清全局后注入该站 cookie）。 */
+        private void swapIn(String url, long timeoutMs) throws Exception {
+            if (!lockHeld) {
+                long wait = timeoutMs > 0 ? timeoutMs : 30_000;
+                if (!SESSION_LOCK.tryLock(wait, TimeUnit.MILLISECONDS)) {
+                    throw new IllegalStateException("另一浏览器会话占用中");
+                }
+                lockHeld = true;
+            }
+            if (jarSwappedIn) return;
+            Runnable swap = () -> {
+                CookieManager manager = CookieManager.getInstance();
+                // 同步清：异步回调可能回主线程，调用方若在主线程等 latch 会死锁。
+                //noinspection deprecation
+                manager.removeAllCookie();
+                String saved = jar().getString(jarKey(url), "");
+                if (saved != null && !saved.isEmpty() && url != null && !url.isEmpty()) {
+                    for (String pair : saved.split(";")) {
+                        String cookie = pair.trim();
+                        if (!cookie.isEmpty()) manager.setCookie(url, cookie);
+                    }
+                    manager.flush();
+                }
+            };
+            runOnMainAndWait(swap, 10);
+            jarSwappedIn = true;
+        }
+
+        /** 把当前站 cookie 收回本 owner jar（只收 jarKey 对应 host，不串站）。 */
+        private void harvest(String url) {
+            if (!jarSwappedIn || url == null || url.isEmpty()) return;
+            try {
+                String value = CookieManager.getInstance().getCookie(url);
+                if (value != null && !value.isEmpty()) {
+                    jar().edit().putString(jarKey(url), value).apply();
+                }
+            } catch (Throwable ignored) {}
+        }
+
+        /** 退场：收 jar、清全局、放锁。 */
+        private void swapOut() {
+            if (jarSwappedIn) {
+                harvest(lastUrl);
+                jarSwappedIn = false;
+                runOnMainAndWait(() -> {
+                    //noinspection deprecation
+                    CookieManager.getInstance().removeAllCookie();
+                }, 5);
+            }
+            if (lockHeld) {
+                lockHeld = false;
+                if (SESSION_LOCK.isHeldByCurrentThread()) SESSION_LOCK.unlock();
+            }
+        }
+
+        private void runOnMainAndWait(Runnable action, long seconds) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                action.run();
+                return;
+            }
+            CountDownLatch latch = new CountDownLatch(1);
+            main.post(() -> {
+                try { action.run(); } finally { latch.countDown(); }
+            });
+            try { latch.await(seconds, TimeUnit.SECONDS); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
 
         private WebView ensureWebView() throws Exception {
             if (webView != null) return webView;
@@ -146,6 +244,7 @@ final class VpBrowser {
         @Override public JSONObject open(String url, Map<String, String> headers,
                                          boolean show, long timeout) throws Exception {
             if (closed) throw new IllegalStateException("浏览器会话已关闭");
+            swapIn(url, timeout);
             WebView view = ensureWebView();
             CountDownLatch latch = new CountDownLatch(1);
             AtomicReference<String> html = new AtomicReference<>("");
@@ -153,6 +252,7 @@ final class VpBrowser {
                 view.setWebViewClient(new WebViewClient() {
                     @Override public void onPageFinished(WebView v, String finishedUrl) {
                         lastUrl = finishedUrl == null ? "" : finishedUrl;
+                        harvest(lastUrl);
                         v.evaluateJavascript(
                                 "(function(){return document.documentElement?document.documentElement.outerHTML:''})()",
                                 value -> {
@@ -179,6 +279,7 @@ final class VpBrowser {
             });
             long wait = timeout > 0 ? timeout : 30_000;
             latch.await(wait, TimeUnit.MILLISECONDS);
+            harvest(lastUrl.isEmpty() ? url : lastUrl);
             JSONObject out = new JSONObject();
             out.put("url", lastUrl.isEmpty() ? url : lastUrl);
             out.put("html", html.get());
@@ -209,6 +310,7 @@ final class VpBrowser {
                 latch.countDown();
             }));
             latch.await(timeout > 0 ? timeout : 15_000, TimeUnit.MILLISECONDS);
+            harvest(lastUrl);
             return result.get();
         }
 
@@ -221,17 +323,21 @@ final class VpBrowser {
         }
 
         @Override public String cookie(String url) {
-            String value = CookieManager.getInstance().getCookie(url);
+            // 只给本 owner jar 里的 cookie，绝不直读全局（可能是别人的）。
+            harvest(url);
+            String value = jar().getString(jarKey(url), "");
             return value == null ? "" : value;
         }
 
         @Override public void visible(boolean show) throws Exception {
+            if (show) swapIn(lastUrl, 30_000);
             WebView view = ensureWebView();
             main.post(() -> {
                 if (show) showDialog(view);
                 else if (dialog != null) dialog.dismiss();
                 visible = show;
             });
+            if (!show) harvest(lastUrl);
         }
 
         @Override public boolean isVisible() { return visible; }
@@ -247,6 +353,7 @@ final class VpBrowser {
                 }
                 visible = false;
             });
+            swapOut();
         }
 
         private static String decodeJsString(String value) {

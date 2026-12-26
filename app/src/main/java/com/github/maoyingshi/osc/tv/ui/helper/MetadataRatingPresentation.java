@@ -342,46 +342,70 @@ public final class MetadataRatingPresentation {
     }
 
     /**
-     * Checks whether a legacy OMDb platform (IMDb / Rotten Tomatoes / Metacritic) should be shown
-     * in no-session mode. Returns false whenever a metadata session owns ratings or the platform is disabled.
+     * Legacy (pre-session) rating chips are a fill-missing fallback, not a
+     * competing source: they stay available while the metadata session is
+     * bound — including when no MDBList/OMDb key is configured, where the
+     * session can only produce TMDB — and are suppressed per-source once the
+     * session overlay provides that platform. In PRIORITY mode a non-empty
+     * overlay already decided the single shown score, so legacy fills stop.
+     * With external metadata disabled entirely, only the native legacy
+     * sources (TMDB/Douban/Bangumi) remain, as before.
      */
-    public static boolean allowLegacyOmdbSource(RatingSource source, boolean sessionOwned, MetadataFieldRules rules, boolean metadataEnabled) {
-        if (source == null || sessionOwned) return false;
-        return isRatingEnabled(rules, metadataEnabled, source);
+    public static boolean allowLegacySource(RatingSource source, List<Rating> overlayRatings,
+                                            MetadataFieldRules rules, boolean metadataEnabled) {
+        if (source == null) return false;
+        if (overlayRatings != null) {
+            for (Rating rating : overlayRatings) {
+                if (rating != null && rating.source() == source) return false;
+            }
+            if (!overlayRatings.isEmpty() && rules != null
+                    && rules.rule(Field.RATING).mode() == Mode.PRIORITY) return false;
+        }
+        if (!metadataEnabled) {
+            return source == RatingSource.TMDB || source == RatingSource.DOUBAN
+                    || source == RatingSource.BANGUMI;
+        }
+        return isRatingEnabled(rules, true, source);
     }
 
-    public static boolean allowLegacyOmdbSource(RatingSource source, boolean sessionOwned) {
-        return allowLegacyOmdbSource(source, sessionOwned, MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
+    public static boolean allowLegacySource(RatingSource source, List<Rating> overlayRatings) {
+        return allowLegacySource(source, overlayRatings,
+                MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
     }
 
-    public static boolean allowAnyLegacyOmdb(boolean sessionOwned, MetadataFieldRules rules, boolean metadataEnabled) {
-        if (sessionOwned) return false;
-        return allowLegacyOmdbSource(RatingSource.IMDB, false, rules, metadataEnabled)
-                || allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES, false, rules, metadataEnabled)
-                || allowLegacyOmdbSource(RatingSource.METACRITIC, false, rules, metadataEnabled);
+    public static boolean allowLegacyOmdbSource(RatingSource source, List<Rating> overlayRatings,
+                                                MetadataFieldRules rules, boolean metadataEnabled) {
+        return allowLegacySource(source, overlayRatings, rules, metadataEnabled);
     }
 
-    public static boolean allowAnyLegacyOmdb(boolean sessionOwned) {
-        return allowAnyLegacyOmdb(sessionOwned, MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
+    public static boolean allowLegacyOmdbSource(RatingSource source, List<Rating> overlayRatings) {
+        return allowLegacySource(source, overlayRatings);
     }
 
-    public static boolean allowLegacyChip(String platform, boolean hasSessionOverlay, boolean sessionOwned, MetadataFieldRules rules, boolean metadataEnabled) {
+    public static boolean allowAnyLegacyOmdb(List<Rating> overlayRatings,
+                                             MetadataFieldRules rules, boolean metadataEnabled) {
+        return allowLegacyOmdbSource(RatingSource.IMDB, overlayRatings, rules, metadataEnabled)
+                || allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES, overlayRatings, rules, metadataEnabled)
+                || allowLegacyOmdbSource(RatingSource.METACRITIC, overlayRatings, rules, metadataEnabled);
+    }
+
+    public static boolean allowAnyLegacyOmdb(List<Rating> overlayRatings) {
+        return allowAnyLegacyOmdb(overlayRatings,
+                MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
+    }
+
+    public static boolean allowLegacyChip(String platform, List<Rating> overlayRatings,
+                                          MetadataFieldRules rules, boolean metadataEnabled) {
         RatingSource source = parseLegacyPlatform(platform);
         if (source == null) return true; // Non-managed chip (e.g. Box Office) stays visible
-        if (hasSessionOverlay) return false; // Session output (including empty / PRIORITY) is authoritative
-        if (sessionOwned) return false; // Bound session suppresses every managed legacy source before its display callback
-        Origin origin = originOf(source);
-        if (origin != null && origin.isRatingOnly()) {
-            return allowLegacyOmdbSource(source, sessionOwned, rules, metadataEnabled);
-        }
-        return true;
+        return allowLegacySource(source, overlayRatings, rules, metadataEnabled);
     }
 
-    public static boolean allowLegacyChip(String platform, boolean hasSessionOverlay, boolean sessionOwned) {
+    public static boolean allowLegacyChip(String platform, List<Rating> overlayRatings) {
         RatingSource source = parseLegacyPlatform(platform);
         if (source == null) return true;
-        if (hasSessionOverlay || sessionOwned) return false;
-        return allowLegacyChip(platform, hasSessionOverlay, sessionOwned, MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
+        return allowLegacyChip(platform, overlayRatings,
+                MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
     }
 
     public static String safeHttpUrl(String raw) {
@@ -470,12 +494,14 @@ public final class MetadataRatingPresentation {
             Map<RatingSource, String> links = metadata.ratingLinks();
             if (links != null) {
                 for (Map.Entry<RatingSource, String> entry : links.entrySet()) {
-                    applyDirectLink(directUrls, entry.getKey(), entry.getValue());
+                    applyDirectLink(directUrls, entry.getKey(), entry.getValue(),
+                            tmdbId, normalizedType, trimmedImdb);
                 }
             }
             for (Rating rating : metadata.ratings()) {
                 if (rating == null) continue;
-                applyDirectLink(directUrls, rating.source(), rating.url());
+                applyDirectLink(directUrls, rating.source(), rating.url(),
+                        tmdbId, normalizedType, trimmedImdb);
                 String formatted = formatValue(rating);
                 if (!formatted.isEmpty()) {
                     ratingTexts.put(rating.source(), formatted);
@@ -510,15 +536,42 @@ public final class MetadataRatingPresentation {
         return List.copyOf(result);
     }
 
-    private static void applyDirectLink(Map<RatingSource, String> directUrls, RatingSource source, String rawUrl) {
+    private static void applyDirectLink(Map<RatingSource, String> directUrls, RatingSource source, String rawUrl,
+                                        int tmdbId, String mediaType, String imdbId) {
         if (source == null) return;
         String safe = safeHttpUrl(rawUrl);
         if (safe.isEmpty()) return;
+        // Identity check: a direct link minted for a different work (stale
+        // overlay from the previous title) must not override this title's
+        // own static link. Only sources whose URL embeds a checkable id are
+        // verified; the rest keep the provider-supplied link.
+        if (!directLinkMatchesIdentity(source, safe, tmdbId, mediaType, imdbId)) return;
         if (source == RatingSource.ROTTEN_TOMATOES_AUDIENCE) {
             directUrls.putIfAbsent(RatingSource.ROTTEN_TOMATOES, safe);
             return;
         }
         directUrls.put(source, safe);
+    }
+
+    private static boolean directLinkMatchesIdentity(RatingSource source, String url,
+                                                     int tmdbId, String mediaType, String imdbId) {
+        String path;
+        try {
+            path = URI.create(url).getPath();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        if (path == null) return true;
+        return switch (source) {
+            case TMDB -> tmdbId <= 0 || path.equals("/" + mediaType + "/" + tmdbId)
+                    || path.startsWith("/" + mediaType + "/" + tmdbId + "/")
+                    || path.startsWith("/" + mediaType + "/" + tmdbId + "-");
+            case IMDB -> imdbId.isEmpty() || path.equals("/title/" + imdbId)
+                    || path.startsWith("/title/" + imdbId + "/");
+            case MDBLIST -> imdbId.isEmpty() || !path.matches("^/(movie|show)/tt[0-9]{7,10}/?$")
+                    || path.contains("/" + imdbId);
+            default -> true;
+        };
     }
 
     private static String encodeQuery(String value) {

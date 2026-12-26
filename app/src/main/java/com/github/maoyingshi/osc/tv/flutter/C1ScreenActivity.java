@@ -519,12 +519,20 @@ public class C1ScreenActivity extends AppCompatActivity {
             try {
                 com.github.maoyingshi.osc.tv.vodplus.VpStore.Record home =
                         com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().defaultHomeRecord();
-                if (home != null && com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get()
-                        .loaded(home.id) != null) {
-                    com.github.maoyingshi.osc.tv.vodplus.VpPageActivity.startHome(
-                            this, home.id, home.manifest.homeRoute);
-                    finish();
-                    return;
+                if (home != null) {
+                    com.github.maoyingshi.osc.tv.vodplus.VpRuntime.Loaded loaded =
+                            com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().loaded(home.id);
+                    if (loaded != null && loaded.entry != null) {
+                        com.github.maoyingshi.osc.tv.vodplus.VpPageActivity.startHome(
+                                this, home.id, home.manifest.homeRoute);
+                        finish();
+                        return;
+                    }
+                    // 默认首页插件损坏/未加载：计数（连续失败自动解除接管），
+                    // 本次直接落官方首页，不 finish 留死路、不必清数据。
+                    com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().noteHomeFailure(
+                            home.id, loaded != null && loaded.error != null
+                                    ? loaded.error : "模块未加载");
                 }
             } catch (Throwable ignored) {}
         }

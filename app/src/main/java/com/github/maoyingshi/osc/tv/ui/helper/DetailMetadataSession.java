@@ -206,6 +206,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         private Consumer<MetadataDetailContent> renderContent;
         private final LongSupplier revision;
         private FutureTask<Void> pending;
+        private FutureTask<Void> pendingRatings;
         private FutureTask<Void> pendingPhotos;
         private Resource resource;
         private Query query;
@@ -256,10 +257,15 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
 
         synchronized void updateTmdb(DetailMetadata value, Identity identity, String imdbId) {
             if (closed || resource == null) return;
+            // Identity check: a manual re-match to a different work must not
+            // keep showing the previous work's overlay (ratings and external
+            // links included) while the new one resolves.
+            boolean identityChanged = tmdbIdentity != null && !tmdbIdentity.equals(identity);
             tmdb = value;
             tmdbIdentity = identity;
             trustedImdbId = imdbId == null ? "" : imdbId;
             invalidate();
+            if (identityChanged) deliver(token, null);
             clearPhotos(token);
             resolve(token);
         }
@@ -285,8 +291,10 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         synchronized void invalidate() {
             ++token;
             if (pending != null) pending.cancel(true);
+            if (pendingRatings != null) pendingRatings.cancel(true);
             if (pendingPhotos != null) pendingPhotos.cancel(true);
             pending = null;
+            pendingRatings = null;
             pendingPhotos = null;
         }
         synchronized boolean isBound() {
@@ -345,7 +353,12 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
                     if (closed || token != expected || !isBound() || revision.getAsLong() != policyRevision
                             || Thread.currentThread().isInterrupted()) return null;
                 }
-                DetailMetadata result = repository.resolve(requested, requestedQuery, requestedRaw, requestedTmdb, requestedIdentity, requestedImdbId);
+                // Phase 1 renders the overlay without the MDBList/OMDb chain;
+                // phase 2 (below) merges platform ratings in when they land,
+                // so slow rating providers never block detail rendering.
+                boolean deferRatings = repository.platformRatingsAvailable();
+                DetailMetadata result = repository.resolve(requested, requestedQuery, requestedRaw, requestedTmdb,
+                        requestedIdentity, requestedImdbId, !deferRatings);
                 if (Thread.currentThread().isInterrupted()) return null;
                 ui.execute(() -> {
                     synchronized (Engine.this) {
@@ -360,11 +373,47 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
                         }
                         render.accept(result.equals(requestedRaw) ? null : result);
                         schedulePhotos(expected, requested, requestedQuery, requestedTmdb, pin, available, policyRevision);
+                        if (deferRatings) schedulePlatformRatings(expected, requested, requestedQuery, requestedRaw,
+                                requestedTmdb, requestedIdentity, requestedImdbId, result, pin, available, policyRevision);
                     }
                 });
                 return null;
             });
             worker.execute(pending);
+        }
+
+        private void schedulePlatformRatings(long expected, Resource requested, Query requestedQuery,
+                                             DetailMetadata requestedRaw, DetailMetadata requestedTmdb,
+                                             Identity requestedIdentity, String requestedImdbId,
+                                             DetailMetadata base, Identity pin,
+                                             Map<Source, Availability> available, long policyRevision) {
+            if (closed || token != expected || !isBound() || revision.getAsLong() != policyRevision) return;
+            pendingRatings = new FutureTask<>(() -> {
+                synchronized (Engine.this) {
+                    if (closed || token != expected || !isBound() || revision.getAsLong() != policyRevision
+                            || Thread.currentThread().isInterrupted()) return null;
+                }
+                DetailMetadata full = repository.resolve(requested, requestedQuery, requestedRaw, requestedTmdb,
+                        requestedIdentity, requestedImdbId, true);
+                if (Thread.currentThread().isInterrupted()) return null;
+                if (full.ratings().equals(base.ratings()) && full.ratingLinks().equals(base.ratingLinks())) return null;
+                // Merge only ratings/links into the already-rendered overlay so
+                // text fields do not flicker or reset when scores arrive.
+                DetailMetadata merged = new DetailMetadata(base.title(), base.overview(), base.poster(),
+                        base.backdrop(), base.year(), base.genre(), base.region(), base.actors(),
+                        base.directors(), null, full.ratings(), base.photos(), full.ratingLinks());
+                ui.execute(() -> {
+                    synchronized (Engine.this) {
+                        if (closed || token != expected || !requested.equals(resource) || !isBound()
+                                || revision.getAsLong() != policyRevision) return;
+                        if (!Objects.equals(pin, repository.pinned(requested))) return;
+                        if (!enabled.get() || !available.equals(availability(requested))) return;
+                        render.accept(merged.equals(requestedRaw) ? null : merged);
+                    }
+                });
+                return null;
+            });
+            worker.execute(pendingRatings);
         }
 
         private void schedulePhotos(long expected, Resource requested, Query requestedQuery, DetailMetadata requestedTmdb,

@@ -52,6 +52,7 @@ public final class MetadataRepository {
         RatingResult resolve(Identity identity, String language, String trustedImdbId, Set<RatingSource> enabled);
     }
     private PlatformRatings platformRatings;
+    private java.util.function.BooleanSupplier platformRatingsAvailable;
 
     public interface Bindings {
         Identity get(Resource resource);
@@ -98,6 +99,13 @@ public final class MetadataRepository {
 
     public MetadataRepository withImdbRatings(ImdbRatings ratings) { this.imdbRatings = ratings; return this; }
     public MetadataRepository withPlatformRatings(PlatformRatings ratings) { this.platformRatings = ratings; return this; }
+    /** Gate for the deferred platform-rating pass (e.g. no MDBList/OMDb key configured). */
+    public MetadataRepository withPlatformRatingsAvailable(java.util.function.BooleanSupplier available) {
+        this.platformRatingsAvailable = available; return this;
+    }
+    public boolean platformRatingsAvailable() {
+        return platformRatings != null && (platformRatingsAvailable == null || platformRatingsAvailable.getAsBoolean());
+    }
 
     public Availability availability(Resource resource, Source source) {
         MetadataProvider provider = providers.get(source);
@@ -150,6 +158,16 @@ public final class MetadataRepository {
     }
 
     public DetailMetadata resolve(Resource resource, Query query, DetailMetadata raw, DetailMetadata tmdb, Identity tmdbIdentity, String trustedImdbId) {
+        return resolve(resource, query, raw, tmdb, tmdbIdentity, trustedImdbId, true);
+    }
+
+    /**
+     * With {@code includePlatformRatings=false} the MDBList/OMDb chain is
+     * skipped so the detail overlay can render first; the caller re-resolves
+     * with it enabled in the background and merges the ratings in.
+     */
+    public DetailMetadata resolve(Resource resource, Query query, DetailMetadata raw, DetailMetadata tmdb,
+                                  Identity tmdbIdentity, String trustedImdbId, boolean includePlatformRatings) {
         MetadataFieldRules rules = fieldRules.get();
         if (rules == null) rules = MetadataFieldRules.defaults();
         final DetailMetadata baseline = raw == null ? DetailMetadata.EMPTY : raw;
@@ -211,7 +229,7 @@ public final class MetadataRepository {
         long ratingRevision = policyRevision.getAsLong();
         for (Origin origin : ratingOrder) {
             if (stopped()) break;
-            if (origin.isRatingOnly() && platformRatings != null) {
+            if (origin.isRatingOnly() && platformRatings != null && includePlatformRatings) {
                 if (platformResult == null) platformResult = resolvePlatformRatings(resource, query, pin, tmdbIdentity,
                         trustedImdbId, identities, snapshot, enabledRatings, ratingRevision);
                 RatingSource source = RatingSource.valueOf(origin.name());
@@ -221,6 +239,7 @@ public final class MetadataRepository {
                 continue;
             }
             if (origin.isRatingOnly() && origin != Origin.IMDB) continue;
+            if (origin == Origin.IMDB && !includePlatformRatings) continue;
             if (origin == Origin.IMDB) {
                 List<Source> candidates = new ArrayList<>();
                 if (pin != null) candidates.add(pin.source());
@@ -251,7 +270,7 @@ public final class MetadataRepository {
             if (value == null) continue;
             for (Rating rating : value.ratings()) if (rating.value() > 0 && rating.source().name().equals(origin.name()))
                 ratings.putIfAbsent(rating.source(), rating);
-            if (platformRatings != null && platformResult == null && !ratings.containsKey(RatingSource.valueOf(origin.name())))
+            if (includePlatformRatings && platformRatings != null && platformResult == null && !ratings.containsKey(RatingSource.valueOf(origin.name())))
                 platformResult = resolvePlatformRatings(resource, query, pin, tmdbIdentity, trustedImdbId, identities,
                         snapshot, enabledRatings, ratingRevision);
             if (platformResult != null) for (Rating rating : platformResult.ratings())

@@ -230,6 +230,20 @@ public class MetadataRatingParserTest {
         assertEquals(Map.of(RatingSource.IMDB, "https://www.imdb.com/title/tt0111161"), bad.links());
     }
 
+    @Test public void parseMdblistRejectsPayloadForADifferentWork() {
+        String raw = "{\"type\":\"movie\",\"ids\":{\"imdb\":\"tt0073195\",\"tmdb\":578},"
+                + "\"ratings\":[{\"source\":\"imdb\",\"value\":8.5}]}";
+        var json = JsonParser.parseString(raw).getAsJsonObject();
+        assertEquals(RatingResult.EMPTY,
+                MetadataRatingParser.parseMdblist(json, MediaType.MOVIE, 999, "tt0073195"));
+        assertEquals(RatingResult.EMPTY,
+                MetadataRatingParser.parseMdblist(json, MediaType.MOVIE, 578, "tt9999999"));
+        assertEquals(RatingResult.EMPTY,
+                MetadataRatingParser.parseMdblist(json, MediaType.TV, 578, "tt0073195"));
+        assertFalse(MetadataRatingParser.parseMdblist(json, MediaType.MOVIE, 578, "tt0073195")
+                .ratings().isEmpty());
+    }
+
     private static void assertRating(Rating actual, double value, int scale, long votes, String url) {
         assertNotNull(actual);
         assertEquals(value, actual.value(), 0.001);

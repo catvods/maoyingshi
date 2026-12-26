@@ -118,7 +118,9 @@ public final class VpPackage {
     }
 
     private static void validateManifest(VpManifest m) throws IOException {
-        if (m.id.isEmpty() || !m.id.matches("[A-Za-z0-9_.-]+")) throw new IOException("模块 ID 不合法");
+        // 直导入口同样走这里：旧正则放行 ".."/"."，id 直接拼目录会穿越到
+        // vodplus 根甚至 files 根，卸载/落盘都会打到模块目录之外。
+        if (!VpStore.isValidId(m.id)) throw new IOException("模块 ID 不合法");
         if (m.versionCode <= 0) throw new IOException("versionCode 必须为正整数");
         if (m.sdk < 3 || m.sdk > 12) throw new IOException("不支持的模块 SDK：" + m.sdk + "（宿主兼容 3–12）");
         if (m.minSdk > Build.VERSION.SDK_INT) throw new IOException("模块需要 Android API " + m.minSdk);

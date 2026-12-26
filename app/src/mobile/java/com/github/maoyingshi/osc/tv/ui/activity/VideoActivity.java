@@ -3725,7 +3725,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                 && group.getChildAt(0) instanceof TextView text) {
             label = text.getText().toString();
         }
-        if (isMetadataSessionBound() && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.isManagedLegacyLabel(label)) {
+        if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.isManagedLegacyLabel(label)
+                && !com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(label, metadata.ratings())) {
             int visibility = child.getVisibility();
             mMetadataRestore.add(() -> child.setVisibility(visibility));
             child.setVisibility(View.GONE);
@@ -4988,10 +4989,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void onMore() {
         syncSelectedEpisode(getFlag());
         List<Episode> episodes = getFlag().getEpisodes();
-        // 网格弹窗列数多（至多 5 列），大卡只认 TMDB 分集数据；
-        // 海报兜底只补已匹配但缺 still 的集，不把整表撑成大卡。
+        // 更多弹窗本身是网格：与详情网格同判据，无 TMDB 分集匹配时
+        // 有海报/backdrop 兜底也出剧照大卡（弹窗内按大卡列数排版）。
         EpisodeGridDialog.create().reverse(mHistory.isRevSort()).episodes(episodes)
-                .tmdbCard(EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(isTmdbSourceEnabled(), episodes))
+                .tmdbCard(EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(isTmdbSourceEnabled(), episodes,
+                        true, !TextUtils.isEmpty(getEpisodeFallbackStillUrl())))
                 .fallbackStill(getEpisodeFallbackStillUrl()).show(this);
     }
 
@@ -6777,8 +6779,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mFlagAdapter == null || mFlagAdapter.isEmpty() || mHistory == null) return;
         Flag flag = getFlag();
         syncSelectedEpisode(flag);
+        // 播放面板自带 2 列网格，不借详情横排/网格开关：详情是横排
+        // 小格时面板也要出剧照大卡（有兜底图即可，不必等 TMDB 匹配）。
         EpisodeListDialog.create().flags(mFlagAdapter.getItems()).reverse(mHistory.isRevSort())
-                .tmdbCard(shouldUseTmdbEpisodeCards(flag.getEpisodes()))
+                .tmdbCard(EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(isTmdbSourceEnabled(),
+                        flag.getEpisodes(), true,
+                        !TextUtils.isEmpty(getEpisodeFallbackStillUrl())))
                 .fallbackStill(getEpisodeFallbackStillUrl())
                 .seasons(getEpisodeDialogSeasons(), getEpisodeDialogSeasonCounts()).show(this);
     }
@@ -10216,7 +10222,6 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mTmdbHeaderView.setMetadataPersonRouter(person -> mMetadataSession != null && mMetadataSession.showPerson(person));
         mTmdbHeaderView.setMetadataCommentsAction(() -> { if (mMetadataSession != null) mMetadataSession.showCommentsDialog(); });
         mTmdbHeaderView.setMetadataContent(mMetadataContent);
-        mTmdbHeaderView.setMetadataRatingsOwned(this::isMetadataSessionBound);
         mTmdbHeaderView.setDetailThemeMode(getFusionDetailThemeMode());
         mTmdbHeaderView.inflate();
         mTmdbHeaderView.setActionListener(new com.github.maoyingshi.osc.tv.ui.custom.TmdbHeaderView.ActionListener() {
@@ -11267,6 +11272,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mTmdbDialogGeneration++;
         mTmdbFallbackToNative = false;
         mTmdbContentLoaded = false;
+        // Identity check: the previous match's overlay (ratings/external
+        // links) must not be replayed onto the newly matched work.
+        restoreMetadataViews();
+        mMetadataOverlay = null;
+        if (mTmdbHeaderView != null) mTmdbHeaderView.setMetadataRatings(null);
         hideTmdbHeader();
         if (mBinding.videoShadow != null) mBinding.videoShadow.setVisibility(View.GONE);
         mBinding.progressLayout.showProgress();

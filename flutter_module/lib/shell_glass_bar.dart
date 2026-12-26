@@ -1139,15 +1139,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         final double diameter = maxW.isFinite
             ? ((maxW - 5 * 6) / 6).clamp(40.0, barHeight).toDouble()
             : barHeight;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: _onBarDragStart,
-          onHorizontalDragUpdate: (DragUpdateDetails details) =>
-              _onBarDragUpdate(details, diameter + 6, items.length),
-          onHorizontalDragEnd: (DragEndDetails details) =>
-              _onBarDragEnd(items, selected),
-          onHorizontalDragCancel: () => _onBarDragCancel(selected),
-          child: Row(
+        final Widget row = Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             for (int i = 0; i < items.length; i++) ...[
@@ -1175,10 +1167,38 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     // the selected circle used to stay a solid
                     // block over the blur, ignoring the slider.
                     // Glass off: both solid, barOpacity included.
+                    // Reference selection lens, same vertical
+                    // gradient as the capsule pill (lit top,
+                    // deeper foot) — not a flat grey-blue disc.
+                    gradient: glassOn && items[i].token == effToken
+                        ? LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: <Color>[
+                              Color.lerp(
+                                  dark
+                                      ? const Color(0xFF3A4453)
+                                          .withAlpha(235)
+                                      : const Color(0xFFD8DEE8)
+                                          .withAlpha(242),
+                                  Colors.white,
+                                  dark ? 0.10 : 0.35)!,
+                              dark
+                                  ? const Color(0xFF3A4453).withAlpha(235)
+                                  : const Color(0xFFD8DEE8).withAlpha(242),
+                              Color.lerp(
+                                  dark
+                                      ? const Color(0xFF3A4453)
+                                          .withAlpha(235)
+                                      : const Color(0xFFD8DEE8)
+                                          .withAlpha(242),
+                                  Colors.black,
+                                  dark ? 0.18 : 0.06)!,
+                            ],
+                          )
+                        : null,
                     color: glassOn && items[i].token == effToken
-                        ? (dark
-                            ? const Color(0xFF3A4453).withAlpha(235)
-                            : const Color(0xFFD8DEE8).withAlpha(242))
+                        ? null
                         : items[i].token == effToken
                             ? uiStyle.value == UiStyle.ios
                             // iOS selected circle: the shared
@@ -1210,7 +1230,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                 : surface),
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: Colors.white.withAlpha(36),
+                      // Bright rim like the capsule/drag lens
+                      // while glass is on; historical faint rim
+                      // on the solid face.
+                      color: Colors.white
+                          .withAlpha(glassOn ? (dark ? 110 : 170) : 36),
                       width: 1,
                     ),
                   ),
@@ -1274,6 +1298,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           items[i].label,
                           style: TextStyle(
                             fontSize: 10,
+                            // Reference label weights, as on the
+                            // capsule presets.
+                            fontWeight: glassOn
+                                ? (items[i].token == effToken
+                                    ? FontWeight.w600
+                                    : FontWeight.w500)
+                                : FontWeight.normal,
                             color: glassOn
                                 ? (items[i].token == effToken
                                     ? (dark
@@ -1295,6 +1326,104 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
               ),
             ],
+            ],
+          );
+        // Drag lens, same texture as the capsule presets: while
+        // the finger drags, a liquid-glass circle rides over the
+        // icons (backdrop blur smears what is under it, bright
+        // rim, slight stretch mid-cell) and vanishes on release.
+        // Geometry stays the preset's own circle pitch.
+        final double rowWidth =
+            items.length * diameter + (items.length - 1) * 6;
+        final double rowLeft =
+            maxW.isFinite ? (maxW - rowWidth) / 2 : 0.0;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: _onBarDragStart,
+          onHorizontalDragUpdate: (DragUpdateDetails details) =>
+              _onBarDragUpdate(details, diameter + 6, items.length),
+          onHorizontalDragEnd: (DragEndDetails details) =>
+              _onBarDragEnd(items, selected),
+          onHorizontalDragCancel: () => _onBarDragCancel(selected),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              row,
+              if (_dragging && glassOn)
+                TweenAnimationBuilder<double>(
+                  tween: Tween<double>(end: _pillTarget),
+                  duration: Duration.zero,
+                  builder: (BuildContext context, double pillIndex,
+                      Widget? _) {
+                    final double frac =
+                        pillIndex - pillIndex.floorToDouble();
+                    final double lensSigma =
+                        (cfg.glassBlur / 2).clamp(0.0, 14.0).toDouble();
+                    final double stretch =
+                        1 + 0.10 * (frac * (1 - frac) * 4);
+                    return Positioned(
+                      left: rowLeft + pillIndex * (diameter + 6),
+                      top: 0,
+                      width: diameter,
+                      height: diameter,
+                      child: IgnorePointer(
+                        child: Transform.scale(
+                          scaleX: stretch,
+                          scaleY: 2 - stretch > 1.04
+                              ? 1.04
+                              : 2 - stretch,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              boxShadow: <BoxShadow>[
+                                BoxShadow(
+                                  color: Colors.black
+                                      .withAlpha(dark ? 70 : 28),
+                                  offset: const Offset(0, 4),
+                                  blurRadius: 16,
+                                ),
+                              ],
+                            ),
+                            child: ClipOval(
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(
+                                    sigmaX: lensSigma,
+                                    sigmaY: lensSigma),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: <Color>[
+                                        Colors.white.withAlpha(
+                                            dark ? 56 : 96),
+                                        Colors.white.withAlpha(
+                                            dark ? 18 : 36),
+                                        accent.withAlpha(
+                                            dark ? 40 : 30),
+                                      ],
+                                      stops: const <double>[
+                                        0.0,
+                                        0.55,
+                                        1.0
+                                      ],
+                                    ),
+                                    border: Border.all(
+                                      color: Colors.white.withAlpha(
+                                          dark ? 110 : 170),
+                                      width: 1,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
             ],
           ),
         );
@@ -1319,13 +1448,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             : (t <= 0.5 ? 0.88 - 0.16 * t : 0.80 - 0.90 * (t - 0.5)))
         .clamp(0.05, 0.92);
     final bool ios = uiStyle.value == UiStyle.ios;
-    // iOS search circle: the same white glass as the capsule
-    // beside it (whiter face, fine bright rim, shared soft
-    // shadow in light mode too), so the separated pair reads
-    // as one set. Other skins keep their historical face.
-    final Color face = ios && !dark
-        ? Color.lerp(surface, Colors.white, 0.88)!
-        : surface;
+    final bool glassOn = cfg.glassEnabled;
+    // Search circle beside the capsule: with glass on it takes
+    // the reference pale-blue glass face in every skin (same
+    // formula as the capsule/separate circles), so the separated
+    // pair reads as one set; glass off keeps the iOS white /
+    // historical solid face.
+    final Color face = glassOn
+        ? Color.lerp(surface,
+            dark ? const Color(0xFF2C3E55) : const Color(0xFFDCE9F7),
+            dark ? 0.55 : 0.88)!
+        : ios && !dark
+            ? Color.lerp(surface, Colors.white, 0.88)!
+            : surface;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onQuickAction,
@@ -1334,17 +1469,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          boxShadow: dark
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withAlpha(64),
-                    blurRadius: 24,
-                    offset: const Offset(0, 6),
-                  ),
-                ]
-              : ios
-                  ? glassSoftShadow(false)
-                  : const [],
+          boxShadow: glassOn
+              ? glassSoftShadow(dark)
+              : dark
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withAlpha(64),
+                        blurRadius: 24,
+                        offset: const Offset(0, 6),
+                      ),
+                    ]
+                  : ios
+                      ? glassSoftShadow(false)
+                      : const [],
         ),
         child: _glassCircle(
         glassOn: cfg.glassEnabled,
@@ -1354,21 +1491,26 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: cfg.glassEnabled
+          color: glassOn
               ? face.withValues(
                   alpha: _safeOpacity(alpha))
               : face,
           shape: BoxShape.circle,
           border: Border.all(
-            color: Colors.white.withAlpha(ios ? (dark ? 64 : 110) : 36),
+            color: Colors.white.withAlpha(
+                glassOn ? (dark ? 110 : 170) : ios ? (dark ? 64 : 110) : 36),
             width: 1,
           ),
         ),
         child: Icon(
           uiStyleTabIcon('search', uiStyle.value,
-              selected: uiStyle.value == UiStyle.harmony),
+              selected: uiStyle.value == UiStyle.harmony || glassOn,
+              currentFilled: glassOn),
           size: uiStyle.value == UiStyle.ios ? 26 : 24,
-          color: accent,
+          // Reference filled blue glyph while glass is on.
+          color: glassOn
+              ? (dark ? const Color(0xFF409CFF) : const Color(0xFF0A84FF))
+              : accent,
         ),
         ),
         ),

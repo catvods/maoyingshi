@@ -100,6 +100,10 @@ public class VpMarketActivity extends AppCompatActivity {
     private static final String ICON_BASE =
             "https://raw.githubusercontent.com/kuby007/musetv-modules/main/";
     private static final long MAX_PACKAGE_BYTES = 512L * 1024 * 1024;
+    // 清单上限：自定义源可返回任意大响应，无上限 string() 会 OOM；
+    // 8 MiB / 2000 条远超默认源规模（57 条），超限整源拒绝并轮换镜像。
+    static final long MAX_MARKET_BYTES = 8L * 1024 * 1024;
+    static final int MAX_MARKET_ENTRIES = 2000;
     private static final long MAX_UNPACKED_BYTES = 1024L * 1024 * 1024;
     private static final int MAX_ENTRIES = 20000;
     private static final long MAX_ICON_BYTES = 4L * 1024 * 1024;
@@ -134,6 +138,8 @@ public class VpMarketActivity extends AppCompatActivity {
         String sha256 = "";
         String pkg = "";
         String changelog = "";
+        /** 本条目所属市场源地址；空 = 默认 MuseTV 源（旧记录兼容）。 */
+        String sourceUrl = "";
         boolean delisted;
         long size;
         final List<String> tags = new ArrayList<>();
@@ -158,6 +164,14 @@ public class VpMarketActivity extends AppCompatActivity {
             return isHex(sha256, 64) || isHex(md5, 32);
         }
 
+        /**
+         * 落盘身份：默认源沿用裸 id（旧目录不搬家）；自定义源同 id
+         * 必须隔离，否则两源同 id 互相覆盖市场目录/实验室包/缓存。
+         */
+        String storageId() {
+            return sourceScopedId(id, sourceUrl);
+        }
+
         boolean hasMalformedHash() {
             return (!sha256.isEmpty() && !isHex(sha256, 64))
                     || (!md5.isEmpty() && !isHex(md5, 32));
@@ -173,6 +187,64 @@ public class VpMarketActivity extends AppCompatActivity {
             }
         }
         return true;
+    }
+
+    /** 源地址归一：空/默认地址都算默认源，旧记录无 source 字段即默认源。 */
+    static String canonicalSource(String sourceUrl) {
+        String value = sourceUrl == null ? "" : sourceUrl.trim();
+        return value.isEmpty() ? MARKET_URL : value;
+    }
+
+    static boolean isDefaultSource(String sourceUrl) {
+        return MARKET_URL.equals(canonicalSource(sourceUrl));
+    }
+
+    /**
+     * 自定义源的隔离 id：{@code <id截断>--<源地址哈希12>}，确定性
+     * （同源同 id 恒同目录）、过 isValidId（<=64、无连续点）。
+     */
+    static String sourceScopedId(String id, String sourceUrl) {
+        if (isDefaultSource(sourceUrl)) return id;
+        String hash;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(canonicalSource(sourceUrl).getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 6; i++) {
+                hex.append(String.format(Locale.ROOT, "%02x", digest[i]));
+            }
+            hash = hex.toString();
+        } catch (Exception ignored) {
+            hash = String.format(Locale.ROOT, "%012x",
+                    canonicalSource(sourceUrl).hashCode() & 0xffffffffffffL);
+        }
+        String suffix = "--" + hash;
+        String base = id == null ? "" : id;
+        if (base.length() + suffix.length() > 64) {
+            base = base.substring(0, Math.max(1, 64 - suffix.length()));
+        }
+        while (base.contains("..")) base = base.replace("..", ".");
+        while (base.endsWith(".")) base = base.substring(0, base.length() - 1);
+        return base + suffix;
+    }
+
+    /** 实验室包/市场记录的标记是否属于本条目（id + 源双认，防跨源同 id 冒充）。 */
+    static boolean markerBelongsTo(Entry e, JSONObject marker) {
+        return marker != null
+                && e.id.equals(marker.optString("id", ""))
+                && canonicalSource(marker.optString("source", ""))
+                        .equals(canonicalSource(e.sourceUrl));
+    }
+
+    /** 安装确认的信任文案按源显示：自定义源绝不冒充默认 MuseTV。 */
+    static String sourceTrustLine(String sourceUrl) {
+        if (isDefaultSource(sourceUrl)) {
+            return "来源：MuseTV 模块市场（kuby007/musetv-modules）\n";
+        }
+        String url = canonicalSource(sourceUrl);
+        return "来源：自定义市场源 " + sourceLabel(url) + "\n"
+                + "源地址：" + url + "\n"
+                + "（非默认 MuseTV 源，清单与包均由该源提供）\n";
     }
 
     /** 安装状态分档：只有真正接通运行时/系统已装才叫 INSTALLED。 */
@@ -248,7 +320,10 @@ public class VpMarketActivity extends AppCompatActivity {
     private final List<Entry> entries = new ArrayList<>();
     private final Map<String, InstallState> stateCache = new HashMap<>();
     private String filter = "all"; // all / env / app / installed
-    private String defaultStatus = "MuseTV 模块市场 · 第三方模块，安装前请确认来源可信";
+    private String defaultStatus = "模块市场 · 第三方模块，安装前请确认来源可信";
+    /** 当前 entries 实际来自哪个源；与当前源不一致/拉取失败时旧列表标记过期。 */
+    private String entriesSourceUrl = "";
+    private boolean listStale;
     private int loadSeq;
     private int stateSeq;
     private int serviceTickSeq;
@@ -280,6 +355,9 @@ public class VpMarketActivity extends AppCompatActivity {
         title.setPadding(dp(20), dp(16), dp(20), dp(4));
         root.addView(title);
         status = new TextView(this);
+        // 初始状态行就按当前源显示，自定义源不冒充 MuseTV。
+        defaultStatus = sourceLabel(marketUrl())
+                + " 模块市场 · 第三方模块，安装前请确认来源可信";
         status.setText(defaultStatus);
         status.setTextColor(tokens.colorOnSurfaceVariant());
         status.setPadding(dp(20), 0, dp(20), dp(10));
@@ -618,7 +696,7 @@ public class VpMarketActivity extends AppCompatActivity {
         }
     }
 
-    private String sourceLabel(String url) {
+    static String sourceLabel(String url) {
         if (MARKET_URL.equals(url)) return "MuseTV（默认）";
         try {
             String host = new java.net.URI(url).getHost();
@@ -628,9 +706,9 @@ public class VpMarketActivity extends AppCompatActivity {
         }
     }
 
-    /** 相对图标的基准：当前源 market.json 所在目录。 */
-    private String iconBase() {
-        String url = marketUrl();
+    /** 相对图标的基准：条目所属源 market.json 所在目录（不是当前选中源）。 */
+    static String iconBaseFor(String sourceUrl) {
+        String url = canonicalSource(sourceUrl);
         int slash = url.lastIndexOf('/');
         return slash > 0 ? url.substring(0, slash + 1) : ICON_BASE;
     }
@@ -695,18 +773,29 @@ public class VpMarketActivity extends AppCompatActivity {
 
     private void loadMarket() {
         final int seq = ++loadSeq;
-        status.setText("正在拉取模块市场…");
+        // 本次拉取的源在发起时钉死：拉取期间再切源，旧响应按 seq 作废，
+        // 不会把 A 源清单装到 B 源名下。
+        final String requestedUrl = marketUrl();
+        // 切源后旧列表立即标记过期：新源拉取成功前不可安装/更新
+        // （卸载/服务仍可用），失败后也保持标记，不拿旧源包冒充新源。
+        if (!entries.isEmpty() && !requestedUrl.equals(entriesSourceUrl)) {
+            listStale = true;
+        }
+        status.setText("正在拉取模块市场（" + sourceLabel(requestedUrl) + "）…");
+        if (listStale) renderRows();
         Task.execute(() -> {
             try {
-                List<Entry> parsed = fetchMarketWithMirrors();
+                List<Entry> parsed = fetchMarketWithMirrors(requestedUrl);
                 postUi(() -> {
                     if (seq != loadSeq) return; // 旧刷新响应不覆盖新结果
                     entries.clear();
                     entries.addAll(parsed);
+                    entriesSourceUrl = requestedUrl;
+                    listStale = false;
                     stateCache.clear();
                     int visible = 0;
                     for (Entry e : entries) if (!e.delisted) visible++;
-                    defaultStatus = sourceLabel(marketUrl()) + " 模块市场 · " + visible
+                    defaultStatus = sourceLabel(requestedUrl) + " 模块市场 · " + visible
                             + " 个适用于本机的模块 · 第三方包，安装前确认来源";
                     status.setText(defaultStatus);
                     renderRows();
@@ -715,7 +804,13 @@ public class VpMarketActivity extends AppCompatActivity {
             } catch (Throwable e) {
                 postUi(() -> {
                     if (seq != loadSeq) return;
-                    status.setText("市场拉取失败：" + e.getMessage() + "（点刷新重试）");
+                    if (!entries.isEmpty()) listStale = true;
+                    status.setText("市场拉取失败（" + sourceLabel(requestedUrl) + "）："
+                            + e.getMessage()
+                            + (entries.isEmpty()
+                                    ? "（点刷新重试）"
+                                    : "；下方为旧列表，已标记过期，不可安装/更新，"
+                                            + "可卸载，点刷新重试"));
                     renderRows();
                 });
             }
@@ -723,18 +818,25 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     /** 镜像候选逐个拉取并解析：坏镜像返回垃圾/空清单也轮换下一候选/直连。 */
-    private List<Entry> fetchMarketWithMirrors() throws Exception {
+    private List<Entry> fetchMarketWithMirrors(String sourceUrl) throws Exception {
         Exception last = null;
-        for (String candidate : candidatesWithDirect(marketUrl())) {
+        for (String candidate : candidatesWithDirect(sourceUrl)) {
             try {
                 Request request = new Request.Builder().url(candidate).build();
                 try (Response response = OkHttp.client().newCall(request).execute()) {
                     if (!response.isSuccessful() || response.body() == null) {
                         throw new IOException("HTTP " + response.code());
                     }
-                    String text = response.body().string();
-                    if (text == null || text.trim().isEmpty()) throw new IOException("空响应");
-                    List<Entry> parsed = parseMarket(text);
+                    long declared = response.body().contentLength();
+                    if (declared > MAX_MARKET_BYTES) {
+                        throw new IOException("清单超过 " + formatSize(MAX_MARKET_BYTES) + " 上限");
+                    }
+                    // 限长读：声明长度可谎报/缺失，实际字节数才是准绳。
+                    String text = new String(
+                            readLimited(response.body().byteStream(), MAX_MARKET_BYTES),
+                            StandardCharsets.UTF_8);
+                    if (text.trim().isEmpty()) throw new IOException("空响应");
+                    List<Entry> parsed = parseMarket(text, primaryAbi(), sourceUrl);
                     if (parsed.isEmpty()) throw new IOException("清单为空或无适用条目");
                     return parsed;
                 }
@@ -760,11 +862,21 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     static List<Entry> parseMarket(String body, String primaryAbi) throws Exception {
+        return parseMarket(body, primaryAbi, MARKET_URL);
+    }
+
+    static List<Entry> parseMarket(String body, String primaryAbi, String sourceUrl)
+            throws Exception {
+        if (body == null || body.length() > MAX_MARKET_BYTES) {
+            throw new IOException("清单超过 " + formatSize(MAX_MARKET_BYTES) + " 上限");
+        }
         JSONObject root = new JSONObject(body);
         JSONArray plugins = root.optJSONArray("plugins");
         if (plugins == null) throw new IOException("清单格式不对：缺 plugins 数组");
+        if (plugins.length() > MAX_MARKET_ENTRIES) {
+            throw new IOException("清单条目超过 " + MAX_MARKET_ENTRIES + " 条上限");
+        }
         List<Entry> result = new ArrayList<>();
-        if (plugins == null) return result;
         Set<String> seenIds = new HashSet<>();
         for (int i = 0; i < plugins.length(); i++) {
             JSONObject o = plugins.optJSONObject(i);
@@ -772,43 +884,50 @@ public class VpMarketActivity extends AppCompatActivity {
             if (!platformMatches(o.optJSONArray("platforms"))) continue;
             Entry e = new Entry();
             e.id = o.optString("id", "").trim();
-            e.name = o.optString("name", e.id).trim();
-            e.author = o.optString("author", "").trim();
-            e.desc = o.optString("desc", "").trim();
-            e.version = o.optString("version", "").trim();
-            e.type = o.optString("type", "").trim();
-            e.category = o.optString("category", "").trim();
-            e.subCategory = o.optString("subCategory", "").trim();
+            e.sourceUrl = canonicalSource(sourceUrl);
+            // 字段截断：清单是不可信输入，超长文本不进 UI/记录。
+            e.name = clip(o.optString("name", e.id).trim(), 200);
+            e.author = clip(o.optString("author", "").trim(), 200);
+            e.desc = clip(o.optString("desc", "").trim(), 2000);
+            e.version = clip(o.optString("version", "").trim(), 100);
+            e.type = clip(o.optString("type", "").trim(), 100);
+            e.category = clip(o.optString("category", "").trim(), 100);
+            e.subCategory = clip(o.optString("subCategory", "").trim(), 100);
             e.url = o.optString("url", "").trim();
-            e.icon = o.optString("icon", "").trim();
+            e.icon = clip(o.optString("icon", "").trim(), 2048);
             e.md5 = o.optString("md5", "").trim().toLowerCase(Locale.ROOT);
             e.sha256 = o.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
             e.pkg = o.optString("pkg", "").trim();
             if (!isValidPackageName(e.pkg)) e.pkg = "";
-            e.changelog = o.optString("changelog", "").trim();
+            e.changelog = clip(o.optString("changelog", "").trim(), 8000);
             e.delisted = o.optBoolean("delisted", false);
             e.size = o.optLong("size", 0);
             JSONArray tags = o.optJSONArray("tags");
             if (tags != null) {
-                for (int t = 0; t < tags.length(); t++) {
+                for (int t = 0; t < Math.min(tags.length(), 32); t++) {
                     String tag = tags.optString(t, "").trim();
                     if (!tag.isEmpty()) e.tags.add(tag);
                 }
             }
             JSONArray abis = o.optJSONArray("abis");
             if (abis != null) {
-                for (int t = 0; t < abis.length(); t++) {
+                for (int t = 0; t < Math.min(abis.length(), 16); t++) {
                     String abi = normalizeAbi(abis.optString(t, ""));
                     if (!abi.isEmpty()) e.abis.add(abi);
                 }
             }
             // id 白名单：../ 之类直接丢弃，篡改清单进不了落盘/删除路径。
-            if (!isValidId(e.id) || e.url.isEmpty()) continue;
+            if (!isValidId(e.id) || e.url.isEmpty() || e.url.length() > 2048) continue;
             if (!seenIds.add(e.id)) continue; // 重复 id 只留第一条
             if (!abiMatches(e, primaryAbi)) continue;
             result.add(e);
         }
         return result;
+    }
+
+    private static String clip(String value, int max) {
+        if (value == null) return "";
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     private static boolean platformMatches(JSONArray platforms) {
@@ -896,7 +1015,8 @@ public class VpMarketActivity extends AppCompatActivity {
 
     /** 市场条目目录，canonical 父目录必须是市场根，越界直接抛。 */
     private File entryDir(Entry e) {
-        return checkedChild(marketRoot(), e.id);
+        // 源隔离目录：自定义源同 id 不与默认源/他源共用市场目录。
+        return checkedChild(marketRoot(), e.storageId());
     }
 
     private static File checkedChild(File root, String name) {
@@ -1008,7 +1128,7 @@ public class VpMarketActivity extends AppCompatActivity {
                 item.binary_path = record.optString("binaryPath", "");
                 // 标记必须属于本条目：同名包被另一条目占用时，本条目
                 // 不能冒充已安装（否则卸载会删掉另一个包）。
-                if (marker != null && e.id.equals(marker.optString("id", ""))
+                if (markerBelongsTo(e, marker)
                         && LabEnv.installed(this, item)) {
                     InstallState state = new InstallState(
                             StateKind.INSTALLED, version, "", labName, record);
@@ -1042,7 +1162,7 @@ public class VpMarketActivity extends AppCompatActivity {
                 // 也不会读到安装换入一半的目录误报未安装。
                 synchronized (MARKET_FS_LOCK) {
                     try { adoptDownloaded(e); } catch (Throwable ignored) { }
-                    computed.put(e.id, computeState(e));
+                    computed.put(e.storageId(), computeState(e));
                 }
             }
             postUi(() -> {
@@ -1150,7 +1270,7 @@ public class VpMarketActivity extends AppCompatActivity {
         String busy = busyId();
         int shown = 0;
         for (Entry e : entries) {
-            InstallState state = stateCache.get(e.id);
+            InstallState state = stateCache.get(e.storageId());
             // 已下架条目只对已装/已下载用户可见，保证能卸载/删除。
             if (e.delisted && (state == null || state.kind == StateKind.NOT_INSTALLED)) continue;
             if ("env".equals(filter) && !"env".equals(e.category)) continue;
@@ -1210,6 +1330,7 @@ public class VpMarketActivity extends AppCompatActivity {
         if (!e.abis.isEmpty()) sb.append(" · ").append(String.join("/", e.abis));
         if (!e.author.isEmpty()) sb.append(" · ").append(e.author);
         if (e.delisted) sb.append("\n已下架（仅可卸载/删除）");
+        if (listStale) sb.append("\n旧列表已过期（源已切换/拉取失败），不可安装/更新");
         if (state != null && state.kind != StateKind.NOT_INSTALLED) {
             sb.append("\n").append(stateLabel(state));
             if (!state.version.isEmpty()) {
@@ -1241,19 +1362,21 @@ public class VpMarketActivity extends AppCompatActivity {
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(8), 0, 0);
-        boolean working = e.id.equals(busy);
+        boolean working = e.storageId().equals(busy);
         boolean otherBusy = !busy.isEmpty() && !working;
         if (working) {
             actions.addView(actionButton("处理中…", v -> { }));
         } else if (state == null) {
             actions.addView(actionButton("状态核对中…", v -> { }));
         } else if (state.kind == StateKind.NOT_INSTALLED) {
-            if (!e.delisted) {
+            if (!e.delisted && !listStale) {
                 actions.addView(actionButton("安装", v -> confirmInstall(e, state)));
+            } else if (!e.delisted) {
+                actions.addView(actionButton("旧列表·不可安装", v -> { }));
             }
         } else {
             int cmp = compareVersion(e.version, state.version);
-            if (!e.delisted && !otherBusy) {
+            if (!e.delisted && !otherBusy && !listStale) {
                 if (state.kind == StateKind.APK_DOWNLOADED) {
                     actions.addView(actionButton("打开系统安装器",
                             v -> confirmInstall(e, state)));
@@ -1368,7 +1491,7 @@ public class VpMarketActivity extends AppCompatActivity {
 
     private void loadIcon(Entry e, ImageView view) {
         if (e.icon.isEmpty()) return;
-        String url = e.icon.startsWith("http") ? e.icon : iconBase() + e.icon;
+        String url = e.icon.startsWith("http") ? e.icon : iconBaseFor(e.sourceUrl) + e.icon;
         view.setTag(url);
         synchronized (ICON_CACHE) {
             Bitmap cached = ICON_CACHE.get(url);
@@ -1558,7 +1681,7 @@ public class VpMarketActivity extends AppCompatActivity {
             File packageDir = checkedChild(labRoot, registration.labName);
             JSONObject marker = readRecord(packageDir);
             if (record.optBoolean("enabled", false)
-                    && marker != null && e.id.equals(marker.optString("id", ""))) {
+                    && markerBelongsTo(e, marker)) {
                 adoptTombstone(e).delete(); // 已迁好，墓碑是残留
                 return;
             }
@@ -1569,7 +1692,7 @@ public class VpMarketActivity extends AppCompatActivity {
                 if (marker != null) {
                     // 同名已装包（本条目或异条目）绝不删：同条目同版本时
                     // 只把陈旧的未启用记录修复为已启用。
-                    if (e.id.equals(marker.optString("id", ""))
+                    if (markerBelongsTo(e, marker)
                             && marker.optBoolean("enabled", false)
                             && version.equals(marker.optString("version", ""))) {
                         writeMarketRecord(dir, e, true, registration.labName,
@@ -1587,6 +1710,7 @@ public class VpMarketActivity extends AppCompatActivity {
             if (!marketRoot().exists()) marketRoot().mkdirs();
             writeJsonAtomic(adoptTombstone(e), new JSONObject()
                     .put("id", e.id)
+                    .put("source", canonicalSource(e.sourceUrl))
                     .put("labName", registration.labName)
                     .put("version", version)
                     .put("binaryPath", registration.binaryPath));
@@ -1617,7 +1741,9 @@ public class VpMarketActivity extends AppCompatActivity {
     private void repairAdoptionAfterCrash(Entry e, File labRoot) throws Exception {
         File tombstone = adoptTombstone(e);
         JSONObject pending = readJsonFile(tombstone);
-        if (pending == null || !e.id.equals(pending.optString("id", ""))) return;
+        if (pending == null || !e.id.equals(pending.optString("id", ""))
+                || !canonicalSource(pending.optString("source", ""))
+                        .equals(canonicalSource(e.sourceUrl))) return;
         String labName = pending.optString("labName", "");
         if (!isValidId(labName) || RESERVED_LAB_NAMES.contains(labName)) {
             tombstone.delete();
@@ -1625,8 +1751,8 @@ public class VpMarketActivity extends AppCompatActivity {
         }
         File packageDir = checkedChild(labRoot, labName);
         JSONObject marker = readRecord(packageDir);
-        if (marker == null || !e.id.equals(marker.optString("id", ""))) {
-            tombstone.delete(); // 包没迁成/已被卸，墓碑作废
+        if (!markerBelongsTo(e, marker)) {
+            tombstone.delete(); // 包没迁成/已被卸/属他源，墓碑作废
             return;
         }
         String version = pending.optString("version", "");
@@ -1648,7 +1774,7 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     private File adoptTombstone(Entry e) {
-        return new File(marketRoot(), ".adopt-" + e.id + ".json");
+        return new File(marketRoot(), ".adopt-" + e.storageId() + ".json");
     }
 
     /** 同名实验室包有任何命令在跑（不只 market_service）就不动它的目录。 */
@@ -1691,6 +1817,10 @@ public class VpMarketActivity extends AppCompatActivity {
     /** 第三方受信任提示 + 完整哈希确认；缺哈希/哈希格式坏直接拒绝。 */
     private void confirmInstall(Entry e, InstallState state) {
         if (!busyId().isEmpty() || e.delisted) return;
+        if (listStale) {
+            Notify.show("市场源已切换或拉取失败，旧列表不可安装，请刷新成功后再试");
+            return;
+        }
         if (!e.hasValidHash() || e.hasMalformedHash()) {
             showDialog(new AlertDialog.Builder(this)
                     .setTitle("无法安装 " + e.name)
@@ -1707,7 +1837,7 @@ public class VpMarketActivity extends AppCompatActivity {
         if (e.size > 0) message.append(" · ").append(formatSize(e.size));
         message.append("\n");
         if (!e.author.isEmpty()) message.append("作者：").append(e.author).append("\n");
-        message.append("来源：MuseTV 模块市场（kuby007/musetv-modules）\n");
+        message.append(sourceTrustLine(e.sourceUrl));
         if (!e.sha256.isEmpty()) message.append("SHA-256：\n").append(e.sha256).append("\n");
         if (!e.md5.isEmpty()) message.append("MD5：\n").append(e.md5).append("\n");
         message.append("\n");
@@ -1741,7 +1871,11 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     private void downloadAndInstall(Entry e) {
-        if (!acquireBusy(e.id)) {
+        if (listStale) {
+            Notify.show("市场源已切换或拉取失败，旧列表不可安装，请刷新成功后再试");
+            return;
+        }
+        if (!acquireBusy(e.storageId())) {
             Notify.show("已有模块正在处理，请稍候");
             return;
         }
@@ -1769,7 +1903,7 @@ public class VpMarketActivity extends AppCompatActivity {
                 if (file != null && !e.isApk()) file.delete();
                 final String message = ex.getMessage();
                 final boolean downloadFailed = ex instanceof DownloadFailedException;
-                postResult(() -> releaseBusy(e.id), () -> {
+                postResult(() -> releaseBusy(e.storageId()), () -> {
                     Notify.dismiss();
                     renderRows();
                     refreshStates();
@@ -1803,7 +1937,7 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     private void finishOk(Entry e, String message) {
-        postResult(() -> releaseBusy(e.id), () -> {
+        postResult(() -> releaseBusy(e.storageId()), () -> {
             Notify.dismiss();
             Notify.show(message);
             status.setText(defaultStatus); // 进度状态行恢复
@@ -2208,7 +2342,7 @@ public class VpMarketActivity extends AppCompatActivity {
     private File cacheFileFor(Entry e) {
         File dir = new File(getCacheDir(), "market");
         String fileName = urlFileName(e);
-        return new File(dir, e.id + "-" + fileName);
+        return new File(dir, e.storageId() + "-" + fileName);
     }
 
     /** URL 路径末段文件名（去 query/fragment 并消毒）。 */
@@ -2282,7 +2416,7 @@ public class VpMarketActivity extends AppCompatActivity {
         boolean downgrade = existing != null && m.versionCode < existing.versionCode;
         App.post(() -> {
             if (!alive()) {
-                releaseBusy(e.id);
+                releaseBusy(e.storageId());
                 file.delete();
                 return;
             }
@@ -2292,6 +2426,7 @@ public class VpMarketActivity extends AppCompatActivity {
             StringBuilder message = new StringBuilder();
             message.append("模块：").append(m.name).append(" v").append(m.version)
                     .append("（").append(m.versionCode).append("）\n");
+            message.append(sourceTrustLine(e.sourceUrl));
             if (!m.developer.isEmpty()) message.append("开发者：").append(m.developer).append("\n");
             message.append("发布者指纹：\n").append(verified.fingerprint).append("\n\n");
             if (existing == null) {
@@ -2321,7 +2456,7 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     private void cancelVpm(Entry e, File file) {
-        releaseBusy(e.id);
+        releaseBusy(e.storageId());
         if (file != null) file.delete();
         if (alive()) renderRows();
     }
@@ -2336,7 +2471,7 @@ public class VpMarketActivity extends AppCompatActivity {
             } catch (Throwable ex) {
                 if (file != null && !e.isApk()) file.delete();
                 final String message = ex.getMessage();
-                postResult(() -> releaseBusy(e.id), () -> {
+                postResult(() -> releaseBusy(e.storageId()), () -> {
                     Notify.dismiss();
                     Notify.show("安装失败：" + message);
                     status.setText(defaultStatus);
@@ -2400,7 +2535,7 @@ public class VpMarketActivity extends AppCompatActivity {
     private File createStaging(File root, Entry e) throws IOException {
         synchronized (MARKET_FS_LOCK) {
             if (!root.exists()) root.mkdirs();
-            File staging = new File(root, MarketSwapRecovery.STAGING_PREFIX + e.id);
+            File staging = new File(root, MarketSwapRecovery.STAGING_PREFIX + e.storageId());
             deleteTreeUnder(root, staging);
             if (!staging.mkdirs()) throw new IOException("无法创建安装目录");
             return staging;
@@ -2669,16 +2804,17 @@ public class VpMarketActivity extends AppCompatActivity {
             String previous = record.optString("labName", "");
             if (isValidId(previous) && !RESERVED_LAB_NAMES.contains(previous)) {
                 JSONObject marker = readRecord(checkedChild(labRoot, previous));
-                if (marker != null && e.id.equals(marker.optString("id", ""))) {
+                if (markerBelongsTo(e, marker)) {
                     return previous;
                 }
             }
         }
         JSONObject marker = readRecord(checkedChild(labRoot, desired));
-        if (marker != null) {
+        if (marker != null && !markerBelongsTo(e, marker)) {
+            // 同名包属另一条目——含跨源同 id：走隔离目录，互不覆盖。
             String owner = marker.optString("id", "");
-            if (!owner.isEmpty() && !owner.equals(e.id) && isValidId(owner)) {
-                return isolatedLabName(desired, e.id);
+            if (!owner.isEmpty() && isValidId(owner)) {
+                return isolatedLabName(desired, e.storageId());
             }
         }
         return desired;
@@ -2707,8 +2843,7 @@ public class VpMarketActivity extends AppCompatActivity {
             JSONObject marker = readRecord(packageDir);
             // 只覆盖本条目自己的旧版：无标记（非市场包）或标记属于
             // 另一条目（隔离名撞名/篡改）一律拒绝，绝不删对方的包。
-            if (hasContent && (marker == null
-                    || !e.id.equals(marker.optString("id", "")))) {
+            if (hasContent && !markerBelongsTo(e, marker)) {
                 throw new IOException("实验室已有同名包「" + registration.labName
                         + "」（非本条目所有），不覆盖；请先在实验室卸载或改名后再装");
             }
@@ -2728,7 +2863,7 @@ public class VpMarketActivity extends AppCompatActivity {
         item.put("group", "env".equals(e.category) ? "runtime" : "tools");
         item.put("version", e.version);
         item.put("icon", e.icon.startsWith("http") || e.icon.isEmpty()
-                ? e.icon : iconBase() + e.icon);
+                ? e.icon : iconBaseFor(e.sourceUrl) + e.icon);
         String info = !registration.info.isEmpty() ? registration.info : e.desc;
         item.put("info", (info.isEmpty() ? e.name : info)
                 + "\n\n由模块市场安装，已登记实验室分组。"
@@ -2877,7 +3012,7 @@ public class VpMarketActivity extends AppCompatActivity {
         File dest = entryDir(e);
         if (!dest.exists()) dest.mkdirs();
         writeMarketRecord(dest, e, false, "", "", archive.packageName);
-        postResult(() -> releaseBusy(e.id), () -> {
+        postResult(() -> releaseBusy(e.storageId()), () -> {
             Notify.dismiss();
             status.setText(defaultStatus);
             try {
@@ -2908,6 +3043,8 @@ public class VpMarketActivity extends AppCompatActivity {
             throws Exception {
         JSONObject record = new JSONObject();
         record.put("id", e.id);
+        record.put("source", canonicalSource(e.sourceUrl));
+        record.put("storageId", e.storageId());
         record.put("name", e.name);
         record.put("version", version);
         record.put("type", e.type);
@@ -2960,7 +3097,7 @@ public class VpMarketActivity extends AppCompatActivity {
             // 记录保留：取消卸载仍已装，卸完变已下载未安装再删记录。
             return;
         }
-        if (!acquireBusy(e.id)) {
+        if (!acquireBusy(e.storageId())) {
             Notify.show("已有模块正在处理，请稍候");
             return;
         }
@@ -2991,7 +3128,7 @@ public class VpMarketActivity extends AppCompatActivity {
                     // 只删本条目自己的包目录（标记 id 必须等于本条目），
                     // 防同名异条目/实验室自装包被误删。
                     JSONObject marker = readRecord(packageDir);
-                    if ((marker == null || !e.id.equals(marker.optString("id", "")))
+                    if (!markerBelongsTo(e, marker)
                             && packageDir.isDirectory()
                             && packageDir.listFiles() != null
                             && packageDir.listFiles().length > 0) {
@@ -3011,7 +3148,7 @@ public class VpMarketActivity extends AppCompatActivity {
                 finishOk(e, uninstallLabel(e, state) + "完成：" + e.name);
             } catch (Throwable ex) {
                 final String message = ex.getMessage();
-                postResult(() -> releaseBusy(e.id), () -> {
+                postResult(() -> releaseBusy(e.storageId()), () -> {
                     Notify.show("卸载失败：" + message);
                     renderRows();
                     refreshStates();

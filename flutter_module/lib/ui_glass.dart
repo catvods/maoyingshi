@@ -1731,53 +1731,79 @@ _FloatingChromeFace _navPresetFace(
       .clamp(0.32, 0.92)
       .toDouble();
   if (preset == BottomNavStyle.liquid) alpha *= 0.85;
-  final Color tintBase = dark
-      ? scheme.surface
-      : Color.lerp(scheme.surface, Colors.white, 0.78)!;
+  // Reference texture while glass is on, same constants as the
+  // bar itself (shell_glass_bar): pale-blue glass face, grey-blue
+  // selection lens, filled blue glyph. Glass off keeps the
+  // scheme solid faces below unchanged.
+  final Color tintBase = glassOn
+      ? Color.lerp(scheme.surface,
+          dark ? const Color(0xFF2C3E55) : const Color(0xFFDCE9F7),
+          dark ? 0.55 : 0.88)!
+      : dark
+          ? scheme.surface
+          : Color.lerp(scheme.surface, Colors.white, 0.78)!;
   Color background = glassOn
       ? tintBase.withValues(alpha: alpha)
       : scheme.surfaceContainerLow;
+  final Color refLens = dark
+      ? const Color(0xFF3A4453).withAlpha(235)
+      : const Color(0xFFD8DEE8).withAlpha(242);
   if (preset == BottomNavStyle.separate && !pill) {
-    // The preset's selected circle: accent-tinted face.
-    background = Color.lerp(
-      glassOn ? background : scheme.surface,
-      scheme.primary,
-      dark ? 0.20 : 0.16,
-    )!;
+    // The preset's selected circle: the grey-blue lens face
+    // while glass is on, accent-tinted solid while off.
+    background = glassOn
+        ? refLens
+        : Color.lerp(scheme.surface, scheme.primary, dark ? 0.20 : 0.16)!;
   }
   if (preset == BottomNavStyle.labels && !pill) {
-    // The expanded selected pill face, over the bar material.
-    background = Color.alphaBlend(
-      scheme.primary.withAlpha(dark ? 70 : 40),
-      background,
-    );
+    // The expanded selected pill face: reference lens while
+    // glass is on, accent tint over the bar material while off.
+    background = glassOn
+        ? refLens
+        : Color.alphaBlend(
+            scheme.primary.withAlpha(dark ? 70 : 40),
+            background,
+          );
   }
-  final List<BoxShadow> shadow = dark
-      ? <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withAlpha(64),
-            blurRadius: 24,
-            offset: const Offset(0, 6),
-          ),
-        ]
-      : <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withAlpha(glassOn ? 24 : 36),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-          BoxShadow(
-            color: Colors.black.withAlpha(14),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-            spreadRadius: -8,
-          ),
-        ];
+  // Shared soft shadow while glass is on (the bar's own depth
+  // cue); the historical single shadow on solid faces.
+  final List<BoxShadow> shadow = glassOn
+      ? glassSoftShadow(dark)
+      : dark
+          ? <BoxShadow>[
+              BoxShadow(
+                color: Colors.black.withAlpha(64),
+                blurRadius: 24,
+                offset: const Offset(0, 6),
+              ),
+            ]
+          : <BoxShadow>[
+              BoxShadow(
+                color: Colors.black.withAlpha(36),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+              BoxShadow(
+                color: Colors.black.withAlpha(14),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+                spreadRadius: -8,
+              ),
+            ];
   return _FloatingChromeFace(
     background,
-    pill && preset != BottomNavStyle.labels
-        ? scheme.onSurface
-        : scheme.primary,
+    // Reference glyph colours while glass is on: filled blue on
+    // the fold button / lens, black (white in dark) on the
+    // back-to-top pill — as on the bar.
+    glassOn
+        ? (pill && preset != BottomNavStyle.labels
+            ? (dark ? Colors.white : Colors.black)
+            : (dark
+                ? const Color(0xFF409CFF)
+                : const Color(0xFF0A84FF)))
+        : pill && preset != BottomNavStyle.labels
+            ? scheme.onSurface
+            : scheme.primary,
     switch (preset) {
       BottomNavStyle.simple => 4,
       BottomNavStyle.labels => pill ? 999 : 20,
@@ -1787,9 +1813,9 @@ _FloatingChromeFace _navPresetFace(
     presetMaterial: true,
     glassBlur: glassOn ? (cfg.glassBlur * 0.9).clamp(0.0, 100.0).toDouble() : 0,
     dispersion: glassOn && cfg.glassDispersion,
-    borderColor: preset == BottomNavStyle.simple
+    borderColor: preset == BottomNavStyle.simple && !glassOn
         ? scheme.outlineVariant
-        : Colors.white.withAlpha(36),
+        : Colors.white.withAlpha(glassOn ? (dark ? 110 : 170) : 36),
     underline: preset == BottomNavStyle.simple && !pill,
     size: switch (preset) {
       BottomNavStyle.compact => 44,

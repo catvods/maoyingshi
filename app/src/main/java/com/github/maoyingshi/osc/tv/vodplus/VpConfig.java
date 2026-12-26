@@ -21,8 +21,27 @@ import java.util.concurrent.TimeUnit;
 public final class VpConfig implements ConfigHost {
 
     private final String moduleId;
+    private final VpManifest manifest;
 
-    VpConfig(String moduleId) { this.moduleId = moduleId; }
+    VpConfig(String moduleId) { this(moduleId, null); }
+
+    VpConfig(String moduleId, VpManifest manifest) {
+        this.moduleId = moduleId;
+        this.manifest = manifest;
+    }
+
+    /** 写配置/站源是劫持面：清单未声明相应能力（见 VpManifest.canConfig）直接拒绝。 */
+    private void requireConfigCapability() {
+        VpManifest m = manifest;
+        if (m == null) {
+            VpStore.Record record = VpRuntime.get().store().record(moduleId);
+            m = record == null ? null : record.manifest;
+        }
+        if (m == null || !m.canConfig()) {
+            throw new UnsupportedOperationException(
+                    "模块未在清单声明配置能力（lifecycle/engine/source），不能切换配置或站源");
+        }
+    }
 
     @Override public JSONObject snapshot() {
         JSONObject out = new JSONObject();
@@ -61,6 +80,7 @@ public final class VpConfig implements ConfigHost {
 
     @Override public JSONObject execute(String action, JSONObject arguments) throws Exception {
         JSONObject args = arguments == null ? new JSONObject() : arguments;
+        if (!"refreshWallpaper".equals(action)) requireConfigCapability();
         switch (action == null ? "" : action) {
             case "selectSite": {
                 Site site = VodConfig.get().getSite(args.optString("key", ""));
@@ -96,6 +116,7 @@ public final class VpConfig implements ConfigHost {
     }
 
     @Override public void activateAsset(String assetPath, String name) throws Exception {
+        requireConfigCapability();
         VpRuntime.Loaded loaded = VpRuntime.get().loaded(moduleId);
         if (loaded == null) throw new IllegalStateException("模块未加载");
         File base = VpRuntime.get().store().packageDir(moduleId).getCanonicalFile();
@@ -108,7 +129,9 @@ public final class VpConfig implements ConfigHost {
                 .replace(File.separatorChar, '/');
         boolean declared = false;
         for (String entry : loaded.record.manifest.files) {
-            if (relative.equals(entry)) declared = true;
+            String normalized = entry == null ? "" : entry.replace('\\', '/');
+            while (normalized.startsWith("./")) normalized = normalized.substring(2);
+            if (relative.equals(normalized)) declared = true;
         }
         if (!declared) throw new IllegalStateException("配置资产未在签名清单中声明：" + assetPath);
         String json = new String(Files.readAllBytes(asset.toPath()), StandardCharsets.UTF_8);
@@ -116,6 +139,7 @@ public final class VpConfig implements ConfigHost {
     }
 
     @Override public void activateJson(JSONObject config, String name) throws Exception {
+        requireConfigCapability();
         if (config == null) throw new IllegalStateException("配置为空");
         String text = config.toString();
         if (text.length() > 512 * 1024) throw new IllegalStateException("模块配置超过 512 KB");
@@ -127,6 +151,7 @@ public final class VpConfig implements ConfigHost {
     }
 
     @Override public void restorePrevious() {
+        try { requireConfigCapability(); } catch (RuntimeException e) { return; }
         try {
             JSONObject state = new JSONObject(readState());
             String previous = state.optString("previousVodUrl");
@@ -153,6 +178,28 @@ public final class VpConfig implements ConfigHost {
                 }
             }
         } catch (Throwable ignored) {}
+    }
+
+    /**
+     * 进程启动清残留：当前配置是已停用/已卸载模块的独占配置（进程被杀、
+     * 停用撤销没跑到）时恢复激活前配置。无 previous 记录则不动，避免
+     * 把用户配置清成空白。配置尚未加载（getConfig 为空）时跳过，下次启动再判。
+     */
+    static void recoverStaleOnProcessStart(VpStore store) {
+        try {
+            Config current = VodConfig.get().getConfig();
+            if (current == null || current.getUrl() == null) return;
+            String url = current.getUrl();
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("vodplus/modules/([^/]+)/data/vod-config\\.json$")
+                    .matcher(url.replace('\\', '/'));
+            if (!matcher.find()) return;
+            String owner = matcher.group(1);
+            VpStore.Record record = VpStore.isValidId(owner) ? store.record(owner) : null;
+            if (record != null && record.enabled) return;
+            revokeExclusive(owner);
+        } catch (Throwable ignored) {
+        }
     }
 
     private File stateFile() {

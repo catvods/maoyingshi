@@ -116,6 +116,15 @@ public class EpisodeGridDialog extends BaseBottomSheetDialog {
     }
 
     private void setSpanCount() {
+        if (tmdbCard) {
+            // 剧照大卡按详情网格列数（手机竖 2/横 3，平板 3/4），
+            // 不按集名长度挤到 5 列把剧照压成邮票；列数切换钮随之隐藏。
+            spanCount = ResUtil.isPad() ? (ResUtil.isLand(requireActivity()) ? 4 : 3)
+                    : (ResUtil.isLand(requireActivity()) ? 3 : 2);
+            itemCount = episodes.size() <= 60 ? 20 : spanCount * (ResUtil.isLand(requireActivity()) ? 5 : 10);
+            binding.column.setVisibility(View.GONE);
+            return;
+        }
         int avg = (int) Math.ceil(episodes.stream().mapToInt(e -> e.getName().length()).average().orElse(0));
         int max = episodes.stream().mapToInt(e -> e.getDesc().concat(e.getName()).length()).max().orElse(0);
         boolean longTitle = avg >= 8 || max >= 12;

@@ -397,6 +397,9 @@ public class TmdbHeaderView {
             hasMetadataOverlay = false;
             metadataOverlay = null;
             metadataRatings = List.of();
+            // Identity check: external links belong to the bound work; a new
+            // work must not inherit the previous title's link context.
+            clearExternalLinkContext();
         }
         legacyExternalRatings.clear();
         nativeRatingChips = List.of();
@@ -1116,16 +1119,18 @@ public class TmdbHeaderView {
         if (boxOffice != null) baseChips.add(boxOffice);
         setRatingDisplayChips(displayKey, baseChips);
         renderRatingChips(container, getRatingDisplayChips(displayKey));
-        boolean sessionOwned = metadataRatingsOwned.getAsBoolean();
-        if (sessionOwned) return;
-        fetchDoubanRatingForDisplay(title, mediaType, year, displayKey, container, doubanRatingView);
+        // Legacy Douban/OMDb fill whatever the metadata session (or a missing
+        // MDBList/OMDb key) leaves missing; display filters per-source.
+        if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip("豆瓣", metadataRatings)) {
+            fetchDoubanRatingForDisplay(title, mediaType, year, displayKey, container, doubanRatingView);
+        }
 
         if (externalIds == null || !externalIds.has("imdb_id") || externalIds.get("imdb_id").isJsonNull()) return;
         String imdbId = externalIds.get("imdb_id").getAsString();
         if (TextUtils.isEmpty(imdbId)) return;
-        if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowAnyLegacyOmdb(false)) return;
+        if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowAnyLegacyOmdb(metadataRatings)) return;
 
-        com.github.maoyingshi.osc.tv.bean.TmdbConfig tmdbConfig = com.github.maoyingshi.osc.tv.bean.TmdbConfig.objectFrom(com.github.maoyingshi.osc.tv.setting.Setting.getTmdbConfig());
+        com.github.maoyingshi.osc.tv.bean.TmdbConfig tmdbConfig = com.github.maoyingshi.osc.tv.bean.TmdbConfig.effectiveCurrent();
         String omdbApiKey = tmdbConfig.getOmdbApiKey();
         if (TextUtils.isEmpty(omdbApiKey)) return;
 
@@ -1258,9 +1263,8 @@ public class TmdbHeaderView {
     private void refreshRatingChips(ViewGroup container) {
         if (container == null) return;
         container.removeAllViews();
-        boolean sessionOwned = metadataRatingsOwned.getAsBoolean();
         for (String[] chip : nativeRatingChips) {
-            if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(chip[0], hasMetadataOverlay, sessionOwned)) {
+            if (!com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyChip(chip[0], metadataRatings)) {
                 continue;
             }
             container.addView(createRatingChip(chip[0], chip[1], chip[2]));
@@ -1424,7 +1428,23 @@ public class TmdbHeaderView {
     }
 
     private String omdbRatingCacheKey(String imdbId, String omdbApiKey) {
-        return imdbId + "|" + omdbApiKey + "|" + MetadataPreferences.policyRevision();
+        // Never retain the raw API key in a cache key / view tag.
+        return imdbId + "|" + keyFingerprint(omdbApiKey) + "|" + MetadataPreferences.policyRevision();
+    }
+
+    private static String keyFingerprint(String key) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((key == null ? "" : key).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) {
+                hex.append(Character.forDigit((hash[i] >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(hash[i] & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return "";
+        }
     }
 
     private java.util.List<String[]> getCachedOmdbRatingChips(String key) {
@@ -1444,20 +1464,13 @@ public class TmdbHeaderView {
     /**
      * 从 OMDB 响应组装评分卡片数据：每项为 {平台名, 评分文本, 颜色}。
      */
-    private java.util.function.BooleanSupplier metadataRatingsOwned = () -> true;
-
-    public void setMetadataRatingsOwned(java.util.function.BooleanSupplier owned) {
-        metadataRatingsOwned = owned;
-    }
-
     private boolean showImdbRating() {
         return MetadataPreferences.isSourceEnabled(DetailMetadata.Source.TMDB)
-                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, metadataRatingsOwned.getAsBoolean());
+                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, metadataRatings);
     }
 
     private java.util.List<String[]> buildRatingChips(JsonObject jsonObj) {
         java.util.List<String[]> chips = new java.util.ArrayList<>();
-        boolean sessionOwned = metadataRatingsOwned.getAsBoolean();
 
         // IMDb 评分（附投票数）
         String imdbRating = optString(jsonObj, "imdbRating");
@@ -1477,23 +1490,23 @@ public class TmdbHeaderView {
                 if (TextUtils.isEmpty(source) || TextUtils.isEmpty(value)) continue;
                 if ("Internet Movie Database".equals(source)) continue; // 已由 imdbRating 展示
                 if ("Rotten Tomatoes".equals(source)) {
-                    if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.ROTTEN_TOMATOES, sessionOwned)) {
+                    if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.ROTTEN_TOMATOES, metadataRatings)) {
                         chips.add(new String[]{"烂番茄", value, "#FA320A"});
                     }
                 } else if ("Metacritic".equals(source)) {
-                    if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, sessionOwned)) {
+                    if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, metadataRatings)) {
                         chips.add(new String[]{"Metacritic", value, "#FFCC33"});
                     }
-                } else {
-                    chips.add(new String[]{source, value, "#21D07A"});
                 }
+                // Unknown OMDb sources are dropped: an unmanaged chip would
+                // bypass the rating-source rules entirely.
             }
         }
 
         // Metascore（若 Ratings 中没有 Metacritic 则补充）
         String metascore = optString(jsonObj, "Metascore");
         if (!TextUtils.isEmpty(metascore) && !hasChip(chips, "Metacritic")
-                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, sessionOwned)) {
+                && com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.METACRITIC, metadataRatings)) {
             chips.add(new String[]{"Metacritic", metascore + "/100", "#FFCC33"});
         }
 
@@ -2217,7 +2230,7 @@ public class TmdbHeaderView {
 
         JsonObject detail = adapter.getTmdbDetail();
         if (detail == null) {
-            externalLinkContextReady = false;
+            clearExternalLinkContext();
             label.setVisibility(View.GONE);
             container.setVisibility(View.GONE);
             return;
@@ -2268,13 +2281,30 @@ public class TmdbHeaderView {
         ViewGroup container = headerRoot.findViewById(R.id.tmdbExternalLinks);
         if (label == null || container == null) return;
         boolean hasMetadataLinks = metadataOverlay != null && !metadataOverlay.ratingLinks().isEmpty();
-        if (!externalLinkContextReady && !hasMetadataLinks) return;
+        boolean contextCurrent = externalLinkContextReady
+                && (lastLinkTmdbId <= 0 || boundWorkKey.equals(lastLinkMediaType + ":" + lastLinkTmdbId));
+        if (!contextCurrent && !hasMetadataLinks) {
+            container.removeAllViews();
+            label.setVisibility(View.GONE);
+            container.setVisibility(View.GONE);
+            return;
+        }
         container.removeAllViews();
         container.setTag(null);
-        java.util.Map<DetailMetadata.RatingSource, String> legacyScores = hasMetadataOverlay ? java.util.Map.of() : legacyExternalRatings;
+        java.util.Map<DetailMetadata.RatingSource, String> legacyScores = new java.util.EnumMap<>(DetailMetadata.RatingSource.class);
+        if (contextCurrent) {
+            legacyExternalRatings.forEach((source, value) -> {
+                if (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation
+                        .allowLegacySource(source, metadataRatings)) legacyScores.put(source, value);
+            });
+        }
         java.util.List<com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.ExternalLink> links =
                 com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.buildExternalLinks(
-                        lastLinkTmdbId, lastLinkMediaType, lastLinkImdbId, lastLinkTitle, lastLinkWesternQuery,
+                        contextCurrent ? lastLinkTmdbId : 0,
+                        contextCurrent ? lastLinkMediaType : "movie",
+                        contextCurrent ? lastLinkImdbId : "",
+                        contextCurrent ? lastLinkTitle : "",
+                        contextCurrent ? lastLinkWesternQuery : "",
                         hasMetadataOverlay ? metadataOverlay : null,
                         com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.ratingOrder(),
                         legacyScores);
@@ -2479,6 +2509,25 @@ public class TmdbHeaderView {
         return ratingView;  // 返回评分视图，以便后续更新
     }
 
+    private void clearExternalLinkContext() {
+        externalLinkContextReady = false;
+        lastLinkTmdbId = 0;
+        lastLinkMediaType = "movie";
+        lastLinkImdbId = "";
+        lastLinkTitle = "";
+        lastLinkWesternQuery = "";
+        lastLinkTmdbRating = "";
+        if (headerRoot != null) {
+            ViewGroup container = headerRoot.findViewById(R.id.tmdbExternalLinks);
+            if (container != null) {
+                container.removeAllViews();
+                container.setVisibility(View.GONE);
+            }
+            View label = headerRoot.findViewById(R.id.tmdbExternalLinksLabel);
+            if (label != null) label.setVisibility(View.GONE);
+        }
+    }
+
     /**
      * 清理资源（Activity 销毁时调用）
      */
@@ -2494,12 +2543,7 @@ public class TmdbHeaderView {
         metadataRatings = List.of();
         nativeRatingChips = List.of();
         legacyExternalRatings.clear();
-        externalLinkContextReady = false;
-        lastLinkTmdbId = 0;
-        lastLinkImdbId = "";
-        lastLinkTitle = "";
-        lastLinkWesternQuery = "";
-        lastLinkTmdbRating = "";
+        clearExternalLinkContext();
         metadataPersonRouter = null;
         metadataCommentsAction = null;
         metadataContent = MetadataDetailContent.EMPTY;

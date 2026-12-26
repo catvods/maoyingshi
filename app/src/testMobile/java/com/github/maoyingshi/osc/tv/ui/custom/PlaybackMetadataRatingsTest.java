@@ -60,7 +60,6 @@ public class PlaybackMetadataRatingsTest {
         FrameLayout host = new FrameLayout(activity);
         root = LayoutInflater.from(activity).inflate(R.layout.view_tmdb_header, host, false);
         header = new TmdbHeaderView(activity, host);
-        header.setMetadataRatingsOwned(() -> false);
         ReflectionHelpers.setField(header, "headerRoot", root);
         ratings = root.findViewById(R.id.tmdbRatingsContainer);
     }

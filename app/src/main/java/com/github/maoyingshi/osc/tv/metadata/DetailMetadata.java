@@ -137,7 +137,17 @@ public record DetailMetadata(String title, String overview, String poster, Strin
         }
 
         public RatingResult filtered(Set<RatingSource> enabled) {
-            return new RatingResult(ratings.stream().filter(rating -> enabled.contains(rating.source())).toList(), links);
+            if (enabled == null) return EMPTY;
+            // Links follow the same gate as scores: a disabled platform must
+            // not leak back in as an external link. The Rotten Tomatoes link
+            // doubles as the audience (popcorn) link, so keep it for either.
+            java.util.Map<RatingSource, String> kept = new LinkedHashMap<>();
+            links.forEach((source, url) -> {
+                if (enabled.contains(source)
+                        || (source == RatingSource.ROTTEN_TOMATOES
+                                && enabled.contains(RatingSource.ROTTEN_TOMATOES_AUDIENCE))) kept.put(source, url);
+            });
+            return new RatingResult(ratings.stream().filter(rating -> enabled.contains(rating.source())).toList(), kept);
         }
 
         public RatingResult mergeMissing(RatingResult fallback) {

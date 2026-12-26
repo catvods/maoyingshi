@@ -42,6 +42,7 @@ final class DanmakuFontSelector {
 
     @Nullable private ChipGroup group;
     @Nullable private List<DanmakuFonts.Entry> entries;
+    @Nullable private Runnable onRenderedListener;
     private String selectedKey = "";
     private boolean loading;
     private boolean progressVisible;
@@ -74,7 +75,12 @@ final class DanmakuFontSelector {
         cancelOperation();
         group = null;
         entries = null;
+        onRenderedListener = null;
         dismissProgress();
+    }
+
+    void setOnRenderedListener(@Nullable Runnable onRenderedListener) {
+        this.onRenderedListener = onRenderedListener;
     }
 
     private void loadFonts() {
@@ -127,6 +133,7 @@ final class DanmakuFontSelector {
             if (entry.storageKey().equals(selectedKey)) selectedView = view;
         }
         addImportChip(target, context, tokens);
+        if (onRenderedListener != null) onRenderedListener.run();
         if (restoreFocus && selectedView != null) selectedView.requestFocus();
     }
 
@@ -147,6 +154,8 @@ final class DanmakuFontSelector {
     private void addImportChip(ChipGroup target, Context context, ThemeTokens tokens) {
         com.google.android.material.chip.Chip chip = createChip(context, context.getString(R.string.danmaku_font_import), tokens);
         chip.setEnabled(!loading);
+        chip.setFocusable(!loading);
+        chip.setFocusableInTouchMode(!loading);
         chip.setOnClickListener(view -> {
             if (launcher == null || loading) return;
             FileChooser.from(launcher).show(MIME_TYPES);

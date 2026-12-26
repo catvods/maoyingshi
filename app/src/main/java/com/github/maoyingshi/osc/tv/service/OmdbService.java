@@ -1,5 +1,7 @@
 package com.github.maoyingshi.osc.tv.service;
 
+import com.github.maoyingshi.osc.tv.metadata.DetailMetadata;
+import com.github.maoyingshi.osc.tv.metadata.MetadataRatingParser;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -37,6 +39,10 @@ public final class OmdbService {
             double value = Double.parseDouble(raw);
             return Double.isFinite(value) && value >= 0 && value <= 10 ? value : null;
         } catch (RuntimeException e) { return null; }
+    }
+
+    public static DetailMetadata.RatingResult ratings(JsonObject json) {
+        return MetadataRatingParser.parseOmdb(json);
     }
 
     public static JsonObject fetch(String imdbId, String apiKey) throws IOException { return fetch(BASE_URL, imdbId, apiKey); }

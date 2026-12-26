@@ -13,6 +13,7 @@ import com.github.maoyingshi.osc.tv.api.config.ImportedAdRuleCandidateStore;
 import com.github.maoyingshi.osc.tv.api.config.RuleConfig;
 import com.github.maoyingshi.osc.tv.api.config.UserAdRuleStore;
 import com.github.maoyingshi.osc.tv.bean.AiConfig;
+import com.github.maoyingshi.osc.tv.bean.TmdbConfig;
 import com.github.maoyingshi.osc.tv.event.RefreshEvent;
 import com.github.maoyingshi.osc.tv.impl.DanmakuListener;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
@@ -27,6 +28,7 @@ import com.github.maoyingshi.osc.tv.ui.dialog.AiConfigDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.IntroSkipColorDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.IntroSkipSourcesDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.LightDialog;
+import com.github.maoyingshi.osc.tv.ui.dialog.RatingApiKeyDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.SubtitleSettingsDialog;
 import com.github.maoyingshi.osc.tv.ui.dialog.TmdbSourceDialog;
 import com.github.maoyingshi.osc.tv.utils.Notify;
@@ -98,10 +100,15 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
     @Override
     public B3Messages.B3TmdbSettings getTmdbSettings() {
         String[] matchModes = ResUtil.getStringArray(R.array.select_tmdb_match_mode);
+        TmdbConfig config = TmdbConfig.objectFrom(Setting.getTmdbConfig());
         return new B3Messages.B3TmdbSettings.Builder()
                 .setScreenTitle(activity.getString(R.string.setting_tmdb))
                 .setSourceTitle(activity.getString(R.string.setting_tmdb_source))
-                .setSourceText(activity.getString(Setting.isTmdbReady() ? R.string.setting_configured : R.string.setting_unconfigured))
+                .setSourceText(activity.getString(config.isReady() ? R.string.setting_configured : R.string.setting_unconfigured))
+                .setOmdbApiKeyTitle(activity.getString(R.string.setting_omdb_api_key))
+                .setOmdbApiKeyText(activity.getString(RatingApiKeyDialog.OMDB.status(config)))
+                .setMdblistApiKeyTitle(activity.getString(R.string.setting_mdblist_api_key))
+                .setMdblistApiKeyText(activity.getString(RatingApiKeyDialog.MDBLIST.status(config)))
                 .setOpenModeTitle(activity.getString(R.string.setting_detail_open_mode))
                 .setOpenModeText(getDetailOpenModeText())
                 .setThemeModeTitle(activity.getString(R.string.setting_detail_theme_mode))
@@ -113,7 +120,7 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
                 .setEpisodeFileSizeText(getSwitch(Setting.isTmdbEpisodeFileSize()))
                 .setHistoryAggregationTitle(activity.getString(R.string.setting_history_aggregation))
                 .setHistoryAggregationText(getSwitch(Setting.isHistoryAggregationByTmdb()))
-                .setHistoryAggregationVisible(Setting.isTmdbReady())
+                .setHistoryAggregationVisible(config.isReady())
                 .build();
     }
 
@@ -123,6 +130,31 @@ public class B3HostApiImpl implements B3Messages.B3HostApi {
         boolean[] completed = new boolean[1];
         try {
             TmdbSourceDialog.create(activity).onDismiss(() -> completeOnce(result, completed)).show();
+        } catch (Throwable e) {
+            e.printStackTrace();
+            if (!completed[0]) {
+                completed[0] = true;
+                result.error(e);
+            }
+        }
+    }
+
+    @Override
+    public void openOmdbApiKey(B3Messages.VoidResult result) {
+        openRatingApiKey(RatingApiKeyDialog.OMDB, result);
+    }
+
+    @Override
+    public void openMdblistApiKey(B3Messages.VoidResult result) {
+        openRatingApiKey(RatingApiKeyDialog.MDBLIST, result);
+    }
+
+    private void openRatingApiKey(RatingApiKeyDialog dialog, B3Messages.VoidResult result) {
+        // Async like openTmdbSource: complete on dismiss (save writes
+        // Setting first), so Dart's re-fetch sees the new status text.
+        boolean[] completed = new boolean[1];
+        try {
+            dialog.show(activity, () -> {}).setOnDismissListener(d -> completeOnce(result, completed));
         } catch (Throwable e) {
             e.printStackTrace();
             if (!completed[0]) {

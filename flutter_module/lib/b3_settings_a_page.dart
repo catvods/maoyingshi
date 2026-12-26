@@ -484,6 +484,22 @@ class _TmdbSettingsViewState extends State<_TmdbSettingsView>
           onTap: () => afterDialog(api.openTmdbSource()),
         ),
         SettingsRow(
+          icon: Icons.key_outlined,
+          iconBackground: Colors.orange,
+          title: info.omdbApiKeyTitle,
+          value: info.omdbApiKeyText,
+          showChevron: true,
+          onTap: () => afterDialog(api.openOmdbApiKey()),
+        ),
+        SettingsRow(
+          icon: Icons.key_outlined,
+          iconBackground: Colors.teal,
+          title: info.mdblistApiKeyTitle,
+          value: info.mdblistApiKeyText,
+          showChevron: true,
+          onTap: () => afterDialog(api.openMdblistApiKey()),
+        ),
+        SettingsRow(
           icon: Icons.list_outlined,
           iconBackground: Colors.deepPurple,
           title: info.openModeTitle,

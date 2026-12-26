@@ -30,6 +30,16 @@ abstract class B3HostApi {
   @async
   void openTmdbSource();
 
+  /// Opens the native OMDb API Key dialog (RatingApiKeyDialog.OMDB).
+  /// Async: completes on dismiss; Dart re-fetches getTmdbSettings().
+  @async
+  void openOmdbApiKey();
+
+  /// Opens the native MDBList API Key dialog (RatingApiKeyDialog.MDBLIST).
+  /// Async: completes on dismiss; Dart re-fetches getTmdbSettings().
+  @async
+  void openMdblistApiKey();
+
   /// Opens the native single-choice dialog for the detail open mode.
   /// Async: completes on dismiss (selection writes Setting first).
   @async
@@ -197,6 +207,10 @@ class B3TmdbSettings {
     required this.screenTitle,
     required this.sourceTitle,
     required this.sourceText,
+    required this.omdbApiKeyTitle,
+    required this.omdbApiKeyText,
+    required this.mdblistApiKeyTitle,
+    required this.mdblistApiKeyText,
     required this.openModeTitle,
     required this.openModeText,
     required this.themeModeTitle,
@@ -214,6 +228,10 @@ class B3TmdbSettings {
   String screenTitle;
   String sourceTitle;
   String sourceText;
+  String omdbApiKeyTitle;
+  String omdbApiKeyText;
+  String mdblistApiKeyTitle;
+  String mdblistApiKeyText;
   String openModeTitle;
   String openModeText;
   String themeModeTitle;

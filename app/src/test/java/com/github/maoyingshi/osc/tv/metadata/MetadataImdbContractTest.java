@@ -24,11 +24,13 @@ public class MetadataImdbContractTest {
         String standalone = Files.readString(sourceFile("app/src/main/java/com/github/maoyingshi/osc/tv/ui/activity/TmdbDetailActivity.java"));
         String mobile = Files.readString(sourceFile("app/src/mobile/java/com/github/maoyingshi/osc/tv/ui/activity/VideoActivity.java"));
         String tv = Files.readString(sourceFile("app/src/leanback/java/com/github/maoyingshi/osc/tv/ui/activity/VideoActivity.java"));
-        assertTrue(header.contains("!metadataRatingsOwned.getAsBoolean()"));
-        assertTrue(header.contains("\"IMDB\".equals(chip[0]) && !showImdbRating()"));
+        String access = Files.readString(sourceFile("app/src/main/java/com/github/maoyingshi/osc/tv/metadata/MetadataAccess.java"));
+        assertTrue(access.contains(".withPlatformRatings(MetadataAccess::resolveRatings)"));
+        assertTrue(header.contains("metadataRatingsOwned.getAsBoolean()"));
+        assertTrue(header.contains("MetadataRatingPresentation.allowLegacyChip("));
         assertTrue(mobile.contains("setMetadataRatingsOwned(this::isMetadataSessionBound)"));
-        assertTrue(standalone.contains("metadataSession == null || !metadataSession.isBound()"));
-        assertTrue(tv.contains("OmdbService.rating(jsonObj) != null && !isMetadataSessionBound()"));
+        assertTrue(standalone.contains("metadataSession != null && metadataSession.isBound()"));
+        assertTrue(tv.contains("MetadataRatingPresentation.allowLegacyOmdbSource(DetailMetadata.RatingSource.IMDB, sessionBound)"));
         for (String code : List.of(header, standalone, tv)) {
             assertTrue(code.contains("Rotten Tomatoes"));
             assertTrue(code.contains("Metacritic"));
@@ -55,31 +57,25 @@ public class MetadataImdbContractTest {
         assertTrue(MetadataFieldRules.defaults().rule(MetadataFieldRules.Field.RATING).order().contains(imdb));
     }
 
-    @Test public void supplementPreferencesAreIndependentAndRevisioned() {
+    @Test public void supplementPreferencesAreIndependentAndRevisioned() throws Exception {
+        var wd = Arrays.stream(MetadataPreferences.class.getMethods()).filter(m -> m.getName().equals("setWikidataEnabled")).findFirst().orElse(null);
+        assertNotNull("Wikidata preference required", wd);
         MetadataPreferences.setEnabled(true);
-        MetadataPreferences.setWikidataEnabled(true);
-        // IMDb is now derived from the RATING rule order (5b6c89861489): setImdbEnabled was
-        // deleted, so the rule order is edited instead of a per-source switch.
-        MetadataFieldRules withImdb = MetadataFieldRules.defaults().withRule(MetadataFieldRules.Field.RATING,
-                new MetadataFieldRules.Rule(MetadataFieldRules.Mode.AGGREGATE, List.of(
-                        MetadataFieldRules.Origin.TMDB, MetadataFieldRules.Origin.DOUBAN,
-                        MetadataFieldRules.Origin.BANGUMI, MetadataFieldRules.Origin.IMDB)));
-        MetadataFieldRules withoutImdb = MetadataFieldRules.defaults().withRule(MetadataFieldRules.Field.RATING,
-                new MetadataFieldRules.Rule(MetadataFieldRules.Mode.AGGREGATE, List.of(
-                        MetadataFieldRules.Origin.TMDB, MetadataFieldRules.Origin.DOUBAN,
-                        MetadataFieldRules.Origin.BANGUMI)));
-        MetadataPreferences.setFieldRules(withImdb);
-        assertTrue(MetadataPreferences.isImdbEnabled());
+        MetadataPreferences.resetFieldRules();
+        wd.invoke(null, true);
         long before = MetadataPreferences.policyRevision();
-        MetadataPreferences.setFieldRules(withoutImdb);
+        var ratingRule = MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.RATING);
+        var withoutImdb = ratingRule.order().stream().filter(o -> o != MetadataFieldRules.Origin.IMDB).toList();
+        MetadataPreferences.setFieldRules(MetadataPreferences.fieldRules().withRule(
+                MetadataFieldRules.Field.RATING, new MetadataFieldRules.Rule(ratingRule.mode(), withoutImdb)));
         assertEquals(before + 1, MetadataPreferences.policyRevision());
-        assertFalse(MetadataPreferences.isImdbEnabled());
-        assertTrue("Wikidata unaffected by IMDb rule change", MetadataPreferences.isWikidataEnabled());
-        MetadataPreferences.setFieldRules(withImdb);
-        assertTrue(MetadataPreferences.isImdbEnabled());
+        assertFalse(com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.isRatingEnabled(DetailMetadata.RatingSource.IMDB));
+        assertEquals(true, MetadataPreferences.class.getMethod("isWikidataEnabled").invoke(null));
+        MetadataPreferences.resetFieldRules();
+        assertTrue(com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.isRatingEnabled(DetailMetadata.RatingSource.IMDB));
         MetadataPreferences.setEnabled(false);
-        assertFalse(MetadataPreferences.isImdbEnabled());
-        assertFalse(MetadataPreferences.isWikidataEnabled());
+        assertFalse(com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.isRatingEnabled(DetailMetadata.RatingSource.IMDB));
+        assertEquals(false, MetadataPreferences.class.getMethod("isWikidataEnabled").invoke(null));
         MetadataPreferences.setEnabled(true);
     }
 

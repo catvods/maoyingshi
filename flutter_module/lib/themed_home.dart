@@ -132,6 +132,8 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   int? _paramGridColumns;
   String _errorMessage = '';
   int _immersiveIndex = 0;
+  final PageController _heroController = PageController();
+  Timer? _heroTimer;
   int _loadSerial = 0;
 
   /// Immersive palette extracted from the current recommend
@@ -162,6 +164,15 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
         _syncImmersivePalette();
       }
     };
+    _heroTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !_nativeImmersive || _recommend.length < 2) return;
+      final int next = (_immersiveIndex + 1) % _recommend.length;
+      if (_heroController.hasClients) {
+        _heroController.animateToPage(next,
+            duration: const Duration(milliseconds: 450),
+            curve: Curves.easeOutCubic);
+      }
+    });
     unawaited(_loadThemeLibrary());
     // Restore the tab the user left (a /category round trip rebuilds
     // this page from scratch; see home_theme.dart), so the first
@@ -196,6 +207,8 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
 
   @override
   void dispose() {
+    _heroTimer?.cancel();
+    _heroController.dispose();
     if (PeekHomeHooks.onGridEndReached == _loadMore) {
       PeekHomeHooks.onGridEndReached = null;
     }
@@ -294,6 +307,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     _paramGridColumns = null;
     _displayStyle = 'grid';
     if (params == null) return;
+    if (params.nativeImmersive || params.designStyle == 'immersive-home') {
+      _showFilters = false; // 筛选入口收起，点胶囊展开
+    }
     if (params.hero != null) _paramHero = params.hero!;
     if (!params.parametric) return;
     final String? layout = params.layout;
@@ -339,7 +355,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   // Only the template that actually renders rows: the built-in
   // immersive palette keeps its single-tab grid (and load-more),
   // so it must not trip _sectionsActive.
-  bool get _wantsSections => _designParams?.designStyle == 'immersive-home';
+  bool get _wantsSections => _nativeImmersive;
 
   /// True while the section rows own the grid area (sections
   /// loaded and the plain grid display style): the bridge then
@@ -1287,8 +1303,595 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     }
   }
 
+  // ---- Native immersive home (沉浸轮播, reference recording) ----
+  // Declared by the theme package (nativeImmersive / designStyle
+  // immersive-home): drawn in Flutter, not RFW — hero carousel
+  // ~55% fading into the poster-colour page ground, two glass
+  // capsules over the image, centred title/rating/update/dots,
+  // category section rows with 全部>, filter entry collapsed.
+  // Foreground text/icons paint outside every filter/scale layer
+  // (sharp); capsules are tint+rim only, no backdrop over glyphs.
+
+  bool get _nativeImmersive =>
+      _designParams?.nativeImmersive == true ||
+      _designParams?.designStyle == 'immersive-home';
+
+  Widget _immersiveCapsule({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool onHero = true,
+  }) {
+    final bool dark = uiConfig.value.darkMode;
+    final Color fg = onHero || dark ? Colors.white : const Color(0xFF1C1B1F);
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 38,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: onHero
+              ? Colors.black.withAlpha(64)
+              : (dark ? Colors.white.withAlpha(28) : Colors.black.withAlpha(14)),
+          borderRadius: BorderRadius.circular(19),
+          border: Border.all(
+            color: onHero
+                ? Colors.white.withAlpha(89)
+                : (dark
+                    ? Colors.white.withAlpha(64)
+                    : Colors.black.withAlpha(38)),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(icon, size: 16, color: fg),
+            if (label.isNotEmpty) ...<Widget>[
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 140),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    height: 1.0,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNativeImmersive(BuildContext context) {
+    final bool dark = uiConfig.value.darkMode;
+    final Color bg = Color(_immersiveForMode(_immersiveBackground));
+    final Color text = dark ? Colors.white : const Color(0xFF1C1B1F);
+    final Color sub = text.withAlpha(178);
+    final Size size = MediaQuery.sizeOf(context);
+    final bool landscape = size.width > size.height;
+    final double heroHeight = landscape
+        ? (size.height * 0.72).clamp(240.0, 360.0)
+        : (size.height * 0.55).clamp(380.0, 600.0);
+    final B12BannerItem? active = _recommend.isEmpty
+        ? null
+        : _recommend[_immersiveIndex.clamp(0, _recommend.length - 1)];
+    final String rating = _ratingOf(active?.remarks ?? '');
+    return ColoredBox(
+      color: bg,
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: <Widget>[
+          SizedBox(
+            height: heroHeight,
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                if (_recommend.isEmpty)
+                  ColoredBox(color: Color(_immersiveForMode(_immersivePrimary)))
+                else
+                  PageView.builder(
+                    controller: _heroController,
+                    itemCount: _recommend.length,
+                    onPageChanged: (int index) {
+                      setState(() => _immersiveIndex = index);
+                      _syncImmersivePalette();
+                    },
+                    itemBuilder: (BuildContext context, int index) {
+                      final B12BannerItem item = _recommend[index];
+                      return GestureDetector(
+                        onTap: () => _onEvent('openRecommend',
+                            <String, Object?>{'index': index}),
+                        child: item.picUrl.isEmpty
+                            ? ColoredBox(
+                                color: Color(
+                                    _immersiveForMode(_immersivePrimary)))
+                            : Image.network(
+                                item.picUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (BuildContext c, Object e,
+                                        StackTrace? s) =>
+                                    ColoredBox(
+                                        color: Color(_immersiveForMode(
+                                            _immersivePrimary))),
+                              ),
+                      );
+                    },
+                  ),
+                // Fade into the poster-colour ground (bottom) and a
+                // light top scrim for the capsules. Gradient only —
+                // never a filter over the foreground.
+                IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: <Color>[
+                          Colors.black.withAlpha(72),
+                          Colors.black.withAlpha(0),
+                          bg.withAlpha(0),
+                          bg,
+                        ],
+                        stops: const <double>[0.0, 0.28, 0.62, 1.0],
+                      ),
+                    ),
+                  ),
+                ),
+                SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                    child: Row(
+                      children: <Widget>[
+                        _immersiveCapsule(
+                          icon: Icons.swap_horiz,
+                          label: widget.screen.title,
+                          onTap: () => _onEvent(
+                              'showSourcePicker', const <String, Object?>{}),
+                        ),
+                        const Spacer(),
+                        _immersiveCapsule(
+                          icon: Icons.search,
+                          label: '搜索',
+                          onTap: () => _onEvent(
+                              'openSearch', const <String, Object?>{}),
+                        ),
+                        const SizedBox(width: 8),
+                        _immersiveCapsule(
+                          icon: Icons.tune,
+                          label: '',
+                          onTap: () {
+                            setState(() => _showFilters = !_showFilters);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (active != null)
+                  Positioned(
+                    left: 24,
+                    right: 24,
+                    bottom: 18,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        if (rating.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8B34B),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '豆瓣 $rating',
+                              style: const TextStyle(
+                                color: Color(0xFF1C1B1F),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                height: 1.0,
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 8),
+                        Text(
+                          active.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: dark ? Colors.white : text,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15,
+                            shadows: const <Shadow>[
+                              Shadow(
+                                color: Color(0x66000000),
+                                blurRadius: 2,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (active.remarks.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 4),
+                          Text(
+                            active.remarks,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: sub, fontSize: 13),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            for (int i = 0; i < _recommend.length; i++)
+                              Container(
+                                width: i == _immersiveIndex ? 18 : 6,
+                                height: 6,
+                                margin:
+                                    const EdgeInsets.symmetric(horizontal: 3),
+                                decoration: BoxDecoration(
+                                  color: i == _immersiveIndex
+                                      ? const Color(0xFFE8B34B)
+                                      : text.withAlpha(102),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          // Category capsules + collapsed filter entry.
+          SizedBox(
+            height: 46,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: <Widget>[
+                for (int i = 0; i < widget.screen.tabs.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: GestureDetector(
+                      onTap: () => _onEvent('selectType', <String, Object?>{
+                        'typeId': widget.screen.tabs[i].typeId,
+                      }),
+                      child: Container(
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: i == _tabIndex
+                              ? const Color(0xFFE8B34B)
+                              : (dark
+                                  ? Colors.white.withAlpha(28)
+                                  : Colors.black.withAlpha(14)),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          widget.screen.tabs[i].typeName,
+                          style: TextStyle(
+                            color: i == _tabIndex
+                                ? const Color(0xFF1C1B1F)
+                                : text,
+                            fontSize: 14,
+                            fontWeight: i == _tabIndex
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (_showFilters && _filterGroups.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  for (final B11FilterGroup group in _filterGroups)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          Text(group.name,
+                              style: TextStyle(color: sub, fontSize: 13)),
+                          for (final B11FilterOption option in group.options)
+                            GestureDetector(
+                              onTap: () => _onEvent(
+                                  'selectFilter', <String, Object?>{
+                                'key': group.key,
+                                'value': option.value,
+                              }),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: option.selected
+                                      ? const Color(0xFFE8B34B)
+                                      : (dark
+                                          ? Colors.white.withAlpha(28)
+                                          : Colors.black.withAlpha(14)),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  option.name,
+                                  style: TextStyle(
+                                    color: option.selected
+                                        ? const Color(0xFF1C1B1F)
+                                        : text,
+                                    fontSize: 13,
+                                    height: 1.0,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (_loading && _sections.isEmpty && _items.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_errorMessage.isNotEmpty && _sections.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                children: <Widget>[
+                  Text(_errorMessage,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: sub)),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () => unawaited(_loadAll()),
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
+            )
+          else if (_sections.isNotEmpty)
+            for (final _HomeSection section in _sections)
+              _immersiveSection(section, text, sub, dark)
+          else
+            _immersiveFallbackGrid(text, sub, dark),
+          const SizedBox(height: 110),
+        ],
+      ),
+    );
+  }
+
+  Widget _immersiveSection(
+      _HomeSection section, Color text, Color sub, bool dark) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    section.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: text,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () {
+                    final List<B11HomeTab> tabs = widget.screen.tabs;
+                    if (section.tabIndex < tabs.length) {
+                      _onEvent('selectType', <String, Object?>{
+                        'typeId': tabs[section.tabIndex].typeId,
+                      });
+                    }
+                  },
+                  child: Text('全部 >',
+                      style: TextStyle(color: sub, fontSize: 13)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 212,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: section.items.length,
+              itemBuilder: (BuildContext context, int index) {
+                final B11TabVideoItem item = section.items[index];
+                return Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: SizedBox(
+                    width: 118,
+                    child: GestureDetector(
+                      onTap: () => _onEvent(
+                          'openSectionItem', <String, Object?>{
+                        'tabIndex': section.tabIndex,
+                        'index': index,
+                      }),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Stack(
+                            children: <Widget>[
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(20),
+                                child: SizedBox(
+                                  width: 118,
+                                  height: 158,
+                                  child: item.picUrl.isEmpty
+                                      ? ColoredBox(
+                                          color: dark
+                                              ? Colors.white.withAlpha(28)
+                                              : Colors.black.withAlpha(14))
+                                      : Image.network(
+                                          item.picUrl,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (BuildContext c,
+                                                  Object e, StackTrace? s) =>
+                                              ColoredBox(
+                                                  color: dark
+                                                      ? Colors.white
+                                                          .withAlpha(28)
+                                                      : Colors.black
+                                                          .withAlpha(14)),
+                                        ),
+                                ),
+                              ),
+                              if (item.remarks.isNotEmpty)
+                                Positioned(
+                                  left: 8,
+                                  bottom: 8,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withAlpha(140),
+                                      borderRadius:
+                                          BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      item.remarks,
+                                      maxLines: 1,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        height: 1.0,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: text,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              height: 1.2,
+                            ),
+                          ),
+                          Text(
+                            _ratingLabelOf(item.remarks).isNotEmpty
+                                ? _ratingLabelOf(item.remarks)
+                                : item.year,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: sub, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _immersiveFallbackGrid(Color text, Color sub, bool dark) {
+    if (_items.isEmpty) return const SizedBox.shrink();
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisSpacing: 14,
+        crossAxisSpacing: 12,
+        childAspectRatio: 0.52,
+      ),
+      itemCount: _items.length,
+      itemBuilder: (BuildContext context, int index) {
+        final B11TabVideoItem item = _items[index];
+        return GestureDetector(
+          onTap: () => _onEvent('openItem', <String, Object?>{'index': index}),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: SizedBox.expand(
+                    child: item.picUrl.isEmpty
+                        ? ColoredBox(
+                            color: dark
+                                ? Colors.white.withAlpha(28)
+                                : Colors.black.withAlpha(14))
+                        : Image.network(
+                            item.picUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder:
+                                (BuildContext c, Object e, StackTrace? s) =>
+                                    ColoredBox(
+                                        color: dark
+                                            ? Colors.white.withAlpha(28)
+                                            : Colors.black.withAlpha(14)),
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: text, fontSize: 13, fontWeight: FontWeight.w600)),
+              Text(item.remarks,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: sub, fontSize: 12)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_nativeImmersive && _dataReady) {
+      return _buildNativeImmersive(context);
+    }
     if (_themeFailed) {
       return Center(
         child: Column(

@@ -565,26 +565,34 @@ public class VpMarketActivity extends AppCompatActivity {
     }
 
     /** 统一弹窗入口：已有一个弹窗时第二个不静默失效，给提示并拒绝叠开。 */
-    private void showDialog(AlertDialog.Builder builder) {
-        showDialog(builder, null);
+    private AlertDialog showDialog(AlertDialog.Builder builder) {
+        return showDialog(builder, null);
     }
 
     /** neutralAction 非空时中立按钮点击不关弹窗（如复制哈希后继续确认）。 */
-    private void showDialog(AlertDialog.Builder builder, Runnable neutralAction) {
-        if (!alive()) return;
-        if (dialogShowing) {
+    private AlertDialog showDialog(AlertDialog.Builder builder, Runnable neutralAction) {
+        if (!alive()) return null;
+        // 防重以弹窗本体为准，不以标志为准：侧滑/返回/系统回收关掉弹窗时
+        // onDismiss 可能不达，标志卡死会让后续弹窗全被「已有弹窗」挡住。
+        if (currentDialog != null && currentDialog.isShowing()) {
             Notify.show("已有弹窗打开，请先处理当前弹窗");
-            return;
+            return null;
         }
+        currentDialog = null;
+        dialogShowing = false;
         AlertDialog dialog;
         try {
             dialog = builder.create();
         } catch (Throwable e) {
-            return;
+            return null;
         }
         dialog.setOnDismissListener(d -> {
-            dialogShowing = false;
-            if (currentDialog == dialog) currentDialog = null;
+            // 只清自己：旧弹窗的迟到 dismiss 不能清掉新弹窗的标志，
+            // 否则第三个弹窗会叠到新弹窗上。
+            if (currentDialog == dialog) {
+                currentDialog = null;
+                dialogShowing = false;
+            }
         });
         dialogShowing = true;
         currentDialog = dialog;
@@ -593,9 +601,11 @@ public class VpMarketActivity extends AppCompatActivity {
             dialog.show();
         } catch (Throwable e) {
             // 含 BadTokenException：异步回来 Activity 已 destroyed 时不崩、不留假状态。
-            dialogShowing = false;
-            currentDialog = null;
-            return;
+            if (currentDialog == dialog) {
+                dialogShowing = false;
+                currentDialog = null;
+            }
+            return null;
         }
         try {
             if (neutralAction != null && dialog.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
@@ -606,6 +616,7 @@ public class VpMarketActivity extends AppCompatActivity {
         } catch (Throwable ignored) {
             // 弹窗已显示，绑定失败不回滚状态。
         }
+        return dialog;
     }
 
     private void copyText(String label, String text) {
@@ -628,6 +639,7 @@ public class VpMarketActivity extends AppCompatActivity {
     private static final String SOURCE_PREFS = "vp_market_sources";
     private static final String SOURCE_KEY_LIST = "urls";
     private static final String SOURCE_KEY_CURRENT = "current";
+    private static final String SOURCE_KEY_NAMES = "names";
 
     private SharedPreferences sourcePrefs() {
         return getSharedPreferences(SOURCE_PREFS, Context.MODE_PRIVATE);
@@ -666,6 +678,46 @@ public class VpMarketActivity extends AppCompatActivity {
         editor.apply();
     }
 
+    private String sourceName(String url) {
+        try {
+            JSONObject names = new JSONObject(
+                    sourcePrefs().getString(SOURCE_KEY_NAMES, "{}"));
+            return names.optString(url, "").trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 保存源（名称+地址）：oldUrl 非空且不同时替换旧条目（编辑当前源）。 */
+    private void saveMarketSource(String oldUrl, String name, String url) {
+        List<String> sources = marketSources();
+        if (oldUrl != null && !oldUrl.equals(url) && !MARKET_URL.equals(oldUrl)) {
+            sources.remove(oldUrl);
+        }
+        if (!sources.contains(url)) sources.add(url);
+        JSONArray array = new JSONArray();
+        for (String source : sources) {
+            if (!MARKET_URL.equals(source)) array.put(source);
+        }
+        JSONObject names;
+        try {
+            names = new JSONObject(sourcePrefs().getString(SOURCE_KEY_NAMES, "{}"));
+        } catch (Exception e) {
+            names = new JSONObject();
+        }
+        try {
+            if (oldUrl != null && !oldUrl.equals(url)) names.remove(oldUrl);
+            if (name == null || name.trim().isEmpty()) names.remove(url);
+            else names.put(url, name.trim());
+        } catch (Exception ignored) {
+        }
+        sourcePrefs().edit()
+                .putString(SOURCE_KEY_LIST, array.toString())
+                .putString(SOURCE_KEY_NAMES, names.toString())
+                .putString(SOURCE_KEY_CURRENT, url)
+                .apply();
+    }
+
     private void deleteMarketSource(String url) {
         if (MARKET_URL.equals(url)) return;
         List<String> sources = marketSources();
@@ -674,8 +726,16 @@ public class VpMarketActivity extends AppCompatActivity {
         for (String source : sources) {
             if (!MARKET_URL.equals(source)) array.put(source);
         }
+        JSONObject names;
+        try {
+            names = new JSONObject(sourcePrefs().getString(SOURCE_KEY_NAMES, "{}"));
+            names.remove(url);
+        } catch (Exception e) {
+            names = new JSONObject();
+        }
         SharedPreferences.Editor editor = sourcePrefs().edit()
-                .putString(SOURCE_KEY_LIST, array.toString());
+                .putString(SOURCE_KEY_LIST, array.toString())
+                .putString(SOURCE_KEY_NAMES, names.toString());
         if (url.equals(marketUrl())) editor.putString(SOURCE_KEY_CURRENT, MARKET_URL);
         editor.apply();
     }
@@ -694,6 +754,11 @@ public class VpMarketActivity extends AppCompatActivity {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private String displaySourceLabel(String url) {
+        String name = sourceName(url);
+        return name.isEmpty() ? sourceLabel(url) : name;
     }
 
     static String sourceLabel(String url) {
@@ -719,7 +784,7 @@ public class VpMarketActivity extends AppCompatActivity {
         String[] labels = new String[sources.size()];
         int checked = 0;
         for (int i = 0; i < sources.size(); i++) {
-            labels[i] = sourceLabel(sources.get(i)) + "\n" + sources.get(i);
+            labels[i] = displaySourceLabel(sources.get(i)) + "\n" + sources.get(i);
             if (sources.get(i).equals(current)) checked = i;
         }
         showDialog(new AlertDialog.Builder(this)
@@ -731,42 +796,67 @@ public class VpMarketActivity extends AppCompatActivity {
                     synchronized (ICON_FAILED_AT) { ICON_FAILED_AT.clear(); }
                     loadMarket();
                 })
-                .setNeutralButton("添加/编辑源", (dialog, which) -> showEditSourceDialog())
+                .setNeutralButton("添加/编辑源", (dialog, which) -> {
+                    // 按钮监听在自动 dismiss 之前跑，且 dismiss 的
+                    // onDismiss 经 Handler 异步达：直接开编辑弹窗会被
+                    // 防重挡下（源没法编辑）。先关本弹窗，下一帧再开。
+                    dialog.dismiss();
+                    App.post(this::showEditSourceDialog);
+                })
                 .setNegativeButton("取消", null));
     }
 
     private void showEditSourceDialog() {
+        final String editingUrl = marketUrl();
+        final boolean editingDefault = MARKET_URL.equals(editingUrl);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(20);
+        form.setPadding(pad, dp(8), pad, 0);
+        EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setHint("源名称（可空，如 我的市场）");
+        nameInput.setText(sourceName(editingUrl));
+        form.addView(nameInput);
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("https://…/market.json");
-        input.setText(marketUrl());
+        input.setText(editingUrl);
         input.setSelection(input.getText().length());
-        int pad = dp(20);
-        input.setPadding(pad, dp(12), pad, dp(12));
-        showDialog(new AlertDialog.Builder(this)
-                .setTitle("填写市场源地址")
-                .setMessage("保存后立即切换并拉取；格式须为 http/https 的 market.json 地址。"
-                        + "删除当前自定义源后回到默认 MuseTV 源。")
-                .setView(input)
-                .setPositiveButton("保存并切换", (dialog, which) -> {
-                    String url = input.getText().toString().trim();
-                    if (!isValidSourceUrl(url)) {
-                        Notify.show("源地址格式不对：须为 http/https 地址");
-                        return;
-                    }
-                    saveMarketSource(url, true);
-                    synchronized (ICON_FAILED_AT) { ICON_FAILED_AT.clear(); }
-                    loadMarket();
-                })
-                .setNeutralButton("删除当前源", (dialog, which) -> {
-                    if (MARKET_URL.equals(marketUrl())) {
-                        Notify.show("默认源不能删除");
-                        return;
-                    }
-                    deleteMarketSource(marketUrl());
-                    loadMarket();
-                })
+        form.addView(input);
+        AlertDialog dialog = showDialog(new AlertDialog.Builder(this)
+                .setTitle(editingDefault ? "添加市场源" : "编辑市场源")
+                .setMessage(editingDefault
+                        ? "当前是默认 MuseTV 源，地址本身不可改；改好名称/地址保存后"
+                                + "将新增为自定义源并立即切换。删掉自定义源即回到默认源。"
+                        : "保存后立即切换并拉取；格式须为 http/https 的 market.json 地址。"
+                                + "删除当前源后回到默认 MuseTV 源。")
+                .setView(form)
+                .setPositiveButton("保存并切换", null)
+                .setNeutralButton("删除当前源", null)
                 .setNegativeButton("取消", null));
+        if (dialog == null) return;
+        // 校验失败不关弹窗、不丢已填内容（按钮默认监听会无条件 dismiss）。
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String url = input.getText().toString().trim();
+            if (!isValidSourceUrl(url)) {
+                Notify.show("源地址格式不对：须为 http/https 地址");
+                return;
+            }
+            saveMarketSource(editingUrl, nameInput.getText().toString(), url);
+            dialog.dismiss();
+            synchronized (ICON_FAILED_AT) { ICON_FAILED_AT.clear(); }
+            loadMarket();
+        });
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            if (editingDefault) {
+                Notify.show("默认源不能删除，改地址保存即新增自定义源");
+                return;
+            }
+            deleteMarketSource(editingUrl);
+            dialog.dismiss();
+            loadMarket();
+        });
     }
 
     // ---------- 市场清单 ----------

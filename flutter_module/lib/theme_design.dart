@@ -40,6 +40,7 @@ class ThemeDesignParams {
     this.liquidGlass = false,
     this.cinema = false,
     this.nativeDesign = false,
+    this.nativeImmersive = false,
     this.parametric = false,
     this.heroHeight,
     this.gridColumns,
@@ -91,6 +92,10 @@ class ThemeDesignParams {
   final bool cinema;
   final bool nativeDesign;
 
+  /// Theme package declares the native immersive home renderer
+  /// (沉浸轮播): themed_home draws it in Flutter instead of RFW.
+  final bool nativeImmersive;
+
   /// The parametric editor's marker: only editor-materialized
   /// themes inject layout through the bridge's data fields (the
   /// built-in templates embody their layout in their source).
@@ -138,6 +143,7 @@ class ThemeDesignParams {
       liquidGlass: liquidGlass,
       cinema: cinema,
       nativeDesign: nativeDesign,
+      nativeImmersive: nativeImmersive,
       parametric: parametric,
       heroHeight: heroHeight,
       gridColumns: gridColumns,
@@ -407,6 +413,7 @@ class ThemeDesignParams {
       liquidGlass: flag('liquidGlass') ?? false,
       cinema: flag('cinema') ?? false,
       nativeDesign: flag('nativeDesign') ?? false,
+      nativeImmersive: flag('nativeImmersive') ?? false,
       parametric: flag('parametric') ?? false,
       heroHeight: clamped('heroHeight', 0, 2000),
       gridColumns: columns?.round(),

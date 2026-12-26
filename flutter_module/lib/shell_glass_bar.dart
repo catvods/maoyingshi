@@ -299,7 +299,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         dark ? const Color(0xFF409CFF) : const Color(0xFF0A84FF);
     final Color refUnselected = dark ? Colors.white : Colors.black;
     final Color refPill = dark
-        ? const Color(0xFF3A4453).withAlpha(235)
+        ? const Color(0xFF66788F).withAlpha(235)
         : const Color(0xFFD8DEE8).withAlpha(242);
     final BorderRadius capsule = widget.edgeToEdge
         ? BorderRadius.zero
@@ -414,11 +414,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 // iOS selected face: the shared pale accent
                 // tint (reference pale blue), solid enough to
                 // pair with the accent icon/label on it.
-                color: glassRef
-                    ? refPill
-                    : skin == UiStyle.ios
-                        ? glassSelectedTint(accent, dark)
-                        : accent.withAlpha(dark ? 70 : 40),
+                color: refPill,
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Row(
@@ -603,7 +599,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                         dark ? 0.10 : 0.35)!,
                                     refPill,
                                     Color.lerp(refPill, Colors.black,
-                                        dark ? 0.18 : 0.06)!,
+                                        dark ? 0.08 : 0.06)!,
                                   ],
                                 )
                               : null,
@@ -612,30 +608,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           // glass; the selected icon/label keep the
                           // accent color) — except 液态玻璃, whose
                           // flowing lens is accent-tinted.
-                          color: glassRef
-                              ? null
-                              : widget.style == BottomNavStyle.liquid
-                              ? accent.withAlpha(dark ? 70 : 60)
-                              : switch (skin) {
-                                  // iOS: pale accent-tinted
-                                  // selection capsule over the
-                                  // white glass bar (reference
-                                  // pale blue), shared tint.
-                                  UiStyle.ios =>
-                                    glassSelectedTint(accent, dark),
-                                  // HarmonyOS: soft accent-tint pill.
-                                  UiStyle.harmony =>
-                                    accent.withAlpha(dark ? 72 : 38),
-                                  // M3 active indicator:
-                                  // secondaryContainer tone.
-                                  UiStyle.material => Color.lerp(
-                                      surface, accent, dark ? 0.38 : 0.24)!,
-                                  _ => dark
-                                      ? const Color(0xFF9AA0A6)
-                                          .withAlpha(80)
-                                      : const Color(0xFFE9E9EC)
-                                          .withAlpha(235),
-                                },
+                          // Selected lens is grey-blue in every
+                          // mode (reference), glass on or off —
+                          // never a dark grey disc.
+                          color: glassRef ? null : refPill,
                           borderRadius: BorderRadius.circular(
                             glassRef ||
                                     skin == UiStyle.harmony ||
@@ -744,10 +720,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       // Lens blur follows the user's glass blur
                       // value (half strength: the lens sits over
                       // icons, full bar blur would erase them).
-                      final double lensSigma =
-                          (uiConfig.value.glassBlur / 2)
-                              .clamp(0.0, 14.0)
-                              .toDouble();
                       final double stretch =
                           1 + 0.10 * (frac * (1 - frac) * 4);
                       return Positioned(
@@ -786,11 +758,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(
                                     pillHeight / 2),
-                                child: BackdropFilter(
-                                  filter: ImageFilter.blur(
-                                      sigmaX: lensSigma,
-                                      sigmaY: lensSigma),
-                                  child: Container(
+                                // No backdrop filter over the
+                                // icons: foreground stays sharp,
+                                // lens is tint+rim only.
+                                child: Container(
                                     decoration: BoxDecoration(
                                       gradient: LinearGradient(
                                         begin: Alignment.topCenter,
@@ -818,7 +789,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                         width: 1,
                                       ),
                                     ),
-                                  ),
                                 ),
                               ),
                             ),
@@ -1177,47 +1147,36 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                             colors: <Color>[
                               Color.lerp(
                                   dark
-                                      ? const Color(0xFF3A4453)
+                                      ? const Color(0xFF66788F)
                                           .withAlpha(235)
                                       : const Color(0xFFD8DEE8)
                                           .withAlpha(242),
                                   Colors.white,
                                   dark ? 0.10 : 0.35)!,
                               dark
-                                  ? const Color(0xFF3A4453).withAlpha(235)
+                                  ? const Color(0xFF66788F).withAlpha(235)
                                   : const Color(0xFFD8DEE8).withAlpha(242),
                               Color.lerp(
                                   dark
-                                      ? const Color(0xFF3A4453)
+                                      ? const Color(0xFF66788F)
                                           .withAlpha(235)
                                       : const Color(0xFFD8DEE8)
                                           .withAlpha(242),
                                   Colors.black,
-                                  dark ? 0.18 : 0.06)!,
+                                  dark ? 0.08 : 0.06)!,
                             ],
                           )
                         : null,
                     color: glassOn && items[i].token == effToken
                         ? null
                         : items[i].token == effToken
-                            ? uiStyle.value == UiStyle.ios
-                            // iOS selected circle: the shared
-                            // pale accent tint, same face as
-                            // the capsule pill.
-                            ? glassSelectedTint(accent, dark)
-                            : Color.lerp(
-                                glassOn
-                                    ? surface.withValues(
-                                        alpha: _safeOpacity(sepAlpha))
-                                    : surface,
-                                accent,
-                                switch (uiStyle.value) {
-                                  UiStyle.harmony => 0.14,
-                                  UiStyle.material =>
-                                    dark ? 0.38 : 0.24,
-                                  _ => 0.20,
-                                },
-                              )
+                            // Grey-blue selection lens, glass
+                            // on or off (reference).
+                            ? (dark
+                                ? const Color(0xFF66788F)
+                                    .withAlpha(235)
+                                : const Color(0xFFD8DEE8)
+                                    .withAlpha(242))
                             : (glassOn
                                 ? Color.lerp(
                                         surface,
@@ -1357,8 +1316,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       Widget? _) {
                     final double frac =
                         pillIndex - pillIndex.floorToDouble();
-                    final double lensSigma =
-                        (cfg.glassBlur / 2).clamp(0.0, 14.0).toDouble();
                     final double stretch =
                         1 + 0.10 * (frac * (1 - frac) * 4);
                     return Positioned(
@@ -1385,11 +1342,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               ],
                             ),
                             child: ClipOval(
-                              child: BackdropFilter(
-                                filter: ImageFilter.blur(
-                                    sigmaX: lensSigma,
-                                    sigmaY: lensSigma),
-                                child: Container(
+                              // No backdrop filter over icons.
+                              child: Container(
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                     gradient: LinearGradient(
@@ -1415,7 +1369,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                       width: 1,
                                     ),
                                   ),
-                                ),
                               ),
                             ),
                           ),

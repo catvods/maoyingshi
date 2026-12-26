@@ -113,15 +113,26 @@ public class VpManagerActivity extends AppCompatActivity {
         });
     }
 
-    /** 统一弹窗入口：已销毁不弹，show 竞态 BadToken 不崩。 */
+    private AlertDialog currentDialog;
+
+    /** 统一弹窗入口：已销毁不弹，show 竞态 BadToken 不崩；
+     *  防重以弹窗本体为准，标志卡死不挡后续弹窗。 */
     private void showDialog(AlertDialog.Builder builder) {
         if (!alive()) return;
-        AlertDialog dialog;
+        if (currentDialog != null && currentDialog.isShowing()) return;
+        currentDialog = null;
+        AlertDialog dialog = null;
         try {
             dialog = builder.create();
             if (!alive()) return;
+            final AlertDialog shown = dialog;
+            dialog.setOnDismissListener(d -> {
+                if (currentDialog == shown) currentDialog = null;
+            });
+            currentDialog = dialog;
             dialog.show();
         } catch (RuntimeException e) {
+            if (currentDialog == dialog) currentDialog = null;
             return;
         }
         try {
@@ -402,7 +413,10 @@ public class VpManagerActivity extends AppCompatActivity {
                         case "桌面入口" -> addDesktopShortcut(record);
                         case "设为默认首页" -> setDefaultHome(record, true);
                         case "恢复官方首页" -> setDefaultHome(record, false);
-                        default -> confirmUninstall(record);
+                        default -> {
+                            d.dismiss();
+                            App.post(() -> confirmUninstall(record));
+                        }
                     }
                 }));
     }

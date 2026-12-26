@@ -612,6 +612,7 @@ private boolean runtimeHasSourceBundle;
     private boolean followingActionPending;
     private SpaceItemDecoration episodeGridDecoration;
     private boolean episodeGridMode;
+    private int episodeViewMode = Setting.getTmdbEpisodeViewMode();
     private Runnable mR1;
     private Runnable mR2;
     private Runnable mTmdbDetailTimeout;
@@ -4999,7 +5000,8 @@ private boolean runtimeHasSourceBundle;
             // 网格模式跟随「是否真有卡片数据」而非 chrome 可见性：富集中的纯文本选集若进了
             // 按卡片宽度算 spanCount 的网格会明显错位，而此时 episodeViewMode 按钮又因
             // useTmdbCards=false 被隐藏，用户无法切回列表。
-            if (useTmdbCards && hasMultiple) episodeGridMode = Setting.getTmdbEpisodeGridMode();
+            if (useTmdbCards && hasMultiple) episodeViewMode = Setting.getTmdbEpisodeViewMode();
+            episodeGridMode = episodeViewMode != Setting.EPISODE_VIEW_LIST;
             if (!useTmdbCards || !hasMultiple) episodeGridMode = false;
             if (updateEpisodeChrome) {
                 mBinding.episodeHeader.setVisibility(showTmdbEpisodeChrome && !isEmpty ? View.VISIBLE : View.GONE);
@@ -5096,7 +5098,8 @@ private boolean runtimeHasSourceBundle;
                 ? getFlag().getEpisodes() : List.of();
         boolean useTmdbCards = shouldUseTmdbEpisodeCardsTv(
                 currentItems, Setting.getTmdbEpisodeGridMode());
-        episodeGridMode = useTmdbCards && Setting.getTmdbEpisodeGridMode();
+        episodeViewMode = Setting.getTmdbEpisodeViewMode();
+        episodeGridMode = useTmdbCards && episodeViewMode != Setting.EPISODE_VIEW_LIST;
         updateEpisodeFallbackStillUrl();
         mEpisodeAdapter.setUseTmdbCard(useTmdbCards);
         mEpisodeGridAdapter.setUseTmdbCard(useTmdbCards);
@@ -5310,8 +5313,9 @@ private boolean runtimeHasSourceBundle;
 
     private void toggleEpisodeViewMode() {
         if (mBinding.episodeViewMode.getVisibility() != View.VISIBLE) return;
-        episodeGridMode = !episodeGridMode;
-        Setting.putTmdbEpisodeGridMode(episodeGridMode);
+        episodeViewMode = Setting.nextTmdbEpisodeViewMode(episodeViewMode);
+        episodeGridMode = episodeViewMode != Setting.EPISODE_VIEW_LIST;
+        Setting.putTmdbEpisodeViewMode(episodeViewMode);
         // 大卡判据随网格开关重算：横排切网格时兜底剧照卡要进来，
         // 网格切横排时无匹配的兜底卡退回文本小格（与手机一致）。
         if (mFlagAdapter != null && mFlagAdapter.getItemCount() > 0) {
@@ -5334,7 +5338,7 @@ private boolean runtimeHasSourceBundle;
 
     private void applyEpisodeViewMode(boolean scrollToCurrent) {
         if (mEpisodeAdapter == null || mEpisodeGridAdapter == null) return;
-        int spanCount = getEpisodeGridSpanCount();
+        int spanCount = episodeViewMode == Setting.EPISODE_VIEW_QUAD ? 4 : getEpisodeGridSpanCount();
         RecyclerView.LayoutManager layoutManager = mBinding.episodeGrid.getLayoutManager();
         if (layoutManager instanceof GridLayoutManager gridLayoutManager && gridLayoutManager.getSpanCount() != spanCount) {
             gridLayoutManager.setSpanCount(spanCount);
@@ -5348,8 +5352,13 @@ private boolean runtimeHasSourceBundle;
         mEpisodeGridAdapter.setVerticalGridMode(true);
         mEpisodeGridAdapter.setColumn(spanCount);
         updateEpisodeGridViewport();
-        mBinding.episodeViewMode.setText(episodeGridMode ? R.string.detail_episode_view_list : R.string.detail_episode_view_grid);
-        mBinding.episodeViewMode.setContentDescription(getString(episodeGridMode ? R.string.detail_episode_view_list_action : R.string.detail_episode_view_grid_action));
+        mBinding.episodeViewMode.setText(episodeViewMode == Setting.EPISODE_VIEW_QUAD ? R.string.detail_episode_view_quad
+                : episodeGridMode ? R.string.detail_episode_view_grid : R.string.detail_episode_view_list);
+        int nextMode = Setting.nextTmdbEpisodeViewMode(episodeViewMode);
+        mBinding.episodeViewMode.setContentDescription(getString(nextMode == Setting.EPISODE_VIEW_QUAD
+                ? R.string.detail_episode_view_quad_action
+                : nextMode == Setting.EPISODE_VIEW_GRID ? R.string.detail_episode_view_grid_action
+                : R.string.detail_episode_view_list_action));
         updateEpisodeFileNameButton();
         updateEpisodeReverseText();
         updateFocus();
@@ -8773,7 +8782,8 @@ private boolean runtimeHasSourceBundle;
                 || (hasMultiple && hasEpisodeFallbackStill());
         // 与 setEpisodeAdapter 保持同一判据：网格模式只跟随「真有卡片数据」。此处 chrome
         // 参数传 false 时两者恰好等价，显式写成 useTmdbCards 是为了以后改策略时不会漏掉这里。
-        if (useTmdbCards && hasMultiple) episodeGridMode = Setting.getTmdbEpisodeGridMode();
+        if (useTmdbCards && hasMultiple) episodeViewMode = Setting.getTmdbEpisodeViewMode();
+            episodeGridMode = episodeViewMode != Setting.EPISODE_VIEW_LIST;
         if (!useTmdbCards || !hasMultiple) episodeGridMode = false;
         mBinding.episodeHeader.setVisibility(showTmdbEpisodeChrome && !items.isEmpty() ? View.VISIBLE : View.GONE);
         mBinding.episodeReverse.setVisibility(showTmdbEpisodeChrome && hasMultiple ? View.VISIBLE : View.GONE);

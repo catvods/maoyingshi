@@ -1705,6 +1705,30 @@ public class Setting {
         Prefers.put("tmdb_detail_theme", clampTmdbDetailTheme(theme));
     }
 
+    /** 选集视图三态：横排列表 / 大卡网格 / 四个一行小卡。田字按钮循环切换并记住。 */
+    public static final int EPISODE_VIEW_LIST = 0;
+    public static final int EPISODE_VIEW_GRID = 1;
+    public static final int EPISODE_VIEW_QUAD = 2;
+
+    public static int getTmdbEpisodeViewMode() {
+        int mode = Prefers.getInt("tmdb_episode_view_mode", -1);
+        if (mode >= EPISODE_VIEW_LIST && mode <= EPISODE_VIEW_QUAD) return mode;
+        // 旧版只有布尔网格开关：true=大卡，false=列表，迁移后以三态为准。
+        return getTmdbEpisodeGridMode() ? EPISODE_VIEW_GRID : EPISODE_VIEW_LIST;
+    }
+
+    public static void putTmdbEpisodeViewMode(int mode) {
+        int value = mode < EPISODE_VIEW_LIST || mode > EPISODE_VIEW_QUAD ? EPISODE_VIEW_LIST : mode;
+        Prefers.put("tmdb_episode_view_mode", value);
+        // 布尔键同步写：TV 等仍按布尔读的界面把四列也当网格，不回退成列表。
+        Prefers.put("tmdb_episode_grid_mode", value != EPISODE_VIEW_LIST);
+    }
+
+    public static int nextTmdbEpisodeViewMode(int mode) {
+        return mode == EPISODE_VIEW_LIST ? EPISODE_VIEW_GRID
+                : mode == EPISODE_VIEW_GRID ? EPISODE_VIEW_QUAD : EPISODE_VIEW_LIST;
+    }
+
     public static boolean getTmdbEpisodeGridMode() {
         return Prefers.getBoolean("tmdb_episode_grid_mode", !"mobile".equals(BuildConfig.FLAVOR_mode));
     }

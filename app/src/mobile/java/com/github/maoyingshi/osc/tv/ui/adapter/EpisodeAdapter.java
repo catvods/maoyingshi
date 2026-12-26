@@ -51,6 +51,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<BaseEpisodeHolder> {
     private boolean useTmdbCard;
     private ThemeTokens panelTokens;
     private boolean nativeGridExpanded;
+    private boolean quadMode;
     private String fallbackStillUrl = "";
 
     public EpisodeAdapter(OnClickListener listener, int viewType) {
@@ -220,6 +221,16 @@ public class EpisodeAdapter extends RecyclerView.Adapter<BaseEpisodeHolder> {
         if (this.nativeGridExpanded == nativeGridExpanded) return;
         this.nativeGridExpanded = nativeGridExpanded;
         notifyDataSetChanged();
+    }
+
+    public void setQuadMode(boolean quadMode) {
+        if (this.quadMode == quadMode) return;
+        this.quadMode = quadMode;
+        notifyDataSetChanged();
+    }
+
+    public boolean isQuadMode() {
+        return quadMode;
     }
 
     public void setFallbackStillUrl(String fallbackStillUrl) {
@@ -411,6 +422,7 @@ public class EpisodeAdapter extends RecyclerView.Adapter<BaseEpisodeHolder> {
         holder.setUseTmdbCard(useTmdbCard);
         holder.setFallbackStillUrl(fallbackStillUrl);
         holder.setNativeGridExpanded(nativeGridExpanded);
+        holder.setQuadMode(quadMode);
         holder.setPanelTokens(panelTokens);
         holder.initView(mItems.get(position));
         if(episodeLongClickListener!=null && episodeLongClickEnabled.getAsBoolean()) installEpisodeLongClick(holder.itemView,mItems.get(position));

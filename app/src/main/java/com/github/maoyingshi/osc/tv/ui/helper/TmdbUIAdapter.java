@@ -144,6 +144,8 @@ public class TmdbUIAdapter {
     // 季级内存缓存：切季 / 切线路会反复要同一季的集数，磁盘缓存虽然命中但仍要读文件 +
     // 解析整季 JSON。缓存解析结果让重复访问零 IO。键为 tmdbId|mediaType|season。
     private final Map<String, List<TmdbEpisode>> seasonEpisodeCache = new ConcurrentHashMap<>();
+    // 已为「缓存季无 still」重拉过的季键，每季只试一次。
+    private final java.util.Set<String> stillRefetchKeys = ConcurrentHashMap.newKeySet();
     private volatile int pendingVodRefreshGeneration;
     private volatile Vod pendingVodRefreshVod;
     private final java.util.EnumSet<RefreshEvent.Type> pendingVodRefreshTypes = java.util.EnumSet.noneOf(RefreshEvent.Type.class);
@@ -775,6 +777,9 @@ public class TmdbUIAdapter {
                 applySourceBundle(merged, sourceVod, payload);
                 notifyVodChanged(sourceVod, generation, RefreshEvent.Type.VOD_CORE);
                 notifyLoadComplete(sourceVod, generation);
+                // 补齐的季集（含 still）刚进缓存，必须重跑绑定，
+                // 否则选集停在补齐前的海报兜底状态。
+                if (tmdbItem != null && tmdbItem.isTv()) scheduleStartupEpisodeLoad(sourceVod, tmdbItem, generation);
             });
         } catch (Throwable e) {
             SpiderDebug.log("tmdb", "source fill failed cost=%dms missing=%s error=%s", System.currentTimeMillis() - start, plan.missing(), e.getMessage());
@@ -1808,7 +1813,27 @@ public class TmdbUIAdapter {
         String key = item.getTmdbId() + "|" + item.getMediaType() + "|" + seasonNumber;
         List<TmdbEpisode> cached = seasonEpisodeCache.get(key);
         if (cached != null) {
-            SpiderDebug.log("tmdb", "season episodes source=memory season=%d count=%d", seasonNumber, cached.size());
+            // 缓存季（站源 payload / 详情交接）一集 still 都没有时大卡只剩海报兜底；
+            // 能联网就重拉一次真季数据拿 still_path，每季只试一次。
+            boolean hasStill = false;
+            for (TmdbEpisode episode : cached) {
+                if (episode != null && !TextUtils.isEmpty(episode.getStillUrl())) { hasStill = true; break; }
+            }
+            if (hasStill || sourceOnly || !stillRefetchKeys.add(key)) {
+                SpiderDebug.log("tmdb", "season episodes source=memory season=%d count=%d", seasonNumber, cached.size());
+                return cached;
+            }
+            try {
+                JsonObject freshSeason = tmdbService.season(item, seasonNumber, tmdbConfig);
+                List<TmdbEpisode> fresh = freshSeason == null ? List.of()
+                        : tmdbService.episodes(freshSeason, tmdbConfig, item.getTmdbId(), seasonNumber);
+                if (!fresh.isEmpty()) {
+                    seasonEpisodeCache.put(key, List.copyOf(fresh));
+                    return fresh;
+                }
+            } catch (Throwable ignored) {
+                // 重拉失败保留原缓存标题，不让选集退化。
+            }
             return cached;
         }
         if (sourceOnly) return List.of();

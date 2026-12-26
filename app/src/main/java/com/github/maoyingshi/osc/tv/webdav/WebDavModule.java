@@ -142,7 +142,7 @@ public enum WebDavModule {
                     "short_drama_collected", "site_column", "site_health_dialog_sort", "site_health_sort",
                     "smb_browser_enabled", "subtitle_assrt_token", "subtitle_auto_match",
                     "subtitle_preferred_language", "subtitle_realtime_model", "subtitle_source_environment",
-                    "tmdb_detail_style", "tmdb_episode_file_size", "tmdb_episode_grid_mode",
+                    "tmdb_detail_style", "tmdb_episode_file_size", "tmdb_episode_grid_mode", "tmdb_episode_view_mode",
                     "tmdb_episode_show_scraped_name", "tmdb_match_dialog", "tmdb_match_mode", "profile_card_hidden",
                     "profile_card_order", "watch_nickname", "watch_together", "profile_tile_mode_WATCHING"
             }) {

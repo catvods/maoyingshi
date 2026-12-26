@@ -262,7 +262,7 @@ public class TmdbEpisodeAdapterTest {
     public void nativeEnhancedEpisodeCardsBindFileSizeBadge() throws Exception {
         String source = tmdbEpisodeAdapterSource();
         int nativeBranch = source.indexOf("if (isNativeEnhanced())");
-        int nextBranch = source.indexOf("} else if (mode == Mode.GRID)", nativeBranch);
+        int nextBranch = source.indexOf("} else if (mode == Mode.GRID || mode == Mode.QUAD)", nativeBranch);
         String nativeBody = nativeBranch >= 0 && nextBranch > nativeBranch ? source.substring(nativeBranch, nextBranch) : "";
 
         assertTrue("native-enhanced TMDB episode cards should bind the file-size badge instead of always hiding it",
@@ -277,7 +277,7 @@ public class TmdbEpisodeAdapterTest {
     public void nativeEnhancedListShowsDateRuntimeRatingAndFileSize() throws Exception {
         String source = tmdbEpisodeAdapterSource();
         int nativeBranch = source.indexOf("if (isNativeEnhanced())");
-        int nextBranch = source.indexOf("} else if (mode == Mode.GRID)", nativeBranch);
+        int nextBranch = source.indexOf("} else if (mode == Mode.GRID || mode == Mode.QUAD)", nativeBranch);
         String nativeBody = nativeBranch >= 0 && nextBranch > nativeBranch ? source.substring(nativeBranch, nextBranch) : "";
 
         assertTrue("native-enhanced list cards should expose all available episode metadata",
@@ -322,8 +322,8 @@ public class TmdbEpisodeAdapterTest {
                 source.contains("applyCardSize(holder, position, compact, pageHasTmdbEpisodeData);")
                         && body.contains("int gridSpacing = dp(holder.itemView, standardGridItem ? 8 : isNativeEnhanced() ? 12 : 8);")
                         && body.contains("int gridColumn = position >= 0 ? position % gridSpanCount : 0;")
-                        && body.contains("int marginStart = mode == Mode.GRID ? gridSpacing * gridColumn / gridSpanCount : 0;")
-                        && body.contains("int marginEnd = mode == Mode.GRID")
+                        && body.contains("int marginStart = mode != Mode.LIST ? gridSpacing * gridColumn / gridSpanCount : 0;")
+                        && body.contains("int marginEnd = mode != Mode.LIST")
                         && body.contains("? gridSpacing - gridSpacing * (gridColumn + 1) / gridSpanCount")
                         && body.contains("marginParams.setMarginStart(marginStart);")
                         && body.contains("marginParams.getMarginStart() != marginStart"));

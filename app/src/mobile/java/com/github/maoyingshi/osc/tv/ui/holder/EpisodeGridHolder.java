@@ -38,6 +38,7 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
     private final AdapterEpisodeGridBinding binding;
     private boolean useTmdbCard;
     private boolean nativeGridExpanded;
+    private boolean quadMode;
     private ThemeTokens panelTokens;
     private boolean nativeMultiLine;
     private Episode boundItem;
@@ -79,6 +80,11 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
     @Override
     public void setNativeGridExpanded(boolean nativeGridExpanded) {
         this.nativeGridExpanded = nativeGridExpanded;
+    }
+
+    @Override
+    public void setQuadMode(boolean quadMode) {
+        this.quadMode = quadMode;
     }
 
     @Override
@@ -144,6 +150,14 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
 
         String cardTitle = EpisodeAdapter.getCardTitle(item, episode);
         binding.cardTitle.setText(cardTitle);
+        binding.cardTitle.setTextSize(quadMode ? 11f : 12f);
+        // 四个一行小卡高度收紧；大卡恢复 XML 的 190dp（holder 会跨模式复用）。
+        ViewGroup.LayoutParams cardParams = binding.card.getLayoutParams();
+        int cardHeight = ResUtil.dp2px(quadMode ? 112 : 190);
+        if (cardParams.height != cardHeight) {
+            cardParams.height = cardHeight;
+            binding.card.setLayoutParams(cardParams);
+        }
         binding.cardTitle.setSelected(item.isSelected());
 
         String stillUrl = episode == null ? "" : episode.getStillUrl();
@@ -169,21 +183,21 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         }
 
         String overview = EpisodeCardImagePolicy.episodeOverview(item, episode, cardTitle);
-        binding.overview.setVisibility(TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
+        binding.overview.setVisibility(quadMode || TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
         binding.overview.setText(overview);
 
-        if (episode != null && episode.getVoteAverage() > 0) {
+        if (!quadMode && episode != null && episode.getVoteAverage() > 0) {
             binding.rating.setVisibility(View.VISIBLE);
             binding.rating.setText(String.format(Locale.US, "%.1f", episode.getVoteAverage()));
         } else {
             binding.rating.setVisibility(View.GONE);
         }
 
-        String meta = episode == null || !hasStill ? "" : getMeta(episode);
+        String meta = quadMode || episode == null || !hasStill ? "" : getMeta(episode);
         boolean showMeta = !TextUtils.isEmpty(meta);
         binding.meta.setVisibility(showMeta ? View.VISIBLE : View.GONE);
         binding.meta.setText(meta);
-        bindFileSize(EpisodeAdapter.getCardFileSize(item, cardTitle), showMeta);
+        bindFileSize(quadMode ? "" : EpisodeAdapter.getCardFileSize(item, cardTitle), showMeta);
         setCardMarquee(true);
     }
 

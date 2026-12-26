@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -334,16 +335,24 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       _loading = true;
       _errorMessage = '';
     });
-    try {
-      final B12BannerScreen banner = await _b12Api.getBanner();
-      if (!mounted || serial != _loadSerial) return;
-      _recommend = banner.items;
-      _immersiveIndex = 0;
-    } catch (_) {
-      if (!mounted || serial != _loadSerial) return;
-      _recommend = <B12BannerItem>[];
-    }
-    _syncImmersivePalette();
+    // Banner 与分类数据并行：getBanner 挂在宿主 LiveData 上、最长等
+    // 35 秒看门狗，串行等它会让沉浸首页长时间只有胶囊、轮播与分区
+    // 全空白。分类先上屏，轮播到达后 setState 补上。
+    unawaited(() async {
+      try {
+        final B12BannerScreen banner = await _b12Api.getBanner();
+        if (!mounted || serial != _loadSerial) return;
+        setState(() {
+          _recommend = banner.items;
+          _immersiveIndex = 0;
+        });
+      } catch (_) {
+        if (!mounted || serial != _loadSerial) return;
+        setState(() => _recommend = <B12BannerItem>[]);
+      }
+      _syncImmersivePalette();
+      _pushData();
+    }());
     await _loadPage(1, serial);
     if (_wantsSections) unawaited(_loadSections());
   }
@@ -407,7 +416,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       );
       // Publish progressively: the first row replaces the plain
       // grid as soon as it lands instead of waiting for all tabs.
-      _sections = List<_HomeSection>.of(loaded);
+      // 原生沉浸渲染直接读字段，_pushData 只喂 RFW 数据、不触发重建：
+      // 分区到达必须 setState，否则屏上一直空白。
+      setState(() => _sections = List<_HomeSection>.of(loaded));
       _pushData();
     }
   }
@@ -551,6 +562,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     PeekHomeHooks.posterColor = Color(palette[0]);
     _immersiveSecondary = palette[1];
     _immersiveBackground = palette[2];
+    if (mounted) setState(() {});
     _pushData();
   }
 
@@ -1382,7 +1394,19 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     final B12BannerItem? active = _recommend.isEmpty
         ? null
         : _recommend[_immersiveIndex.clamp(0, _recommend.length - 1)];
-    final String rating = _ratingOf(active?.remarks ?? '');
+    // 轮播为空（站源无推荐 / banner 还没回来）时 hero 不能空白：
+    // 拿分区或当前分类的第一张海报顶上，标题/评分照常叠。
+    final B11TabVideoItem? heroFallback = active != null
+        ? null
+        : _sections.isNotEmpty && _sections.first.items.isNotEmpty
+            ? _sections.first.items.first
+            : _items.isNotEmpty
+                ? _items.first
+                : null;
+    final String heroName = active?.name ?? heroFallback?.name ?? '';
+    final String heroRemarks =
+        active?.remarks ?? heroFallback?.remarks ?? '';
+    final String rating = _ratingOf(heroRemarks);
     return ColoredBox(
       color: bg,
       child: ListView(
@@ -1393,8 +1417,19 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
-                if (_recommend.isEmpty)
+                if (_recommend.isEmpty && heroFallback == null)
                   ColoredBox(color: Color(_immersiveForMode(_immersivePrimary)))
+                else if (_recommend.isEmpty)
+                  _ImmersivePic(
+                    picUrl: heroFallback!.picUrl,
+                    fallbackPicUrl: heroFallback.fallbackPicUrl,
+                    picReferer: heroFallback.picReferer,
+                    picCookie: heroFallback.picCookie,
+                    picUserAgent: heroFallback.picUserAgent,
+                    picExtraHeadersJson: heroFallback.picExtraHeadersJson,
+                    placeholderColor: heroFallback.placeholderColor,
+                    placeholderText: heroFallback.placeholderText,
+                  )
                 else
                   PageView.builder(
                     controller: _heroController,
@@ -1408,19 +1443,17 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
                       return GestureDetector(
                         onTap: () => _onEvent('openRecommend',
                             <String, Object?>{'index': index}),
-                        child: item.picUrl.isEmpty
-                            ? ColoredBox(
-                                color: Color(
-                                    _immersiveForMode(_immersivePrimary)))
-                            : Image.network(
-                                item.picUrl,
-                                fit: BoxFit.cover,
-                                errorBuilder: (BuildContext c, Object e,
-                                        StackTrace? s) =>
-                                    ColoredBox(
-                                        color: Color(_immersiveForMode(
-                                            _immersivePrimary))),
-                              ),
+                        child: _ImmersivePic(
+                          picUrl: item.picUrl,
+                          fallbackPicUrl: item.fallbackPicUrl,
+                          picReferer: item.picReferer,
+                          picCookie: item.picCookie,
+                          picUserAgent: item.picUserAgent,
+                          picExtraHeadersJson: item.picExtraHeadersJson,
+                          placeholderColor:
+                              _immersiveForMode(_immersivePrimary),
+                          placeholderText: item.placeholderText,
+                        ),
                       );
                     },
                   ),
@@ -1475,7 +1508,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
                     ),
                   ),
                 ),
-                if (active != null)
+                if (heroName.isNotEmpty)
                   Positioned(
                     left: 24,
                     right: 24,
@@ -1503,7 +1536,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
                           ),
                         const SizedBox(height: 8),
                         Text(
-                          active.name,
+                          heroName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
@@ -1521,10 +1554,10 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
                             ],
                           ),
                         ),
-                        if (active.remarks.isNotEmpty) ...<Widget>[
+                        if (heroRemarks.isNotEmpty) ...<Widget>[
                           const SizedBox(height: 4),
                           Text(
-                            active.remarks,
+                            heroRemarks,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
@@ -1751,23 +1784,17 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
                                 child: SizedBox(
                                   width: 118,
                                   height: 158,
-                                  child: item.picUrl.isEmpty
-                                      ? ColoredBox(
-                                          color: dark
-                                              ? Colors.white.withAlpha(28)
-                                              : Colors.black.withAlpha(14))
-                                      : Image.network(
-                                          item.picUrl,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (BuildContext c,
-                                                  Object e, StackTrace? s) =>
-                                              ColoredBox(
-                                                  color: dark
-                                                      ? Colors.white
-                                                          .withAlpha(28)
-                                                      : Colors.black
-                                                          .withAlpha(14)),
-                                        ),
+                                  child: _ImmersivePic(
+                                    picUrl: item.picUrl,
+                                    fallbackPicUrl: item.fallbackPicUrl,
+                                    picReferer: item.picReferer,
+                                    picCookie: item.picCookie,
+                                    picUserAgent: item.picUserAgent,
+                                    picExtraHeadersJson:
+                                        item.picExtraHeadersJson,
+                                    placeholderColor: item.placeholderColor,
+                                    placeholderText: item.placeholderText,
+                                  ),
                                 ),
                               ),
                               if (item.remarks.isNotEmpty)
@@ -1852,21 +1879,16 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(20),
                   child: SizedBox.expand(
-                    child: item.picUrl.isEmpty
-                        ? ColoredBox(
-                            color: dark
-                                ? Colors.white.withAlpha(28)
-                                : Colors.black.withAlpha(14))
-                        : Image.network(
-                            item.picUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder:
-                                (BuildContext c, Object e, StackTrace? s) =>
-                                    ColoredBox(
-                                        color: dark
-                                            ? Colors.white.withAlpha(28)
-                                            : Colors.black.withAlpha(14)),
-                          ),
+                    child: _ImmersivePic(
+                      picUrl: item.picUrl,
+                      fallbackPicUrl: item.fallbackPicUrl,
+                      picReferer: item.picReferer,
+                      picCookie: item.picCookie,
+                      picUserAgent: item.picUserAgent,
+                      picExtraHeadersJson: item.picExtraHeadersJson,
+                      placeholderColor: item.placeholderColor,
+                      placeholderText: item.placeholderText,
+                    ),
                   ),
                 ),
               ),
@@ -1999,4 +2021,97 @@ class _HomeSection {
   final String title;
   final String siteKey;
   final List<B11TabVideoItem> items;
+}
+
+/// Immersive poster image with the host-resolved request headers
+/// and one fallback-URL retry — the same contract PicImage uses
+/// everywhere else. Bare Image.network(picUrl) dropped the
+/// Referer/Cookie/UA many sites require, so hero and section
+/// posters failed into blank colour boxes.
+class _ImmersivePic extends StatefulWidget {
+  const _ImmersivePic({
+    required this.picUrl,
+    required this.fallbackPicUrl,
+    required this.picReferer,
+    required this.picCookie,
+    required this.picUserAgent,
+    required this.picExtraHeadersJson,
+    required this.placeholderColor,
+    required this.placeholderText,
+  });
+
+  final String picUrl;
+  final String fallbackPicUrl;
+  final String picReferer;
+  final String picCookie;
+  final String picUserAgent;
+  final String picExtraHeadersJson;
+  final int placeholderColor;
+  final String placeholderText;
+
+  @override
+  State<_ImmersivePic> createState() => _ImmersivePicState();
+}
+
+class _ImmersivePicState extends State<_ImmersivePic> {
+  bool _triedFallback = false;
+
+  @override
+  void didUpdateWidget(_ImmersivePic oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.picUrl != widget.picUrl) _triedFallback = false;
+  }
+
+  Map<String, String> _headers() {
+    final Map<String, String> headers = <String, String>{};
+    if (widget.picExtraHeadersJson.isNotEmpty) {
+      try {
+        final Object? decoded = jsonDecode(widget.picExtraHeadersJson);
+        if (decoded is Map<String, dynamic>) {
+          decoded.forEach((String key, dynamic value) {
+            if (value != null) headers[key] = value.toString();
+          });
+        }
+      } catch (_) {}
+    }
+    if (widget.picReferer.isNotEmpty) headers['Referer'] = widget.picReferer;
+    if (widget.picCookie.isNotEmpty) headers['Cookie'] = widget.picCookie;
+    if (widget.picUserAgent.isNotEmpty) {
+      headers['User-Agent'] = widget.picUserAgent;
+    }
+    return headers;
+  }
+
+  Widget _placeholder() {
+    return ColoredBox(
+      color: Color(widget.placeholderColor),
+      child: Center(
+        child: Text(
+          widget.placeholderText,
+          style: const TextStyle(color: Colors.white, fontSize: 32),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String url = _triedFallback ? widget.fallbackPicUrl : widget.picUrl;
+    if (url.isEmpty) return _placeholder();
+    return Image.network(
+      url,
+      headers: _headers(),
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      errorBuilder: (BuildContext c, Object e, StackTrace? s) {
+        if (!_triedFallback && widget.fallbackPicUrl.isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _triedFallback = true);
+          });
+        }
+        return _placeholder();
+      },
+    );
+  }
 }

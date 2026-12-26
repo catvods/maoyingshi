@@ -39,7 +39,13 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
 
     public enum Mode {
         LIST,
-        GRID
+        GRID,
+        /** 四个一行小卡：剧照 + 集号徽标 + 标题，简介/日期收起。 */
+        QUAD
+    }
+
+    public boolean isGridLike() {
+        return mode != Mode.LIST;
     }
 
     public interface Listener {
@@ -171,7 +177,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         int value = Math.max(1, gridSpanCount);
         if (this.gridSpanCount == value) return;
         this.gridSpanCount = value;
-        if (!items.isEmpty() && mode == Mode.GRID) notifyDataSetChanged();
+        if (!items.isEmpty() && mode != Mode.LIST) notifyDataSetChanged();
     }
 
     public void setDisplayMode(Mode mode, int gridSpanCount) {
@@ -245,7 +251,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         boolean compact = compactPlain && tmdbEpisode == null && TextUtils.isEmpty(overview);
         String stillUrl = tmdbEpisode != null ? tmdbEpisode.getStillUrl() : "";
         boolean suppressSharedFallback = shouldSuppressSharedFallbackVisuals();
-        boolean allowFallback = mode == Mode.LIST || TmdbEpisodeGridPolicy.shouldUseFallbackImage(mode == Mode.GRID, items.size(), tmdbEpisode != null);
+        boolean allowFallback = mode == Mode.LIST || TmdbEpisodeGridPolicy.shouldUseFallbackImage(mode != Mode.LIST, items.size(), tmdbEpisode != null);
         boolean usingSharedFallback = TextUtils.isEmpty(stillUrl) && allowFallback && !TextUtils.isEmpty(fallbackStillUrl);
         String imageUrl = !TextUtils.isEmpty(stillUrl) ? stillUrl : (allowFallback && !suppressSharedFallback ? fallbackStillUrl : "");
         String errorImageUrl = !TextUtils.isEmpty(stillUrl) && allowFallback && !suppressSharedFallback ? fallbackStillUrl : "";
@@ -268,19 +274,19 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
             holder.binding.badge.setVisibility(TextUtils.isEmpty(holder.binding.badge.getText()) ? View.GONE : View.VISIBLE);
             holder.binding.overview.setText(overview);
             holder.binding.overview.setVisibility(TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
-        } else if (mode == Mode.GRID) {
+        } else if (mode == Mode.GRID || mode == Mode.QUAD) {
             holder.binding.index.setText(cleanTitle);
-            holder.binding.index.setTextSize(14f);
+            holder.binding.index.setTextSize(mode == Mode.QUAD ? 11f : 14f);
             bindFileSize(holder, nativeEnhancedFileSizeBadge(fileSize, cleanTitle), !TextUtils.isEmpty(date));
             holder.binding.title.setVisibility(View.GONE);
             holder.binding.date.setText(date);
-            holder.binding.date.setVisibility(TextUtils.isEmpty(date) ? View.GONE : View.VISIBLE);
+            holder.binding.date.setVisibility(mode == Mode.QUAD || TextUtils.isEmpty(date) ? View.GONE : View.VISIBLE);
             // GRID 大卡同样显示每集简介（此前只在共享图被抑制时才露，
             // 有剧照时反而藏简介）；卡高在 applyCardSize 按有无
             // TMDB 数据统一加高，行内等高不跳。
             holder.binding.overview.setText(overview);
             holder.binding.overview.setVisibility(
-                    TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
+                    mode == Mode.QUAD || TextUtils.isEmpty(overview) ? View.GONE : View.VISIBLE);
         } else if (compact) {
             holder.binding.index.setText(title);
             holder.binding.index.setTextSize(14f);
@@ -342,8 +348,12 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         ViewGroup.LayoutParams params = root.getLayoutParams();
         int width;
         int height;
-        boolean standardGridItem = mode == Mode.GRID && !hasTmdbEpisodeData;
-        if (isNativeEnhanced()) {
+        boolean standardGridItem = mode != Mode.LIST && !hasTmdbEpisodeData;
+        if (mode == Mode.QUAD) {
+            // 四个一行小卡：剧照铺满 + 集号徽标 + 底部单行标题。
+            width = ViewGroup.LayoutParams.MATCH_PARENT;
+            height = dp(holder.itemView, 112);
+        } else if (isNativeEnhanced()) {
             width = mode == Mode.GRID ? ViewGroup.LayoutParams.MATCH_PARENT : dp(holder.itemView, 280);
             height = dp(holder.itemView, mode == Mode.GRID
                     ? nativeEnhancedGridCardHeightDp(isPhoneWidth(holder.itemView), hasTmdbEpisodeData)
@@ -366,11 +376,11 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
             // columns share the content edges while every grid card keeps equal width.
             // The bind position is authoritative; do not read holder state mid-bind.
             int gridColumn = position >= 0 ? position % gridSpanCount : 0;
-            int marginStart = mode == Mode.GRID ? gridSpacing * gridColumn / gridSpanCount : 0;
-            int marginEnd = mode == Mode.GRID
+            int marginStart = mode != Mode.LIST ? gridSpacing * gridColumn / gridSpanCount : 0;
+            int marginEnd = mode != Mode.LIST
                     ? gridSpacing - gridSpacing * (gridColumn + 1) / gridSpanCount
                     : dp(holder.itemView, 8);
-            int bottomMargin = dp(holder.itemView, isNativeEnhanced() && mode == Mode.GRID && hasTmdbEpisodeData ? 16 : mode == Mode.GRID ? 10 : 0);
+            int bottomMargin = dp(holder.itemView, isNativeEnhanced() && mode == Mode.GRID && hasTmdbEpisodeData ? 16 : mode != Mode.LIST ? 10 : 0);
             layoutChanged |= marginParams.getMarginStart() != marginStart
                     || marginParams.getMarginEnd() != marginEnd
                     || marginParams.bottomMargin != bottomMargin;
@@ -432,7 +442,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         if (width > 0) return width;
         ViewGroup.LayoutParams params = holder.binding.getRoot().getLayoutParams();
         if (params != null && params.width > 0) return params.width;
-        if (mode == Mode.GRID) {
+        if (mode != Mode.LIST) {
             int screen = holder.itemView.getResources().getDisplayMetrics().widthPixels;
             int sidePadding = dp(holder.itemView, Util.isMobile() ? 32 : 48);
             int spacing = dp(holder.itemView, Math.max(0, gridSpanCount - 1) * 8);
@@ -454,7 +464,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
                     : TmdbEpisodeGridPolicy.GRID_CARD_HEIGHT_DP;
             return ResUtil.dp2px(mode == Mode.GRID ? gridHeight : 160);
         }
-        return ResUtil.dp2px(mode == Mode.GRID ? TmdbEpisodeGridPolicy.GRID_CARD_HEIGHT_DP : (isPhoneWidth(holder.itemView) ? 172 : 190));
+        return ResUtil.dp2px(mode == Mode.QUAD ? 112 : mode == Mode.GRID ? TmdbEpisodeGridPolicy.GRID_CARD_HEIGHT_DP : (isPhoneWidth(holder.itemView) ? 172 : 190));
     }
 
     private boolean hasPageTmdbEpisodeData() {

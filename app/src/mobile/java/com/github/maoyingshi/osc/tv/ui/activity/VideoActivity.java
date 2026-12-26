@@ -634,7 +634,15 @@ private int mAudioBackgroundRandomNonce;
     private boolean playHealthRecorded;
     private boolean mNativePersonalTmdbLoading;
     private boolean mNativePersonalDoubanLoading;
-    private boolean mEpisodeGridMode = Setting.getTmdbEpisodeGridMode();
+    private int mEpisodeViewMode = Setting.getTmdbEpisodeViewMode();
+
+    private boolean episodeGridMode() {
+        return mEpisodeViewMode != Setting.EPISODE_VIEW_LIST;
+    }
+
+    private boolean episodeQuadMode() {
+        return mEpisodeViewMode == Setting.EPISODE_VIEW_QUAD;
+    }
     private int playerKernelSwitchRequestId;
     private int decodeSwitchRequestId;
     private int mPendingPlayerKernel = PlayerSetting.NONE;
@@ -1595,7 +1603,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private boolean shouldUseTmdbEpisodeCards(List<Episode> items) {
         return EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(isTmdbSourceEnabled(), items,
-                mEpisodeGridMode, !TextUtils.isEmpty(getEpisodeFallbackStillUrl()));
+                episodeGridMode(), !TextUtils.isEmpty(getEpisodeFallbackStillUrl()));
     }
 
     private boolean hasTmdbDetailAdapter() {
@@ -4657,8 +4665,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         }
         mEpisodeAdapter.setUseTmdbCard(useTmdbCard);
         boolean showViewMode = size > 1;
-        if (showViewMode) mEpisodeGridMode = Setting.getTmdbEpisodeGridMode();
-        if (!showViewMode) mEpisodeGridMode = true;
+        if (showViewMode) mEpisodeViewMode = Setting.getTmdbEpisodeViewMode();
+        if (!showViewMode) mEpisodeViewMode = Setting.EPISODE_VIEW_GRID;
         updateEpisodeViewModeButton();
         updateEpisodeFileNameButton();
         android.util.Log.d("VideoActivity", "setEpisodeAdapter - showViewMode=" + showViewMode + ", useTmdbCard=" + useTmdbCard + ", size=" + size);
@@ -4684,7 +4692,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void setUpstreamNativeEpisodeItems(List<Episode> items) {
         int size = items.size();
-        mEpisodeGridMode = Setting.getTmdbEpisodeGridMode();
+        mEpisodeViewMode = Setting.getTmdbEpisodeViewMode();
         mEpisodeAdapter.setUseTmdbCard(false);
         updateEpisodeViewModeButton();
         updateEpisodeFileNameButton();
@@ -4762,11 +4770,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void setEpisodeItems(List<Episode> items, boolean useTmdbCard) {
         List<Episode> displayItems = getEpisodeDisplayItems(items);
-        if (items.size() < 2) mEpisodeGridMode = true;
+        if (items.size() < 2) mEpisodeViewMode = Setting.EPISODE_VIEW_GRID;
         updateEpisodeFallbackStillUrl();
         mEpisodeAdapter.setUseTmdbCard(useTmdbCard);
-        mEpisodeAdapter.setNativeGridExpanded(mEpisodeGridMode && !useTmdbCard && isOriginalEnhancedEpisodeFallback());
-        mEpisodeAdapter.setViewType(!mEpisodeGridMode ? ViewType.HORI : ViewType.GRID);
+        mEpisodeAdapter.setNativeGridExpanded(episodeGridMode() && !episodeQuadMode() && !useTmdbCard && isOriginalEnhancedEpisodeFallback());
+        mEpisodeAdapter.setQuadMode(episodeQuadMode());
+        mEpisodeAdapter.setViewType(!episodeGridMode() ? ViewType.HORI : ViewType.GRID);
         mEpisodeAdapter.addAll(displayItems);
         updateEpisodeLayout(displayItems, useTmdbCard);
         if (shouldUseEpisodeRangePaging(items)) scrollToPosition(mBinding.episodeGroup, mEpisodeGroupAdapter.getPosition());
@@ -4780,7 +4789,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void updateEpisodeLayout(List<Episode> items, boolean useTmdbCard) {
-        if (!mEpisodeGridMode) {
+        if (!episodeGridMode()) {
             RecyclerView.LayoutManager manager = mBinding.episode.getLayoutManager();
             if (!(manager instanceof LinearLayoutManager) || manager instanceof GridLayoutManager || ((LinearLayoutManager) manager).getOrientation() != LinearLayoutManager.HORIZONTAL) {
                 mBinding.episode.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
@@ -4807,6 +4816,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private int getEpisodeSpan(List<Episode> items, boolean useTmdbCard) {
+        if (episodeQuadMode()) return Math.max(4, getEpisodeGridSpanCount());
         if (useTmdbCard) return getEpisodeGridSpanCount();
         if (items.size() == 1) return 1;
         int maxLen = 0;
@@ -5047,8 +5057,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             onEpisodes();
             return;
         }
-        mEpisodeGridMode = !mEpisodeGridMode;
-        Setting.putTmdbEpisodeGridMode(mEpisodeGridMode);
+        mEpisodeViewMode = Setting.nextTmdbEpisodeViewMode(mEpisodeViewMode);
+        Setting.putTmdbEpisodeViewMode(mEpisodeViewMode);
         setEpisodeItems(getCurrentEpisodeItems());
         scrollToPosition(mBinding.episode, mEpisodeAdapter.getPosition());
     }
@@ -5081,9 +5091,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void updateEpisodeViewModeButton() {
         if (mBinding.episodeViewMode == null) return;
         // 图标表达当前视图状态，描述表达点击后的动作。
-        boolean grid = mEpisodeGridMode;
-        mBinding.episodeViewMode.setImageResource(grid ? R.drawable.ic_site_grid : R.drawable.ic_site_list);
-        mBinding.episodeViewMode.setContentDescription(getString(grid ? R.string.detail_episode_view_list_action : R.string.detail_episode_view_grid_action));
+        mBinding.episodeViewMode.setImageResource(episodeQuadMode() ? R.drawable.ic_episode_quad
+                : episodeGridMode() ? R.drawable.ic_site_grid : R.drawable.ic_site_list);
+        int nextMode = Setting.nextTmdbEpisodeViewMode(mEpisodeViewMode);
+        mBinding.episodeViewMode.setContentDescription(getString(nextMode == Setting.EPISODE_VIEW_QUAD
+                ? R.string.detail_episode_view_quad_action
+                : nextMode == Setting.EPISODE_VIEW_GRID ? R.string.detail_episode_view_grid_action
+                : R.string.detail_episode_view_list_action));
         applyTmdbPlaybackControlColors();
     }
 
@@ -5107,12 +5121,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             boolean useTmdbCard = mEpisodeAdapter.isUsingTmdbCard();
             ArrayList<Episode> items = new ArrayList<>(getCurrentEpisodeItems());
             android.util.Log.d("VideoActivity", "First episode tmdbEpisode=" + (items.isEmpty() ? "empty" : (items.get(0).getTmdbEpisode() != null ? "not null" : "null")));
-            int viewType = !mEpisodeGridMode ? ViewType.HORI : ViewType.GRID;
+            int viewType = !episodeGridMode() ? ViewType.HORI : ViewType.GRID;
             mEpisodeAdapter = new EpisodeAdapter(this, viewType, items);
             mEpisodeAdapter.setOnEpisodeLongClickListener(this::onEpisodeLongClick,this::isTmdbSourceEnabled);
             mEpisodeAdapter.setOnTitleReadyListener(this::onEpisodeTitlesReady);
             mEpisodeAdapter.setUseTmdbCard(useTmdbCard);
-            mEpisodeAdapter.setNativeGridExpanded(mEpisodeGridMode && !useTmdbCard && isOriginalEnhancedEpisodeFallback());
+            mEpisodeAdapter.setQuadMode(episodeQuadMode());
+            mEpisodeAdapter.setNativeGridExpanded(episodeGridMode() && !episodeQuadMode() && !useTmdbCard && isOriginalEnhancedEpisodeFallback());
             updateEpisodeFallbackStillUrl();
             mBinding.episode.setAdapter(mEpisodeAdapter);
             scrollToPosition(mBinding.episode, position);
@@ -7523,7 +7538,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mEpisodeAdapter.setFallbackStillUrl(fallback);
         // 海报晚到（TMDB/详情异步回来）时，网格大框从文本格升成大卡，
         // 不等下一次 setEpisodeAdapter——否则首屏大框一直没图。
-        if (mEpisodeGridMode && !mEpisodeAdapter.isUsingTmdbCard()
+        if (episodeGridMode() && !mEpisodeAdapter.isUsingTmdbCard()
                 && !TextUtils.isEmpty(fallback) && isTmdbSourceEnabled()
                 && !mEpisodeAdapter.isEmpty()) {
             mEpisodeAdapter.setUseTmdbCard(true);
@@ -8068,8 +8083,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         int size = items.size();
         boolean useTmdbCard = shouldUseTmdbEpisodeCards(items);
         boolean showViewMode = size > 1;
-        if (showViewMode) mEpisodeGridMode = Setting.getTmdbEpisodeGridMode();
-        if (!showViewMode) mEpisodeGridMode = true;
+        if (showViewMode) mEpisodeViewMode = Setting.getTmdbEpisodeViewMode();
+        if (!showViewMode) mEpisodeViewMode = Setting.EPISODE_VIEW_GRID;
         PlayerButtonSetting.apply(mBinding.control.action.episodes, PlayerButtonSetting.EPISODES, size >= 2);
         PlayerButtonSetting.apply(mBinding.control.action.next, PlayerButtonSetting.NEXT, size >= 2);
         PlayerButtonSetting.apply(mBinding.control.action.prev, PlayerButtonSetting.PREV, size >= 2);
@@ -8089,8 +8104,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         List<Episode> displayItems = getEpisodeDisplayItems(items);
         updateEpisodeFallbackStillUrl();
         mEpisodeAdapter.setUseTmdbCard(useTmdbCard);
-        mEpisodeAdapter.setNativeGridExpanded(mEpisodeGridMode && !useTmdbCard && isOriginalEnhancedEpisodeFallback());
-        mEpisodeAdapter.setViewType(!mEpisodeGridMode ? ViewType.HORI : ViewType.GRID);
+        mEpisodeAdapter.setNativeGridExpanded(episodeGridMode() && !episodeQuadMode() && !useTmdbCard && isOriginalEnhancedEpisodeFallback());
+        mEpisodeAdapter.setQuadMode(episodeQuadMode());
+        mEpisodeAdapter.setViewType(!episodeGridMode() ? ViewType.HORI : ViewType.GRID);
         mEpisodeAdapter.refreshMetadata(displayItems);
         updateEpisodeLayout(displayItems, useTmdbCard);
         if (shouldUseEpisodeRangePaging(items)) scrollToPosition(mBinding.episodeGroup, mEpisodeGroupAdapter.getPosition());

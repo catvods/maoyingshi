@@ -374,6 +374,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private final Map<Integer, List<String>> tmdbSeasonPhotos = new HashMap<>();
     private final Set<Integer> loadingSeasons = new HashSet<>();
     private final Set<Integer> refreshedSingleSeasonProbes = new HashSet<>();
+    private final Set<Integer> stillRefetchSeasons = new HashSet<>();
     private final Set<String> brokenSources = new HashSet<>();
     private final List<String> detailTmdbPhotos = new ArrayList<>();
     private final List<String> detailTmdbPosters = new ArrayList<>();
@@ -578,7 +579,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private int seasonSourceRouteGeneration;
     private int backdropSlideGeneration;
     private int backdropSlideIndex;
-    private boolean episodeGridMode = Setting.getTmdbEpisodeGridMode();
+    private int episodeViewMode = Setting.getTmdbEpisodeViewMode();
+
+    private boolean episodeGridMode() {
+        return episodeViewMode != Setting.EPISODE_VIEW_LIST;
+    }
     private boolean inlineEpisodeGridMode = true;
     private boolean episodeReverse;
     private boolean manualEpisodeRange;
@@ -3679,6 +3684,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (bundle != null) tmdbSeasonPhotos.putAll(bundle.seasonPhotos());
         loadingSeasons.clear();
         refreshedSingleSeasonProbes.clear();
+        stillRefetchSeasons.clear();
         tmdbMediaLoading = false;
         clearSeasonResolutionCache();
         if (selectedFlag != null) loadTmdbSeasonBinding();
@@ -5850,7 +5856,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         updateEpisodeViewModeButton();
         updateEpisodeFileNameButton();
         int spanCount = episodeSpanCount();
-        episodeAdapter.setDisplayMode(episodeGridMode ? TmdbEpisodeAdapter.Mode.GRID : TmdbEpisodeAdapter.Mode.LIST, spanCount);
+        episodeAdapter.setDisplayMode(episodeViewMode == Setting.EPISODE_VIEW_QUAD ? TmdbEpisodeAdapter.Mode.QUAD
+                : episodeGridMode() ? TmdbEpisodeAdapter.Mode.GRID : TmdbEpisodeAdapter.Mode.LIST, spanCount);
         updateEpisodeLayoutManager(spanCount);
         updateEpisodeViewport(items.size(), spanCount);
         lastDetailEpisodeFocusRowStart = RecyclerView.NO_POSITION;
@@ -6091,7 +6098,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         }
         int position = binding.episodeContainer.getChildAdapterPosition(view);
         if (position == RecyclerView.NO_POSITION) return;
-        if (!episodeGridMode) {
+        if (!episodeGridMode()) {
             alignDetailEpisodeFocusedRow(view, position);
             return;
         }
@@ -6146,7 +6153,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private boolean moveDetailEpisodeFocus(int position, KeyEvent event) {
-        if (!episodeGridMode) return moveDetailEpisodeListFocus(position, event);
+        if (!episodeGridMode()) return moveDetailEpisodeListFocus(position, event);
         int span = detailEpisodeSpanCount();
         if (KeyUtil.isLeftKey(event)) {
             if (position % span == 0) return true;
@@ -6610,7 +6617,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (visibleHolder != null) {
             binding.episodeContainer.stopScroll();
             if (visibleHolder.itemView.requestFocus()) {
-                if (episodeGridMode) alignDetailEpisodeFocusedRow(visibleHolder.itemView, target);
+                if (episodeGridMode()) alignDetailEpisodeFocusedRow(visibleHolder.itemView, target);
                 return true;
             }
         } else if (attempt == 0) {
@@ -6643,7 +6650,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         if (layoutManager instanceof LinearLayoutManager linearLayoutManager
                 && linearLayoutManager.getOrientation() == LinearLayoutManager.HORIZONTAL) {
             focusedView.post(() -> {
-                if (binding == null || episodeGridMode || getCurrentFocus() != focusedView) return;
+                if (binding == null || episodeGridMode() || getCurrentFocus() != focusedView) return;
                 if (binding.episodeContainer.getChildAdapterPosition(focusedView) != position) return;
                 alignDetailEpisodeFocusedCardHorizontallyNow(focusedView);
             });
@@ -6693,8 +6700,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void toggleEpisodeViewMode() {
-        episodeGridMode = !episodeGridMode;
-        Setting.putTmdbEpisodeGridMode(episodeGridMode);
+        episodeViewMode = Setting.nextTmdbEpisodeViewMode(episodeViewMode);
+        Setting.putTmdbEpisodeViewMode(episodeViewMode);
         rerenderEpisodeViewportOnly(false);
     }
 
@@ -6724,8 +6731,13 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void updateEpisodeViewModeButton() {
         // 图标表达当前视图状态，描述表达点击后的动作。
-        binding.episodeViewMode.setIconResource(episodeGridMode ? R.drawable.ic_site_grid : R.drawable.ic_site_list);
-        binding.episodeViewMode.setContentDescription(getString(episodeGridMode ? R.string.detail_episode_view_list_action : R.string.detail_episode_view_grid_action));
+        binding.episodeViewMode.setIconResource(episodeViewMode == Setting.EPISODE_VIEW_QUAD ? R.drawable.ic_episode_quad
+                : episodeGridMode() ? R.drawable.ic_site_grid : R.drawable.ic_site_list);
+        int nextMode = Setting.nextTmdbEpisodeViewMode(episodeViewMode);
+        binding.episodeViewMode.setContentDescription(getString(nextMode == Setting.EPISODE_VIEW_QUAD
+                ? R.string.detail_episode_view_quad_action
+                : nextMode == Setting.EPISODE_VIEW_GRID ? R.string.detail_episode_view_grid_action
+                : R.string.detail_episode_view_list_action));
     }
 
     private void updateEpisodeFileNameButton() {
@@ -6741,7 +6753,7 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void updateEpisodeLayoutManager(int spanCount) {
         RecyclerView.LayoutManager current = binding.episodeContainer.getLayoutManager();
-        if (episodeGridMode) {
+        if (episodeGridMode()) {
             if (current instanceof GridLayoutManager grid && grid.getSpanCount() == spanCount) return;
             binding.episodeContainer.setPadding(0, 0, 0, 0);
             binding.episodeContainer.setLayoutManager(new GridLayoutManager(this, spanCount));
@@ -6770,6 +6782,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private int episodeSpanCount() {
+        if (episodeViewMode == Setting.EPISODE_VIEW_QUAD) {
+            // 四个一行：手机竖屏恰好 4 列；横屏/平板/TV 宽屏不把卡拉太宽，至少 4 列。
+            return Math.max(4, nativeEnhancedInlineEpisodeSpanCount());
+        }
         return nativeEnhancedInlineEpisodeSpanCount();
     }
 
@@ -6966,8 +6982,23 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void fetchSeasonIfNeeded(int seasonNumber, boolean refresh) {
-        if (seasonNumber < 0 || (!refresh && tmdbSeasonEpisodes.containsKey(seasonNumber)) || loadingSeasons.contains(seasonNumber) || matchedTmdbItem == null || !"tv".equalsIgnoreCase(matchedTmdbItem.getMediaType()) || !canMatchTmdb()) return;
-        if (!refresh && hasCompleteSourceSeason(seasonNumber)) return;
+        if (seasonNumber < 0 || loadingSeasons.contains(seasonNumber) || matchedTmdbItem == null || !"tv".equalsIgnoreCase(matchedTmdbItem.getMediaType()) || !canMatchTmdb()) return;
+        List<TmdbEpisode> cachedSeason = tmdbSeasonEpisodes.get(seasonNumber);
+        if (!refresh && cachedSeason != null && !cachedSeason.isEmpty()) {
+            // 缓存季一集 still 都没有（站源 payload 只给标题/简介、或旧缓存）时，
+            // 大卡只能拿海报裁切兜底。能联网就重拉一次真季数据拿 still_path，
+            // 每季只试一次，避免 TMDB 本身无剧照时反复请求。
+            boolean hasStill = false;
+            for (TmdbEpisode episode : cachedSeason) {
+                if (episode != null && !TextUtils.isEmpty(episode.getStillUrl())) { hasStill = true; break; }
+            }
+            if (hasStill || !stillRefetchSeasons.add(seasonNumber)) return;
+            refresh = true;
+        }
+        // 站源 payload 声称有整季能力、但季集数据实际没进缓存时不能早退：
+        // 早退会让选集永远只有海报兜底、拿不到 TMDB still。
+        if (!refresh && hasCompleteSourceSeason(seasonNumber)
+                && cachedSeason != null && !cachedSeason.isEmpty()) return;
         int generation = loadGeneration;
         TmdbItem item = matchedTmdbItem;
         JsonObject detail = matchedTmdbDetail;

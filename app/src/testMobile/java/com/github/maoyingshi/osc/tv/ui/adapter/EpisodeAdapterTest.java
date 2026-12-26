@@ -165,7 +165,7 @@ public class EpisodeAdapterTest {
         assertEquals("40dp", androidAttribute(text, "layout_height"));
         assertEquals("true", androidAttribute(text, "singleLine"));
         assertTrue("only the original-enhanced unmatched grid may opt into the expanded native button",
-                activity.contains("setNativeGridExpanded(mEpisodeGridMode && !useTmdbCard && isOriginalEnhancedEpisodeFallback())")
+                activity.contains("setNativeGridExpanded(episodeGridMode() && !episodeQuadMode() && !useTmdbCard && isOriginalEnhancedEpisodeFallback())")
                         && adapter.contains("public void setNativeGridExpanded(boolean nativeGridExpanded)")
                         && adapter.contains("holder.setNativeGridExpanded(nativeGridExpanded);"));
         assertTrue("expanded native grid titles must use two lines and end ellipsis",

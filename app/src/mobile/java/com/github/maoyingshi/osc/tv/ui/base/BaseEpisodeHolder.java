@@ -23,6 +23,10 @@ public abstract class BaseEpisodeHolder extends RecyclerView.ViewHolder {
     public void setNativeGridExpanded(boolean nativeGridExpanded) {
     }
 
+    /** 四个一行小卡模式。 */
+    public void setQuadMode(boolean quadMode) {
+    }
+
     /** 播放器选集面板的主题 token；null（详情页）保持 XML 原样。 */
     public void setPanelTokens(ThemeTokens panelTokens) {
     }

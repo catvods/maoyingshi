@@ -43,6 +43,8 @@
     <string name="detail_episode_view_list">列表</string>
     <string name="detail_episode_view_grid_action">切换到网格</string>
     <string name="detail_episode_view_list_action">切换到列表</string>
+    <string name="detail_episode_view_quad">四个一行</string>
+    <string name="detail_episode_view_quad_action">切换到四个一行</string>
     <string name="detail_episode_file_name_original">原文件名</string>
     <string name="detail_episode_file_name_scraped">刮削文件名</string>
     <string name="detail_episode_file_name_original_action">切换到原文件名</string>

@@ -60,8 +60,8 @@ public class TmdbDetailActivityLayoutTest {
 
         assertTrue("the episode grid must distribute column margins like the playback grid so both outer edges align and cards keep equal widths",
                 cardSize.contains("int gridColumn = position >= 0 ? position % gridSpanCount : 0;")
-                        && cardSize.contains("int marginStart = mode == Mode.GRID ? gridSpacing * gridColumn / gridSpanCount : 0;")
-                        && cardSize.contains("int marginEnd = mode == Mode.GRID")
+                        && cardSize.contains("int marginStart = mode != Mode.LIST ? gridSpacing * gridColumn / gridSpanCount : 0;")
+                        && cardSize.contains("int marginEnd = mode != Mode.LIST")
                         && cardSize.contains("? gridSpacing - gridSpacing * (gridColumn + 1) / gridSpanCount"));
     }
 
@@ -1969,7 +1969,7 @@ public class TmdbDetailActivityLayoutTest {
                         && activity.contains("private int episodeSpanCount()")
                         && activity.contains("return nativeEnhancedInlineEpisodeSpanCount();")
                         && activity.contains("binding.episodeViewMode.setVisibility(View.VISIBLE);")
-                        && activity.contains("Setting.putTmdbEpisodeGridMode(episodeGridMode);")
+                        && activity.contains("Setting.putTmdbEpisodeViewMode(episodeViewMode);")
                         && !activity.contains("if (shouldForceAdaptiveEpisodeGrid()) episodeGridMode = true;")
                         && !activity.contains("if (shouldForceAdaptiveEpisodeGrid()) return;"));
         assertTrue("native-enhanced card styling must not be disabled on mobile fusion overlays",
@@ -2407,7 +2407,7 @@ public class TmdbDetailActivityLayoutTest {
         int move = activity.indexOf("private boolean moveDetailEpisodeFocus");
         int firstTmdb = activity.indexOf("private boolean focusFirstVisibleTmdbRow()", move);
         String moveBody = move >= 0 && firstTmdb > move ? activity.substring(move, firstTmdb) : "";
-        int listBranch = moveBody.indexOf("if (!episodeGridMode) return moveDetailEpisodeListFocus(position, event);");
+        int listBranch = moveBody.indexOf("if (!episodeGridMode()) return moveDetailEpisodeListFocus(position, event);");
         int gridBranch = moveBody.indexOf("int span = detailEpisodeSpanCount()");
         int listHelper = activity.indexOf("private boolean moveDetailEpisodeListFocus");
         int listHelperEnd = activity.indexOf("private boolean focusFirstVisibleTmdbRow()", listHelper);
@@ -2463,7 +2463,7 @@ public class TmdbDetailActivityLayoutTest {
         String alignHorizontal = javaBlockAt(activity, "private void alignDetailEpisodeFocusedCardHorizontallyNow(");
 
         assertTrue("list-mode focus changes must schedule the same centered item alignment as native enhanced",
-                focusChange.contains("if (!episodeGridMode)")
+                focusChange.contains("if (!episodeGridMode())")
                         && focusChange.contains("alignDetailEpisodeFocusedRow(view, position);"));
         assertTrue("list-mode episode alignment must use the horizontal layout manager path",
                 alignFocused.contains("LinearLayoutManager.HORIZONTAL")

@@ -1746,7 +1746,7 @@ public class VideoActivityLayoutTest {
                 setEpisode >= 0 && source.indexOf("if (shouldUseUpstreamNativeEpisodeModule())", setEpisode) > setEpisode);
         assertTrue("direct native playback should keep upstream grouping while honoring the saved list/grid mode",
                 bind >= 0
-                        && source.indexOf("mEpisodeGridMode = Setting.getTmdbEpisodeGridMode();", bind) > bind
+                        && source.indexOf("mEpisodeViewMode = Setting.getTmdbEpisodeViewMode();", bind) > bind
                         && source.indexOf("mBinding.more.setVisibility(View.GONE);", bind) > bind
                         && source.indexOf("EpisodeGroupAdapter.build(size, getSelectedEpisodePosition(items), mHistory != null && mHistory.isRevSort())", bind) > bind
                         && source.indexOf("mBinding.episodeGroup.setVisibility(groups.size() > 1 ? View.VISIBLE : View.GONE);", bind) > bind
@@ -1766,7 +1766,7 @@ public class VideoActivityLayoutTest {
 
         assertTrue(sourcePath + " is missing native episode binding", bind >= 0);
         assertTrue("native mobile playback should preserve the configured list/grid default",
-                source.indexOf("mEpisodeGridMode = Setting.getTmdbEpisodeGridMode();", bind) > bind);
+                source.indexOf("mEpisodeViewMode = Setting.getTmdbEpisodeViewMode();", bind) > bind);
         assertTrue("native mobile playback should expose the filename icon when multiple episodes exist",
                 source.indexOf("mBinding.episodeFileName.setVisibility(size > 1 ? View.VISIBLE : View.GONE);", bind) > bind);
         assertTrue("native mobile playback should expose the list/grid icon when multiple episodes exist",
@@ -1775,9 +1775,9 @@ public class VideoActivityLayoutTest {
                 reverse > setItems && source.indexOf("mBinding.reverse.setContentDescription", reverse) > reverse);
         assertTrue("native mobile list mode should use the horizontal episode holder instead of forcing grid mode",
                 setItems >= 0
-                        && source.indexOf("mEpisodeAdapter.setViewType(!mEpisodeGridMode ? ViewType.HORI : ViewType.GRID);", setItems) > setItems
+                        && source.indexOf("mEpisodeAdapter.setViewType(!episodeGridMode() ? ViewType.HORI : ViewType.GRID);", setItems) > setItems
                         && layout >= 0
-                        && source.indexOf("if (!mEpisodeGridMode) {", layout) > layout);
+                        && source.indexOf("if (!episodeGridMode()) {", layout) > layout);
     }
 
     @Test
@@ -1795,13 +1795,13 @@ public class VideoActivityLayoutTest {
                 refresh >= 0 && source.indexOf("boolean showViewMode = size > 1;", refresh) > refresh);
         assertTrue("plain native episode cards must not be forced back to grid mode",
                 setItems >= 0
-                        && source.indexOf("if (items.size() < 2) mEpisodeGridMode = true;", setItems) > setItems
+                        && source.indexOf("if (items.size() < 2) mEpisodeViewMode = Setting.EPISODE_VIEW_GRID;", setItems) > setItems
                         && !source.substring(setItems, layout).contains("!useTmdbCard && !shouldUseUpstreamNativeEpisodeModule()"));
         assertTrue("all mobile episode modes must honor horizontal list mode",
                 setItems >= 0
-                        && source.indexOf("mEpisodeAdapter.setViewType(!mEpisodeGridMode ? ViewType.HORI : ViewType.GRID);", setItems) > setItems
+                        && source.indexOf("mEpisodeAdapter.setViewType(!episodeGridMode() ? ViewType.HORI : ViewType.GRID);", setItems) > setItems
                         && layout >= 0
-                        && source.indexOf("if (!mEpisodeGridMode) {", layout) > layout);
+                        && source.indexOf("if (!episodeGridMode()) {", layout) > layout);
     }
 
     @Test
@@ -1891,7 +1891,7 @@ public class VideoActivityLayoutTest {
         int wait = body.indexOf("EpisodeDisplayPolicy.shouldWaitForTmdbEpisodes(tmdbMode, tmdbEpisodeEnrichmentPending, tmdbAdapterReady, tmdbEpisodeMetadataLoaded, items);", pendingCondition);
         // 网格模式必须跟随「真有卡片数据」，否则纯文本项会被塞进按卡片宽度算 spanCount 的
         // 网格，而 episodeViewMode 按钮此时因 useTmdbCards=false 隐藏，用户切不回列表。
-        int gridFollowsCards = body.indexOf("if (useTmdbCards && hasMultiple) episodeGridMode = Setting.getTmdbEpisodeGridMode();", wait);
+        int gridFollowsCards = body.indexOf("if (useTmdbCards && hasMultiple) episodeViewMode = Setting.getTmdbEpisodeViewMode();", wait);
         int gridResetFollowsCards = body.indexOf("if (!useTmdbCards || !hasMultiple) episodeGridMode = false;", gridFollowsCards);
         int finishLoading = source.indexOf("private void finishEpisodeLoading()");
         int refreshTitles = source.indexOf("private void refreshEpisodeTitles()", finishLoading);
@@ -2606,11 +2606,11 @@ public class VideoActivityLayoutTest {
                 span >= 0
                         && activity.indexOf("return TmdbEpisodeGridPolicy.tvAdaptiveSpanCount(getResources().getConfiguration().screenWidthDp);", span) > span
                         && setEpisode >= 0
-                        && activity.indexOf("if (useTmdbCards && hasMultiple) episodeGridMode = Setting.getTmdbEpisodeGridMode();", setEpisode) > setEpisode
+                        && activity.indexOf("if (useTmdbCards && hasMultiple) episodeViewMode = Setting.getTmdbEpisodeViewMode();", setEpisode) > setEpisode
                         && activity.indexOf("mBinding.episodeViewMode.setVisibility(showTmdbEpisodeChrome && hasMultiple && useTmdbCards ? View.VISIBLE : View.GONE);", setEpisode) > setEpisode
                         && toggle >= 0
                         && activity.indexOf("if (mBinding.episodeViewMode.getVisibility() != View.VISIBLE) return;", toggle) > toggle
-                        && activity.indexOf("Setting.putTmdbEpisodeGridMode(episodeGridMode);", toggle) > toggle);
+                        && activity.indexOf("Setting.putTmdbEpisodeViewMode(episodeViewMode);", toggle) > toggle);
     }
 
     @Test

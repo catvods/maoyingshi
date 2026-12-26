@@ -51,7 +51,7 @@ public class TmdbDetailSourcePayloadTest {
         String source = loadActivitySource();
 
         assertTrue("complete season groups must suppress season fetches",
-                source.contains("if (!refresh && hasCompleteSourceSeason(seasonNumber)) return;")
+                source.contains("if (!refresh && hasCompleteSourceSeason(seasonNumber)")
                         && source.contains("|| hasCompleteSourceSeason(firstSeason)) return;"));
         assertTrue("complete episode groups must suppress episode detail requests",
                 source.contains("if (hasCompleteSourceEpisode(detailSeasonNumber, detailEpisodeNumber))"));

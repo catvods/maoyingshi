@@ -7005,9 +7005,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
         TmdbConfig config = tmdbConfig;
         loadingSeasons.add(seasonNumber);
         updateEpisodeSkeleton();
+        boolean fetchRefresh = refresh;
         detailTasks.submit(Task.largeExecutor(), () -> {
             try {
-                JsonObject season = tmdbService.season(item, seasonNumber, config, detail, refresh);
+                JsonObject season = tmdbService.season(item, seasonNumber, config, detail, fetchRefresh);
                 List<TmdbEpisode> episodes = tmdbService.episodes(season, config, item.getTmdbId(), seasonNumber);
                 List<TmdbPerson> cast = tmdbService.seasonCast(season, config);
                 List<String> photos = tmdbService.seasonPhotos(season, config);

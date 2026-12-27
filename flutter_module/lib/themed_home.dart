@@ -1959,7 +1959,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: _displayStyle == 'banner' ? 2 : 3,
         mainAxisSpacing: 14,
         crossAxisSpacing: 12,

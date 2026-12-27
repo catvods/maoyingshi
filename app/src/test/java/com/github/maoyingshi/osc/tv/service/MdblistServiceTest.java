@@ -119,7 +119,7 @@ public class MdblistServiceTest {
             assertEquals("Inception", en.title());
             assertTrue(en.ratings().isEmpty());
             assertTrue(en.videos().isEmpty());
-            assertSame(zh, service.fetchDetails(27205, "tt1375666", MediaType.MOVIE, "key", "zh-CN"));
+            assertSame(zh, service.fetchDetails(27205, "", MediaType.MOVIE, "key", "zh-CN"));
             assertSame(en, service.fetchDetails(27205, "", MediaType.MOVIE, "key", "en"));
 
             DetailMetadata trailer = service.fetchDetails(0, " tt1375666 ", MediaType.UNKNOWN, "key", "zh-Hant-TW");

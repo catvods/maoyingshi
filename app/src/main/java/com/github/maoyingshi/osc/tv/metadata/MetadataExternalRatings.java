@@ -32,6 +32,10 @@ import java.util.function.LongSupplier;
 public final class MetadataExternalRatings {
     private static final Set<RatingSource> OMDB_SOURCES = Set.of(RatingSource.IMDB,
             RatingSource.ROTTEN_TOMATOES, RatingSource.METACRITIC);
+    private static final Set<RatingSource> MDBLIST_SOURCES = Set.of(RatingSource.IMDB,
+            RatingSource.ROTTEN_TOMATOES, RatingSource.ROTTEN_TOMATOES_AUDIENCE, RatingSource.METACRITIC,
+            RatingSource.TRAKT, RatingSource.LETTERBOXD, RatingSource.MY_ANIME_LIST,
+            RatingSource.ROGER_EBERT, RatingSource.MDBLIST);
     static final long BUDGET_MILLIS = 8_000L;
     static final long HEDGE_MILLIS = 1_500L;
     private static final ThreadPoolExecutor EXECUTOR = new ThreadPoolExecutor(
@@ -63,8 +67,11 @@ public final class MetadataExternalRatings {
                                 Bridge bridge, MdblistFetch mdblist, OmdbFetch omdb,
                                 long budgetMillis, long hedgeMillis) {
         if (enabled == null || enabled.isEmpty() || Thread.currentThread().isInterrupted()) return RatingResult.EMPTY;
-        boolean useMdblist = validMdblistKey(mdblistKey) && enabled.stream().anyMatch(source ->
-                source != RatingSource.DOUBAN && source != RatingSource.BANGUMI);
+        // MDBList is requested only for a platform it actually supplies.
+        // With every such platform deleted (only native TMDB/Douban/Bangumi
+        // left) no MDBList request is spent; MDBLIST itself need not be
+        // enabled for its Rotten Tomatoes/MAL/etc. scores to be used.
+        boolean useMdblist = validMdblistKey(mdblistKey) && enabled.stream().anyMatch(MDBLIST_SOURCES::contains);
         boolean useOmdb = validOmdbKey(omdbKey) && enabled.stream().anyMatch(OMDB_SOURCES::contains);
         if (!useMdblist && !useOmdb) return RatingResult.EMPTY;
         long revision = policyRevision.getAsLong();
@@ -228,8 +235,9 @@ public final class MetadataExternalRatings {
         } catch (IllegalArgumentException ignored) { return ""; }
     }
     static boolean validImdbId(String id) { return id != null && id.matches("tt[0-9]{7,10}"); }
-    static boolean validMdblistKey(String key) { return DetailMetadata.text(key).matches("[A-Za-z0-9_-]{1,128}"); }
-    private static boolean validOmdbKey(String key) { return DetailMetadata.text(key).matches("[A-Za-z0-9]{1,64}"); }
+    /** The one MDBList key format, shared by gating and the service itself. */
+    public static boolean validMdblistKey(String key) { return DetailMetadata.text(key).matches("[A-Za-z0-9_-]{1,128}"); }
+    public static boolean validOmdbKey(String key) { return DetailMetadata.text(key).matches("[A-Za-z0-9]{1,64}"); }
     private static boolean current(long revision, LongSupplier policyRevision) {
         return !Thread.currentThread().isInterrupted() && revision == policyRevision.getAsLong();
     }

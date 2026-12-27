@@ -4,7 +4,7 @@ import com.github.maoyingshi.osc.tv.metadata.DetailMetadata;
 import com.github.maoyingshi.osc.tv.metadata.DetailMetadata.MediaType;
 import com.github.maoyingshi.osc.tv.metadata.DetailMetadata.RatingResult;
 import com.github.maoyingshi.osc.tv.metadata.MdblistMetadataParser;
-import com.github.maoyingshi.osc.tv.metadata.MetadataRatingParser;
+import com.github.maoyingshi.osc.tv.metadata.MetadataExternalRatings;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import okhttp3.HttpUrl;
@@ -59,7 +59,10 @@ public final class MdblistService {
         String pathKey() { return provider + "/" + mediaType + "/" + id; }
     }
 
-    private record CacheKey(String keyFingerprint, MediaType mediaType, String routePath, String language) {}
+    // Both identity components are in the key: the route encodes only one of
+    // them, and the other still decides the identity check on the payload.
+    private record CacheKey(String keyFingerprint, MediaType mediaType, String routePath, String language,
+                            int expectedTmdbId, String expectedImdbId) {}
     private record CachedEntry(DetailMetadata result, long expiresAtMillis) {}
 
     private final HttpUrl baseUrl;
@@ -68,7 +71,7 @@ public final class MdblistService {
     private final Object stateLock = new Object();
     private final Map<CacheKey, CachedEntry> cache = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<CacheKey, CompletableFuture<DetailMetadata>> inFlight = new HashMap<>();
-    private long cooldownUntilMillis;
+    private final Map<String, Long> cooldownUntilByKey = new HashMap<>();
 
     public MdblistService() {
         this(DEFAULT_BASE_URL, DEFAULT_CLIENT, Clock.systemUTC());
@@ -100,58 +103,72 @@ public final class MdblistService {
 
         String lang = DetailMetadata.text(language);
         if (!LANGUAGE.matcher(lang).matches()) lang = "";
-        CacheKey cacheKey = new CacheKey(fingerprint(key), type, route.pathKey(), lang);
-        CompletableFuture<DetailMetadata> existing;
-        CompletableFuture<DetailMetadata> owned = null;
+        String expectedImdb = imdbId == null ? "" : imdbId.trim();
+        String keyFingerprint = fingerprint(key);
+        CacheKey cacheKey = new CacheKey(keyFingerprint, type, route.pathKey(), lang,
+                Math.max(0, tmdbId), expectedImdb);
 
-        synchronized (stateLock) {
-            long now = clock.millis();
-            CachedEntry cached = cache.get(cacheKey);
-            if (cached != null) {
-                if (now < cached.expiresAtMillis()) return cached.result();
-                cache.remove(cacheKey);
-            }
-            if (cooldownUntilMillis > 0L) {
-                if (now < cooldownUntilMillis) return DetailMetadata.EMPTY;
-                cooldownUntilMillis = 0L;
-            }
-            existing = inFlight.get(cacheKey);
-            if (existing == null) {
-                owned = new CompletableFuture<>();
-                inFlight.put(cacheKey, owned);
-            }
-        }
-
-        if (existing != null) {
-            try {
-                DetailMetadata joined = existing.get(7, TimeUnit.SECONDS);
-                return joined == null ? DetailMetadata.EMPTY : joined;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return DetailMetadata.EMPTY;
-            } catch (Exception e) {
-                return DetailMetadata.EMPTY;
-            }
-        }
-
-        DetailMetadata result = DetailMetadata.EMPTY;
-        try {
-            result = executeRequest(route, type, key, lang, tmdbId, imdbId);
-        } finally {
+        // A joiner whose owner failed (null sentinel: HTTP/parse
+        // failure, as opposed to a successful empty snapshot) retries once
+        // instead of inheriting the failure; the 429 cooldown check below
+        // still stops that retry from hammering a rate-limited key.
+        for (int attempt = 0; attempt < 2; attempt++) {
+            CompletableFuture<DetailMetadata> existing;
+            CompletableFuture<DetailMetadata> owned = null;
             synchronized (stateLock) {
-                if (inFlight.get(cacheKey) == owned) inFlight.remove(cacheKey);
-                if (!DetailMetadata.EMPTY.equals(result)) {
-                    cache.put(cacheKey, new CachedEntry(result, clock.millis() + CACHE_TTL_MILLIS));
-                    while (cache.size() > CACHE_CAPACITY) {
-                        cache.remove(cache.keySet().iterator().next());
-                    }
+                long now = clock.millis();
+                CachedEntry cached = cache.get(cacheKey);
+                if (cached != null) {
+                    if (now < cached.expiresAtMillis()) return cached.result();
+                    cache.remove(cacheKey);
+                }
+                Long cooldownUntil = cooldownUntilByKey.get(keyFingerprint);
+                if (cooldownUntil != null) {
+                    if (now < cooldownUntil) return DetailMetadata.EMPTY;
+                    cooldownUntilByKey.remove(keyFingerprint);
+                }
+                existing = inFlight.get(cacheKey);
+                if (existing == null) {
+                    owned = new CompletableFuture<>();
+                    inFlight.put(cacheKey, owned);
                 }
             }
-            owned.complete(result);
+
+            if (existing != null) {
+                try {
+                    DetailMetadata joined = existing.get(7, TimeUnit.SECONDS);
+                    if (joined != null) return joined;
+                    continue;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return DetailMetadata.EMPTY;
+                } catch (Exception e) {
+                    continue;
+                }
+            }
+
+            DetailMetadata result = null;
+            try {
+                result = executeRequest(route, type, key, lang, tmdbId, expectedImdb);
+            } finally {
+                synchronized (stateLock) {
+                    if (inFlight.get(cacheKey) == owned) inFlight.remove(cacheKey);
+                    if (result != null && !DetailMetadata.EMPTY.equals(result)) {
+                        cache.put(cacheKey, new CachedEntry(result, clock.millis() + CACHE_TTL_MILLIS));
+                        while (cache.size() > CACHE_CAPACITY) {
+                            cache.remove(cache.keySet().iterator().next());
+                        }
+                    }
+                }
+                owned.complete(result);
+            }
+            return result == null ? DetailMetadata.EMPTY : result;
         }
-        return result;
+        return DetailMetadata.EMPTY;
     }
 
+    /** Null on transport/HTTP/parse failure; EMPTY for a successful but
+     *  empty or identity-mismatched payload (dropped whole, never cached). */
     private DetailMetadata executeRequest(Route route, MediaType type, String key, String language,
                                           int tmdbId, String imdbId) {
         HttpUrl.Builder url = baseUrl.newBuilder()
@@ -172,36 +189,32 @@ public final class MdblistService {
                 long now = clock.millis();
                 long delayMs = parseRetryAfterMillis(response.header("Retry-After"), now);
                 synchronized (stateLock) {
-                    cooldownUntilMillis = Math.max(cooldownUntilMillis, now + delayMs);
+                    cooldownUntilByKey.merge(fingerprint(key), now + delayMs, Math::max);
                 }
                 LOG.warning("MDBList rate limited (HTTP 429), cooldown " + (delayMs / 1000L) + "s");
-                return DetailMetadata.EMPTY;
+                return null;
             }
             if (code < 200 || code >= 300) {
                 LOG.warning("MDBList request failed with HTTP " + code);
-                return DetailMetadata.EMPTY;
+                return null;
             }
             String body = readBoundedUtf8(response.body());
             if (body == null || body.isBlank()) {
                 LOG.warning("MDBList response empty or exceeded size limit");
-                return DetailMetadata.EMPTY;
+                return null;
             }
             JsonElement parsed = JsonParser.parseString(body);
             if (parsed == null || !parsed.isJsonObject()) {
                 LOG.warning("MDBList response is not a JSON object");
-                return DetailMetadata.EMPTY;
+                return null;
             }
-            DetailMetadata details = MdblistMetadataParser.parse(parsed.getAsJsonObject(), type);
-            // Fork fix (2026-12-26): rating links must not leak across titles, so
-            // ratings/links come from the identity-checked parser; upstream work
-            // details/videos above are kept as parsed.
-            RatingResult checked = MetadataRatingParser.parseMdblist(parsed.getAsJsonObject(), type, tmdbId, imdbId);
-            return new DetailMetadata(details.title(), details.overview(), details.poster(), details.backdrop(),
-                    details.year(), details.genre(), details.region(), details.actors(), details.directors(), null,
-                    checked.ratings(), details.photos(), checked.links(), details.videos());
+            // Identity mismatch drops the whole payload (work fields and
+            // trailer included); EMPTY is never cached, so a wrong-title
+            // snapshot cannot stick for the 24h TTL.
+            return MdblistMetadataParser.parse(parsed.getAsJsonObject(), type, tmdbId, imdbId, language);
         } catch (Exception e) {
             LOG.warning("MDBList request error: " + e.getClass().getSimpleName());
-            return DetailMetadata.EMPTY;
+            return null;
         }
     }
 
@@ -217,11 +230,8 @@ public final class MdblistService {
     }
 
     private static String sanitizeApiKey(String raw) {
-        if (raw == null) return "";
-        String trimmed = raw.trim();
-        if (trimmed.isEmpty() || trimmed.length() > 256) return "";
-        if (trimmed.codePoints().anyMatch(cp -> Character.isISOControl(cp) || Character.isWhitespace(cp))) return "";
-        return trimmed;
+        String trimmed = raw == null ? "" : raw.trim();
+        return MetadataExternalRatings.validMdblistKey(trimmed) ? trimmed : "";
     }
 
     private static HttpUrl parseBaseUrl(String raw) {

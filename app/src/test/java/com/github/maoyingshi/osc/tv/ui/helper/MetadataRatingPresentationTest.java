@@ -168,8 +168,10 @@ public class MetadataRatingPresentationTest {
         assertEquals(RatingSource.TMDB, links.get(4).source());
         assertTrue(links.stream().noneMatch(l -> l.source() == RatingSource.ROTTEN_TOMATOES_AUDIENCE));
         assertTrue(links.stream().noneMatch(l -> l.source() == RatingSource.TRAKT));
-        assertTrue(links.stream().anyMatch(l -> l.source() == RatingSource.MY_ANIME_LIST
-                && "https://myanimelist.net/anime/1".equals(l.url())));
+        // MAL is not in the custom order: disabled platforms never flow
+        // back in as external links.
+        assertTrue(links.stream().noneMatch(l -> l.source() == RatingSource.MY_ANIME_LIST));
+        assertEquals(5, links.size());
     }
 
     @Test public void externalLinksPreserveKeylessFallbackOrder() {

@@ -40,8 +40,8 @@ public final class EpisodeLabelParser {
     private static final Pattern SIZE = Pattern.compile("(?i)(?<![a-z0-9])" + SIZE_VALUE + "[kmgt]i?b(?![a-z])");
     private static final String BRACKET_SIZE = "\\[\\s*" + SIZE_VALUE + "(?:[kmgt]i?b|[mg])\\s*\\]";
     private static final Pattern DRIVE_SIZE = Pattern.compile(BRACKET_SIZE, Pattern.CASE_INSENSITIVE);
-    private static final Pattern DRIVE_INDEX = Pattern.compile("^[0-9]{1,4}\\s*[-–—]?\\s*" + BRACKET_SIZE, Pattern.CASE_INSENSITIVE);
-    private static final Pattern ALTERNATE_NUMBER = Pattern.compile("(?:^|[-–—])\\s*[0-9]{1,4}\\s+(\\(\\s*(?!19[0-9]{2}|20[0-9]{2})[0-9]{1,4}\\s*\\))\\s*$");
+    private static final Pattern DRIVE_INDEX = Pattern.compile("(?:^|[/\\\\])(?:\\[[^\\]]*\\]\\s*)?\\[?[0-9]{1,4}\\]?\\s*[-–—]?\\s*(?:" + BRACKET_SIZE + "|\\(\\s*\\)|\\[\\s*\\])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ALTERNATE_NUMBER = Pattern.compile("(?:^|[-–—])\\s*[0-9]{1,4}\\s+(\\(\\s*(?!19[0-9]{2}|20[0-9]{2})[0-9]{1,4}\\s*\\))(?:\\s*\\[[^\\]]*\\])*\\s*$");
     private static final Pattern DATE = Pattern.compile("(?<![a-zA-Z0-9])(?:([0-9]{4})([0-9]{2})([0-9]{2})|([0-9]{4})[- ./_]+([0-9]{1,2})[- ./_]+([0-9]{1,2})|([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日)(?![a-zA-Z0-9])");
     private static final Pattern VARIANT = Pattern.compile("(?i)会员(?:加长)?(?:版|篇)?|加更(?:版|篇)?|纯享(?:版|篇)?|未播(?:版|篇)?|幕后(?:版|篇)?|花絮(?:版|篇)?|正片(?:版)?|完整版|\\b(?:full(?:[ ._-]+episode)?|regular)\\b");
     private static final Pattern EPISODE_END = Pattern.compile("(?:第\\s*)?" + NUMBER + "\\s*[集话期]$");

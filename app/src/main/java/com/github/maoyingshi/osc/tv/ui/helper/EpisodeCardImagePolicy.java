@@ -28,7 +28,7 @@ public final class EpisodeCardImagePolicy {
         int number = tmdbEpisode != null && tmdbEpisode.getNumber() > 0
                 ? tmdbEpisode.getNumber()
                 : item != null && item.getNumber() > 0 ? item.getNumber() : position + 1;
-        return number > 0 ? "E" + number : "";
+        return number > 0 ? "第" + number + "集" : "";
     }
 
     /**

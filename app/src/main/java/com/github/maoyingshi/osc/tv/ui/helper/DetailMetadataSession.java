@@ -456,20 +456,12 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
                 DetailMetadata full = repository.resolve(requested, requestedQuery, requestedRaw, requestedTmdb,
                         requestedIdentity, requestedImdbId, true);
                 if (Thread.currentThread().isInterrupted()) return null;
-                // Videos ride along with the platform phase too: keep the
-                // phase-1 list unless the full resolve produced its own, so
-                // merging ratings never drops base videos (the shorter
-                // DetailMetadata constructor defaults videos to empty).
-                java.util.List<com.github.maoyingshi.osc.tv.bean.TmdbVideo> videos =
-                        full.videos().isEmpty() ? base.videos() : full.videos();
-                if (full.ratings().equals(base.ratings()) && full.ratingLinks().equals(base.ratingLinks())
-                        && videos.equals(base.videos())) return null;
-                // Merge only ratings/links/videos into the already-rendered
-                // overlay so text fields do not flicker or reset when
-                // scores arrive.
-                DetailMetadata merged = new DetailMetadata(base.title(), base.overview(), base.poster(),
-                        base.backdrop(), base.year(), base.genre(), base.region(), base.actors(),
-                        base.directors(), null, full.ratings(), base.photos(), full.ratingLinks(), videos);
+                // Phase 1 deferred the whole MDBList chain, so phase 2 fills
+                // symmetrically: MDBList work fields/trailer/ratings from the
+                // full resolve, anything it left empty from the rendered
+                // base (see DetailMetadata.fill).
+                DetailMetadata merged = full.fill(base);
+                if (merged.equals(base)) return null;
                 ui.execute(() -> {
                     synchronized (Engine.this) {
                         if (closed || token != expected || !requested.equals(resource) || !isBound()

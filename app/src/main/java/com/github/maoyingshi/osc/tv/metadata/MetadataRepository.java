@@ -167,9 +167,10 @@ public final class MetadataRepository {
     }
 
     /**
-     * With {@code includePlatformRatings=false} the MDBList/OMDb chain is
-     * skipped so the detail overlay can render first; the caller re-resolves
-     * with it enabled in the background and merges the ratings in.
+     * With {@code includePlatformRatings=false} the whole MDBList/OMDb chain
+     * is deferred (platform ratings, MDBList work fields and trailer alike)
+     * so the detail overlay can render first; the caller re-resolves with it
+     * enabled in the background and merges the deferred parts in.
      */
     public DetailMetadata resolve(Resource resource, Query query, DetailMetadata raw, DetailMetadata tmdb,
                                   Identity tmdbIdentity, String trustedImdbId, boolean includePlatformRatings) {
@@ -210,19 +211,12 @@ public final class MetadataRepository {
             if (origin != Origin.MDBLIST) return nativeSnapshot.apply(origin);
             if (!loaded.containsKey(origin)) {
                 DetailMetadata value = null;
-                if (mdblistDetails != null && !stopped() && revision == policyRevision.getAsLong()
-                        && (pin == null || availability(resource, pin.source()) == Availability.AVAILABLE)) {
-                    Availability tmdbAvailability = availability(resource, Source.TMDB);
-                    boolean canReuseTmdb = tmdbAvailability == Availability.AVAILABLE || tmdbAvailability == Availability.NOT_CONFIGURED;
-                    Identity identity = pin != null ? pin : canReuseTmdb ? tmdbIdentity : null;
-                    String hint = canReuseTmdb
-                            && (pin == null || pin.equals(tmdbIdentity)) ? trustedImdbId : "";
-                    if (identity == null && DetailMetadata.text(hint).isEmpty()) {
-                        identity = identities.get(Source.DOUBAN);
-                        if (identity == null) identity = identities.get(Source.BANGUMI);
-                    }
-                    if (identity != null || !DetailMetadata.text(hint).isEmpty())
-                        value = mdblistDetails.resolve(identity, query.language(), hint);
+                if (includePlatformRatings && mdblistDetails != null && !stopped()
+                        && revision == policyRevision.getAsLong()) {
+                    MdbIdentity mdb = resolveMdbIdentity(resource, pin, tmdbIdentity, trustedImdbId,
+                            identities, nativeSnapshot);
+                    if (mdb.identity() != null || !mdb.hint().isEmpty())
+                        value = mdblistDetails.resolve(mdb.identity(), query.language(), mdb.hint());
                 }
                 loaded.put(origin, value);
             }
@@ -333,22 +327,9 @@ public final class MetadataRepository {
                                                  java.util.function.Function<Origin, DetailMetadata> snapshot,
                                                  Set<RatingSource> enabledRatings, long revision) {
         if (stopped() || enabledRatings.isEmpty() || revision != policyRevision.getAsLong()) return RatingResult.EMPTY;
-        if (pin != null && availability(resource, pin.source()) != Availability.AVAILABLE) return RatingResult.EMPTY;
-        Identity identity = pin != null && availability(resource, pin.source()) == Availability.AVAILABLE ? pin : null;
-        String hint = trustedImdbId != null && trustedImdbId.matches("tt[0-9]{7,10}")
-                && (pin == null || pin.equals(tmdbIdentity))
-                && availability(resource, Source.TMDB) == Availability.AVAILABLE ? trustedImdbId : "";
-        if (identity == null && tmdbIdentity != null && availability(resource, Source.TMDB) == Availability.AVAILABLE)
-            identity = tmdbIdentity;
-        if (identity == null && hint.isEmpty()) for (Source source : Source.values()) {
-            if (availability(resource, source) != Availability.AVAILABLE || stopped()) continue;
-            Identity candidate = identities.get(source);
-            if (candidate == null && source != Source.TMDB) {
-                snapshot.apply(Origin.valueOf(source.name()));
-                candidate = identities.get(source);
-            }
-            if (candidate != null) { identity = candidate; break; }
-        }
+        MdbIdentity mdb = resolveMdbIdentity(resource, pin, tmdbIdentity, trustedImdbId, identities, snapshot);
+        Identity identity = mdb.identity();
+        String hint = mdb.hint();
         if (identity == null && hint.isEmpty()) return RatingResult.EMPTY;
         try {
             RatingResult result = platformRatings.resolve(identity, query.language(), hint, Set.copyOf(enabledRatings));
@@ -359,9 +340,64 @@ public final class MetadataRepository {
         catch (RuntimeException ignored) { return RatingResult.EMPTY; }
     }
 
+    private record MdbIdentity(Identity identity, String hint) {}
+
+    /**
+     * The one identity resolution shared by MDBList work details/videos and
+     * platform ratings, so the two can never describe different works.
+     * An available pin wins (the trusted IMDb hint only when the pin is the
+     * TMDB identity it came from). A TMDB pin/identity stays usable without
+     * TMDB credentials (NOT_CONFIGURED) but not for a site-disabled source.
+     * An unavailable pin degrades to actively matching Douban/Bangumi
+     * instead of dropping MDBList entirely or borrowing a possibly stale
+     * TMDB identity; with no pin and no reusable TMDB identity the same
+     * active match runs rather than depending on which fields loaded first.
+     */
+    private MdbIdentity resolveMdbIdentity(Resource resource, Identity pin, Identity tmdbIdentity,
+                                           String trustedImdbId, Map<Source, Identity> identities,
+                                           java.util.function.Function<Origin, DetailMetadata> snapshot) {
+        Availability tmdbAvailability = availability(resource, Source.TMDB);
+        boolean canReuseTmdb = tmdbAvailability == Availability.AVAILABLE
+                || tmdbAvailability == Availability.NOT_CONFIGURED;
+        String hint = canReuseTmdb && trustedImdbId != null
+                && trustedImdbId.matches("tt[0-9]{7,10}") ? trustedImdbId : "";
+        if (pin != null) {
+            if (availability(resource, pin.source()) == Availability.AVAILABLE)
+                return new MdbIdentity(pin, pin.equals(tmdbIdentity) ? hint : "");
+            if (pin.source() == Source.TMDB && tmdbAvailability == Availability.NOT_CONFIGURED
+                    && (tmdbIdentity == null || pin.equals(tmdbIdentity)))
+                return new MdbIdentity(pin, hint);
+            if (pin.source() == Source.TMDB && tmdbAvailability == Availability.SITE_DISABLED)
+                return new MdbIdentity(null, "");
+            return new MdbIdentity(activeNativeMatch(identities, snapshot, pin.source()), "");
+        }
+        if (canReuseTmdb && (tmdbIdentity != null || !hint.isEmpty()))
+            return new MdbIdentity(tmdbIdentity, hint);
+        if (tmdbAvailability == Availability.SITE_DISABLED) return new MdbIdentity(null, "");
+        return new MdbIdentity(activeNativeMatch(identities, snapshot, null), "");
+    }
+
+    private Identity activeNativeMatch(Map<Source, Identity> identities,
+                                       java.util.function.Function<Origin, DetailMetadata> snapshot,
+                                       Source exclude) {
+        for (Source source : List.of(Source.DOUBAN, Source.BANGUMI)) {
+            if (source == exclude || stopped()) continue;
+            Identity identity = identities.get(source);
+            if (identity == null) {
+                snapshot.apply(Origin.valueOf(source.name()));
+                identity = identities.get(source);
+            }
+            if (identity != null) return identity;
+        }
+        return null;
+    }
+
     private static List<Origin> effectiveOrder(Rule rule, Identity pin) {
         if (pin == null || rule.order().isEmpty()) return rule.order();
         Origin first = Origin.valueOf(pin.source().name());
+        // A pin only reorders sources the rule already contains; it never
+        // resurrects a source the user removed from this field.
+        if (!rule.order().contains(first)) return rule.order();
         List<Origin> order = new ArrayList<>();
         order.add(first);
         for (Origin origin : rule.order()) if (origin != first) order.add(origin);
@@ -774,7 +810,9 @@ public final class MetadataRepository {
     private Identity autoMatch(Resource resource, Source source, Query query) {
         Query retry = yearRetry(source, query);
         Query expected = withMatchingYear(query, retry);
-        if (expected.year() == 0 || normalizedTitle(expected.title()).isEmpty()) return null;
+        // No year is not fatal (mobile native Douban often lacks one):
+        // exactMatch then requires a unique exact-title candidate.
+        if (normalizedTitle(expected.title()).isEmpty()) return null;
         Identity pin = pinned(resource);
         MetadataFieldRules policy = commentsPolicy();
         long revision = policyRevision.getAsLong();
@@ -785,7 +823,7 @@ public final class MetadataRepository {
                 if (!autoMatchCurrent(resource, source, pin, policy, revision, generation)) return null;
                 List<Candidate> candidates = search(resource, source, attempt == 0 ? query : retry);
                 if (!autoMatchCurrent(resource, source, pin, policy, revision, generation)) return null;
-                CandidateMatch match = exactMatch(candidates, source, expected, false, false);
+                CandidateMatch match = exactMatch(candidates, source, expected, false, false, true);
                 if (match.identity() != null || match.ambiguous() || retry == null || attempt == 1) return match.identity();
                 expected = retry;
             }
@@ -834,6 +872,11 @@ public final class MetadataRepository {
 
     private static CandidateMatch exactMatch(List<Candidate> candidates, Source source, Query query,
                                              boolean validatePeople, boolean requireType) {
+        return exactMatch(candidates, source, query, validatePeople, requireType, false);
+    }
+
+    private static CandidateMatch exactMatch(List<Candidate> candidates, Source source, Query query,
+                                             boolean validatePeople, boolean requireType, boolean relaxYear) {
         if (candidates == null) {
             if (validatePeople) throw new IllegalArgumentException("Null people candidates");
             return new CandidateMatch(null, false);
@@ -841,6 +884,8 @@ public final class MetadataRepository {
         String title = normalizedTitle(query.title());
         Identity match = null;
         boolean ambiguous = false;
+        Identity relaxedMatch = null;
+        boolean relaxedAmbiguous = false;
         for (Candidate candidate : candidates) {
             if (candidate == null || candidate.identity().source() != source || candidate.title().isEmpty()) {
                 if (validatePeople) throw new IllegalArgumentException("Invalid people candidate");
@@ -849,11 +894,20 @@ public final class MetadataRepository {
             Identity identity = candidate.identity();
             if ((requireType && identity.type() == MediaType.UNKNOWN)
                     || (query.type() != MediaType.UNKNOWN && identity.type() != query.type())
-                    || candidate.year() != query.year() || !normalizedTitle(candidate.title()).equals(title)) continue;
-            if (match != null && !match.equals(identity)) ambiguous = true;
-            match = identity;
+                    || !normalizedTitle(candidate.title()).equals(title)) continue;
+            if (candidate.year() == query.year() && query.year() != 0) {
+                if (match != null && !match.equals(identity)) ambiguous = true;
+                match = identity;
+            } else if (relaxYear && (query.year() == 0 || candidate.year() == 0
+                    || Math.abs(candidate.year() - query.year()) <= 1)) {
+                // Release-year drift / missing year: only a unique
+                // exact-title candidate may match this way.
+                if (relaxedMatch != null && !relaxedMatch.equals(identity)) relaxedAmbiguous = true;
+                relaxedMatch = identity;
+            }
         }
-        return new CandidateMatch(ambiguous ? null : match, ambiguous);
+        if (match != null || ambiguous) return new CandidateMatch(ambiguous ? null : match, ambiguous);
+        return new CandidateMatch(relaxedAmbiguous ? null : relaxedMatch, relaxedAmbiguous);
     }
 
     private record CandidateMatch(Identity identity, boolean ambiguous) {}

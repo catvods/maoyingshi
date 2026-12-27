@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
@@ -181,6 +182,22 @@ public final class TmdbVideo {
     public int getSeasonNumber() { return seasonNumber; }
     public int getEpisodeNumber() { return episodeNumber; }
     public String getIdentity() { return site + "|" + key; }
+
+    @Override public boolean equals(Object other) {
+        if (this == other) return true;
+        if (!(other instanceof TmdbVideo that)) return false;
+        return official == that.official && size == that.size
+                && seasonNumber == that.seasonNumber && episodeNumber == that.episodeNumber
+                && id.equals(that.id) && key.equals(that.key) && site.equals(that.site)
+                && name.equals(that.name) && type.equals(that.type)
+                && iso6391.equals(that.iso6391) && iso31661.equals(that.iso31661)
+                && publishedAt.equals(that.publishedAt) && scope == that.scope;
+    }
+
+    @Override public int hashCode() {
+        return Objects.hash(id, key, site, name, type, official, size, iso6391, iso31661,
+                publishedAt, scope, seasonNumber, episodeNumber);
+    }
     public String getWatchUrl() { return "https://www.youtube.com/watch?v=" + key; }
     public String getThumbnailUrl() { return "https://i.ytimg.com/vi/" + key + "/hqdefault.jpg"; }
 

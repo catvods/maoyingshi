@@ -92,14 +92,21 @@ public final class SearchTask implements Callable<Result> {
         try {
             // 逐字繁转简可能改写专名（哪吒 → 哪咤）。原词首屏无结果才在同一超时预算内补查。
             Result result = SiteApi.searchContent(site, keyword, quick, page);
-            if (!"1".equals(page) || !result.getList().isEmpty() || result.hasMsg()) return result;
+            // Empty results often carry a hint msg (fork EMPTY_HINT / spider
+            // "not found"); that must not block the simplified fallback.
+            if (!"1".equals(page) || !result.getList().isEmpty()) return result;
             String simplified = Trans.t2s(false, keyword);
             if (simplified.equals(keyword) || cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()
-                    || elapsedMillis() >= Constant.TIMEOUT_SEARCH_SITE) return result;
-            Result fallback = SiteApi.searchContent(site, simplified, quick, page);
-            if (fallback.getList().isEmpty()) return result;
-            fallbackKeyword = simplified;
-            return fallback;
+                    || elapsedMillis() >= Constant.TIMEOUT_SEARCH_SITE - 3_000L) return result;
+            try {
+                Result fallback = SiteApi.searchContent(site, simplified, quick, page);
+                if (fallback.getList().isEmpty()) return result;
+                fallbackKeyword = simplified;
+                return fallback;
+            } catch (Exception e) {
+                if (cancelled.getAsBoolean()) throw e;
+                return result;
+            }
         } finally {
             watchdog.cancel(false);
             synchronized (threadLock) {

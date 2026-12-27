@@ -2300,10 +2300,9 @@ public class TmdbHeaderView {
         View label = headerRoot.findViewById(R.id.tmdbExternalLinksLabel);
         ViewGroup container = headerRoot.findViewById(R.id.tmdbExternalLinks);
         if (label == null || container == null) return;
-        boolean hasMetadataLinks = metadataOverlay != null && !metadataOverlay.ratingLinks().isEmpty();
         boolean contextCurrent = externalLinkContextReady
                 && (lastLinkTmdbId <= 0 || boundWorkKey.equals(lastLinkMediaType + ":" + lastLinkTmdbId));
-        if (!contextCurrent && !hasMetadataLinks) {
+        if (!contextCurrent) {
             container.removeAllViews();
             label.setVisibility(View.GONE);
             container.setVisibility(View.GONE);
@@ -2325,7 +2324,7 @@ public class TmdbHeaderView {
                         contextCurrent ? lastLinkImdbId : "",
                         contextCurrent ? lastLinkTitle : "",
                         contextCurrent ? lastLinkWesternQuery : "",
-                        hasMetadataOverlay ? metadataOverlay : null,
+                        contextCurrent && hasMetadataOverlay ? metadataOverlay : null,
                         com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.ratingOrder(),
                         legacyScores);
         for (com.github.maoyingshi.osc.tv.ui.helper.MetadataRatingPresentation.ExternalLink link : links) {

@@ -43,7 +43,10 @@ public final class MetadataFieldRules {
                     Origin.MY_ANIME_LIST, Origin.ROGER_EBERT, Origin.MDBLIST));
     private static final Rule PHOTOS_DEFAULT = new Rule(Mode.AGGREGATE,
             List.of(Origin.TMDB, Origin.DOUBAN));
-    private static final Rule VIDEOS_DEFAULT = new Rule(Mode.AGGREGATE, List.of(Origin.TMDB));
+    private static final Rule VIDEOS_DEFAULT = new Rule(Mode.AGGREGATE, List.of(Origin.TMDB, Origin.MDBLIST));
+    /** Fields whose stored rule gains MDBLIST in the one-time migration (see MetadataPreferences). */
+    static final List<Field> MDBLIST_MIGRATION_FIELDS = List.of(Field.TITLE, Field.OVERVIEW, Field.POSTER,
+            Field.BACKDROP, Field.YEAR, Field.GENRE, Field.REGION, Field.VIDEOS);
     private static final Rule PEOPLE_DEFAULT = new Rule(Mode.PRIORITY, List.of(Origin.TMDB, Origin.DOUBAN, Origin.BANGUMI));
     private static final Rule COMMENTS_DEFAULT = new Rule(Mode.AGGREGATE, List.of(Origin.DOUBAN));
     private final Map<Field, Rule> rules;

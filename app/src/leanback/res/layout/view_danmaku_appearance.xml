@@ -506,6 +506,7 @@
 
         <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
             android:id="@+id/prismRandomSwitch"
+            android:contentDescription="@string/danmaku_prism_random"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:focusable="true"
@@ -522,7 +523,6 @@
         android:layout_marginHorizontal="24dp"
         android:focusable="true"
         android:focusableInTouchMode="true"
-        android:textColor="?attr/webhtvColorOnWallpaper"
         android:visibility="gone" />
 
     <androidx.media3.ui.danmaku.RichDanmakuPreview

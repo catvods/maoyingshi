@@ -599,7 +599,7 @@ public class SiteViewModel extends ViewModel {
     }
 
     public void searchContent(Site site, String keyword, boolean quick, String page) {
-        SearchPageKey key = new SearchPageKey(site.getKey(), keyword, quick);
+        SearchPageKey key = new SearchPageKey(site.getKey(), keyword == null ? "" : keyword, quick);
         SearchTask task;
         int epoch;
         synchronized (searchLock) {

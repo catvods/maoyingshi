@@ -564,18 +564,23 @@ public final class MetadataRatingPresentation {
         urls.putAll(directUrls);
         urls.remove(RatingSource.ROTTEN_TOMATOES_AUDIENCE);
 
+        // Only platforms inside the rating rule are shown: a disabled
+        // platform must not flow back in as an external link. A null order
+        // (legacy caller without a rule) keeps the default order. The
+        // audience score shares the Rotten Tomatoes page, so enabling only
+        // the audience still surfaces that one link.
         LinkedHashSet<RatingSource> ordered = new LinkedHashSet<>();
         if (ratingOrder != null) {
             for (Origin origin : ratingOrder) {
                 RatingSource source = ratingSourceOf(origin);
-                if (source != null && source != RatingSource.ROTTEN_TOMATOES_AUDIENCE && urls.containsKey(source)) {
+                if (source == RatingSource.ROTTEN_TOMATOES_AUDIENCE) source = RatingSource.ROTTEN_TOMATOES;
+                if (source != null && urls.containsKey(source)) ordered.add(source);
+            }
+        } else {
+            for (RatingSource source : DEFAULT_ORDER) {
+                if (source != RatingSource.ROTTEN_TOMATOES_AUDIENCE && urls.containsKey(source)) {
                     ordered.add(source);
                 }
-            }
-        }
-        for (RatingSource source : DEFAULT_ORDER) {
-            if (source != RatingSource.ROTTEN_TOMATOES_AUDIENCE && urls.containsKey(source)) {
-                ordered.add(source);
             }
         }
 
@@ -596,8 +601,7 @@ public final class MetadataRatingPresentation {
         if (safe.isEmpty()) return;
         // Identity check: a direct link minted for a different work (stale
         // overlay from the previous title) must not override this title's
-        // own static link. Only sources whose URL embeds a checkable id are
-        // verified; the rest keep the provider-supplied link.
+        // own static link.
         if (!directLinkMatchesIdentity(source, safe, tmdbId, mediaType, imdbId)) return;
         if (source == RatingSource.ROTTEN_TOMATOES_AUDIENCE) {
             directUrls.putIfAbsent(RatingSource.ROTTEN_TOMATOES, safe);
@@ -606,24 +610,54 @@ public final class MetadataRatingPresentation {
         directUrls.put(source, safe);
     }
 
+    /**
+     * A direct link must belong to its platform (host + work-page path) and,
+     * where the URL embeds a checkable id, to this work. Slug-only platforms
+     * cannot be identity-checked, but a foreign host or a search/home path
+     * is never accepted as that platform's direct link.
+     */
     private static boolean directLinkMatchesIdentity(RatingSource source, String url,
                                                      int tmdbId, String mediaType, String imdbId) {
-        String path;
+        URI uri;
         try {
-            path = URI.create(url).getPath();
+            uri = URI.create(url);
         } catch (IllegalArgumentException e) {
             return false;
         }
-        if (path == null) return true;
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        if (uri.getPort() != -1) return false;
         return switch (source) {
-            case TMDB -> tmdbId <= 0 || path.equals("/" + mediaType + "/" + tmdbId)
-                    || path.startsWith("/" + mediaType + "/" + tmdbId + "/")
-                    || path.startsWith("/" + mediaType + "/" + tmdbId + "-");
-            case IMDB -> imdbId.isEmpty() || path.equals("/title/" + imdbId)
-                    || path.startsWith("/title/" + imdbId + "/");
-            case MDBLIST -> imdbId.isEmpty() || !path.matches("^/(movie|show)/tt[0-9]{7,10}/?$")
-                    || path.contains("/" + imdbId);
-            default -> true;
+            case TMDB -> (host.equals("themoviedb.org") || host.equals("www.themoviedb.org"))
+                    && (path.startsWith("/movie/") || path.startsWith("/tv/"))
+                    && (tmdbId <= 0 || path.equals("/" + mediaType + "/" + tmdbId)
+                            || path.startsWith("/" + mediaType + "/" + tmdbId + "/")
+                            || path.startsWith("/" + mediaType + "/" + tmdbId + "-"));
+            case DOUBAN -> (host.equals("douban.com") || host.equals("www.douban.com")
+                    || host.equals("movie.douban.com")) && path.matches("^/subject/[0-9]+/?$");
+            case BANGUMI -> (host.equals("bgm.tv") || host.equals("bangumi.tv") || host.equals("chii.in"))
+                    && path.matches("^/subject/[0-9]+/?$");
+            case IMDB -> (host.equals("imdb.com") || host.equals("www.imdb.com") || host.equals("m.imdb.com"))
+                    && path.matches("^/title/tt[0-9]{7,10}(/.*)?$")
+                    && (imdbId.isEmpty() || path.equals("/title/" + imdbId)
+                            || path.startsWith("/title/" + imdbId + "/"));
+            case ROTTEN_TOMATOES, ROTTEN_TOMATOES_AUDIENCE ->
+                    (host.equals("rottentomatoes.com") || host.equals("www.rottentomatoes.com"))
+                            && (path.startsWith("/m/") || path.startsWith("/tv/"));
+            case METACRITIC -> (host.equals("metacritic.com") || host.equals("www.metacritic.com"))
+                    && (path.startsWith("/movie/") || path.startsWith("/tv/"));
+            case TRAKT -> (host.equals("trakt.tv") || host.equals("www.trakt.tv"))
+                    && (path.startsWith("/movies/") || path.startsWith("/shows/"));
+            case LETTERBOXD -> ((host.equals("letterboxd.com") || host.equals("www.letterboxd.com"))
+                    && path.startsWith("/film/")) || (host.equals("boxd.it") && path.length() > 1);
+            case MY_ANIME_LIST -> (host.equals("myanimelist.net") || host.equals("www.myanimelist.net"))
+                    && path.matches("^/anime/[0-9]+(/.*)?$");
+            case ROGER_EBERT -> (host.equals("rogerebert.com") || host.equals("www.rogerebert.com"))
+                    && path.startsWith("/reviews/");
+            case MDBLIST -> (host.equals("mdblist.com") || host.equals("www.mdblist.com"))
+                    && (path.startsWith("/movie/") || path.startsWith("/show/"))
+                    && (imdbId.isEmpty() || !path.matches("^/(movie|show)/tt[0-9]{7,10}/?$")
+                            || path.contains("/" + imdbId));
         };
     }
 

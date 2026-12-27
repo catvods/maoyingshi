@@ -58,14 +58,26 @@ public record DetailMetadata(String title, String overview, String poster, Strin
         this(title, overview, poster, backdrop, year, genre, region, actors, directors, rating, ratings, List.of());
     }
 
-    DetailMetadata fill(DetailMetadata fallback) {
+    /**
+     * This snapshot wins; the fallback only fills what is missing. Ratings
+     * stay all-or-nothing (a PRIORITY result must not grow a second score
+     * from the fallback), while links merge per platform and videos union
+     * by playback identity, so a deferred phase can neither drop the
+     * already-rendered scores nor lose its own trailer.
+     */
+    public DetailMetadata fill(DetailMetadata fallback) {
         if (fallback == null) return this;
+        java.util.LinkedHashMap<RatingSource, String> mergedLinks = new java.util.LinkedHashMap<>(ratingLinks);
+        fallback.ratingLinks.forEach(mergedLinks::putIfAbsent);
+        java.util.LinkedHashMap<String, TmdbVideo> mergedVideos = new java.util.LinkedHashMap<>();
+        for (TmdbVideo video : videos) mergedVideos.putIfAbsent(video.getIdentity(), video);
+        for (TmdbVideo video : fallback.videos) mergedVideos.putIfAbsent(video.getIdentity(), video);
         return new DetailMetadata(first(title, fallback.title), first(overview, fallback.overview),
                 first(poster, fallback.poster), first(backdrop, fallback.backdrop), year == 0 ? fallback.year : year,
                 first(genre, fallback.genre), first(region, fallback.region), first(actors, fallback.actors),
                 first(directors, fallback.directors), null, ratings.isEmpty() ? fallback.ratings : ratings,
-                photos.isEmpty() ? fallback.photos : photos, ratingLinks.isEmpty() ? fallback.ratingLinks : ratingLinks,
-                videos.isEmpty() ? fallback.videos : videos);
+                photos.isEmpty() ? fallback.photos : photos, mergedLinks,
+                List.copyOf(mergedVideos.values()));
     }
 
     private static String first(String value, String fallback) {

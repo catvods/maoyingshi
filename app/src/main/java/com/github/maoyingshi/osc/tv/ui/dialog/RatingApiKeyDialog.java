@@ -10,6 +10,7 @@ import androidx.fragment.app.FragmentActivity;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.bean.TmdbConfig;
 import com.github.maoyingshi.osc.tv.databinding.DialogRatingApiKeyBinding;
+import com.github.maoyingshi.osc.tv.metadata.MetadataExternalRatings;
 import com.github.maoyingshi.osc.tv.service.TmdbConfigTestService;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
@@ -36,7 +37,9 @@ public enum RatingApiKeyDialog {
 
     @StringRes
     public int status(TmdbConfig config) {
-        return key(config).isEmpty() ? R.string.setting_unconfigured : R.string.setting_configured;
+        boolean usable = this == OMDB ? MetadataExternalRatings.validOmdbKey(key(config))
+                : MetadataExternalRatings.validMdblistKey(key(config));
+        return usable ? R.string.setting_configured : R.string.setting_unconfigured;
     }
 
     public AlertDialog show(FragmentActivity activity, Runnable onSaved) {

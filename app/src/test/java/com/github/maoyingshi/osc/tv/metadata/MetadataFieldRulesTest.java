@@ -82,10 +82,10 @@ public class MetadataFieldRulesTest {
         assertEquals(MetadataFieldRules.defaults(), MetadataFieldRules.fromJson("not json"));
         assertEquals(MetadataFieldRules.defaults(), MetadataFieldRules.fromJson("{\"version\":99}"));
     }
-    @Test public void videosDefaultToTmdbAndPersistOnlySupportedSelectionsInEitherMode() {
+    @Test public void videosDefaultToTmdbAndMdblistAndPersistOnlySupportedSelectionsInEitherMode() {
         Field videos = Field.VIDEOS;
         var defaults = MetadataFieldRules.defaults();
-        assertEquals(new Rule(Mode.AGGREGATE, List.of(Origin.TMDB)), defaults.rule(videos));
+        assertEquals(new Rule(Mode.AGGREGATE, List.of(Origin.TMDB, Origin.MDBLIST)), defaults.rule(videos));
         assertTrue(MetadataFieldRules.supportsAggregate(videos));
         for (Origin origin : Origin.values()) {
             assertEquals(origin.name(), origin == Origin.TMDB || origin == Origin.MDBLIST, MetadataFieldRules.supports(videos, origin));

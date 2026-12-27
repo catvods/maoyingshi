@@ -283,6 +283,7 @@ final class DanmakuSettingPanel {
         applyTab(binding.tabDensity, tokens);
         applyTab(binding.tabDisplay, tokens);
         applyTab(binding.reset, tokens);
+        applyTab(binding.appearance.prismEffectRange, tokens);
         for (TextView choice : choiceViews()) applyChoice(choice, tokens);
         for (UiStyleSwitchView switchView : switchViews()) switchView.refreshStyle();
         tintSlider(binding.appearance.textSizeSlider, tokens);
@@ -634,10 +635,11 @@ final class DanmakuSettingPanel {
         dialog.setOnDismissListener(d -> {
             if (d != prismEffectDialog) return;
             prismEffectDialog = null;
-            if (!released && Util.isLeanback() && range.isShown() && range.isEnabled()) range.requestFocus();
+            if (!released && range.isShown() && range.isEnabled()) range.requestFocus();
         });
         dialog.show();
         setPrismSelection(dialog, DanmakuSetting.getPrismEffectMask());
+        if (Util.isLeanback()) dialog.getListView().requestFocus();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> setPrismSelection(dialog, DanmakuConfig.PRISM_ALL_EFFECTS));
         LightDialog.apply(dialog);
     }

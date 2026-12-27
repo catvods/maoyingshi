@@ -27,6 +27,7 @@ public final class MetadataPreferences implements MetadataRepository.Bindings {
     private static final String FIELD_RULES = "detail_metadata_fields_v1";
     private static final String FIELD_SOURCES_MIGRATED = "detail_metadata_field_sources_migrated_v1";
     private static final String MULTI_PLATFORM_RATINGS_MIGRATED = "detail_metadata_multi_platform_ratings_migrated_v1";
+    private static final String MDBLIST_WORK_VIDEOS_MIGRATED = "detail_metadata_mdblist_work_videos_migrated_v1";
     private static final String LEGACY_IMDB = "detail_metadata_imdb";
     private static final String BINDING_PREFIX = "detail_metadata_binding_v1_";
     private static final AtomicLong POLICY_REVISION = new AtomicLong();
@@ -73,6 +74,7 @@ public final class MetadataPreferences implements MetadataRepository.Bindings {
         }
         if (!Prefers.getBoolean(FIELD_SOURCES_MIGRATED, false)) migrateFieldSources();
         if (!Prefers.getBoolean(MULTI_PLATFORM_RATINGS_MIGRATED, false)) migrateMultiPlatformRatings();
+        if (!Prefers.getBoolean(MDBLIST_WORK_VIDEOS_MIGRATED, false)) migrateMdblistWorkVideos();
         return cachedFieldRules;
     }
 
@@ -149,12 +151,88 @@ public final class MetadataPreferences implements MetadataRepository.Bindings {
         editor.apply();
     }
 
+    /**
+     * One-time: stored work-field/VIDEOS rules predating MDBLIST gain it, so
+     * trailers and work details are visible by default. An explicitly empty
+     * order is respected (field turned off), and any later explicit save sets
+     * the migrated flag in {@link #setFieldRules}, so a deliberate MDBLIST
+     * deletion after this migration is never resurrected. A pre-migration
+     * explicit deletion cannot be told apart from the old stored default
+     * (toJson writes every field), so it is restored once.
+     */
+    private static void migrateMdblistWorkVideos() {
+        String stored = cachedFieldJson == null ? "" : cachedFieldJson;
+        if (stored.isBlank()) {
+            // No stored rules: defaults already include MDBLIST.
+            Prefers.put(MDBLIST_WORK_VIDEOS_MIGRATED, true);
+            return;
+        }
+        if (stored.length() > 32768) return;
+        JsonObject root;
+        try {
+            JsonElement parsed = JsonParser.parseString(stored);
+            if (!parsed.isJsonObject()) return;
+            root = parsed.getAsJsonObject();
+            if (!root.has("version") || !root.get("version").isJsonPrimitive() || root.get("version").getAsInt() != 1) return;
+            if (!root.has("rules") || !root.get("rules").isJsonObject()) return;
+        } catch (RuntimeException ignored) {
+            return;
+        }
+        JsonObject rulesObj = root.getAsJsonObject("rules");
+        boolean changed = false;
+        for (Field field : MetadataFieldRules.MDBLIST_MIGRATION_FIELDS) {
+            if (!rulesObj.has(field.name()) || !rulesObj.get(field.name()).isJsonObject()) continue;
+            JsonObject fieldObj = rulesObj.getAsJsonObject(field.name());
+            if (!fieldObj.has("order") || !fieldObj.get("order").isJsonArray()) continue;
+            JsonArray orderArray = fieldObj.getAsJsonArray("order");
+            if (orderArray.isEmpty()) continue;
+            boolean hasMdblist = false;
+            boolean hasSupported = false;
+            int sourceIndex = -1;
+            for (int i = 0; i < orderArray.size(); i++) {
+                JsonElement item = orderArray.get(i);
+                if (item == null || !item.isJsonPrimitive()) continue;
+                try {
+                    Origin origin = Origin.valueOf(item.getAsString());
+                    if (origin == Origin.MDBLIST) hasMdblist = true;
+                    if (origin == Origin.SOURCE && sourceIndex < 0) sourceIndex = i;
+                    if (MetadataFieldRules.supports(field, origin)) hasSupported = true;
+                } catch (RuntimeException ignored) {}
+            }
+            if (hasMdblist || !hasSupported) continue;
+            // Before SOURCE, matching the work-field default; VIDEOS has no
+            // SOURCE, so MDBLIST lands after TMDB there.
+            JsonElement mdblist = new com.google.gson.JsonPrimitive(Origin.MDBLIST.name());
+            if (sourceIndex >= 0) {
+                JsonArray rebuilt = new JsonArray();
+                for (int i = 0; i < orderArray.size(); i++) {
+                    if (i == sourceIndex) rebuilt.add(mdblist);
+                    rebuilt.add(orderArray.get(i));
+                }
+                fieldObj.add("order", rebuilt);
+            } else {
+                orderArray.add(mdblist);
+            }
+            changed = true;
+        }
+        var editor = Prefers.getPrefers().edit().putBoolean(MDBLIST_WORK_VIDEOS_MIGRATED, true);
+        if (changed) {
+            String updated = root.toString();
+            cachedFieldJson = updated;
+            cachedFieldRules = MetadataFieldRules.fromJson(updated);
+            editor.putString(FIELD_RULES, updated);
+            POLICY_REVISION.incrementAndGet();
+        }
+        editor.apply();
+    }
+
     public static synchronized void setFieldRules(MetadataFieldRules rules) {
         if (rules == null || rules.equals(fieldRules())) return;
         String json = rules.toJson();
         Prefers.getPrefers().edit()
                 .putString(FIELD_RULES, json)
                 .putBoolean(MULTI_PLATFORM_RATINGS_MIGRATED, true)
+                .putBoolean(MDBLIST_WORK_VIDEOS_MIGRATED, true)
                 .apply();
         cachedFieldJson = json;
         cachedFieldRules = rules;

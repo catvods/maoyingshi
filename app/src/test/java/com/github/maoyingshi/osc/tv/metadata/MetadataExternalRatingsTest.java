@@ -62,6 +62,11 @@ public class MetadataExternalRatingsTest {
         omdb = new RatingResult(List.of(rating(RatingSource.IMDB, 8.8)), Map.of());
         assertEquals(1, lookup().ratings().size()); assertEquals("tt1234567", requestedImdbId); assertEquals(0, bridgeCalls.get());
     }
+    @Test public void nativeOnlyEnabledSourcesMakeNoMdblistRequest() throws Exception {
+        enabled = Set.of(RatingSource.TMDB, RatingSource.DOUBAN, RatingSource.BANGUMI);
+        assertEquals(RatingResult.EMPTY, lookup());
+        assertEquals(0, mdbCalls.get()); assertEquals(0, omdbCalls.get()); assertEquals(0, bridgeCalls.get());
+    }
     @Test public void noCredentialsOrNoEnabledSourcesMakeZeroRequests() throws Exception {
         mdblistKey = ""; omdbKey = ""; assertEquals(RatingResult.EMPTY, lookup());
         assertEquals(0, mdbCalls.get()); assertEquals(0, omdbCalls.get()); assertEquals(0, bridgeCalls.get());

@@ -32,7 +32,12 @@ public class MetadataMultiPlatformRepositoryTest {
                 return source == Source.TMDB ? tmdbAvailability : Availability.AVAILABLE;
             }
             public List<Candidate> search(Resource r, Query q) {
-                return List.of(new Candidate(source == Source.TMDB ? tmdb : douban, q.title(), q.year(), ""));
+                Identity id = switch (source) {
+                    case TMDB -> tmdb;
+                    case DOUBAN -> douban;
+                    case BANGUMI -> new Identity(Source.BANGUMI, MediaType.MOVIE, "3");
+                };
+                return List.of(new Candidate(id, q.title(), q.year(), ""));
             }
             public DetailMetadata detail(Resource r, Identity id, String language) { return metadata(new Rating(source, 7, 10)); }
         };
@@ -71,6 +76,24 @@ public class MetadataMultiPlatformRepositoryTest {
         assertEquals("MDBList synopsis", result.overview());
         assertEquals(0, calls.get());
         assertTrue(result.ratings().isEmpty());
+    }
+
+    @Test public void deferredPhaseSkipsMdblistWorkAndVideosEntirely() throws Exception {
+        rules = rules.withRule(Field.OVERVIEW, new Rule(Mode.PRIORITY, List.of(Origin.MDBLIST)));
+        AtomicInteger workCalls = new AtomicInteger();
+        var repository = repository().withMdblistDetails((id, language, hint) -> {
+            workCalls.incrementAndGet();
+            return new DetailMetadata("", "MDBList synopsis", "", "", 0, "", "", "", "", null);
+        });
+        DetailMetadata phase1 = repository.resolve(resource, query, DetailMetadata.EMPTY,
+                metadata(new Rating(RatingSource.TMDB, 7, 10)), tmdb, "tt1234567", false);
+        assertEquals("", phase1.overview());
+        assertEquals(0, workCalls.get());
+        assertEquals(0, calls.get());
+        DetailMetadata full = repository.resolve(resource, query, DetailMetadata.EMPTY,
+                metadata(new Rating(RatingSource.TMDB, 7, 10)), tmdb, "tt1234567", true);
+        assertEquals("MDBList synopsis", full.overview());
+        assertEquals(1, workCalls.get());
     }
 
     @Test public void workResponseDoesNotSurvivePolicyChange() throws Exception {
@@ -140,6 +163,31 @@ public class MetadataMultiPlatformRepositoryTest {
         ratingRule(Mode.AGGREGATE); assertTrue(resolve(repository()).ratings().isEmpty()); assertEquals(0, calls.get());
         ratingRule(Mode.AGGREGATE, Origin.MDBLIST); disabled.addAll(List.of(Source.TMDB, Source.DOUBAN));
         assertTrue(resolve(repository()).ratings().isEmpty()); assertEquals(0, calls.get());
+    }
+
+    @Test public void unavailablePinDegradesToActiveNativeMatchForRatingsAndWork() throws Exception {
+        pins.put(resource, douban); disabled.add(Source.DOUBAN);
+        ratingRule(Mode.AGGREGATE, Origin.MDBLIST);
+        rules = rules.withRule(Field.OVERVIEW, new Rule(Mode.PRIORITY, List.of(Origin.MDBLIST)));
+        platforms = new RatingResult(List.of(new Rating(RatingSource.MDBLIST, 8.8, 10)), Map.of());
+        var repo = new MetadataRepository(List.of(provider(Source.TMDB), provider(Source.DOUBAN), provider(Source.BANGUMI)),
+                new MetadataRepository.Bindings() {
+                    public Identity get(Resource r) { return pins.get(r); }
+                    public void put(Resource r, Identity i) { pins.put(r, i); }
+                    public void clear(Resource r) { pins.remove(r); }
+                }, source -> !disabled.contains(source), Clock.systemUTC(), () -> rules, revision::get)
+                .withPlatformRatings((id, language, hint, enabled) -> {
+                    calls.incrementAndGet(); selectedIdentity = id; selectedHint = hint; return platforms;
+                })
+                .withMdblistDetails((id, language, hint) -> {
+                    assertEquals(Source.BANGUMI, id.source()); assertEquals("", hint);
+                    return new DetailMetadata("", "MDBList synopsis", "", "", 0, "", "", "", "", null);
+                });
+        DetailMetadata result = resolve(repo);
+        assertEquals("MDBList synopsis", result.overview());
+        assertEquals(1, result.ratings().size());
+        assertEquals(Source.BANGUMI, selectedIdentity.source());
+        assertEquals("", selectedHint);
     }
 
     @Test public void policyChangeDuringLookupDropsScoresAndLinks() throws Exception {

@@ -521,6 +521,7 @@
 
         <com.github.maoyingshi.osc.tv.theme.UiStyleSwitchView
             android:id="@+id/prismRandomSwitch"
+            android:contentDescription="@string/danmaku_prism_random"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minHeight="48dp" />
@@ -533,10 +534,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="24dp"
-        android:background="@drawable/selector_control_sheet_button"
-        android:textColor="@color/selector_control_sheet_text"
-        android:visibility="gone"
-        app:backgroundTint="@null" />
+        android:visibility="gone" />
 
     <androidx.media3.ui.danmaku.RichDanmakuPreview
         android:id="@+id/richStylePreview"

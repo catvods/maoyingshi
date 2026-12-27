@@ -1596,7 +1596,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         boolean available = isMetadataSessionBound();
         boolean canMatchSeason = !runtimeSourceOnly && mTmdbUIAdapter != null && mTmdbUIAdapter.isLoaded()
                 && mTmdbUIAdapter.hasSeasonOptions();
-        DetailMoreMenu.show(anchor, isTmdbPlaybackLightTheme(),
+        DetailMoreMenu.show(anchor, isFusionLightTheme(),
                 available || !runtimeSourceOnly ? DetailMoreMenu.match(available, this::showMetadataMatch) : null,
                 canMatchSeason ? DetailMoreMenu.season(this::showManualTmdbSeasonDialog) : null,
                 canSwitchPlaybackTheme() ? DetailMoreMenu.theme(isFusionLightTheme(), this::cycleFusionTheme) : null);

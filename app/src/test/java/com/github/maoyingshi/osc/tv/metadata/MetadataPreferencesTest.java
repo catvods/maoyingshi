@@ -62,7 +62,7 @@ public class MetadataPreferencesTest {
                 .putBoolean("detail_external_metadata_DOUBAN", false)
                 .putBoolean("detail_metadata_imdb", false).apply();
         var migrated = MetadataPreferences.fieldRules();
-        assertEquals(List.of(Origin.SOURCE, Origin.TMDB), migrated.rule(Field.TITLE).order());
+        assertEquals(List.of(Origin.MDBLIST, Origin.SOURCE, Origin.TMDB), migrated.rule(Field.TITLE).order());
         var expectedRating = new ArrayList<Origin>(List.of(Origin.BANGUMI, Origin.TMDB));
         expectedRating.addAll(MetadataFieldRules.MULTI_PLATFORM_RATING_SOURCES);
         assertEquals(new Rule(Mode.AGGREGATE, expectedRating), migrated.rule(Field.RATING));
@@ -115,7 +115,7 @@ public class MetadataPreferencesTest {
         assertFalse(Prefers.getPrefers().contains("detail_metadata_fields_v1"));
         var after = Prefers.getPrefers().getAll();
         for (var entry : before.entrySet()) assertEquals(entry.getValue(), after.get(entry.getKey()));
-        assertEquals(before.size() + 1, after.size());
+        assertEquals(before.size() + 2, after.size()); // field-sources + MDBList work/videos migration flags
         assertFalse(MetadataPreferences.isSourceEnabled(Source.TMDB));
         assertEquals(douban, bindings.get(a));
     }
@@ -240,16 +240,18 @@ public class MetadataPreferencesTest {
         long beforeRevision = MetadataPreferences.policyRevision();
 
         var migrated = MetadataPreferences.fieldRules();
-        assertEquals(List.of(Origin.SOURCE, Origin.DOUBAN), migrated.rule(Field.TITLE).order());
+        // MDBLIST work/videos migration inserts before SOURCE; the empty
+        // POSTER order is an explicit off and stays empty.
+        assertEquals(List.of(Origin.MDBLIST, Origin.SOURCE, Origin.DOUBAN), migrated.rule(Field.TITLE).order());
         assertTrue(migrated.rule(Field.POSTER).order().isEmpty());
-        assertEquals(new Rule(Mode.AGGREGATE, List.of(Origin.TMDB)), migrated.rule(Field.VIDEOS));
+        assertEquals(new Rule(Mode.AGGREGATE, List.of(Origin.TMDB, Origin.MDBLIST)), migrated.rule(Field.VIDEOS));
         assertEquals(Mode.PRIORITY, migrated.rule(Field.RATING).mode());
         assertEquals(List.of(
                 Origin.DOUBAN, Origin.MDBLIST, Origin.TMDB,
                 Origin.ROTTEN_TOMATOES, Origin.ROTTEN_TOMATOES_AUDIENCE, Origin.METACRITIC,
                 Origin.TRAKT, Origin.LETTERBOXD, Origin.MY_ANIME_LIST, Origin.ROGER_EBERT
         ), migrated.rule(Field.RATING).order());
-        assertEquals(beforeRevision + 1, MetadataPreferences.policyRevision());
+        assertEquals(beforeRevision + 2, MetadataPreferences.policyRevision());
 
         JsonObject saved = JsonParser.parseString(Prefers.getString("detail_metadata_fields_v1")).getAsJsonObject();
         assertTrue(saved.get("futureFlag").getAsBoolean());

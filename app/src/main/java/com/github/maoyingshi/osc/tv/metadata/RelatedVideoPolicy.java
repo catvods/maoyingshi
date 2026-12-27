@@ -10,45 +10,17 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 豆瓣 + TMDB 相关视频（预告片/花絮）合并去重与来源优先级策略（借鉴 WebHTV-PC related_videos.dart）。
+ * TMDB + MDBList 相关视频（预告片/花絮）合并去重与来源优先级策略。
+ * (The old Douban VideoItem merge had no caller and was removed.)
  */
 public final class RelatedVideoPolicy {
-
-    public static final class VideoItem {
-        private final String identity;
-        private final String title;
-        private final String url;
-        private final String source;
-
-        public VideoItem(@Nullable String identity, @Nullable String title, @Nullable String url, @Nullable String source) {
-            this.identity = identity == null ? "" : identity.trim();
-            this.title = title == null ? "" : title.trim();
-            this.url = url == null ? "" : url.trim();
-            this.source = source == null ? "" : source.trim();
-        }
-
-        public String identity() {
-            return identity;
-        }
-
-        public String title() {
-            return title;
-        }
-
-        public String url() {
-            return url;
-        }
-
-        public String source() {
-            return source;
-        }
-    }
 
     private RelatedVideoPolicy() {
     }
 
     public static List<TmdbVideo> forDisplay(List<TmdbVideo> tmdb, @Nullable DetailMetadata overlay) {
-        if (!MetadataPreferences.isEnabled()) return tmdb;
+        // Master switch off: native videos as-is, VIDEOS rule not applied.
+        if (!MetadataPreferences.isEnabled()) return tmdb == null ? List.of() : tmdb;
         return select(MetadataPreferences.fieldRules().rule(MetadataFieldRules.Field.VIDEOS),
                 tmdb, overlay == null ? List.of() : overlay.videos());
     }
@@ -58,8 +30,8 @@ public final class RelatedVideoPolicy {
         Set<String> seen = new LinkedHashSet<>();
         for (MetadataFieldRules.Origin source : rule.order()) {
             List<TmdbVideo> videos = switch (source) {
-                case TMDB -> tmdb;
-                case MDBLIST -> mdb;
+                case TMDB -> tmdb == null ? List.of() : tmdb;
+                case MDBLIST -> mdb == null ? List.of() : mdb;
                 default -> List.of();
             };
             for (TmdbVideo video : videos) if (video != null && seen.add(video.getIdentity())) result.add(video);
@@ -74,39 +46,25 @@ public final class RelatedVideoPolicy {
         }
         if (url != null && !url.trim().isEmpty()) {
             String u = url.trim();
-            int q = u.indexOf('?');
-            if (q > 0) u = u.substring(0, q);
             int h = u.indexOf('#');
             if (h > 0) u = u.substring(0, h);
+            // Keep the v= video id: watch?v=a and watch?v=b are different
+            // videos, while tracking params (feature/si/t) are not identity.
+            int q = u.indexOf('?');
+            if (q > 0) {
+                String videoId = "";
+                for (String param : u.substring(q + 1).split("&")) {
+                    if (param.startsWith("v=")) { videoId = param.substring(2); break; }
+                }
+                // Host/path fold case; the v= id itself is case-sensitive.
+                return "url:" + u.substring(0, q).toLowerCase(Locale.ROOT)
+                        + (videoId.isEmpty() ? "" : "?v=" + videoId);
+            }
             return "url:" + u.toLowerCase(Locale.ROOT);
         }
         if (title != null && !title.trim().isEmpty()) {
             return "title:" + title.trim().toLowerCase(Locale.ROOT);
         }
         return "";
-    }
-
-    public static List<VideoItem> merge(@Nullable List<String> sourceOrder,
-                                        @Nullable List<VideoItem> douban,
-                                        @Nullable List<VideoItem> tmdb,
-                                        boolean priorityMode) {
-        List<VideoItem> result = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        List<String> order = sourceOrder == null || sourceOrder.isEmpty()
-                ? java.util.Arrays.asList("douban", "tmdb") : sourceOrder;
-        for (String src : order) {
-            if (src == null) continue;
-            String key = src.trim().toLowerCase(Locale.ROOT);
-            List<VideoItem> bucket = "douban".equals(key) ? douban : ("tmdb".equals(key) ? tmdb : null);
-            if (bucket == null || bucket.isEmpty()) continue;
-            for (VideoItem item : bucket) {
-                if (item == null || item.url().isEmpty()) continue;
-                String id = normalizeIdentity(item.identity(), item.url(), item.title());
-                if (id.isEmpty() || !seen.add(id)) continue;
-                result.add(item);
-            }
-            if (priorityMode && !result.isEmpty()) break;
-        }
-        return result;
     }
 }

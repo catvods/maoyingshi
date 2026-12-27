@@ -68,10 +68,31 @@ public class MdblistMetadataParserTest {
     }
 
     @Test
+    public void identityMismatchDropsWholePayloadIncludingTrailer() {
+        JsonObject json = JsonParser.parseString("""
+                {"title":"Other", "score":86, "ids":{"tmdb":999, "imdb":"tt1375666"},
+                 "trailer":"https://youtu.be/ab_C-9"}
+                """).getAsJsonObject();
+        assertEquals(DetailMetadata.EMPTY,
+                MdblistMetadataParser.parse(json, MediaType.MOVIE, 27205, "tt1375666", "zh-CN"));
+        // Dual locations contradicting each other also drop the payload.
+        JsonObject dual = JsonParser.parseString("""
+                {"title":"Inception", "score":86, "ids":{"tmdb":27205}, "tmdb_id":999}
+                """).getAsJsonObject();
+        assertEquals(DetailMetadata.EMPTY,
+                MdblistMetadataParser.parse(dual, MediaType.MOVIE, 27205, "", "zh-CN"));
+        assertEquals("Inception",
+                MdblistMetadataParser.parse(dual, MediaType.MOVIE, 0, "", "en").title());
+    }
+
+    @Test
     public void acceptsOnlySupportedYoutubeRoutesAndSafeAndroidKeys() {
         JsonObject json = new JsonObject();
         for (String url : List.of("https://youtube.com/watch?v=ab_C-9", "http://www.youtube.com/watch?x=2&v=ab_C-9",
-                "https://m.youtube.com/watch?v=ab_C-9&t=12", "https://youtu.be/ab_C-9?si=token")) {
+                "https://m.youtube.com/watch?v=ab_C-9&t=12", "https://youtu.be/ab_C-9?si=token",
+                "https://www.youtube.com/shorts/ab_C-9", "https://www.youtube.com/embed/ab_C-9",
+                "https://www.youtube.com/live/ab_C-9?si=x", "https://music.youtube.com/watch?v=ab_C-9",
+                "https://www.youtube-nocookie.com/embed/ab_C-9")) {
             json.addProperty("trailer", url);
             List<TmdbVideo> videos = MdblistMetadataParser.parse(json, MediaType.TV).videos();
             assertEquals(url, 1, videos.size());
@@ -83,7 +104,7 @@ public class MdblistMetadataParserTest {
         }
         for (String url : List.of("https://notyoutube.com/watch?v=a", "https://youtube.com.bad/watch?v=a",
                 "https://evil@youtube.com/watch?v=a", "ftp://youtu.be/a", "https://youtu.be/a/b",
-                "https://youtube.com/embed/a", "https://youtube.com/watch?x=a", "https://youtu.be/a%2Fb",
+                "https://youtube.com/shorts/a/b", "https://youtube.com/watch?x=a", "https://youtu.be/a%2Fb",
                 "https://youtube.com/watch?v=a%26b", "https://youtu.be/" + "a".repeat(129))) {
             json.addProperty("trailer", url);
             assertTrue(url, MdblistMetadataParser.parse(json, MediaType.MOVIE).videos().isEmpty());

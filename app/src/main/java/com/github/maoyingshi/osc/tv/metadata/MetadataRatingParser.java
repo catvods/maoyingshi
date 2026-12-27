@@ -196,8 +196,16 @@ public final class MetadataRatingParser {
         return ratings.isEmpty() && links.isEmpty() ? RatingResult.EMPTY : new RatingResult(ratings, links);
     }
 
-    private static boolean identityMatches(JsonObject json, MediaType mediaType,
-                                           int expectedTmdbId, String expectedImdbId) {
+    /**
+     * True unless the payload's own ids/type contradict the expected work.
+     * Both id locations ({@code ids.*} and top-level {@code *_id}) are checked
+     * independently: a match in one must not mask a contradiction in the other.
+     * Callers must drop the whole payload (work fields and videos included)
+     * on false, and must not cache it.
+     */
+    public static boolean identityMatches(JsonObject json, MediaType mediaType,
+                                          int expectedTmdbId, String expectedImdbId) {
+        if (json == null) return false;
         if (mediaType == MediaType.MOVIE || mediaType == MediaType.TV) {
             String rawType = cleanText(json.get("type")).toLowerCase(Locale.ROOT);
             if (!rawType.isEmpty()) {
@@ -212,20 +220,20 @@ public final class MetadataRatingParser {
         JsonObject ids = json.get("ids") != null && json.get("ids").isJsonObject()
                 ? json.getAsJsonObject("ids") : null;
         if (expectedTmdbId > 0) {
-            String payloadTmdb = firstNonEmpty(cleanId(ids == null ? null : ids.get("tmdb")),
-                    cleanId(json.get("tmdb_id")));
-            if (!payloadTmdb.isEmpty() && !payloadTmdb.equals(String.valueOf(expectedTmdbId))) return false;
+            String expected = String.valueOf(expectedTmdbId);
+            String nested = cleanId(ids == null ? null : ids.get("tmdb"));
+            String topLevel = cleanId(json.get("tmdb_id"));
+            if (!nested.isEmpty() && !nested.equals(expected)) return false;
+            if (!topLevel.isEmpty() && !topLevel.equals(expected)) return false;
         }
-        if (expectedImdbId != null && IMDB_ID.matcher(expectedImdbId).matches()) {
-            String payloadImdb = firstNonEmpty(cleanId(ids == null ? null : ids.get("imdb")),
-                    cleanId(json.get("imdb_id")));
-            if (!payloadImdb.isEmpty() && !payloadImdb.equals(expectedImdbId)) return false;
+        if (expectedImdbId != null && IMDB_ID.matcher(expectedImdbId.trim()).matches()) {
+            String expected = expectedImdbId.trim();
+            String nested = cleanId(ids == null ? null : ids.get("imdb"));
+            String topLevel = cleanId(json.get("imdb_id"));
+            if (!nested.isEmpty() && !nested.equals(expected)) return false;
+            if (!topLevel.isEmpty() && !topLevel.equals(expected)) return false;
         }
         return true;
-    }
-
-    private static String firstNonEmpty(String first, String second) {
-        return first == null || first.isEmpty() ? (second == null ? "" : second) : first;
     }
 
     private static MediaType resolveMediaType(MediaType mediaType, JsonObject json) {
@@ -292,7 +300,9 @@ public final class MetadataRatingParser {
     }
 
     private static void fillLinksFromIds(JsonObject json, JsonObject ids, MediaType mediaType, Map<RatingSource, String> links) {
-        String imdbId = firstValidImdbId(ids != null ? cleanId(ids.get("imdb")) : "", cleanId(json.get("imdb_id")));
+        // Conflicting dual locations mint no link for that platform.
+        String imdbId = consistentId(ids != null ? cleanId(ids.get("imdb")) : "", cleanId(json.get("imdb_id")));
+        if (!IMDB_ID.matcher(imdbId).matches()) imdbId = "";
         if (!imdbId.isEmpty()) {
             String imdbUrl = DetailMetadata.safeRatingUrl("https://www.imdb.com/title/" + imdbId);
             if (!imdbUrl.isEmpty()) links.putIfAbsent(RatingSource.IMDB, imdbUrl);
@@ -304,7 +314,7 @@ public final class MetadataRatingParser {
         }
         if (ids == null) return;
 
-        String tmdbId = cleanId(ids.get("tmdb"));
+        String tmdbId = consistentId(cleanId(ids.get("tmdb")), cleanId(json.get("tmdb_id")));
         if (mediaType != MediaType.UNKNOWN && POSITIVE_INT.matcher(tmdbId).matches()) {
             String tmdbUrl = DetailMetadata.safeRatingUrl(
                     "https://www.themoviedb.org/" + (mediaType == MediaType.TV ? "tv/" : "movie/") + tmdbId);
@@ -444,9 +454,10 @@ public final class MetadataRatingParser {
         return !slug.isEmpty() && !".".equals(slug) && !"..".equals(slug) && SAFE_SEGMENT.matcher(slug).matches();
     }
 
-    private static String firstValidImdbId(String first, String second) {
-        if (IMDB_ID.matcher(first).matches()) return first;
-        if (IMDB_ID.matcher(second).matches()) return second;
+    /** The agreed id, or "" when the two locations contradict each other. */
+    private static String consistentId(String first, String second) {
+        if (first == null || first.isEmpty()) return second == null ? "" : second;
+        if (second == null || second.isEmpty() || first.equals(second)) return first;
         return "";
     }
 

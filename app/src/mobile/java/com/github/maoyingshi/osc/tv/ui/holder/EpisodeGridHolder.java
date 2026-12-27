@@ -100,7 +100,8 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         if (!TmdbEpisodeMatcher.shouldApply(item, episode)) {
             episode = null;
         }
-        if (EpisodeCardPolicy.shouldShowCard(useTmdbCard, episode != null, !TextUtils.isEmpty(fallbackStillUrl))) bindCard(item, episode);
+        // 四个一行不用海报：纯集号格。
+        if (!quadMode && EpisodeCardPolicy.shouldShowCard(useTmdbCard, episode != null, !TextUtils.isEmpty(fallbackStillUrl))) bindCard(item, episode);
         else bindText(item, episode);
     }
 
@@ -115,7 +116,9 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         // 文本模式也显示每集标题：TMDB 已匹配时用刮削标题（含集号），
         // 不再只剩源集名；简介在文本格放不下，长按详情与大卡模式可见。
         binding.text.setTextSize(quadMode ? 12f : 15f);
-        binding.text.setText(episode == null
+        binding.text.setText(quadMode
+                ? EpisodeCardImagePolicy.episodeBadge(item, episode, getBindingAdapterPosition())
+                : episode == null
                 ? EpisodeAdapter.getNativeDisplayTitle(item)
                 : EpisodeAdapter.getCardTitle(item, episode));
         // 首帧宽度为 0、或列数刚变过时估算可能失准，等布局落定后按真实宽度再纠正一次。

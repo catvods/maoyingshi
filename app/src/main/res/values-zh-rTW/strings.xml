@@ -3670,7 +3670,6 @@
     <string name="setting_metadata_group_supplemental">補充能力</string>
     <string name="setting_metadata_group_tmdb">原生 TMDB</string>
     <string name="setting_metadata_imdb">IMDb 評分補充</string>
-    <string name="setting_metadata_privacy_hint">欄位選擇決定使用哪些來源，IMDb 在評分欄位中選擇。開啟線上增強後，可能向所選來源傳送片名或識別符號；Wikidata 由下方單獨控制。豆瓣為非官方介面，可用性有限。</string>
     <string name="setting_metadata_tmdb_hint">TMDB 配置也用於資料匹配。關閉線上增強不會關閉原生 TMDB；匹配模式和歷史聚合沿用原有行為。</string>
     <string name="setting_metadata_wikidata">Wikidata 補充</string>
     <string name="setting_recommendation_feedback">不感興趣管理</string>

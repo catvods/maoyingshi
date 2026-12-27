@@ -136,6 +136,29 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   final PageController _heroController = PageController();
   Timer? _heroTimer;
   int _loadSerial = 0;
+  bool _immersiveCategoryMode = false;
+  Future<void> _tabQueue = Future<void>.value();
+
+  /// Host getTabVideos refuses concurrent calls (shared ViewModel):
+  /// grid + section rows racing it got every call rejected and the
+  /// immersive home rendered blank with no error. Serialize all
+  /// tab loads through one queue and retry the in-progress error
+  /// (shell load may still own the ViewModel).
+  Future<B11TabVideos?> _queuedTabVideos(String typeId, String typeJson, int page) {
+    final Future<B11TabVideos?> run = _tabQueue.then((_) async {
+      for (int attempt = 0; attempt < 40; attempt++) {
+        try {
+          return await _b11Api.getTabVideos(typeId, typeJson, page);
+        } catch (e) {
+          if (!e.toString().contains('already in progress')) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+      }
+      throw StateError('首页数据加载繁忙，请重试');
+    });
+    _tabQueue = run.then((_) {}, onError: (_) {});
+    return run;
+  }
 
   /// Immersive palette extracted from the current recommend
   /// poster's pixels (see _syncImmersivePalette). Until extraction
@@ -264,7 +287,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
         // The design params (hence _wantsSections) are only known
         // once the source lands; kick the section load here if
         // _loadAll already ran without them.
-        if (_wantsSections && _sections.isEmpty) {
+        if (_wantsSections && _sections.isEmpty && !_loading) {
           unawaited(_loadSections());
         }
         if (mounted) {
@@ -329,6 +352,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
 
   Future<void> _loadAll() async {
     final int serial = ++_loadSerial;
+    _immersiveCategoryMode = false;
     _sectionsSerial++;
     _sections = <_HomeSection>[];
     setState(() {
@@ -390,13 +414,10 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     for (int i = 0; i < count; i++) {
       B11TabVideos? videos;
       try {
-        videos = await _b11Api.getTabVideos(
-          tabs[i].typeId,
-          tabs[i].typeJson,
-          1,
-        );
-      } catch (_) {
+        videos = await _queuedTabVideos(tabs[i].typeId, tabs[i].typeJson, 1);
+      } catch (e) {
         videos = null;
+        if (_errorMessage.isEmpty) _errorMessage = '$e';
       }
       if (!mounted || serial != _sectionsSerial) return;
       if (videos == null || videos.errorMessage.isNotEmpty) continue;
@@ -481,10 +502,12 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       }
     }
     B11TabVideos? videos;
+    Object? loadError;
     try {
-      videos = await _b11Api.getTabVideos(tab.typeId, tab.typeJson, page);
-    } catch (_) {
+      videos = await _queuedTabVideos(tab.typeId, tab.typeJson, page);
+    } catch (e) {
       videos = null;
+      loadError = e;
     }
     if (!mounted || mySerial != _loadSerial) return;
     setState(() {
@@ -501,7 +524,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
           _items = <B11TabVideoItem>[..._items, ...videos.items];
         }
       } else if (page == 1) {
-        _errorMessage = videos?.errorMessage ?? '';
+        _errorMessage = (videos?.errorMessage.isNotEmpty ?? false)
+            ? videos!.errorMessage
+            : (loadError?.toString() ?? '');
         _items = <B11TabVideoItem>[];
         _hasMore = false;
       }
@@ -1155,6 +1180,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       return;
     }
     if (!mounted) return;
+    _immersiveCategoryMode = true;
     _loadSerial++;
     setState(() {
       _loading = true;
@@ -1244,7 +1270,13 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
         final int index = widget.screen.tabs.indexWhere(
           (B11HomeTab tab) => tab.typeId == typeId,
         );
-        if (index >= 0 && index != _tabIndex) {
+        if (index >= 0) {
+          _immersiveCategoryMode = true;
+          if (index == _tabIndex && _items.isNotEmpty) {
+            setState(() {});
+            _pushData();
+            return;
+          }
           _tabIndex = index;
           final B11HomeTab tab = widget.screen.tabs[index];
           rememberHomeTabKey(homeTabKey(tab.typeId, tab.typeJson));
@@ -1308,9 +1340,11 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
           } catch (_) {}
         }());
       case 'showDisplayStylePicker':
-        final int next =
-            (_styleCycle.indexOf(_displayStyle) + 1) % _styleCycle.length;
-        setState(() => _displayStyle = _styleCycle[next]);
+        const List<String> immersiveCycle = <String>['grid', 'banner', 'list'];
+        final List<String> cycle =
+            _nativeImmersive ? immersiveCycle : _styleCycle;
+        final int next = (cycle.indexOf(_displayStyle) + 1) % cycle.length;
+        setState(() => _displayStyle = cycle[next]);
         _pushData();
     }
   }
@@ -1503,6 +1537,13 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
                           onTap: () {
                             setState(() => _showFilters = !_showFilters);
                           },
+                        ),
+                        const SizedBox(width: 8),
+                        _immersiveCapsule(
+                          icon: Icons.grid_view,
+                          label: '',
+                          onTap: () => _onEvent('showDisplayStylePicker',
+                              const <String, Object?>{}),
                         ),
                       ],
                     ),
@@ -1706,11 +1747,32 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
                 ],
               ),
             )
-          else if (_sections.isNotEmpty)
+          else if (_sections.isNotEmpty &&
+              !_immersiveCategoryMode &&
+              _displayStyle == 'grid')
             for (final _HomeSection section in _sections)
               _immersiveSection(section, text, sub, dark)
+          else if (_items.isNotEmpty)
+            _immersiveFallbackGrid(text, sub, dark)
           else
-            _immersiveFallbackGrid(text, sub, dark),
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                children: <Widget>[
+                  Text(
+                      _errorMessage.isNotEmpty
+                          ? _errorMessage
+                          : '暂无内容，站源未返回数据',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: sub)),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () => unawaited(_loadAll()),
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
+            ),
           const SizedBox(height: 110),
         ],
       ),
@@ -1857,15 +1919,51 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
 
   Widget _immersiveFallbackGrid(Color text, Color sub, bool dark) {
     if (_items.isEmpty) return const SizedBox.shrink();
+    if (_displayStyle == 'list') {
+      return Column(
+        children: <Widget>[
+          for (int index = 0; index < _items.length; index++)
+            ListTile(
+              leading: SizedBox(
+                width: 44,
+                height: 60,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: _ImmersivePic(
+                    picUrl: _items[index].picUrl,
+                    fallbackPicUrl: _items[index].fallbackPicUrl,
+                    picReferer: _items[index].picReferer,
+                    picCookie: _items[index].picCookie,
+                    picUserAgent: _items[index].picUserAgent,
+                    picExtraHeadersJson: _items[index].picExtraHeadersJson,
+                    placeholderColor: _items[index].placeholderColor,
+                    placeholderText: _items[index].placeholderText,
+                  ),
+                ),
+              ),
+              title: Text(_items[index].name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: text)),
+              subtitle: Text(_items[index].remarks,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: sub)),
+              onTap: () =>
+                  _onEvent('openItem', <String, Object?>{'index': index}),
+            ),
+        ],
+      );
+    }
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
+        crossAxisCount: _displayStyle == 'banner' ? 2 : 3,
         mainAxisSpacing: 14,
         crossAxisSpacing: 12,
-        childAspectRatio: 0.52,
+        childAspectRatio: _displayStyle == 'banner' ? 0.78 : 0.52,
       ),
       itemCount: _items.length,
       itemBuilder: (BuildContext context, int index) {

@@ -2,7 +2,7 @@
 <resources>
     <!-- 繁體補齊（此前缺失回落英文） -->
     <string name="metadata_fields_title">欄位來源與評分</string>
-    <string name="metadata_fields_hint">修改立即儲存。欄位選擇決定使用哪些來源，IMDb 在評分欄位中選擇。優先模式採用首個可用來源。拖動已勾選來源或使用箭頭調整欄位內順序。某欄位未選來源時保留站點原始資料。</string>
+    <string name="metadata_fields_hint">修改會立即儲存。MDBList 的作品資料、評分和預告片可分別設定。若要加入預告片，請在「相關視頻」勾選 MDBList。拖曳已勾選的來源或使用箭頭調整順序。優先模式採用第一個可用來源。欄位未勾選來源時保留站點原始資料。</string>
     <string name="metadata_fields_offline">線上增強已關閉，仍可編輯規則，不會開啟總開關。</string>
     <string name="metadata_fields_source">站源</string>
     <string name="metadata_fields_field">欄位：%1$s</string>

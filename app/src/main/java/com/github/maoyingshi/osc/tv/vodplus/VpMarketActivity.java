@@ -2527,7 +2527,7 @@ public class VpMarketActivity extends AppCompatActivity {
             } else {
                 message.append("将更新已安装模块（同发布者校验通过）。");
             }
-            showDialog(new AlertDialog.Builder(this)
+            AlertDialog shown = showDialog(new AlertDialog.Builder(this)
                     .setTitle((existing == null ? "安装 " : downgrade ? "降级 " : "更新 ") + m.name)
                     .setMessage(message.toString())
                     .setPositiveButton(downgrade ? "降级安装" : "安装",
@@ -2537,7 +2537,8 @@ public class VpMarketActivity extends AppCompatActivity {
                     .setOnCancelListener(d -> cancelVpm(e, file)),
                     () -> copyText("发布者指纹", verified.fingerprint));
             // 双弹窗被拒时 showDialog 已提示，这里必须释放 busy 防卡死。
-            if (!dialogShowing) cancelVpm(e, file);
+            // 以返回值判被拒：被拒时 dialogShowing 仍是另一个弹窗的 true。
+            if (shown == null) cancelVpm(e, file);
             } catch (WindowManager.BadTokenException ex) {
                 // 验签回来 Activity 已 destroyed：不弹窗，释放 busy 并删缓存包。
                 cancelVpm(e, file);

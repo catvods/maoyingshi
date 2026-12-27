@@ -450,33 +450,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           return Expanded(
             flex: spec.pillMode == BottomNavPillMode.inlineExpanded &&
                     selected
-                ? (spec.effect == BottomNavEffect.stretch ? 3 : 2)
+                ? 2
                 : 1,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => widget.onTap(item),
               onLongPress: () => widget.onLongPress(item),
-              child: Center(
-                child: spec.effect == BottomNavEffect.island && selected
-                    ? Transform.translate(
-                        offset: const Offset(0, -6), child: content)
-                    : spec.effect == BottomNavEffect.flip
-                        ? TweenAnimationBuilder<double>(
-                            tween: Tween<double>(end: selected ? 1 : 0),
-                            duration: const Duration(milliseconds: 420),
-                            curve: Curves.easeOutBack,
-                            builder: (BuildContext c, double t, Widget? ch) =>
-                                Transform(
-                              alignment: Alignment.center,
-                              transform: Matrix4.identity()
-                                ..setEntry(3, 2, 0.001)
-                                ..rotateY((1 - t) * 3.14159),
-                              child: ch,
-                            ),
-                            child: content,
-                          )
-                        : content,
-              ),
+              child: Center(child: content),
             ),
           );
         }).toList(),
@@ -604,22 +584,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         : const Duration(milliseconds: 260),
                     // Slight overshoot on release: the capsule
                     // rebounds into its cell like liquid glass.
-                    curve: spec.effect == BottomNavEffect.bounce
-                        ? Curves.elasticOut
-                        : Curves.easeOutBack,
+                    curve: Curves.easeOutBack,
                     child: IgnorePointer(
                       child: Container(
                         decoration: BoxDecoration(
-                          boxShadow: spec.effect ==
-                                  BottomNavEffect.spotlight
-                              ? <BoxShadow>[
-                                  BoxShadow(
-                                    color: accent.withAlpha(150),
-                                    blurRadius: 22,
-                                    spreadRadius: 2,
-                                  ),
-                                ]
-                              : null,
                           // Reference selection lens: grey-blue oval,
                           // lit top fading to a slightly deeper foot.
                           gradient: glassRef
@@ -660,16 +628,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       // Cache only (no setState): the drag-start
                       // position when a slide is interrupted.
                       _pillCurrent = pillIndex;
-                      final double inkFrac =
-                          pillIndex - pillIndex.floorToDouble();
-                      final double effPillWidth =
-                          spec.effect == BottomNavEffect.ink
-                              ? pillWidth *
-                                  (1 + 0.55 * inkFrac * (1 - inkFrac) * 4)
-                              : pillWidth;
                       return Positioned(
                         left:
-                            (pillIndex + 0.5) * cellWidth - effPillWidth / 2,
+                            (pillIndex + 0.5) * cellWidth - pillWidth / 2,
                         // M3 indicator centers on the icon, which
                         // sits above the label in the cell column.
                         top: m3Indicator &&
@@ -681,7 +642,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                 (spec.iconSize + 2) / 2 -
                                 pillHeight / 2
                             : (barHeight - pillHeight) / 2,
-                        width: effPillWidth,
+                        width: pillWidth,
                         height: pillHeight,
                         child: child!,
                       );

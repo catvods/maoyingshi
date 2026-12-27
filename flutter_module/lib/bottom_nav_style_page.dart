@@ -467,6 +467,15 @@ class _StylePreview extends StatelessWidget {
             bar = capsule(height: 30, child: iconRow(selectedOnlyLabel: true));
           case BottomNavStyle.compact:
             bar = capsule(height: 24, child: iconRow());
+          case BottomNavStyle.stretch:
+            bar = capsule(height: 30, child: iconRow(selectedOnlyLabel: true));
+          case BottomNavStyle.twin:
+          case BottomNavStyle.island:
+          case BottomNavStyle.bounce:
+          case BottomNavStyle.frost:
+          case BottomNavStyle.flip:
+          case BottomNavStyle.spotlight:
+          case BottomNavStyle.ink:
           case BottomNavStyle.classic:
           case BottomNavStyle.liquid:
             bar = capsule(height: 30, child: iconRow());

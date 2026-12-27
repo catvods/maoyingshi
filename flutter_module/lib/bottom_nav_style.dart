@@ -21,7 +21,15 @@ enum BottomNavStyle {
   compact('compact', '紧凑悬浮', '轻巧图标，给内容更多空间'),
   labels('labels', '标签展开', '选中时展开当前页面名称'),
   separate('separate', '分离按钮', '各自独立的正圆入口'),
-  split('split', '分体导航', '主导航与独立快捷操作');
+  split('split', '分体导航', '主导航与独立快捷操作'),
+  stretch('stretch', '伸缩标签', '选中格伸长展开名称'),
+  island('island', '浮岛让位', '选中图标浮起让位'),
+  bounce('bounce', '弹线落点', '选中镜片弹性落点'),
+  frost('frost', '磨砂透镜', '大透镜磨砂选中'),
+  flip('flip', '翻面选中', '选中图标翻面入场'),
+  spotlight('spotlight', '聚光追踪', '聚光晕追随选中'),
+  twin('twin', '双岛开合', '主岛与快捷岛并行'),
+  ink('ink', '墨滴相连', '滑动时墨滴拉伸相连');
 
   const BottomNavStyle(this.id, this.displayName, this.description);
 
@@ -117,6 +125,49 @@ enum BottomNavStyle {
             pillMode: BottomNavPillMode.sliding,
             splitQuickAction: true,
           ),
+        BottomNavStyle.stretch => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.selectedOnly,
+            pillMode: BottomNavPillMode.inlineExpanded,
+            effect: BottomNavEffect.stretch),
+        BottomNavStyle.island => const BottomNavStyleSpec(
+            barHeight: 58, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.sliding,
+            pillHeight: 44, effect: BottomNavEffect.island),
+        BottomNavStyle.bounce => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.sliding,
+            effect: BottomNavEffect.bounce),
+        BottomNavStyle.frost => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.sliding,
+            pillHeight: 52, pillMinWidth: 56, pillMaxWidth: 80,
+            forceGlass: true, effect: BottomNavEffect.frost),
+        BottomNavStyle.flip => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.sliding,
+            effect: BottomNavEffect.flip),
+        BottomNavStyle.spotlight => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.sliding,
+            pillHeight: 52, pillMaxWidth: 72,
+            effect: BottomNavEffect.spotlight),
+        BottomNavStyle.twin => const BottomNavStyleSpec(
+            barHeight: 60, iconSize: 22,
+            labelMode: BottomNavLabelMode.none,
+            pillMode: BottomNavPillMode.sliding,
+            pillHeight: 44, splitQuickAction: true,
+            effect: BottomNavEffect.twin),
+        BottomNavStyle.ink => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.sliding,
+            effect: BottomNavEffect.ink),
       };
 }
 
@@ -160,6 +211,7 @@ class BottomNavStyleSpec {
     this.forceGlass = false,
     this.separateButtons = false,
     this.splitQuickAction = false,
+    this.effect = BottomNavEffect.none,
   });
 
   /// Height of the bar's content row (64dp classic, 52dp compact).
@@ -188,7 +240,10 @@ class BottomNavStyleSpec {
 
   /// A standalone circular quick action beside the capsule.
   final bool splitQuickAction;
+  final BottomNavEffect effect;
 }
+
+enum BottomNavEffect { none, stretch, island, bounce, frost, flip, spotlight, twin, ink }
 
 // ---------------------------------------------------------------------------
 // Effective-style resolution + persistence

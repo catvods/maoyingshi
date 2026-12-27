@@ -654,8 +654,8 @@ final class DanmakuSettingPanel {
         prismEffectDialog = null;
     }
 
-    private void applyChoiceEnabled(boolean enabled, TextView... choices) {
-        for (TextView choice : choices) {
+    private void applyChoiceEnabled(boolean enabled, View... choices) {
+        for (View choice : choices) {
             choice.setEnabled(enabled);
             choice.setClickable(enabled);
             choice.setFocusable(enabled);

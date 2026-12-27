@@ -114,6 +114,7 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         applyNativeLayout(EpisodeAdapter.getNativeFileSize(item));
         // 文本模式也显示每集标题：TMDB 已匹配时用刮削标题（含集号），
         // 不再只剩源集名；简介在文本格放不下，长按详情与大卡模式可见。
+        binding.text.setTextSize(quadMode ? 12f : 15f);
         binding.text.setText(episode == null
                 ? EpisodeAdapter.getNativeDisplayTitle(item)
                 : EpisodeAdapter.getCardTitle(item, episode));
@@ -151,6 +152,10 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         String cardTitle = EpisodeAdapter.getCardTitle(item, episode);
         binding.cardTitle.setText(cardTitle);
         binding.cardTitle.setTextSize(quadMode ? 11f : 12f);
+        binding.cardTitle.setEllipsize(quadMode ? TextUtils.TruncateAt.END : TextUtils.TruncateAt.MARQUEE);
+        binding.cardTitle.setHorizontallyScrolling(!quadMode);
+        int panelPad = ResUtil.dp2px(quadMode ? 6 : 10);
+        binding.textPanel.setPadding(panelPad, ResUtil.dp2px(quadMode ? 8 : 18), panelPad, panelPad);
         // 四个一行小卡高度收紧；大卡恢复 XML 的 190dp（holder 会跨模式复用）。
         ViewGroup.LayoutParams cardParams = binding.card.getLayoutParams();
         int cardHeight = ResUtil.dp2px(quadMode ? 112 : 190);

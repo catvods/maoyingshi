@@ -6,7 +6,10 @@ import com.github.maoyingshi.osc.tv.metadata.DetailMetadata;
 import com.github.maoyingshi.osc.tv.metadata.DetailMetadata.Rating;
 import com.github.maoyingshi.osc.tv.metadata.DetailMetadata.RatingSource;
 import com.github.maoyingshi.osc.tv.metadata.MetadataFieldRules;
+import com.github.maoyingshi.osc.tv.metadata.MetadataFieldRules.Field;
+import com.github.maoyingshi.osc.tv.metadata.MetadataFieldRules.Mode;
 import com.github.maoyingshi.osc.tv.metadata.MetadataFieldRules.Origin;
+import com.github.maoyingshi.osc.tv.metadata.MetadataFieldRules.Rule;
 
 import org.junit.Test;
 
@@ -112,6 +115,17 @@ public class MetadataRatingPresentationTest {
         assertTrue(links.stream().anyMatch(l -> l.source() == RatingSource.IMDB
                 && "https://www.imdb.com/title/tt1375666".equals(l.url())));
         assertTrue(links.stream().noneMatch(l -> l.url().contains("999")));
+    }
+
+    @Test public void mdblistWorkFieldsNeverEnableDisabledRatingsOrLegacyChips() {
+        var defaults = MetadataFieldRules.defaults();
+        var workOnly = defaults.withRule(Field.RATING, new Rule(Mode.AGGREGATE, List.of()));
+        assertTrue(workOnly.rule(Field.TITLE).order().contains(Origin.MDBLIST));
+        assertFalse(MetadataRatingPresentation.isRatingEnabled(workOnly, true, RatingSource.MDBLIST));
+        assertTrue(MetadataRatingPresentation.applyRule(List.of(new Rating(RatingSource.MDBLIST, 8, 10)), workOnly, true).isEmpty());
+        assertFalse(MetadataRatingPresentation.allowLegacyChip("MDBList", false, false, workOnly, true));
+        assertFalse(MetadataRatingPresentation.allowLegacyChip("MDBList", false, false, defaults, false));
+        assertTrue(MetadataRatingPresentation.allowLegacyChip("MDBList", false, false, defaults, true));
     }
 
     @Test public void externalLinksIncludeStaticMdblistOverrideWithDirectUrlsMergePopcornAndFollowOrder() {

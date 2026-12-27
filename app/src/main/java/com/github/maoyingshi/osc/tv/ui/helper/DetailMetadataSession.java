@@ -1,5 +1,9 @@
 package com.github.maoyingshi.osc.tv.ui.helper;
 
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+
 import androidx.fragment.app.FragmentActivity;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
@@ -21,6 +25,7 @@ import com.github.maoyingshi.osc.tv.bean.TmdbPerson;
 import com.github.maoyingshi.osc.tv.metadata.MetadataDetailContent;
 import com.github.maoyingshi.osc.tv.bean.TmdbItem;
 import com.github.maoyingshi.osc.tv.metadata.DetailMetadata.Candidate;
+import com.github.catvod.utils.Prefers;
 
 import java.util.EnumMap;
 import java.util.List;
@@ -42,6 +47,16 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
     private Resource resource;
     private Query query;
     private boolean closed;
+    // Upstream policy-change watching, adapted to the fork (which has no
+    // inline-comments controller; comments stay dialog-only): a detail
+    // policy change while started, or while stopped, clears the overlay
+    // via Engine.refreshPolicy() instead of leaving stale fields up.
+    private boolean observingPolicy;
+    private long stoppedPolicyRevision;
+    private String stoppedTmdbConfig;
+    private final Handler policyUi = new Handler(Looper.getMainLooper());
+    private final SharedPreferences.OnSharedPreferenceChangeListener policyPreferences = (prefs, key) ->
+            policyUi.post(() -> onMetadataPreferenceChanged(key));
 
     public DetailMetadataSession(FragmentActivity activity, Consumer<DetailMetadata> render) {
         this(activity, render, null);
@@ -70,6 +85,14 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         engine.renderContent = renderContent == null ? null : content -> {
             if (!closed && !activity.isFinishing() && !activity.isDestroyed()) renderContent.accept(content);
         };
+    }
+
+    private void onMetadataPreferenceChanged(String key) {
+        if (closed || !observingPolicy || !isBound()) return;
+        if (MetadataPreferences.affectsDetailPolicy(key)) {
+            dismissComments();
+            engine.refreshPolicy();
+        }
     }
 
     public boolean showPerson(TmdbPerson person) {
@@ -112,7 +135,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
         dismissDialog();
         dialog = MetadataMatchDialog.show(activity, engine.repository, resource, query, () -> {
             dismissComments();
-            engine.refresh();
+            engine.refreshPolicy();
         }, applyNativeMatch == null ? null : candidate -> {
             TmdbItem item = nativeTmdbMatch(candidate);
             return item != null && applyNativeMatch.test(item);
@@ -168,6 +191,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
     public void close() {
         if (closed) return;
         closed = true;
+        stopObservingPolicy();
         dismissDialog();
         resource = null;
         query = null;
@@ -176,8 +200,35 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
     }
 
     @Override public void onDestroy(LifecycleOwner owner) { close(); }
-    @Override public void onStop(LifecycleOwner owner) { dismissDialog(); engine.invalidate(); }
-    @Override public void onStart(LifecycleOwner owner) { engine.refresh(); }
+    @Override public void onStop(LifecycleOwner owner) {
+        stoppedPolicyRevision = MetadataPreferences.policyRevision();
+        String tmdbConfig = Prefers.getString("tmdb_config");
+        stoppedTmdbConfig = tmdbConfig == null ? "" : tmdbConfig;
+        stopObservingPolicy();
+        dismissDialog();
+        engine.invalidate();
+    }
+
+    @Override public void onStart(LifecycleOwner owner) {
+        if (!observingPolicy) {
+            observingPolicy = true;
+            Prefers.getPrefers().registerOnSharedPreferenceChangeListener(policyPreferences);
+        }
+        if (stoppedTmdbConfig != null && (stoppedPolicyRevision != MetadataPreferences.policyRevision()
+                || !Objects.equals(stoppedTmdbConfig, Prefers.getString("tmdb_config")))) {
+            engine.refreshPolicy();
+        } else {
+            engine.refresh();
+        }
+        stoppedTmdbConfig = null;
+    }
+
+    private void stopObservingPolicy() {
+        if (!observingPolicy) return;
+        observingPolicy = false;
+        Prefers.getPrefers().unregisterOnSharedPreferenceChangeListener(policyPreferences);
+        policyUi.removeCallbacksAndMessages(null);
+    }
     public boolean isBound() { return !closed && engine.isBound(); }
 
     private void dismissDialog() {
@@ -260,13 +311,15 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
             // Identity check: a manual re-match to a different work must not
             // keep showing the previous work's overlay (ratings and external
             // links included) while the new one resolves.
-            boolean identityChanged = tmdbIdentity != null && !tmdbIdentity.equals(identity);
+            boolean changedIdentity = tmdbIdentity != null && !Objects.equals(tmdbIdentity, identity);
             tmdb = value;
             tmdbIdentity = identity;
             trustedImdbId = imdbId == null ? "" : imdbId;
             invalidate();
-            if (identityChanged) deliver(token, null);
-            clearPhotos(token);
+            // deliver(token, null) also clears photos/content, so the
+            // clearPhotos branch is only needed when identity is unchanged.
+            if (changedIdentity) deliver(token, null);
+            else clearPhotos(token);
             resolve(token);
         }
 
@@ -274,6 +327,13 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
             if (closed || resource == null) return;
             invalidate();
             clearPhotos(token);
+            resolve(token);
+        }
+
+        synchronized void refreshPolicy() {
+            if (closed || resource == null) return;
+            invalidate();
+            deliver(token, null);
             resolve(token);
         }
         synchronized void suspendPeopleContent() {
@@ -396,12 +456,20 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
                 DetailMetadata full = repository.resolve(requested, requestedQuery, requestedRaw, requestedTmdb,
                         requestedIdentity, requestedImdbId, true);
                 if (Thread.currentThread().isInterrupted()) return null;
-                if (full.ratings().equals(base.ratings()) && full.ratingLinks().equals(base.ratingLinks())) return null;
-                // Merge only ratings/links into the already-rendered overlay so
-                // text fields do not flicker or reset when scores arrive.
+                // Videos ride along with the platform phase too: keep the
+                // phase-1 list unless the full resolve produced its own, so
+                // merging ratings never drops base videos (the shorter
+                // DetailMetadata constructor defaults videos to empty).
+                java.util.List<com.github.maoyingshi.osc.tv.bean.TmdbVideo> videos =
+                        full.videos().isEmpty() ? base.videos() : full.videos();
+                if (full.ratings().equals(base.ratings()) && full.ratingLinks().equals(base.ratingLinks())
+                        && videos.equals(base.videos())) return null;
+                // Merge only ratings/links/videos into the already-rendered
+                // overlay so text fields do not flicker or reset when
+                // scores arrive.
                 DetailMetadata merged = new DetailMetadata(base.title(), base.overview(), base.poster(),
                         base.backdrop(), base.year(), base.genre(), base.region(), base.actors(),
-                        base.directors(), null, full.ratings(), base.photos(), full.ratingLinks());
+                        base.directors(), null, full.ratings(), base.photos(), full.ratingLinks(), videos);
                 ui.execute(() -> {
                     synchronized (Engine.this) {
                         if (closed || token != expected || !requested.equals(resource) || !isBound()

@@ -213,6 +213,7 @@ import com.google.android.material.textview.MaterialTextView;
 import com.github.maoyingshi.osc.tv.metadata.DetailMetadata;
 import com.github.maoyingshi.osc.tv.metadata.MetadataAccess;
 import com.github.maoyingshi.osc.tv.metadata.MetadataPreferences;
+import com.github.maoyingshi.osc.tv.metadata.RelatedVideoPolicy;
 import com.github.maoyingshi.osc.tv.metadata.provider.TmdbMetadataProvider;
 import com.github.maoyingshi.osc.tv.player.engine.PlaySpec;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbSourceAdapter;
@@ -643,6 +644,7 @@ private boolean runtimeHasSourceBundle;
     // TMDB 模式相关字段
     private DetailMetadataSession mMetadataSession;
     private DetailMetadata mDetailMetadataOverlay;
+    private List<TmdbVideo> mDisplayedTmdbVideos = List.of();
     private MetadataDetailContent mMetadataContent = MetadataDetailContent.EMPTY;
     private List<String> mDisplayedTmdbPhotos = List.of();
     private boolean mNativeTmdbContentBound;
@@ -3152,6 +3154,7 @@ private boolean runtimeHasSourceBundle;
         clearTmdbGrid(mBinding.tmdbPosters, R.id.tmdbPostersLabel);
         clearTmdbGrid(mBinding.tmdbCrew, R.id.tmdbCrewLabel);
         clearTmdbGrid(mBinding.tmdbRecommendations, R.id.tmdbRecommendationsLabel);
+        mDisplayedTmdbVideos = List.of();
         clearTmdbGrid(mBinding.tmdbRelatedVideos, R.id.tmdbRelatedVideosLabel);
         clearNativePersonalRecommendations();
         // 重置背景幻灯片去重签名：切换条目时 setupBackdropSlideshow 靠 signature 去重，
@@ -3816,6 +3819,9 @@ private boolean runtimeHasSourceBundle;
             mDetailMetadataOverlay = null;
             restoreLegacyMetadataDisplay();
             updateVideoCover();
+            // Upstream: overlay videos feed the related-videos grid, so
+            // clearing the overlay must refresh it too.
+            refreshTmdbRelatedVideos();
             return;
         }
         // Identity check: never store an overlay for a session that is no
@@ -3833,6 +3839,10 @@ private boolean runtimeHasSourceBundle;
         updateOverviewPreview();
         updateVideoCover();
         applyMetadataRatingDisplay();
+        // Upstream: refresh related videos from the new overlay. Done here,
+        // after the identity check above, so a stale session's overlay never
+        // reaches the grid (fork Dec 26 identity fix).
+        refreshTmdbRelatedVideos();
     }
 
     private String ratingFocusKey(View view) {
@@ -8479,8 +8489,15 @@ private boolean runtimeHasSourceBundle;
         });
     }
 
-    private boolean bindTmdbVideoGrid(HorizontalGridView grid, View label, List<TmdbVideo> items) {
-        if (items == null || items.isEmpty()) {
+    private boolean bindTmdbVideoGrid() {
+        List<TmdbVideo> nativeVideos = mTmdbUIAdapter != null && mTmdbUIAdapter.isLoaded() ? mTmdbUIAdapter.getRelatedVideos() : List.of();
+        List<TmdbVideo> items = RelatedVideoPolicy.forDisplay(nativeVideos, mDetailMetadataOverlay);
+        // Metadata can refresh independently of videos. Keep the focused grid if its cards did not change.
+        if (items.equals(mDisplayedTmdbVideos)) return !items.isEmpty();
+        mDisplayedTmdbVideos = items;
+        HorizontalGridView grid = mBinding.tmdbRelatedVideos;
+        View label = mBinding.tmdbRelatedVideosLabel;
+        if (items.isEmpty()) {
             grid.setAdapter(null);
             grid.setVisibility(View.GONE);
             label.setVisibility(View.GONE);
@@ -8725,10 +8742,10 @@ private boolean runtimeHasSourceBundle;
         applyTmdbRowFocusChain();
     }
 
-    // 细粒度刷新：个性化推荐（TMDB / 豆瓣）异步到达时只重绑这两个列表。
     private void refreshTmdbRelatedVideos() {
-        if (mTmdbUIAdapter == null || !mTmdbUIAdapter.isLoaded() || mTmdbDetailLoading) return;
-        bindTmdbVideoGrid(mBinding.tmdbRelatedVideos, mBinding.tmdbRelatedVideosLabel, mTmdbUIAdapter.getRelatedVideos());
+        List<TmdbVideo> previous = mDisplayedTmdbVideos;
+        bindTmdbVideoGrid();
+        if (previous == mDisplayedTmdbVideos) return;
         applyTmdbRowFocusChain();
         updateFocus();
     }
@@ -8856,9 +8873,7 @@ private boolean runtimeHasSourceBundle;
             if (postersLabel != null) postersLabel.setVisibility(View.GONE);
         }
 
-        // TMDB related videos
-        java.util.List<TmdbVideo> relatedVideos = mTmdbUIAdapter.getRelatedVideos();
-        if (bindTmdbVideoGrid(mBinding.tmdbRelatedVideos, mBinding.tmdbRelatedVideosLabel, relatedVideos)) {
+        if (bindTmdbVideoGrid()) {
             if (lastVisibleGrid == null) setDetailButtonsNextFocus(R.id.tmdbRelatedVideos);
             if (lastVisibleGrid != null) lastVisibleGrid.setNextFocusDownId(R.id.tmdbRelatedVideos);
             lastVisibleGrid = mBinding.tmdbRelatedVideos;

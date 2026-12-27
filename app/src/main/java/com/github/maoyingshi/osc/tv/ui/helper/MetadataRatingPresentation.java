@@ -408,6 +408,59 @@ public final class MetadataRatingPresentation {
                 MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
     }
 
+    /**
+     * Upstream session-authoritative variants, kept for callers that only
+     * know whether a session owns ratings (no overlay list to fill from).
+     * Detail surfaces use the List overloads above, which fill missing
+     * platforms (e.g. legacy Douban when no MDBList/OMDb key is set).
+     * MDBList and rating-only platforms are gated by the rating rule here
+     * too, so work-field MDBList never enables a disabled rating chip.
+     */
+    public static boolean allowLegacyOmdbSource(RatingSource source, boolean sessionOwned,
+                                                MetadataFieldRules rules, boolean metadataEnabled) {
+        if (source == null || sessionOwned) return false;
+        return isRatingEnabled(rules, metadataEnabled, source);
+    }
+
+    public static boolean allowLegacyOmdbSource(RatingSource source, boolean sessionOwned) {
+        return allowLegacyOmdbSource(source, sessionOwned,
+                MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
+    }
+
+    public static boolean allowAnyLegacyOmdb(boolean sessionOwned,
+                                             MetadataFieldRules rules, boolean metadataEnabled) {
+        if (sessionOwned) return false;
+        return allowLegacyOmdbSource(RatingSource.IMDB, false, rules, metadataEnabled)
+                || allowLegacyOmdbSource(RatingSource.ROTTEN_TOMATOES, false, rules, metadataEnabled)
+                || allowLegacyOmdbSource(RatingSource.METACRITIC, false, rules, metadataEnabled);
+    }
+
+    public static boolean allowAnyLegacyOmdb(boolean sessionOwned) {
+        return allowAnyLegacyOmdb(sessionOwned,
+                MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
+    }
+
+    public static boolean allowLegacyChip(String platform, boolean hasSessionOverlay, boolean sessionOwned,
+                                          MetadataFieldRules rules, boolean metadataEnabled) {
+        RatingSource source = parseLegacyPlatform(platform);
+        if (source == null) return true; // Non-managed chip (e.g. Box Office) stays visible
+        if (hasSessionOverlay) return false; // Session output (including empty / PRIORITY) is authoritative
+        if (sessionOwned) return false; // Bound session suppresses every managed legacy source before its display callback
+        Origin origin = originOf(source);
+        if (origin == Origin.MDBLIST || (origin != null && origin.isRatingOnly())) {
+            return allowLegacyOmdbSource(source, sessionOwned, rules, metadataEnabled);
+        }
+        return true;
+    }
+
+    public static boolean allowLegacyChip(String platform, boolean hasSessionOverlay, boolean sessionOwned) {
+        RatingSource source = parseLegacyPlatform(platform);
+        if (source == null) return true;
+        if (hasSessionOverlay || sessionOwned) return false;
+        return allowLegacyChip(platform, hasSessionOverlay, sessionOwned,
+                MetadataPreferences.fieldRules(), MetadataPreferences.isEnabled());
+    }
+
     public static String safeHttpUrl(String raw) {
         if (raw == null) return "";
         String trimmed = raw.trim();

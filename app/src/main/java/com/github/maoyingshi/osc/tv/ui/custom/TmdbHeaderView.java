@@ -12,6 +12,7 @@ import android.view.ViewParent;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -27,6 +28,7 @@ import com.github.maoyingshi.osc.tv.theme.ThemeController;
 import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
 import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.service.OmdbService;
+import com.github.maoyingshi.osc.tv.metadata.RelatedVideoPolicy;
 import com.github.maoyingshi.osc.tv.service.PersonalRecommendationService;
 import com.github.maoyingshi.osc.tv.ui.adapter.TmdbCastAdapter;
 import com.github.maoyingshi.osc.tv.ui.adapter.TmdbVideoAdapter;
@@ -163,6 +165,7 @@ public class TmdbHeaderView {
     private OnImagesLoadedListener imagesLoadedListener;
     private OnBackdropChangeListener backdropChangeListener;
     private ActionListener actionListener;
+    private boolean compactActions;
 
     // 幻灯片相关
     private ImageView backdropView;
@@ -341,6 +344,12 @@ public class TmdbHeaderView {
         setMetadataSectionVisible(R.id.tmdbCastLabel, R.id.tmdbCast, !cast.isEmpty());
         setMetadataSectionVisible(R.id.tmdbCrewLabel, R.id.tmdbCrew, !crew.isEmpty());
         setMetadataSectionVisible(R.id.tmdbPhotosLabel, R.id.tmdbPhotos, !photos.isEmpty());
+        if (contentOnly) setMetadataSectionVisible(R.id.tmdbRelatedVideosLabel, R.id.tmdbRelatedVideos, relatedVideoAdapter.getItemCount() > 0);
+        renderMetadataComments();
+    }
+
+    private void renderMetadataComments() {
+        if (headerRoot == null) return;
         MetadataCommentsView comments = headerRoot.findViewById(R.id.tmdbCommentsSection);
         comments.setTextColors(getFusionSectionTitleColor(), isCurrentDetailLightTheme() ? 0xFF52616B : COLOR_FUSION_BACKDROP_TEXT_SECONDARY);
         comments.bind(metadataContent, metadataCommentsAction);
@@ -364,7 +373,7 @@ public class TmdbHeaderView {
         MaterialButton following = headerRoot.findViewById(R.id.tmdbFollowing);
         if (following == null) return;
         following.setSelected(selected);
-        following.setText(ResUtil.getString(selected ? R.string.following_added : R.string.following_add));
+        following.setText(selected ? R.string.following_added : compactActions ? R.string.following : R.string.following_add);
     }
 
     public void setFollowingVisible(boolean visible) {
@@ -507,8 +516,6 @@ public class TmdbHeaderView {
         }
 
         // 个性推荐
-        bindRelatedVideoRow(adapter.getRelatedVideos());
-
         bindRecommendationRow(R.id.tmdbPersonalTmdbRecommendationsLabel, R.id.tmdbPersonalTmdbRecommendations, personalTmdbRecommendationAdapter, adapter.getPersonalTmdbRecommendations());
         bindRecommendationRow(R.id.tmdbPersonalDoubanRecommendationsLabel, R.id.tmdbPersonalDoubanRecommendations, personalDoubanRecommendationAdapter, adapter.getPersonalDoubanRecommendations());
         bindPersonalAiRecommendationRow(adapter.getPersonalAiRecommendations());
@@ -555,9 +562,17 @@ public class TmdbHeaderView {
         bindRecommendationRow(R.id.tmdbRecommendationsLabel, R.id.tmdbRecommendations, recommendationAdapter, boundAdapter.getRecommendations());
     }
 
-    public void refreshRelatedVideos() {
-        if (boundAdapter == null || headerRoot == null || relatedVideoAdapter == null) return;
-        bindRelatedVideoRow(boundAdapter.getRelatedVideos());
+    public void refreshRelatedVideos(DetailMetadata overlay) {
+        if (headerRoot == null || relatedVideoAdapter == null) return;
+        List<TmdbVideo> nativeVideos = boundAdapter != null && boundAdapter.isLoaded() ? boundAdapter.getRelatedVideos() : List.of();
+        List<TmdbVideo> videos = RelatedVideoPolicy.forDisplay(nativeVideos, overlay);
+        relatedVideoAdapter.setItems(videos);
+        // The card adapter compares only key and scope. A source switch may change the title for the same key.
+        if (!relatedVideoAdapter.getItems().equals(videos)) {
+            relatedVideoAdapter.setItems(List.of());
+            relatedVideoAdapter.setItems(videos);
+        }
+        setMetadataSectionVisible(R.id.tmdbRelatedVideosLabel, R.id.tmdbRelatedVideos, !videos.isEmpty());
     }
 
     public void refreshPersonalRecommendationRows() {
@@ -671,18 +686,6 @@ public class TmdbHeaderView {
         refreshPersonalRecommendations();
     }
 
-    private void bindRelatedVideoRow(List<TmdbVideo> items) {
-        if (items != null && !items.isEmpty()) {
-            headerRoot.findViewById(R.id.tmdbRelatedVideosLabel).setVisibility(View.VISIBLE);
-            headerRoot.findViewById(R.id.tmdbRelatedVideos).setVisibility(View.VISIBLE);
-            relatedVideoAdapter.setItems(items);
-        } else {
-            relatedVideoAdapter.setItems(new ArrayList<>());
-            headerRoot.findViewById(R.id.tmdbRelatedVideosLabel).setVisibility(View.GONE);
-            headerRoot.findViewById(R.id.tmdbRelatedVideos).setVisibility(View.GONE);
-        }
-    }
-
     private void bindRecommendationRow(int labelId, int recyclerId, com.github.maoyingshi.osc.tv.ui.adapter.TmdbRecommendationAdapter adapter, List<TmdbItem> items) {
         if (items != null && !items.isEmpty()) {
             headerRoot.findViewById(labelId).setVisibility(View.VISIBLE);
@@ -764,7 +767,30 @@ public class TmdbHeaderView {
         RECOMMENDATIONS, PERSONAL_TMDB, PERSONAL_DOUBAN
     }
 
+    public void setActionVisibility(boolean match, boolean theme) {
+        setVisibility(R.id.tmdbRematch, !compactActions && match ? View.VISIBLE : View.GONE);
+        setVisibility(R.id.tmdbThemeToggle, !compactActions && theme ? View.VISIBLE : View.GONE);
+        setVisibility(R.id.tmdbMore, compactActions && (match || theme) ? View.VISIBLE : View.GONE);
+    }
+
     private void setupActions() {
+        compactActions = activity.getResources().getConfiguration().smallestScreenWidthDp < 600;
+        if (compactActions) {
+            for (int id : new int[]{R.id.tmdbChangeSource, R.id.tmdbKeep, R.id.tmdbFollowing, R.id.tmdbMore}) {
+                MaterialButton button = headerRoot.findViewById(id);
+                LinearLayoutCompat.LayoutParams params = (LinearLayoutCompat.LayoutParams) button.getLayoutParams();
+                params.width = 0;
+                params.weight = 1;
+                params.height = ResUtil.dp2px(48);
+                params.setMarginStart(id == R.id.tmdbChangeSource ? 0 : ResUtil.dp2px(8));
+                button.setLayoutParams(params);
+                button.setMinWidth(0);
+                button.setPaddingRelative(0, button.getPaddingTop(), 0, button.getPaddingBottom());
+                button.setSingleLine();
+                button.setEllipsize(TextUtils.TruncateAt.END);
+            }
+            setFollowingSelected(false);
+        }
         View tmdbChangeSource = headerRoot.findViewById(R.id.tmdbChangeSource);
         tmdbChangeSource.setOnClickListener(view -> {
             if (actionListener != null) actionListener.onChangeSource();
@@ -1840,7 +1866,7 @@ public class TmdbHeaderView {
     }
 
     private void moveActionsForFusion() {
-        View actions = headerRoot.findViewById(R.id.tmdbActionsScroll);
+        View actions = headerRoot.findViewById(R.id.tmdbActionsContainer);
         if (actions == null || actions.getParent() != headerRoot) return;
         ViewGroup root = (ViewGroup) headerRoot;
         int targetIndex = 0;
@@ -1854,14 +1880,7 @@ public class TmdbHeaderView {
     }
 
     private void styleFusionActions() {
-        ViewGroup row = headerRoot.findViewById(R.id.tmdbActions);
-        MaterialButton rematch = headerRoot.findViewById(R.id.tmdbRematch);
-        // 已在布局里按正确顺序排列（换源|收藏|TMDB|主题），不再动态重排
-        if (row != null) {
-            row.setBackground(null);
-            row.setPadding(0, 0, 0, 0);
-        }
-        if (rematch != null) rematch.setText("重新匹配");
+        clearFusionActionStyling();
     }
 
     private void clearFusionActionStyling() {
@@ -2173,6 +2192,7 @@ public class TmdbHeaderView {
         tintAction(R.id.tmdbFollowing, style);
         tintAction(R.id.tmdbRematch, style);
         tintAction(R.id.tmdbThemeToggle, style);
+        tintAction(R.id.tmdbMore, style);
     }
 
     private void tintAction(int id, int style) {

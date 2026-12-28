@@ -195,7 +195,7 @@ public final class VpDetailSlots {
     }
 
     /** 页面形态以模块声明为准：opensAsSheet(route) 或清单 compactSheets。 */
-    static boolean opensAsSheet(VpRuntime.Loaded loaded, String route) {
+    public static boolean opensAsSheet(VpRuntime.Loaded loaded, String route) {
         try {
             PageProvider pages = loaded.entry == null ? null : loaded.entry.pages();
             if (pages != null && pages.opensAsSheet(route)) return true;

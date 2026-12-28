@@ -497,18 +497,29 @@ class _StylePreview extends StatelessWidget {
                   left: 10,
                   top: style == BottomNavStyle.notch ? -4 : -12,
                   child: Container(
-                    width: style == BottomNavStyle.stack ? 30 : 26,
-                    height: style == BottomNavStyle.stack ? 30 : 26,
+                    width: style == BottomNavStyle.wave
+                        ? 34
+                        : style == BottomNavStyle.stack
+                            ? 30
+                            : 26,
+                    height: style == BottomNavStyle.wave
+                        ? 22
+                        : style == BottomNavStyle.stack
+                            ? 30
+                            : 26,
                     decoration: BoxDecoration(
                       color: style == BottomNavStyle.stack
                           ? scheme.surface
                           : accent,
-                      shape: style == BottomNavStyle.stack
+                      shape: style == BottomNavStyle.stack ||
+                              style == BottomNavStyle.wave
                           ? BoxShape.rectangle
                           : BoxShape.circle,
                       borderRadius: style == BottomNavStyle.stack
                           ? BorderRadius.circular(9)
-                          : null,
+                          : style == BottomNavStyle.wave
+                              ? BorderRadius.circular(11)
+                              : null,
                       border: Border.all(color: rim, width: 1),
                     ),
                     child: Icon(

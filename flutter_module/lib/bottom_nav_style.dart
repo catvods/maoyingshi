@@ -26,7 +26,13 @@ enum BottomNavStyle {
   bump('bump', '选中凸起', '选中项升起成圆钮'),
   notch('notch', '选中凹口', '选中项沉入顶边凹口'),
   wave('wave', '波浪浮岛', '顶边波峰跟随选中，选中浮起'),
-  stack('stack', '层叠卡片', '卡片叠放，选中抽出抬高');
+  stack('stack', '层叠卡片', '卡片叠放，选中抽出抬高'),
+  stretch('stretch', '伸缩标签', '选中展开成宽胶囊带标签'),
+  floatYield('float', '浮岛让位', '选中升起圆钮，顶边让位'),
+  elastic('elastic', '弹线落点', '底部弹线，落点跟随选中'),
+  drawer('drawer', '抽屉书签', '彩色书签抽出抬高'),
+  dual('dual', '双岛开合', '选中成独立圆岛'),
+  ink('ink', '墨滴相连', '墨滴连接相邻选中');
 
   const BottomNavStyle(this.id, this.displayName, this.description);
 
@@ -161,6 +167,36 @@ enum BottomNavStyle {
             pillMode: BottomNavPillMode.none,
             shape: BottomNavShape.stack,
           ),
+        BottomNavStyle.stretch => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.stretch),
+        BottomNavStyle.floatYield => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.floatYield),
+        BottomNavStyle.elastic => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.elastic),
+        BottomNavStyle.drawer => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.drawer),
+        BottomNavStyle.dual => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.dual),
+        BottomNavStyle.ink => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.ink),
       };
 }
 
@@ -178,7 +214,7 @@ enum BottomNavLabelMode {
 
 /// Bar silhouette family. Shaped presets draw their own outline
 /// and a selected adornment that follows the drag position.
-enum BottomNavShape { capsule, island, bump, notch, wave, stack }
+enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, ink }
 
 /// How the selection is drawn.
 enum BottomNavPillMode {

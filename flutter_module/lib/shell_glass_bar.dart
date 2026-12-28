@@ -1277,7 +1277,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.notch:
         return Positioned(
           left: cx - 30,
-          top: lift - 18,
+          top: lift - 8,
           width: 60,
           child: IgnorePointer(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -2552,10 +2552,11 @@ class _NavShapeClipper extends CustomClipper<Path> {
     if (shape == BottomNavShape.notch) {
       p.moveTo(0, top + r);
       p.quadraticBezierTo(0, top, r, top);
-      p.lineTo(cx - 34, top);
-      // Concave dip the selected disc sinks into.
-      p.cubicTo(cx - 20, top, cx - 18, top + 24, cx, top + 24);
-      p.cubicTo(cx + 18, top + 24, cx + 20, top, cx + 34, top);
+      p.lineTo(cx - 46, top);
+      // Deep concave dip the selected disc sinks into (user
+      // 2026-12-28: 凹口程度加大 — wider and deeper than v1).
+      p.cubicTo(cx - 28, top, cx - 24, top + 36, cx, top + 36);
+      p.cubicTo(cx + 24, top + 36, cx + 28, top, cx + 46, top);
       p.lineTo(w - r, top);
       p.quadraticBezierTo(w, top, w, top + r);
     } else if (shape == BottomNavShape.wave) {

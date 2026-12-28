@@ -71,7 +71,7 @@ public final class PlaybackPanelTheme {
     public static Drawable filterSheetBackground(Context context, ThemeTokens tokens, boolean glassOn) {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
         // alpha 地板 0xF5 不降：筛选面板压在海报网格上，透字即叠字。
-        int fill = withAlpha(tokens.colorSurfaceContainer(), glassOn ? 0xF6 : 0xFF);
+        int fill = withAlpha(tokens.colorSurfaceContainer(), 0xFF);
         return new EmbossDrawable(fill, withAlpha(tokens.colorOutline(), 0x66),
                 ResUtil.dp2px(1),
                 new float[]{radius, radius, radius, radius, 0f, 0f, 0f, 0f},
@@ -121,7 +121,7 @@ public final class PlaybackPanelTheme {
         // text underneath when it is on.
         boolean glass = ThemeController.glassEnabled();
         float t = glass ? ThemeController.glassTranslucency() : 0f;
-        int alpha = glass ? Math.max(0xF5, (int) (0xFF * (0.98f - 0.03f * t))) : 0xFF;
+        int alpha = 0xFF; // 播放设置/浮层面板不透：压详情/视频透字即叠字，通透度不降面板
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         int stroke = glass ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutline(), 0x66);
@@ -199,9 +199,7 @@ public final class PlaybackPanelTheme {
 
     /** 标题栏底（TMDB 播放弹窗）：surfaceContainer 浮雕面，与面板同族、不透字。 */
     public static Drawable toolbarBackground(Context context, ThemeTokens tokens) {
-        int alpha = ThemeController.glassEnabled()
-                ? Math.max(0xF5, (int) (0xFF * (1f - 0.04f * ThemeController.glassTranslucency())))
-                : 0xFF;
+int alpha = 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         int stroke = ThemeController.glassEnabled() ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutlineVariant(), 0x80);
@@ -211,9 +209,7 @@ public final class PlaybackPanelTheme {
 
     /** 旧签名兼容：无 Context 时密度按 2 估，浮雕线宽略粗但不崩。 */
     public static Drawable toolbarBackground(ThemeTokens tokens) {
-        int alpha = ThemeController.glassEnabled()
-                ? Math.max(0xF5, (int) (0xFF * (1f - 0.04f * ThemeController.glassTranslucency())))
-                : 0xFF;
+int alpha = 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         int stroke = ThemeController.glassEnabled() ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutlineVariant(), 0x80);
@@ -261,9 +257,7 @@ public final class PlaybackPanelTheme {
     private static Drawable shape(Context context, int fill, int stroke,
                                   int strokeWidthDp, float radius, boolean selected) {
         boolean glass = ThemeController.glassEnabled();
-        int alpha = glass
-                ? Math.max(0xF0, (int) (0xFF * (1f - 0.05f * ThemeController.glassTranslucency())))
-                : 0xFF;
+int alpha = 0xFF;
         int base = withAlpha(fill, alpha);
         int rim = strokeWidthDp > 1 ? stroke
                 : (glass ? ThemeTokens.GLASS_OUTLINE : stroke);

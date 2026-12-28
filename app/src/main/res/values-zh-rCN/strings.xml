@@ -3809,5 +3809,8 @@
     <string name="dice_history_reshake">再摇一次</string>
     <string name="dice_history_keep">加入收藏</string>
     <string name="dice_history_block">永久避雷</string>
+    <string name="jar_md5_mismatch_title">JAR 校验不匹配</string>
+    <string name="jar_md5_mismatch_message">这个 JAR 文件与配置声明的 MD5 不一致。\n\n配置值：%1$s\n实际值：%2$s\n\n该文件可以在应用内执行代码。确认信任来源后才可以加载。</string>
+    <string name="jar_md5_mismatch_load">仍要加载</string>
 </resources>
 

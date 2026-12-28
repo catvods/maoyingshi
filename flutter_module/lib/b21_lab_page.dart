@@ -160,6 +160,16 @@ class _B21LabListViewState extends State<_B21LabListView>
   /// R.string.setting_off), from the latest list snapshot.
   String _localSourceDialogTitle = '';
   String _currentGroup = 'all';
+
+  /// 实验室三区（用户 2026-12-28 定）：0 本地源 / 1 插件 / 2 模块。
+  /// 本地源区是原本地源分组的全部功能（弹窗开关图形开关、入口/
+  /// 列表、删除、设为首页，工具栏 + 与文件夹扫描）；插件区收纳
+  /// 扩展模块（VodPlus 已装插件管理）与模块市场入口，下方是原
+  /// 实验室包分组筛选（全部/运行环境/工具插件/…，本地源分组不
+  /// 再重复出现）；模块区是可选模块页入口（下载/开关/镜像）。
+  /// 原筛选条末尾的扩展模块/模块市场胶囊已收进插件区，不再同排。
+  int _zone = 0;
+  static const List<String> _zoneLabels = <String>['本地源', '插件', '模块'];
   bool _loading = true;
   bool _busy = false;
   String? _errorText;
@@ -202,7 +212,7 @@ class _B21LabListViewState extends State<_B21LabListView>
   /// path other than the swipe settle (chip tap, snapshot group
   /// reset) drops a stale offset in build(), mirroring native
   /// render() zeroing translationX on content swap.
-  String _swipeGroup = 'all';
+  String _swipeGroup = '0:all';
 
   @override
   void initState() {
@@ -309,9 +319,16 @@ class _B21LabListViewState extends State<_B21LabListView>
       _isLocalSourceDialog = list.isLocalSourceDialog;
       _localSourceDialogTitle = list.localSourceDialogTitle;
       _errorText = list.loadErrorText.isEmpty ? null : list.loadErrorText;
-      if (list.groups.isNotEmpty &&
-          !list.groups.any((B21LabGroup g) => g.id == _currentGroup)) {
-        _currentGroup = list.groups.first.id;
+      // _currentGroup only ever names a plugin-zone package group
+      // now (the local-source group lives in its own zone), so a
+      // stale local-source id from before the reorganisation — or a
+      // group that disappeared — resets to the first package group.
+      final List<B21LabGroup> pluginGroups = list.groups
+          .where((B21LabGroup g) => g.id != '__local_source__')
+          .toList();
+      if (pluginGroups.isNotEmpty &&
+          !pluginGroups.any((B21LabGroup g) => g.id == _currentGroup)) {
+        _currentGroup = pluginGroups.first.id;
       }
       _lastPickEpoch = list.pickEpoch;
       if (pickDone) _pickTimer?.cancel();
@@ -347,13 +364,38 @@ class _B21LabListViewState extends State<_B21LabListView>
     });
   }
 
+  /// Package groups shown in the plugin zone (all + lab.json
+  /// groups); the local-source group is its own zone now.
+  List<B21LabGroup> get _pluginGroups => _groups
+      .where((B21LabGroup g) => g.id != '__local_source__')
+      .toList();
+
   void _switchGroup(int delta) {
-    if (_groups.isEmpty) return;
-    int index = _groups.indexWhere((B21LabGroup g) => g.id == _currentGroup);
+    final List<B21LabGroup> groups = _pluginGroups;
+    if (groups.isEmpty) return;
+    int index = groups.indexWhere((B21LabGroup g) => g.id == _currentGroup);
     if (index < 0) index = 0;
     final int next = index + delta;
-    if (next < 0 || next >= _groups.length) return;
-    setState(() => _currentGroup = _groups[next].id);
+    if (next < 0 || next >= groups.length) return;
+    setState(() => _currentGroup = groups[next].id);
+  }
+
+  /// Content swipe: inside the plugin zone it switches package
+  /// groups (the native behaviour); in the local-source and module
+  /// zones it switches zones, so a swipe never lands on a group
+  /// that belongs to another zone.
+  bool _hasSwipeTarget(int delta) {
+    if (_zone == 1) return _hasGroup(delta);
+    final int next = _zone + delta;
+    return next >= 0 && next < _zoneLabels.length;
+  }
+
+  void _switchSwipeTarget(int delta) {
+    if (_zone == 1) {
+      _switchGroup(delta);
+    } else {
+      setState(() => _zone = _zone + delta);
+    }
   }
 
   // ----------------------------------------------------------------
@@ -363,12 +405,13 @@ class _B21LabListViewState extends State<_B21LabListView>
   /// Whether a group exists in the swipe direction (+1 next, -1
   /// previous); native LabActivity.hasGroup.
   bool _hasGroup(int delta) {
-    if (_groups.isEmpty) return false;
+    final List<B21LabGroup> groups = _pluginGroups;
+    if (groups.isEmpty) return false;
     int index =
-        _groups.indexWhere((B21LabGroup g) => g.id == _currentGroup);
+        groups.indexWhere((B21LabGroup g) => g.id == _currentGroup);
     if (index < 0) index = 0;
     final int next = index + delta;
-    return next >= 0 && next < _groups.length;
+    return next >= 0 && next < groups.length;
   }
 
   void _onSwipePointerDown(PointerDownEvent event) {
@@ -417,7 +460,7 @@ class _B21LabListViewState extends State<_B21LabListView>
     final double width = MediaQuery.sizeOf(context).width;
     final double raw = _swipeBaseX + delta.dx;
     double tx = raw;
-    if ((raw < 0 && !_hasGroup(1)) || (raw > 0 && !_hasGroup(-1))) {
+    if ((raw < 0 && !_hasSwipeTarget(1)) || (raw > 0 && !_hasSwipeTarget(-1))) {
       tx = _swipeBaseX + (raw - _swipeBaseX) * 0.35;
     }
     _swipeOffset.value = tx.clamp(-width, width);
@@ -472,14 +515,14 @@ class _B21LabListViewState extends State<_B21LabListView>
         delta = -1;
       }
     }
-    if (delta == 0 || !_hasGroup(delta)) {
+    if (delta == 0 || !_hasSwipeTarget(delta)) {
       _bounceSwipeBack();
       return;
     }
     final double width = MediaQuery.sizeOf(context).width;
     final double enterX = delta > 0 ? width : -width;
-    _switchGroup(delta);
-    _swipeGroup = _currentGroup;
+    _switchSwipeTarget(delta);
+    _swipeGroup = '$_zone:$_currentGroup';
     _animateSwipeOffset(
       0,
       const Duration(milliseconds: 220),
@@ -513,7 +556,6 @@ class _B21LabListViewState extends State<_B21LabListView>
         .toList();
   }
 
-  bool get _isLocalSourceGroup => _currentGroup == '__local_source__';
   bool get _isMiniappGroup => _currentGroup == '__miniapp__';
 
   // ----------------------------------------------------------------
@@ -521,10 +563,10 @@ class _B21LabListViewState extends State<_B21LabListView>
   // ----------------------------------------------------------------
 
   void _onAddPressed() {
-    // Native toolbar "+": local-source group opens the local-source
-    // dialog, miniapp group opens the miniapp manager, all other
-    // groups open the import dialog.
-    if (_isLocalSourceGroup) {
+    // Toolbar "+": local-source zone opens the local-source dialog,
+    // miniapp group opens the miniapp manager, other plugin groups
+    // open the import dialog. Hidden in the module zone.
+    if (_zone == 0) {
       try {
         _api.openLabLocalSourceDialog();
       } catch (_) {}
@@ -885,7 +927,7 @@ class _B21LabListViewState extends State<_B21LabListView>
   }
 
   void _showGroupSheet() {
-    if (_groups.isEmpty) return;
+    if (_pluginGroups.isEmpty) return;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -899,7 +941,7 @@ class _B21LabListViewState extends State<_B21LabListView>
           context: context,
           child: ListView(
             shrinkWrap: true,
-            children: _groups.map((B21LabGroup group) {
+            children: _pluginGroups.map((B21LabGroup group) {
               final bool selected = group.id == _currentGroup;
               return ListTile(
                 title: Text(group.name),
@@ -1097,15 +1139,15 @@ class _B21LabListViewState extends State<_B21LabListView>
     // settle path syncs _swipeGroup before the rebuild, so the
     // slide-in is unaffected. No setState here: only the offset
     // notifier and the settle controller are touched.
-    if (_swipeGroup != _currentGroup) {
-      _swipeGroup = _currentGroup;
+    if (_swipeGroup != '$_zone:$_currentGroup') {
+      _swipeGroup = '$_zone:$_currentGroup';
       _settleController.stop();
       _swipeOffset.value = 0;
     }
     final B21LabShell? shell = _shell;
     final String title = shell?.title ?? '';
     final List<B21LabPackage> visible = _visiblePackages;
-    final bool showScan = _isLocalSourceGroup;
+    final bool showScan = _zone == 0;
     Widget body;
     if (_loading) {
       body = const Center(child: CircularProgressIndicator());
@@ -1130,7 +1172,7 @@ class _B21LabListViewState extends State<_B21LabListView>
           ],
         ),
       );
-    } else if (_isLocalSourceGroup) {
+    } else if (_zone == 0) {
       // 本地源弹窗开关开（默认开）：只留一行入口，点行开弹窗——
       // 原生 LabActivity.showLocalSourceEntry() 的等价物；0 个源时
       // 入口行照样显示（原生亦然，空态文案不出现）。开关关则沿用
@@ -1188,6 +1230,27 @@ class _B21LabListViewState extends State<_B21LabListView>
           Expanded(child: sourceBody),
         ],
       );
+    } else if (_zone == 2) {
+      // 模块区：可选模块页入口（下载/开关/镜像测速/总包都在
+      // ModuleActivity 里，与设置里的「模块」行同一个页面）。
+      body = ListView(
+        children: <Widget>[
+          _labCard(
+            leading: const CircleAvatar(
+              child: Icon(Icons.download_outlined),
+            ),
+            title: '可选模块',
+            info: '下载、启用开关、镜像测速与总包',
+            metaText: 'MPV、Python、字体、迅雷等可选组件',
+            statusText: '打开',
+            statusKind: 'installed',
+            onTap: () => _openEntry(
+              () => _api.openOptionalModules(),
+              '可选模块',
+            ),
+          ),
+        ],
+      );
     } else if (_isMiniappGroup) {
       body = _miniappSites.isEmpty
           ? Center(child: Text(shell?.miniappEmptyText ?? ''))
@@ -1234,6 +1297,66 @@ class _B21LabListViewState extends State<_B21LabListView>
             );
     }
 
+    if (_zone == 1 && !_loading && _errorText == null) {
+      // 插件区：扩展模块（VodPlus 已装插件管理）与模块市场入口卡
+      // 在上，原实验室包分组筛选与包列表在下。入口卡与包行共用
+      // _labCard，质感/圆角/状态胶囊与包行一致。
+      body = Column(
+        children: <Widget>[
+          _labCard(
+            leading: const CircleAvatar(
+              child: Icon(Icons.extension_outlined),
+            ),
+            title: '扩展模块',
+            info: 'VodPlus 插件：导入 .vpm、已装插件管理',
+            metaText: '详情槽位 / 服务 / 菜单等宿主能力',
+            statusText: '打开',
+            statusKind: 'installed',
+            onTap: () => _openEntry(
+              () => _api.openVodPlusManager(),
+              '扩展模块',
+            ),
+          ),
+          _labCard(
+            leading: const CircleAvatar(
+              child: Icon(Icons.storefront_outlined),
+            ),
+            title: '模块市场',
+            info: '浏览并安装市场包（.vpm / 服务包）',
+            metaText: '可切换市场源，验签后安装',
+            statusText: '打开',
+            statusKind: 'installed',
+            onTap: () => _openEntry(
+              () => _api.openModuleMarket(),
+              '模块市场',
+            ),
+          ),
+          SizedBox(
+            height: 48,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: _pluginGroups.length,
+              itemBuilder: (BuildContext context, int index) {
+                final B21LabGroup group = _pluginGroups[index];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 4, vertical: 7),
+                  child: CategoryPillChip(
+                    label: group.name,
+                    selected: group.id == _currentGroup,
+                    onTap: () {
+                      setState(() => _currentGroup = group.id);
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+          Expanded(child: body),
+        ],
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: glassButtonColor(
@@ -1251,11 +1374,12 @@ class _B21LabListViewState extends State<_B21LabListView>
             tooltip: shell?.helpLabel,
             onPressed: _onHelpPressed,
           ),
-          IconButton(
-            icon: const Icon(Icons.add),
-            tooltip: shell?.importLabel,
-            onPressed: _onAddPressed,
-          ),
+          if (_zone != 2)
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: shell?.importLabel,
+              onPressed: _onAddPressed,
+            ),
           if (showScan)
             IconButton(
               icon: const Icon(Icons.folder_open),
@@ -1272,47 +1396,24 @@ class _B21LabListViewState extends State<_B21LabListView>
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
-          // 扩展模块 / 模块市场入口与本地源等分组同排在筛选条里
-          // （用户 2026-12-24 纠正：不要顶部大卡，要像本地源那样
-          // 在筛选条）。胶囊与分组筛选共用 CategoryPillChip，选中
-          // 态同筛选；点按进对应页，返回后筛选不变。
-          SizedBox(
-            height: 48,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: _groups.length + 2,
-              itemBuilder: (BuildContext context, int index) {
-                if (index >= _groups.length) {
-                  final bool isMarket = index == _groups.length + 1;
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 4, vertical: 7),
+          // 实验室三区分段胶囊：本地源 / 插件 / 模块等分，
+          // CategoryPillChip 跟界面风格与主题、玻璃质感走。
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Row(
+              children: <Widget>[
+                for (int i = 0; i < _zoneLabels.length; i++) ...<Widget>[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
                     child: CategoryPillChip(
-                      label: isMarket ? '模块市场' : '扩展模块',
-                      selected: false,
-                      onTap: () => _openEntry(
-                        isMarket
-                            ? () => _api.openModuleMarket()
-                            : () => _api.openVodPlusManager(),
-                        isMarket ? '模块市场' : '扩展模块',
-                      ),
+                      label: _zoneLabels[i],
+                      selected: _zone == i,
+                      expand: true,
+                      onTap: () => setState(() => _zone = i),
                     ),
-                  );
-                }
-                final B21LabGroup group = _groups[index];
-                final bool selected = group.id == _currentGroup;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 4, vertical: 7),
-                  child: CategoryPillChip(
-                    label: group.name,
-                    selected: selected,
-                    onTap: () {
-                      setState(() => _currentGroup = group.id);
-                    },
                   ),
-                );
-              },
+                ],
+              ],
             ),
           ),
           Expanded(
@@ -1357,7 +1458,9 @@ class _B21LabListViewState extends State<_B21LabListView>
       // entirely hidden behind the floating bar (16dp + 64dp);
       // +82 puts a clear ~18dp gap above the bar, matching the
       // home page FABs.
-      floatingActionButton: Padding(
+      floatingActionButton: _zone != 1
+          ? null
+          : Padding(
         padding: const EdgeInsets.only(bottom: 82),
         child: ValueListenableBuilder<UiStyle>(
           valueListenable: uiStyle,

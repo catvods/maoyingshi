@@ -166,6 +166,12 @@ abstract class B21HostApi {
   /// Fire-and-forget.
   void openModuleMarket();
 
+  /// Opens the optional-modules page (native ModuleActivity:
+  /// download / enable switches / mirror speed test / bundle,
+  /// same page as the settings "模块" row). Stacks on top of the
+  /// Flutter lab page and returns here. Fire-and-forget.
+  void openOptionalModules();
+
   /// Flips the "本地源弹窗" switch (Setting key
   /// `local_source_dialog`, default on; same key the native
   /// LabActivity row and this page's entry-row/list branch read).

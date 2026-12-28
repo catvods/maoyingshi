@@ -54,6 +54,14 @@ public class VpManagerActivity extends AppCompatActivity {
         context.startActivity(intent);
     }
 
+    /** Open straight at the .vpm import picker (lab module zone). */
+    public static void startImport(Context context) {
+        Intent intent = new Intent(context, VpManagerActivity.class);
+        intent.putExtra("vp_import", true);
+        if (!(context instanceof android.app.Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         ThemeController.applyFromPreferences(this);
@@ -91,6 +99,7 @@ public class VpManagerActivity extends AppCompatActivity {
         ThemeController.bindTheme(root);
         handleIntent(getIntent());
         refresh();
+        if (getIntent() != null && getIntent().getBooleanExtra("vp_import", false)) pickFile();
     }
 
     @Override protected void onDestroy() {

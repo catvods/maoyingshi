@@ -166,6 +166,22 @@ abstract class B21HostApi {
   /// Fire-and-forget.
   void openModuleMarket();
 
+  /// Installed VodPlus modules, for the lab module zone which
+  /// expands the installed list directly (market pinned on top,
+  /// no intermediate entry rows — user 2026-12-28).
+  List<B21VpModule> getVodPlusModules();
+
+  /// Enable/disable one installed module (same path as the
+  /// manager page switch).
+  void toggleVodPlusModule(String id, bool enabled);
+
+  /// Open one installed module's page (same path as the manager
+  /// page 打开 button).
+  void openVodPlusModule(String id);
+
+  /// Open the manager page straight at the import picker.
+  void importVodPlusModule();
+
   /// Opens the optional-modules page (native ModuleActivity:
   /// download / enable switches / mirror speed test / bundle,
   /// same page as the settings "模块" row). Stacks on top of the
@@ -1083,4 +1099,22 @@ class B21LabImportDecode {
   /// Error text ("" when decoding succeeded; Dart keeps the import
   /// dialog open and shows this inline when non-empty).
   String errorText;
+}
+
+/// One installed VodPlus module row.
+class B21VpModule {
+  B21VpModule({
+    required this.id,
+    required this.name,
+    required this.version,
+    required this.developer,
+    required this.description,
+    required this.enabled,
+  });
+  String id;
+  String name;
+  String version;
+  String developer;
+  String description;
+  bool enabled;
 }

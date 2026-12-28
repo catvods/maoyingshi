@@ -1,4 +1,5 @@
 import 'dart:async' show unawaited;
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
@@ -2687,17 +2688,23 @@ class _NavShapeClipper extends CustomClipper<Path> {
       p.lineTo(w - r, top);
       p.quadraticBezierTo(w, top, w, top + r);
     } else if (shape == BottomNavShape.wave) {
-      // One gentle crest centred on the selected tab (cx follows
-      // drag), flat elsewhere — not a repeating wave.
-      p.moveTo(0, top + r);
-      p.quadraticBezierTo(0, top + 6, r, top + 6);
-      final double crestL = (cx - 52).clamp(r, w - r).toDouble();
-      final double crestR = (cx + 52).clamp(r, w - r).toDouble();
-      p.lineTo(crestL, top + 6);
-      p.cubicTo(cx - 26, top + 6, cx - 22, top - 6, cx, top - 6);
-      p.cubicTo(cx + 22, top - 6, cx + 26, top + 6, crestR, top + 6);
-      p.lineTo(w - r, top + 6);
-      p.quadraticBezierTo(w, top + 6, w, top + r);
+      // 海浪 (user 2026-12-28): the whole top edge is a sea
+      // wave — repeating crests/troughs across the bar, phase
+      // locked to the selection so the highest crest rides
+      // under the selected pill and the wave travels with the
+      // drag. A second, larger swell centred on cx lifts that
+      // crest above the rest.
+      double waveY(double x) {
+        final double d = x - cx;
+        final double swell = 7 * math.exp(-(d * d) / (2 * 46 * 46));
+        return top + 9 - swell - 4.5 * math.cos(d * 2 * math.pi / 72);
+      }
+      p.moveTo(0, waveY(0) + 10);
+      p.quadraticBezierTo(0, waveY(0), 10, waveY(10));
+      for (double x = 14; x < w - 10; x += 4) {
+        p.lineTo(x, waveY(x));
+      }
+      p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 10);
     } else {
       final double rr = shape == BottomNavShape.stack ? 22 : r;
       p.moveTo(0, top + rr);

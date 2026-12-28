@@ -89,6 +89,17 @@ class _B21LabPageState extends State<B21LabPage> {
   }
 
   @override
+
+  Future<void> _loadVpModules() async {
+    try {
+      final List<B21VpModule> mods = await _api.getVodPlusModules();
+      if (!mounted) return;
+      setState(() { _vpModules = mods; _vpLoaded = true; });
+    } catch (_) {
+      if (mounted) setState(() => _vpLoaded = true);
+    }
+  }
+
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
@@ -167,6 +178,8 @@ class _B21LabListViewState extends State<_B21LabListView>
   /// 的 VodPlus 模块（扩展模块管理 + 模块市场），不是可选模块化
   /// 组件（MPV/Python 等仍在设置「模块」行）。
   int _zone = 0;
+  List<B21VpModule> _vpModules = const <B21VpModule>[];
+  bool _vpLoaded = false;
   static const List<String> _zoneLabels = <String>['本地源', '插件', '模块'];
   bool _loading = true;
   bool _busy = false;
@@ -1067,6 +1080,7 @@ class _B21LabListViewState extends State<_B21LabListView>
     bool hasUpdate = false,
     required VoidCallback onTap,
     VoidCallback? onLongPress,
+    Widget? trailing,
   }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool iosCard = uiStyle.value == UiStyle.ios;
@@ -1135,6 +1149,7 @@ class _B21LabListViewState extends State<_B21LabListView>
             ),
           ],
         ),
+        trailing: trailing,
         onTap: onTap,
         onLongPress: onLongPress,
         ),
@@ -1242,20 +1257,14 @@ class _B21LabListViewState extends State<_B21LabListView>
         ],
       );
     } else if (_zone == 2) {
-      // 模块区：后来引进的 VodPlus 模块——扩展模块（已装 .vpm
-      // 管理/导入）与模块市场。不是可选模块化组件。
+      // 模块区（用户 2026-12-28 纠正）：市场置顶，下面直接展开
+      // 已装模块列表，不要中间展开行。
+      if (!_vpLoaded) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _loadVpModules());
+      }
       body = ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: <Widget>[
-          if (_errorText != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: Row(children: <Widget>[
-                Expanded(child: Text(_errorText!, maxLines: 2, overflow: TextOverflow.ellipsis)),
-                TextButton(onPressed: _reload, child: Text((shell?.retryLabel ?? '').isEmpty ? '重试' : shell!.retryLabel)),
-              ]),
-            ),
-          // 市场置顶，模块功能直接展开（不再先点一层入口卡）。
           _labCard(
             leading: const CircleAvatar(child: Icon(Icons.storefront_outlined)),
             title: '模块市场',
@@ -1265,43 +1274,39 @@ class _B21LabListViewState extends State<_B21LabListView>
             statusKind: 'installed',
             onTap: () => _openEntry(() => _api.openModuleMarket(), '模块市场'),
           ),
-          ListTile(
-            leading: const Icon(Icons.swap_horiz_outlined),
-            title: const Text('市场源'),
-            subtitle: const Text('切换 / 添加 / 编辑 market.json 源地址'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _openEntry(() => _api.openModuleMarket(), '模块市场'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Row(children: <Widget>[
+              const Expanded(child: Text('已装模块', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
+              TextButton.icon(
+                onPressed: () => _openEntry(() => _api.importVodPlusModule(), '导入模块'),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('导入 .vpm'),
+              ),
+            ]),
           ),
-          ListTile(
-            leading: const Icon(Icons.verified_outlined),
-            title: const Text('验签安装'),
-            subtitle: const Text('市场包双哈希 + .vpm 签名校验后安装'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _openEntry(() => _api.openModuleMarket(), '模块市场'),
-          ),
-          _labCard(
-            leading: const CircleAvatar(child: Icon(Icons.extension_outlined)),
-            title: '扩展模块',
-            info: 'VodPlus 模块：导入 .vpm、已装模块管理',
-            metaText: '详情槽位 / 服务 / 菜单等宿主能力',
-            statusText: '打开',
-            statusKind: 'installed',
-            onTap: () => _openEntry(() => _api.openVodPlusManager(), '扩展模块'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.file_upload_outlined),
-            title: const Text('导入 .vpm'),
-            subtitle: const Text('从文件导入 VodPlus 模块包'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _openEntry(() => _api.openVodPlusManager(), '扩展模块'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.widgets_outlined),
-            title: const Text('已装模块'),
-            subtitle: const Text('启用 / 停用 / 卸载 / 设置'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _openEntry(() => _api.openVodPlusManager(), '扩展模块'),
-          ),
+          if (!_vpLoaded)
+            const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+          else if (_vpModules.isEmpty)
+            const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('暂无已装模块，去市场装或导入 .vpm')))
+          else
+            for (final B21VpModule m in _vpModules)
+              _labCard(
+                leading: const CircleAvatar(child: Icon(Icons.extension_outlined)),
+                title: m.name,
+                info: <String>[m.id, if (m.version.isNotEmpty) m.version, if (m.developer.isNotEmpty) m.developer].join(' · '),
+                metaText: m.description,
+                statusText: m.enabled ? '已启用' : '已停用',
+                statusKind: m.enabled ? 'installed' : 'not_installed',
+                onTap: () => _openEntry(() => _api.openVodPlusModule(m.id), m.name),
+                trailing: UiStyleSwitch(
+                  value: m.enabled,
+                  onChanged: (bool v) {
+                    setState(() => m.enabled = v);
+                    _api.toggleVodPlusModule(m.id, v);
+                  },
+                ),
+              ),
         ],
       );
     } else if (_isMiniappGroup) {
@@ -1433,7 +1438,7 @@ class _B21LabListViewState extends State<_B21LabListView>
                       label: _zoneLabels[i],
                       selected: _zone == i,
                       expand: true,
-                      onTap: () => setState(() => _zone = i),
+                      onTap: () { setState(() => _zone = i); if (i == 2) _loadVpModules(); },
                     ),
                   ),
                 ],

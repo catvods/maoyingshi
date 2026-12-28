@@ -1119,6 +1119,76 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
     }
 
     @Override
+    public @NonNull List<B21Messages.B21VpModule> getVodPlusModules() {
+        List<B21Messages.B21VpModule> out = new ArrayList<>();
+        try {
+            for (com.github.maoyingshi.osc.tv.vodplus.VpStore.Record r
+                    : com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().store().records()) {
+                B21Messages.B21VpModule m = new B21Messages.B21VpModule();
+                m.setId(r.id == null ? "" : r.id);
+                m.setName(r.manifest != null && r.manifest.name != null ? r.manifest.name : r.id);
+                m.setVersion(r.manifest != null && r.manifest.version != null ? r.manifest.version : "");
+                m.setDeveloper(r.manifest != null && r.manifest.developer != null ? r.manifest.developer : "");
+                m.setDescription(r.manifest != null && r.manifest.description != null ? r.manifest.description : "");
+                m.setEnabled(r.enabled);
+                out.add(m);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    @Override
+    public void toggleVodPlusModule(@NonNull String id, @NonNull Boolean enabled) {
+        new Thread(() -> {
+            try {
+                com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().store().setEnabled(id, enabled);
+                if (enabled) com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().afterEnable(id);
+                else com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().afterDisable(id);
+            } catch (Throwable e) {
+                App.post(() -> Notify.show("操作失败：" + e.getMessage()));
+            }
+        }).start();
+    }
+
+    @Override
+    public void openVodPlusModule(@NonNull String id) {
+        AppCompatActivity act = activity;
+        if (act == null) return;
+        com.github.maoyingshi.osc.tv.vodplus.VpRuntime.Loaded loaded =
+                com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().loaded(id);
+        com.github.maoyingshi.osc.tv.vodplus.VpStore.Record record =
+                com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().store().record(id);
+        if (loaded == null || loaded.entry == null || loaded.entry.pages() == null) {
+            Notify.show(loaded != null && loaded.error != null
+                    ? "模块加载失败：" + loaded.error : "该模块没有独立页面");
+            return;
+        }
+        String route = loaded.entry.pages().settingsRoute();
+        if (route == null || route.isEmpty()) route = record != null ? record.manifest.desktopRoute : null;
+        if (route == null || route.isEmpty()) {
+            Notify.show("该模块没有独立设置页");
+            return;
+        }
+        boolean sheet = loaded.entry.pages().settingsAsSheet()
+                || com.github.maoyingshi.osc.tv.vodplus.VpDetailSlots.opensAsSheet(loaded, route);
+        Intent intent = new Intent(act, com.github.maoyingshi.osc.tv.vodplus.VpPageActivity.class);
+        intent.putExtra("vp_module", id);
+        intent.putExtra("vp_route", route);
+        intent.putExtra("vp_instance", "");
+        intent.putExtra("vp_sheet", sheet);
+        intent.putExtra("vp_fallback_route", record != null ? record.manifest.desktopRoute : null);
+        act.startActivity(intent);
+    }
+
+    @Override
+    public void importVodPlusModule() {
+        AppCompatActivity act = activity;
+        if (act == null) return;
+        com.github.maoyingshi.osc.tv.vodplus.VpManagerActivity.startImport(act);
+    }
+
+    @Override
     public void openOptionalModules() {
         AppCompatActivity act = activity;
         if (act == null) return;

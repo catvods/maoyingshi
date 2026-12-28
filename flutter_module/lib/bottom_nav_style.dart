@@ -23,7 +23,7 @@ enum BottomNavStyle {
   separate('separate', '分离按钮', '各自独立的正圆入口'),
   split('split', '分体导航', '主导航与独立快捷操作'),
   island('island', '悬浮窄岛', '收窄的悬浮岛，只留图标'),
-  bump('bump', '选中凸起', '选中项升起成圆钮'),
+  bump('bump', '凸起圆钮', '选中项升起成圆钮，保留'),
   notch('notch', '选中凹口', '选中项沉入顶边凹口'),
   wave('wave', '波浪浮岛', '顶边波峰跟随选中，选中浮起'),
   stack('stack', '层叠卡片', '卡片叠放，选中抽出抬高'),
@@ -31,7 +31,7 @@ enum BottomNavStyle {
   floatYield('float', '浮岛让位', '选中升起圆钮，顶边让位'),
   elastic('elastic', '弹线落点', '底部弹线，落点跟随选中'),
   drawer('drawer', '抽屉书签', '彩色书签抽出抬高'),
-  dual('dual', '双岛开合', '选中成独立圆岛'),
+  dual('dual', '分岛', '选中独立成岛，其余成另一岛'),
   ink('ink', '墨滴相连', '墨滴连接相邻选中');
 
   const BottomNavStyle(this.id, this.displayName, this.description);

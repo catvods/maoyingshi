@@ -1124,14 +1124,14 @@ public final class B21HostApiImpl implements B21Messages.B21HostApi {
         try {
             for (com.github.maoyingshi.osc.tv.vodplus.VpStore.Record r
                     : com.github.maoyingshi.osc.tv.vodplus.VpRuntime.get().store().records()) {
-                B21Messages.B21VpModule m = new B21Messages.B21VpModule();
-                m.setId(r.id == null ? "" : r.id);
-                m.setName(r.manifest != null && r.manifest.name != null ? r.manifest.name : r.id);
-                m.setVersion(r.manifest != null && r.manifest.version != null ? r.manifest.version : "");
-                m.setDeveloper(r.manifest != null && r.manifest.developer != null ? r.manifest.developer : "");
-                m.setDescription(r.manifest != null && r.manifest.description != null ? r.manifest.description : "");
-                m.setEnabled(r.enabled);
-                out.add(m);
+                out.add(new B21Messages.B21VpModule.Builder()
+                        .setId(r.id == null ? "" : r.id)
+                        .setName(r.manifest != null && r.manifest.name != null ? r.manifest.name : r.id)
+                        .setVersion(r.manifest != null && r.manifest.version != null ? r.manifest.version : "")
+                        .setDeveloper(r.manifest != null && r.manifest.developer != null ? r.manifest.developer : "")
+                        .setDescription(r.manifest != null && r.manifest.description != null ? r.manifest.description : "")
+                        .setEnabled(r.enabled)
+                        .build());
             }
         } catch (Throwable ignored) {
         }

@@ -90,16 +90,6 @@ class _B21LabPageState extends State<B21LabPage> {
 
   @override
 
-  Future<void> _loadVpModules() async {
-    try {
-      final List<B21VpModule> mods = await _api.getVodPlusModules();
-      if (!mounted) return;
-      setState(() { _vpModules = mods; _vpLoaded = true; });
-    } catch (_) {
-      if (mounted) setState(() => _vpLoaded = true);
-    }
-  }
-
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
@@ -1155,6 +1145,16 @@ class _B21LabListViewState extends State<_B21LabListView>
         ),
       ),
     );
+  }
+
+  Future<void> _loadVpModules() async {
+    try {
+      final List<B21VpModule> mods = await _api.getVodPlusModules();
+      if (!mounted) return;
+      setState(() { _vpModules = mods; _vpLoaded = true; });
+    } catch (_) {
+      if (mounted) setState(() => _vpLoaded = true);
+    }
   }
 
   @override

@@ -277,6 +277,13 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         Window window = dialog.getWindow();
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         window.setDimAmount(0f);
+        // 跟随通透度但不叠字：玻璃开时窗口背景模糊，身后详情字糊掉，
+        // 面板 alpha 跟滑杆（地板E8）只透光不透字。API31+，decor 空守卫。
+        if (android.os.Build.VERSION.SDK_INT >= 31 && ThemeController.glassEnabled()
+                && window.getDecorView() != null) {
+            try { window.setBackgroundBlurRadius(Math.round(10 + 30 * ThemeController.glassTranslucency())); }
+            catch (Exception ignored) {}
+        }
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         WindowCompat.setDecorFitsSystemWindows(window, true);
     }

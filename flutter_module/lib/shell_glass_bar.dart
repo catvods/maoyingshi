@@ -1164,7 +1164,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               final int near = clampedPos.round().clamp(0, items.length - 1);
               final B11NavItem item = items[near];
               final _NavShapeClipper clipper = _NavShapeClipper(
-                  spec.shape, cx, lift, barHeight + widget.bottomInset);
+                  spec.shape, cx, lift, barHeight + widget.bottomInset, cellWidth);
               final Widget barFace = ClipPath(
                 clipper: clipper,
                 child: Stack(
@@ -2643,18 +2643,33 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
 /// Outline for shaped bottom-nav presets. [cx] is the selected
 /// centre (animated with drag), [top] the bar's top edge.
 class _NavShapeClipper extends CustomClipper<Path> {
-  const _NavShapeClipper(this.shape, this.cx, this.top, this.barH);
+  const _NavShapeClipper(this.shape, this.cx, this.top, this.barH, [this.cellWidth = 0]);
   final BottomNavShape shape;
   final double cx;
   final double top;
   final double barH;
+  final double cellWidth;
 
   Path pathFor(Size size) {
     final double w = size.width;
     final double bottom = top + barH;
     const double r = 28;
     final Path p = Path();
-    if (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield) {
+    if (shape == BottomNavShape.dual && cellWidth > 0) {
+      // 分岛: selected cell is its own island, the rest form the
+      // other island(s), with a real gap between them.
+      final double selL = (cx - cellWidth / 2 + 3).clamp(0.0, w).toDouble();
+      final double selR = (cx + cellWidth / 2 - 3).clamp(0.0, w).toDouble();
+      void island(double l, double rgt) {
+        if (rgt - l < 8) return;
+        p.addRRect(RRect.fromRectAndRadius(
+            Rect.fromLTRB(l, top, rgt, bottom), const Radius.circular(28)));
+      }
+      island(0, selL - 6);
+      island(selL, selR);
+      island(selR + 6, w);
+      return p;
+    } else if (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield) {
       p.moveTo(0, top + r);
       p.quadraticBezierTo(0, top, r, top);
       p.lineTo(cx - 46, top);
@@ -2696,7 +2711,7 @@ class _NavShapeClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_NavShapeClipper old) =>
-      old.shape != shape || old.cx != cx || old.top != top;
+      old.shape != shape || old.cx != cx || old.top != top || old.cellWidth != cellWidth;
 }
 
 class _NavShapeShadowPainter extends CustomPainter {

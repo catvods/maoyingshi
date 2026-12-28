@@ -465,19 +465,39 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           // 日历翻页: selected cell flips around its
                           // top edge like a calendar page turning.
                           ? TweenAnimationBuilder<double>(
-                              key: ValueKey<String>('flat-${item.token}'),
+                              // Key carries effToken: every tab
+                              // change recreates the builder, so
+                              // the flip always replays (a plain
+                              // token key could be reused when
+                              // the row rebuilds in place).
+                              key: ValueKey<String>('flat-$effToken'),
                               tween: Tween<double>(begin: 0, end: 1),
-                              duration: const Duration(milliseconds: 450),
-                              curve: Curves.easeOutBack,
+                              duration: const Duration(milliseconds: 700),
+                              curve: Curves.easeOutCubic,
                               builder: (BuildContext c, double t, Widget? ch) =>
                                   Transform(
                                 alignment: Alignment.topCenter,
                                 transform: Matrix4.identity()
-                                  ..setEntry(3, 2, 0.002)
-                                  ..rotateX(-1.2 * (1 - t)),
-                                child: ch,
+                                  ..setEntry(3, 2, 0.0035)
+                                  ..rotateX(-1.45 * (1 - t)),
+                                child: Opacity(
+                                    opacity: (0.25 + 0.75 * t).clamp(0.0, 1.0).toDouble(),
+                                    child: ch),
                               ),
-                              child: content,
+                              // Calendar page face: tinted page
+                              // with binding strip on top, so the
+                              // flip reads as a page turning, not
+                              // just the glyph tilting.
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(10, 5, 10, 6),
+                                decoration: BoxDecoration(
+                                  color: refPill,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border(top: BorderSide(color: refBlue, width: 3)),
+                                  boxShadow: [BoxShadow(color: Colors.black.withAlpha(45), blurRadius: 8, offset: const Offset(0, 3))],
+                                ),
+                                child: content,
+                              ),
                             )
                           : content),
             ),
@@ -1125,7 +1145,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final cfg = uiConfig.value;
     final bool useGlass = cfg.glassEnabled || spec.forceGlass;
     final int selected = _selectedIndex(items);
-    const double lift = 24;
+    final double lift = spec.shape == BottomNavShape.dualClassic ? 40 : 24;
     final double totalH = lift + barHeight + widget.bottomInset;
     final double t = cfg.glassTranslucency;
     final double faceAlpha = _safeOpacity(dark
@@ -1300,8 +1320,31 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         style: TextStyle(
             fontSize: 11, fontWeight: FontWeight.w600, color: sel));
     switch (shape) {
-      case BottomNavShape.bump:
       case BottomNavShape.dualClassic:
+        // 分岛圆钮 (old 分岛 renamed/kept): bar stays ONE intact
+        // capsule — no break (that is 分岛). Selected disc is a
+        // detached island floating clear above the bar top with a
+        // visible gap, label inside bar. Distinct from 凸起
+        // (disc half-embedded in the bar edge).
+        return Positioned.fill(
+          child: IgnorePointer(child: Stack(children: [
+            Positioned(
+              left: (cx - 25).clamp(2.0, barWidth - 52).toDouble(),
+              top: lift - 52,
+              width: 50, height: 50,
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle, color: sel,
+                  border: Border.all(color: dark ? const Color(0xFF1C1E24) : Colors.white, width: 3),
+                  boxShadow: [BoxShadow(color: sel.withAlpha(120), blurRadius: 16, offset: const Offset(0, 6))],
+                ),
+                child: Center(child: glyph),
+              ),
+            ),
+            Positioned(left: (cx - 30).clamp(0.0, barWidth - 60).toDouble(), top: lift + 40, width: 60, child: Center(child: label)),
+          ])),
+        );
+      case BottomNavShape.bump:
         // 照图 (options2 #3 中间凸起大圆钮): solid disc half
         // above the bar top with a white ring, label back inside
         // the bar on the same baseline as the other labels.
@@ -2681,7 +2724,7 @@ class _NavShapeClipper extends CustomClipper<Path> {
     final double bottom = top + barH;
     const double r = 28;
     final Path p = Path();
-    if ((shape == BottomNavShape.dual || shape == BottomNavShape.dualClassic) && cellWidth > 0) {
+    if (shape == BottomNavShape.dual && cellWidth > 0) {
       // 分岛 (user 2026-12-28): ONE break in the bar, and the
       // break follows the slide — wherever the finger/selection
       // goes, the bar splits open there into two islands, with

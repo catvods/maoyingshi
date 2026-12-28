@@ -3526,8 +3526,8 @@
     <string name="setting_personal_sub">Liquid glass, search, following, history</string>
     <string name="setting_local_source_sub">Local .py/.js/.json sources</string>
     <string name="setting_lab_sub">Experimental features</string>
-    <string name="setting_module">Modules</string>
-    <string name="setting_module_sub">Optional modules: player kernels, realtime subtitles, etc.</string>
+    <string name="setting_module">Components</string>
+    <string name="setting_module_sub">Optional components: player kernels, realtime subtitles, etc.</string>
     <string name="module_missing_prompt">Please go to Modules to download %1$s</string>
     <string name="module_go_download">Download</string>
     <string name="module_download_all">Download all (bundle)</string>

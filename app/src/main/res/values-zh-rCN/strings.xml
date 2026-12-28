@@ -3517,8 +3517,8 @@
     <string name="setting_personal_sub">液态玻璃、搜索、追更、历史</string>
     <string name="setting_local_source_sub">本地 .py/.js/.json 源</string>
     <string name="setting_lab_sub">实验功能</string>
-    <string name="setting_module">模块</string>
-    <string name="setting_module_sub">可选模块：播放内核、实时字幕等</string>
+    <string name="setting_module">组件</string>
+    <string name="setting_module_sub">可选组件：播放内核、实时字幕等</string>
     <string name="module_missing_prompt">请到模块里面下载 %1$s</string>
     <string name="module_go_download">去下载</string>
     <string name="module_download_all">下载全部（总包）</string>

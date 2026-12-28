@@ -3536,8 +3536,8 @@
     <string name="watch_tv_hint">開：點擊進房 · 長按開關</string>
     <string name="watch_enabled_hint">一起看已開啟：播放頁操作行會出現「一起看」入口</string>
     <string name="watch_disabled_hint">一起看已關閉</string>
-    <string name="setting_module">模組</string>
-    <string name="setting_module_sub">可選模組：播放核心、即時字幕等</string>
+    <string name="setting_module">組件</string>
+    <string name="setting_module_sub">可選組件：播放核心、即時字幕等</string>
     <string name="module_missing_prompt">請到模組裡面下載 %1$s</string>
     <string name="module_go_download">去下載</string>
     <string name="module_download_all">下載全部（總包）</string>

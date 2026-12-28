@@ -479,6 +479,8 @@ class _StylePreview extends StatelessWidget {
           case BottomNavStyle.floatYield:
           case BottomNavStyle.elastic:
           case BottomNavStyle.drawer:
+          case BottomNavStyle.flat:
+            bar = capsule(height: 30, child: iconRow());
           case BottomNavStyle.dual:
           case BottomNavStyle.dualClassic:
             bar = Stack(

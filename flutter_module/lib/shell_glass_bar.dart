@@ -461,7 +461,25 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               child: Center(
                   child: entry.key == hideIndex
                       ? Opacity(opacity: 0, child: content)
-                      : content),
+                      : widget.style == BottomNavStyle.flat && selected
+                          // 日历翻页: selected cell flips around its
+                          // top edge like a calendar page turning.
+                          ? TweenAnimationBuilder<double>(
+                              key: ValueKey<String>('flat-${item.token}'),
+                              tween: Tween<double>(begin: 0, end: 1),
+                              duration: const Duration(milliseconds: 450),
+                              curve: Curves.easeOutBack,
+                              builder: (BuildContext c, double t, Widget? ch) =>
+                                  Transform(
+                                alignment: Alignment.topCenter,
+                                transform: Matrix4.identity()
+                                  ..setEntry(3, 2, 0.002)
+                                  ..rotateX(-1.2 * (1 - t)),
+                                child: ch,
+                              ),
+                              child: content,
+                            )
+                          : content),
             ),
           );
         }).toList(),
@@ -2382,7 +2400,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     // definition, whatever the theme's old boolean says; every
     // other style keeps the theme's floating choice.
     final BottomNavStyle style = bottomNavStyleController.effective.value;
-    final bool floating = style == BottomNavStyle.simple
+    final bool floating = style == BottomNavStyle.simple || style == BottomNavStyle.flat
         ? false
         : (entry.barFloating ?? true);
     final double inset = MediaQuery.paddingOf(context).bottom;

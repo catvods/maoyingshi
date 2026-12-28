@@ -1108,11 +1108,17 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final int selected = _selectedIndex(items);
     const double lift = 24;
     final double totalH = lift + barHeight + widget.bottomInset;
+    final double t = cfg.glassTranslucency;
+    final double faceAlpha = _safeOpacity(dark
+            ? 0.27 * (2 - 2 * t)
+            : (t <= 0.5 ? 0.88 - 0.16 * t : 0.80 - 0.90 * (t - 0.5)))
+        .clamp(0.05, 0.92)
+        .toDouble();
     final Color face = useGlass
         ? (dark
                 ? Color.lerp(surface, const Color(0xFF2C3E55), 0.55)!
                 : Color.lerp(surface, const Color(0xFFDCE9F7), 0.88)!)
-            .withAlpha(dark ? 150 : 215)
+            .withValues(alpha: faceAlpha)
         : (dark ? surface : Color.lerp(surface, Colors.white, 0.6)!);
     final Color sel = glassRef ? refBlue : accent;
     return LayoutBuilder(
@@ -1122,6 +1128,24 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         final double cellWidth = w / items.length;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
+          onTapUp: (TapUpDetails d) {
+            // Protruding adornments (bump/notch/wave/dual) sit
+            // above the row cells and are IgnorePointer, so a tap
+            // on the raised disc never reached a cell. Resolve the
+            // cell from x here; row taps also land here once.
+            if (d.localPosition.dy >= lift) return;
+            final int i = (d.localPosition.dx / cellWidth)
+                .floor()
+                .clamp(0, items.length - 1);
+            widget.onTap(items[i]);
+          },
+          onLongPressStart: (LongPressStartDetails d) {
+            if (d.localPosition.dy >= lift) return;
+            final int i = (d.localPosition.dx / cellWidth)
+                .floor()
+                .clamp(0, items.length - 1);
+            widget.onLongPress(items[i]);
+          },
           onHorizontalDragStart: _onBarDragStart,
           onHorizontalDragUpdate: (DragUpdateDetails d) =>
               _onBarDragUpdate(d, cellWidth, items.length),
@@ -1135,8 +1159,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             curve: Curves.easeOutBack,
             builder: (BuildContext context, double pos, Widget? _) {
               _pillCurrent = pos;
-              final double cx = (pos + 0.5) * cellWidth;
-              final int near = pos.round().clamp(0, items.length - 1);
+              final double clampedPos = pos.clamp(0.0, (items.length - 1).toDouble()).toDouble();
+              final double cx = (clampedPos + 0.5) * cellWidth;
+              final int near = clampedPos.round().clamp(0, items.length - 1);
               final B11NavItem item = items[near];
               final _NavShapeClipper clipper = _NavShapeClipper(
                   spec.shape, cx, lift, barHeight + widget.bottomInset);
@@ -1167,8 +1192,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   ],
                 ),
               );
-              final Widget adornment = _shapedAdornment(
-                  spec.shape, item, cx, lift, sel, refPill, dark, skin, cellWidth, w);
+              final bool showAdornment =
+                  selected >= 0 || _dragging || _settleIndex != null;
+              final Widget adornment = showAdornment
+                  ? _shapedAdornment(spec.shape, item, cx, lift, sel,
+                      refPill, dark, skin, cellWidth, w)
+                  : const SizedBox.shrink();
               return SizedBox(
                 height: totalH,
                 child: Stack(
@@ -1241,7 +1270,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.bump:
         return Positioned(
           left: cx - 30,
-          top: lift - 20,
+          top: lift - 24,
           width: 60,
           child: IgnorePointer(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1276,14 +1305,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         );
       case BottomNavShape.notch:
         return Positioned(
-          left: cx - 30,
-          top: lift - 8,
-          width: 60,
+          left: cx - 24,
+          top: lift + 0,
+          width: 48,
           child: IgnorePointer(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Container(
-                width: 48,
-                height: 48,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: sel,
@@ -1305,43 +1334,36 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         );
       case BottomNavShape.wave:
-        // Redesigned 2026-12-28 (droplet rejected on device): a
-        // soft wide pill floats just above the crest, no cartoon
-        // droplet. Glyph/label outside any blur, drawn once.
+        // Wave crest + horizontal pill (icon+label side by side),
+        // deliberately unlike bump/notch discs.
         return Positioned(
-          left: cx - 31,
-          top: lift - 16,
-          width: 62,
+          left: (cx - 44).clamp(4.0, barWidth - 92).toDouble(),
+          top: lift - 14,
+          width: 88,
           child: IgnorePointer(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                width: 54,
-                height: 40,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color.lerp(sel, Colors.white, 0.22)!,
-                      sel,
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                      color: Colors.white.withAlpha(dark ? 90 : 200),
-                      width: 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                        color: sel.withAlpha(105),
-                        blurRadius: 14,
-                        offset: const Offset(0, 5)),
-                  ],
+            child: Container(
+              height: 38,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color.lerp(sel, Colors.white, 0.22)!, sel],
                 ),
-                child: Center(child: glyph),
+                borderRadius: BorderRadius.circular(19),
+                border: Border.all(
+                    color: Colors.white.withAlpha(dark ? 90 : 200), width: 1.5),
+                boxShadow: [
+                  BoxShadow(color: sel.withAlpha(105), blurRadius: 14, offset: const Offset(0, 5)),
+                ],
               ),
-              const SizedBox(height: 4),
-              label,
-            ]),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                glyph,
+                const SizedBox(width: 5),
+                Text(item.label,
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white)),
+              ]),
+            ),
           ),
         );
       case BottomNavShape.stack:
@@ -1377,9 +1399,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         );
       case BottomNavShape.stretch:
         return Positioned(
-          left: (cx - 48).clamp(4.0, barWidth - 100).toDouble(),
+          left: (cx - 42).clamp(4.0, barWidth - 88).toDouble(),
           top: lift + 9,
-          width: 96,
+          width: 84,
           child: IgnorePointer(
             child: Container(
               height: 46,
@@ -1412,9 +1434,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.elastic:
         return Positioned.fill(
           child: IgnorePointer(child: Stack(children: [
-            Positioned(left: cx - 30, top: lift + 8, width: 60,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(height: 3), label])),
-            Positioned(left: 14, right: 14, top: lift + 52, height: 10,
+            Positioned(left: cx - 30, top: lift - 6, width: 60,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(height: 14), label])),
+            Positioned(left: 14, right: 14, top: lift + 22, height: 14,
               child: CustomPaint(painter: _ElasticLinePainter(cx - 14, sel))),
           ])),
         );
@@ -1438,9 +1460,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         );
       case BottomNavShape.dual:
         return Positioned(
-          left: cx - 29, top: lift - 6, width: 58,
+          left: cx - 24, top: lift - 10, width: 48,
           child: IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 58, height: 58,
+            Container(width: 48, height: 48,
               decoration: BoxDecoration(shape: BoxShape.circle, color: sel,
                 border: Border.all(color: Colors.white.withAlpha(dark ? 90 : 220), width: 3),
                 boxShadow: [BoxShadow(color: sel.withAlpha(120), blurRadius: 16, offset: const Offset(0, 6))]),
@@ -2712,18 +2734,22 @@ class _InkBlobPainter extends CustomPainter {
   final double cx; final double cellWidth; final Color color;
   @override
   void paint(Canvas canvas, Size size) {
-    final double from = (cx - cellWidth).clamp(28.0, size.width - 28).toDouble();
+    // Blob stays inside the selected cell (never covers a
+    // neighbour): width capped to the cell, centred on cx,
+    // clamped inside the bar at the ends.
+    final double half = (cellWidth * 0.44).clamp(26.0, 40.0).toDouble();
+    final double c = cx.clamp(half + 2, size.width - half - 2).toDouble();
+    final Rect rect = Rect.fromLTRB(c - half, 2, c + half, 48);
     final Path p = Path()
-      ..moveTo(from, 6)
-      ..cubicTo(from + cellWidth * 0.45, 18, cx - cellWidth * 0.45, 18, cx, 4)
-      ..cubicTo(cx + 24, 2, cx + 28, 14, cx + 28, 25)
-      ..cubicTo(cx + 28, 40, cx + 14, 48, cx, 48)
-      ..cubicTo(cx - cellWidth * 0.45, 34, from + cellWidth * 0.45, 34, from, 46)
-      ..cubicTo(from - 20, 44, from - 24, 32, from - 24, 25)
-      ..cubicTo(from - 24, 14, from - 12, 7, from, 6)
+      ..moveTo(rect.left + 6, rect.center.dy)
+      ..cubicTo(rect.left, 10, c - half * 0.35, 2, c, 3)
+      ..cubicTo(c + half * 0.45, 3, rect.right, 12, rect.right - 4, rect.center.dy)
+      ..cubicTo(rect.right, 38, c + half * 0.4, 48, c, 47)
+      ..cubicTo(c - half * 0.45, 47, rect.left + 2, 38, rect.left + 6, rect.center.dy)
       ..close();
     canvas.drawPath(p, Paint()..color = color);
   }
   @override
-  bool shouldRepaint(_InkBlobPainter old) => old.cx != cx || old.color != color;
+  bool shouldRepaint(_InkBlobPainter old) =>
+      old.cx != cx || old.cellWidth != cellWidth || old.color != color;
 }

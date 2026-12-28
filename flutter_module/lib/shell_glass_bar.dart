@@ -2680,11 +2680,14 @@ class _NavShapeClipper extends CustomClipper<Path> {
     } else if (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield) {
       p.moveTo(0, top + r);
       p.quadraticBezierTo(0, top, r, top);
-      p.lineTo(cx - 46, top);
+      final double dcx = cx.clamp(46.0, w - 46).toDouble();
+      p.lineTo(dcx - 46, top);
       // Deep concave dip the selected disc sinks into (user
       // 2026-12-28: 凹口程度加大 — wider and deeper than v1).
-      p.cubicTo(cx - 28, top, cx - 24, top + 36, cx, top + 36);
-      p.cubicTo(cx + 24, top + 36, cx + 28, top, cx + 46, top);
+      // dcx clamped so an end-cell dip never folds back over
+      // the corner into a sharp spike.
+      p.cubicTo(dcx - 28, top, dcx - 24, top + 36, dcx, top + 36);
+      p.cubicTo(dcx + 24, top + 36, dcx + 28, top, dcx + 46, top);
       p.lineTo(w - r, top);
       p.quadraticBezierTo(w, top, w, top + r);
     } else if (shape == BottomNavShape.wave) {
@@ -2697,14 +2700,22 @@ class _NavShapeClipper extends CustomClipper<Path> {
       double waveY(double x) {
         final double d = x - cx;
         final double swell = 7 * math.exp(-(d * d) / (2 * 46 * 46));
-        return top + 9 - swell - 4.5 * math.cos(d * 2 * math.pi / 72);
+        // Taper the wave to a calm level at both ends so a
+        // first/last-cell selection never throws a sharp
+        // triangular spike out of the bar corner (user
+        // 2026-12-28 screenshots: 边缘尖角).
+        final double edge = math.min(x, w - x);
+        final double t = (edge / 44).clamp(0.0, 1.0).toDouble();
+        final double ease = t * t * (3 - 2 * t);
+        final double y = top + 9 - swell - 4.5 * math.cos(d * 2 * math.pi / 72);
+        return top + 11 + (y - top - 11) * ease;
       }
-      p.moveTo(0, waveY(0) + 10);
-      p.quadraticBezierTo(0, waveY(0), 10, waveY(10));
-      for (double x = 14; x < w - 10; x += 4) {
+      p.moveTo(0, waveY(0) + 16);
+      p.quadraticBezierTo(0, waveY(0), 16, waveY(16));
+      for (double x = 20; x < w - 16; x += 4) {
         p.lineTo(x, waveY(x));
       }
-      p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 10);
+      p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 16);
     } else {
       final double rr = shape == BottomNavShape.stack ? 22 : r;
       p.moveTo(0, top + rr);

@@ -1088,7 +1088,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   }
 
 
-  /// Shaped presets （选中凸起/凹口/波浪水滴/层叠卡片）: own outline,
+  /// Shaped presets （选中凸起/凹口/波浪浮岛/层叠卡片）: own outline,
   /// selected adornment follows the same drag position as the pill
   /// in other presets; tap/long-press/drag all preserved.
   Widget _buildShapedBar(
@@ -1305,24 +1305,41 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         );
       case BottomNavShape.wave:
+        // Redesigned 2026-12-28 (droplet rejected on device): a
+        // soft wide pill floats just above the crest, no cartoon
+        // droplet. Glyph/label outside any blur, drawn once.
         return Positioned(
-          left: cx - 30,
-          top: lift - 24,
-          width: 60,
+          left: cx - 31,
+          top: lift - 16,
+          width: 62,
           child: IgnorePointer(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(
-                width: 48,
-                height: 56,
-                child: Stack(alignment: Alignment.center, children: [
-                  CustomPaint(
-                      size: const Size(48, 56),
-                      painter: _DropletPainter(sel)),
-                  Padding(
-                      padding: const EdgeInsets.only(top: 10), child: glyph),
-                ]),
+              Container(
+                width: 54,
+                height: 40,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color.lerp(sel, Colors.white, 0.22)!,
+                      sel,
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                      color: Colors.white.withAlpha(dark ? 90 : 200),
+                      width: 1.5),
+                  boxShadow: [
+                    BoxShadow(
+                        color: sel.withAlpha(105),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5)),
+                  ],
+                ),
+                child: Center(child: glyph),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 4),
               label,
             ]),
           ),
@@ -2542,15 +2559,17 @@ class _NavShapeClipper extends CustomClipper<Path> {
       p.lineTo(w - r, top);
       p.quadraticBezierTo(w, top, w, top + r);
     } else if (shape == BottomNavShape.wave) {
-      p.moveTo(0, top + 8);
-      const double amp = 5;
-      final double seg = w / 6;
-      for (int i = 0; i < 6; i++) {
-        final double x0 = i * seg;
-        p.quadraticBezierTo(x0 + seg / 2,
-            top + 8 + (i.isEven ? -amp * 2 : amp * 2), x0 + seg, top + 8);
-      }
-      p.lineTo(w, top + r);
+      // One gentle crest centred on the selected tab (cx follows
+      // drag), flat elsewhere — not a repeating wave.
+      p.moveTo(0, top + r);
+      p.quadraticBezierTo(0, top + 6, r, top + 6);
+      final double crestL = (cx - 52).clamp(r, w - r).toDouble();
+      final double crestR = (cx + 52).clamp(r, w - r).toDouble();
+      p.lineTo(crestL, top + 6);
+      p.cubicTo(cx - 26, top + 6, cx - 22, top - 6, cx, top - 6);
+      p.cubicTo(cx + 22, top - 6, cx + 26, top + 6, crestR, top + 6);
+      p.lineTo(w - r, top + 6);
+      p.quadraticBezierTo(w, top + 6, w, top + r);
     } else {
       final double rr = shape == BottomNavShape.stack ? 22 : r;
       p.moveTo(0, top + rr);
@@ -2587,35 +2606,4 @@ class _NavShapeShadowPainter extends CustomPainter {
   @override
   bool shouldRepaint(_NavShapeShadowPainter old) =>
       old.clipper.cx != clipper.cx || old.dark != dark;
-}
-
-class _DropletPainter extends CustomPainter {
-  const _DropletPainter(this.color);
-  final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double w = size.width;
-    final double h = size.height;
-    final Path p = Path()
-      ..moveTo(w / 2, 0)
-      ..cubicTo(w * 0.62, h * 0.30, w, h * 0.48, w, h * 0.68)
-      ..cubicTo(w, h * 0.90, w * 0.78, h, w / 2, h)
-      ..cubicTo(w * 0.22, h, 0, h * 0.90, 0, h * 0.68)
-      ..cubicTo(0, h * 0.48, w * 0.38, h * 0.30, w / 2, 0)
-      ..close();
-    canvas.drawShadow(p, color.withAlpha(140), 8, false);
-    canvas.drawPath(
-        p,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color.lerp(color, Colors.white, 0.25)!, color],
-          ).createShader(Offset.zero & size));
-    canvas.drawCircle(Offset(w * 0.34, h * 0.58), 4,
-        Paint()..color = Colors.white.withAlpha(150));
-  }
-
-  @override
-  bool shouldRepaint(_DropletPainter old) => old.color != color;
 }

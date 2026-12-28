@@ -1282,27 +1282,23 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             fontSize: 11, fontWeight: FontWeight.w600, color: sel));
     switch (shape) {
       case BottomNavShape.bump:
-        return Positioned(
-          left: cx - 30,
-          top: lift - 24,
-          width: 60,
-          child: IgnorePointer(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                width: 54,
-                height: 54,
+        // 照图 (options2 #3 中间凸起大圆钮): solid disc half
+        // above the bar top with a white ring, label back inside
+        // the bar on the same baseline as the other labels.
+        return Positioned.fill(
+          child: IgnorePointer(child: Stack(children: [
+            Positioned(
+              left: cx - 28,
+              top: lift - 28,
+              width: 56,
+              height: 56,
+              child: Container(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color.lerp(sel, Colors.white, 0.22)!,
-                        sel,
-                      ]),
+                  color: sel,
                   border: Border.all(
-                      color: Colors.white.withAlpha(dark ? 90 : 200),
-                      width: 2),
+                      color: dark ? const Color(0xFF1C1E24) : Colors.white,
+                      width: 3),
                   boxShadow: [
                     BoxShadow(
                         color: sel.withAlpha(110),
@@ -1312,10 +1308,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
                 child: Center(child: glyph),
               ),
-              const SizedBox(height: 3),
-              label,
-            ]),
-          ),
+            ),
+            Positioned(
+                left: cx - 30, top: lift + 40, width: 60, child: Center(child: label)),
+          ])),
         );
       case BottomNavShape.notch:
         return Positioned(

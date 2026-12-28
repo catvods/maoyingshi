@@ -466,10 +466,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           );
         }).toList(),
     );
-    if (spec.shape == BottomNavShape.bump ||
-        spec.shape == BottomNavShape.notch ||
-        spec.shape == BottomNavShape.wave ||
-        spec.shape == BottomNavShape.stack) {
+    if (spec.shape != BottomNavShape.capsule &&
+        spec.shape != BottomNavShape.island) {
       return _buildShapedBar(items, rowContent, dark, surface, accent,
           unselected, barHeight, glassRef, refBlue, refPill, skin);
     }
@@ -1170,7 +1168,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
               );
               final Widget adornment = _shapedAdornment(
-                  spec.shape, item, cx, lift, sel, refPill, dark, skin);
+                  spec.shape, item, cx, lift, sel, refPill, dark, skin, cellWidth, w);
               return SizedBox(
                 height: totalH,
                 child: Stack(
@@ -1225,11 +1223,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   }
 
   Widget _shapedAdornment(BottomNavShape shape, B11NavItem item, double cx,
-      double lift, Color sel, Color refPill, bool dark, UiStyle skin) {
+      double lift, Color sel, Color refPill, bool dark, UiStyle skin,
+      double cellWidth, double barWidth) {
     final Widget glyph = Icon(
         uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true),
         size: 23,
-        color: shape == BottomNavShape.stack
+        color: shape == BottomNavShape.stack ||
+                shape == BottomNavShape.elastic
             ? sel
             : Colors.white);
     final Widget label = Text(item.label,
@@ -1374,6 +1374,89 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               ),
             ),
           ),
+        );
+      case BottomNavShape.stretch:
+        return Positioned(
+          left: (cx - 48).clamp(4.0, barWidth - 100).toDouble(),
+          top: lift + 9,
+          width: 96,
+          child: IgnorePointer(
+            child: Container(
+              height: 46,
+              decoration: BoxDecoration(
+                color: dark ? sel : const Color(0xFF14161A),
+                borderRadius: BorderRadius.circular(23),
+                boxShadow: [BoxShadow(color: Colors.black.withAlpha(70), blurRadius: 12, offset: const Offset(0, 4))],
+              ),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                glyph,
+                const SizedBox(width: 6),
+                Text(item.label, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          ),
+        );
+      case BottomNavShape.floatYield:
+        return Positioned(
+          left: cx - 30, top: lift - 22, width: 60,
+          child: IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 52, height: 52,
+              decoration: BoxDecoration(shape: BoxShape.circle,
+                gradient: LinearGradient(colors: [Color.lerp(sel, Colors.white, 0.35)!, sel]),
+                border: Border.all(color: Colors.white.withAlpha(dark ? 90 : 200), width: 2),
+                boxShadow: [BoxShadow(color: sel.withAlpha(110), blurRadius: 14, offset: const Offset(0, 5))]),
+              child: Center(child: glyph)),
+            const SizedBox(height: 6), label,
+          ])),
+        );
+      case BottomNavShape.elastic:
+        return Positioned.fill(
+          child: IgnorePointer(child: Stack(children: [
+            Positioned(left: cx - 30, top: lift + 8, width: 60,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(height: 3), label])),
+            Positioned(left: 14, right: 14, top: lift + 52, height: 10,
+              child: CustomPaint(painter: _ElasticLinePainter(cx - 14, sel))),
+          ])),
+        );
+      case BottomNavShape.drawer:
+        final List<Color> palette = <Color>[
+          const Color(0xFF9FD8CB), const Color(0xFFF6C177),
+          const Color(0xFF9CC4F2), const Color(0xFFF2A49C),
+          const Color(0xFFC4B5E8), const Color(0xFFF2D38A)];
+        final Color tab = palette[item.token.hashCode.abs() % palette.length];
+        return Positioned(
+          left: cx - 27, top: lift - 14, width: 54,
+          child: IgnorePointer(child: Container(height: 66,
+            decoration: BoxDecoration(color: tab,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+              boxShadow: [BoxShadow(color: Colors.black.withAlpha(60), blurRadius: 10, offset: const Offset(0, 4))]),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true), size: 22, color: const Color(0xFF22252B)),
+              const SizedBox(height: 2),
+              Text(item.label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF22252B))),
+            ]))),
+        );
+      case BottomNavShape.dual:
+        return Positioned(
+          left: cx - 29, top: lift - 6, width: 58,
+          child: IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 58, height: 58,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: sel,
+                border: Border.all(color: Colors.white.withAlpha(dark ? 90 : 220), width: 3),
+                boxShadow: [BoxShadow(color: sel.withAlpha(120), blurRadius: 16, offset: const Offset(0, 6))]),
+              child: Center(child: glyph)),
+            const SizedBox(height: 2), label,
+          ])),
+        );
+      case BottomNavShape.ink:
+        return Positioned.fill(
+          child: IgnorePointer(child: Stack(children: [
+            Positioned(left: 0, right: 0, top: lift + 7, height: 50,
+              child: CustomPaint(painter: _InkBlobPainter(cx, cellWidth, dark ? sel : const Color(0xFF14161A)))),
+            Positioned(left: cx - 30, top: lift + 12, width: 60,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(height: 2),
+                Text(item.label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white))])),
+          ])),
         );
       default:
         return const SizedBox.shrink();
@@ -2549,7 +2632,7 @@ class _NavShapeClipper extends CustomClipper<Path> {
     final double bottom = top + barH;
     const double r = 28;
     final Path p = Path();
-    if (shape == BottomNavShape.notch) {
+    if (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield) {
       p.moveTo(0, top + r);
       p.quadraticBezierTo(0, top, r, top);
       p.lineTo(cx - 46, top);
@@ -2607,4 +2690,40 @@ class _NavShapeShadowPainter extends CustomPainter {
   @override
   bool shouldRepaint(_NavShapeShadowPainter old) =>
       old.clipper.cx != clipper.cx || old.dark != dark;
+}
+
+class _ElasticLinePainter extends CustomPainter {
+  const _ElasticLinePainter(this.cx, this.color);
+  final double cx; final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Path p = Path()..moveTo(0, 6)
+      ..cubicTo(cx - 46, 6, cx - 20, 0, cx, 0)
+      ..cubicTo(cx + 20, 0, cx + 46, 6, size.width, 6);
+    canvas.drawPath(p, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2);
+    canvas.drawCircle(Offset(cx, 0), 3.5, Paint()..color = color);
+  }
+  @override
+  bool shouldRepaint(_ElasticLinePainter old) => old.cx != cx || old.color != color;
+}
+
+class _InkBlobPainter extends CustomPainter {
+  const _InkBlobPainter(this.cx, this.cellWidth, this.color);
+  final double cx; final double cellWidth; final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double from = (cx - cellWidth).clamp(28.0, size.width - 28).toDouble();
+    final Path p = Path()
+      ..moveTo(from, 6)
+      ..cubicTo(from + cellWidth * 0.45, 18, cx - cellWidth * 0.45, 18, cx, 4)
+      ..cubicTo(cx + 24, 2, cx + 28, 14, cx + 28, 25)
+      ..cubicTo(cx + 28, 40, cx + 14, 48, cx, 48)
+      ..cubicTo(cx - cellWidth * 0.45, 34, from + cellWidth * 0.45, 34, from, 46)
+      ..cubicTo(from - 20, 44, from - 24, 32, from - 24, 25)
+      ..cubicTo(from - 24, 14, from - 12, 7, from, 6)
+      ..close();
+    canvas.drawPath(p, Paint()..color = color);
+  }
+  @override
+  bool shouldRepaint(_InkBlobPainter old) => old.cx != cx || old.color != color;
 }

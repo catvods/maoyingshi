@@ -480,7 +480,6 @@ class _StylePreview extends StatelessWidget {
           case BottomNavStyle.elastic:
           case BottomNavStyle.drawer:
           case BottomNavStyle.dual:
-          case BottomNavStyle.ink:
             bar = Stack(
               clipBehavior: Clip.none,
               alignment: Alignment.center,

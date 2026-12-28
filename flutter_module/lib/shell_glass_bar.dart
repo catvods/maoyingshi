@@ -1446,12 +1446,18 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ])),
         );
       case BottomNavShape.elastic:
+        // 弹线落点: the line is an elastic string stretched
+        // across the bar, pulled up to a point right under the
+        // raised selected icon; the label sits below the line,
+        // never on it (user 2026-12-28: 线不对).
         return Positioned.fill(
           child: IgnorePointer(child: Stack(children: [
-            Positioned(left: cx - 30, top: lift - 6, width: 60,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(height: 14), label])),
-            Positioned(left: 14, right: 14, top: lift + 22, height: 14,
+            Positioned(left: cx - 30, top: lift - 2, width: 60,
+              child: Center(child: glyph)),
+            Positioned(left: 14, right: 14, top: lift + 21, height: 18,
               child: CustomPaint(painter: _ElasticLinePainter(cx - 14, sel))),
+            Positioned(left: cx - 30, top: lift + 42, width: 60,
+              child: Center(child: label)),
           ])),
         );
       case BottomNavShape.drawer:
@@ -1474,7 +1480,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         );
       case BottomNavShape.dual:
         return Positioned(
-          left: cx - 24, top: lift - 10, width: 48,
+          left: cx - 24, top: lift - 6, width: 48,
           child: IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(width: 48, height: 48,
               decoration: BoxDecoration(shape: BoxShape.circle, color: sel,
@@ -1482,16 +1488,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 boxShadow: [BoxShadow(color: sel.withAlpha(120), blurRadius: 16, offset: const Offset(0, 6))]),
               child: Center(child: glyph)),
             const SizedBox(height: 2), label,
-          ])),
-        );
-      case BottomNavShape.ink:
-        return Positioned.fill(
-          child: IgnorePointer(child: Stack(children: [
-            Positioned(left: 0, right: 0, top: lift + 7, height: 50,
-              child: CustomPaint(painter: _InkBlobPainter(cx, cellWidth, dark ? sel : const Color(0xFF14161A)))),
-            Positioned(left: cx - 30, top: lift + 12, width: 60,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [glyph, const SizedBox(height: 2),
-                Text(item.label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white))])),
           ])),
         );
       default:
@@ -2670,18 +2666,19 @@ class _NavShapeClipper extends CustomClipper<Path> {
     const double r = 28;
     final Path p = Path();
     if (shape == BottomNavShape.dual && cellWidth > 0) {
-      // 分岛: selected cell is its own island, the rest form the
-      // other island(s), with a real gap between them.
-      final double selL = (cx - cellWidth / 2 + 3).clamp(0.0, w).toDouble();
-      final double selR = (cx + cellWidth / 2 - 3).clamp(0.0, w).toDouble();
+      // 分岛 (user 2026-12-28): ONE break in the bar, and the
+      // break follows the slide — wherever the finger/selection
+      // goes, the bar splits open there into two islands, with
+      // the selected disc sitting in the gap. cx is animated
+      // with the drag, so the gap travels with the finger.
+      const double gapHalf = 34;
       void island(double l, double rgt) {
         if (rgt - l < 8) return;
         p.addRRect(RRect.fromRectAndRadius(
             Rect.fromLTRB(l, top, rgt, bottom), const Radius.circular(28)));
       }
-      island(0, selL - 6);
-      island(selL, selR);
-      island(selR + 6, w);
+      island(0, (cx - gapHalf).clamp(0.0, w).toDouble());
+      island((cx + gapHalf).clamp(0.0, w).toDouble(), w);
       return p;
     } else if (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield) {
       p.moveTo(0, top + r);
@@ -2748,37 +2745,25 @@ class _ElasticLinePainter extends CustomPainter {
   final double cx; final Color color;
   @override
   void paint(Canvas canvas, Size size) {
-    final Path p = Path()..moveTo(0, 6)
-      ..cubicTo(cx - 46, 6, cx - 20, 0, cx, 0)
-      ..cubicTo(cx + 20, 0, cx + 46, 6, size.width, 6);
-    canvas.drawPath(p, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2);
-    canvas.drawCircle(Offset(cx, 0), 3.5, Paint()..color = color);
+    // String pinned at both ends (baseline), pulled up to a
+    // single apex under the selected icon — two straight-ish
+    // runs meeting at the point, slight sag near the pins.
+    final double base = size.height - 2;
+    final double apexX = cx.clamp(10.0, size.width - 10).toDouble();
+    final Path p = Path()..moveTo(0, base)
+      ..quadraticBezierTo(apexX * 0.55, base - 3, apexX, 2)
+      ..quadraticBezierTo(
+          apexX + (size.width - apexX) * 0.45, base - 3, size.width, base);
+    canvas.drawPath(
+        p,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..strokeCap = StrokeCap.round);
+    canvas.drawCircle(Offset(apexX, 2), 3.5, Paint()..color = color);
   }
   @override
   bool shouldRepaint(_ElasticLinePainter old) => old.cx != cx || old.color != color;
 }
 
-class _InkBlobPainter extends CustomPainter {
-  const _InkBlobPainter(this.cx, this.cellWidth, this.color);
-  final double cx; final double cellWidth; final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Blob stays inside the selected cell (never covers a
-    // neighbour): width capped to the cell, centred on cx,
-    // clamped inside the bar at the ends.
-    final double half = (cellWidth * 0.44).clamp(26.0, 40.0).toDouble();
-    final double c = cx.clamp(half + 2, size.width - half - 2).toDouble();
-    final Rect rect = Rect.fromLTRB(c - half, 2, c + half, 48);
-    final Path p = Path()
-      ..moveTo(rect.left + 6, rect.center.dy)
-      ..cubicTo(rect.left, 10, c - half * 0.35, 2, c, 3)
-      ..cubicTo(c + half * 0.45, 3, rect.right, 12, rect.right - 4, rect.center.dy)
-      ..cubicTo(rect.right, 38, c + half * 0.4, 48, c, 47)
-      ..cubicTo(c - half * 0.45, 47, rect.left + 2, 38, rect.left + 6, rect.center.dy)
-      ..close();
-    canvas.drawPath(p, Paint()..color = color);
-  }
-  @override
-  bool shouldRepaint(_InkBlobPainter old) =>
-      old.cx != cx || old.cellWidth != cellWidth || old.color != color;
-}

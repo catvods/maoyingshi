@@ -162,12 +162,10 @@ class _B21LabListViewState extends State<_B21LabListView>
   String _currentGroup = 'all';
 
   /// 实验室三区（用户 2026-12-28 定）：0 本地源 / 1 插件 / 2 模块。
-  /// 本地源区是原本地源分组的全部功能（弹窗开关图形开关、入口/
-  /// 列表、删除、设为首页，工具栏 + 与文件夹扫描）；插件区收纳
-  /// 扩展模块（VodPlus 已装插件管理）与模块市场入口，下方是原
-  /// 实验室包分组筛选（全部/运行环境/工具插件/…，本地源分组不
-  /// 再重复出现）；模块区是可选模块页入口（下载/开关/镜像）。
-  /// 原筛选条末尾的扩展模块/模块市场胶囊已收进插件区，不再同排。
+  /// 本地源区是原本地源分组的全部功能；插件区是原实验室包分组
+  /// 筛选与包列表（全部/运行环境/工具插件/…）；模块区是后来引进
+  /// 的 VodPlus 模块（扩展模块管理 + 模块市场），不是可选模块化
+  /// 组件（MPV/Python 等仍在设置「模块」行）。
   int _zone = 0;
   static const List<String> _zoneLabels = <String>['本地源', '插件', '模块'];
   bool _loading = true;
@@ -1104,8 +1102,14 @@ class _B21LabListViewState extends State<_B21LabListView>
             if (info.isNotEmpty) Text(info),
             Row(
               children: [
-                Text(metaText),
-                const Spacer(),
+                Expanded(
+                  child: Text(
+                    metaText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Chip(
                   label: Text(statusText),
                   // Semantic status colour stays solid with
@@ -1235,22 +1239,36 @@ class _B21LabListViewState extends State<_B21LabListView>
         ],
       );
     } else if (_zone == 2) {
-      // 模块区：可选模块页入口（下载/开关/镜像测速/总包都在
-      // ModuleActivity 里，与设置里的「模块」行同一个页面）。
+      // 模块区：后来引进的 VodPlus 模块——扩展模块（已装 .vpm
+      // 管理/导入）与模块市场。不是可选模块化组件。
       body = ListView(
         children: <Widget>[
           _labCard(
             leading: const CircleAvatar(
-              child: Icon(Icons.download_outlined),
+              child: Icon(Icons.extension_outlined),
             ),
-            title: '可选模块',
-            info: '下载、启用开关、镜像测速与总包',
-            metaText: 'MPV、Python、字体、迅雷等可选组件',
+            title: '扩展模块',
+            info: 'VodPlus 模块：导入 .vpm、已装模块管理',
+            metaText: '详情槽位 / 服务 / 菜单等宿主能力',
             statusText: '打开',
             statusKind: 'installed',
             onTap: () => _openEntry(
-              () => _api.openOptionalModules(),
-              '可选模块',
+              () => _api.openVodPlusManager(),
+              '扩展模块',
+            ),
+          ),
+          _labCard(
+            leading: const CircleAvatar(
+              child: Icon(Icons.storefront_outlined),
+            ),
+            title: '模块市场',
+            info: '浏览并安装市场模块（.vpm / 服务包）',
+            metaText: '可切换市场源，验签后安装',
+            statusText: '打开',
+            statusKind: 'installed',
+            onTap: () => _openEntry(
+              () => _api.openModuleMarket(),
+              '模块市场',
             ),
           ),
         ],
@@ -1302,39 +1320,10 @@ class _B21LabListViewState extends State<_B21LabListView>
     }
 
     if (_zone == 1 && !_loading && _errorText == null) {
-      // 插件区：扩展模块（VodPlus 已装插件管理）与模块市场入口卡
-      // 在上，原实验室包分组筛选与包列表在下。入口卡与包行共用
-      // _labCard，质感/圆角/状态胶囊与包行一致。
+      // 插件区：原实验室包分组筛选与包列表。VodPlus 扩展模块与
+      // 模块市场在模块区，不再混在插件区顶部。
       body = Column(
         children: <Widget>[
-          _labCard(
-            leading: const CircleAvatar(
-              child: Icon(Icons.extension_outlined),
-            ),
-            title: '扩展模块',
-            info: 'VodPlus 插件：导入 .vpm、已装插件管理',
-            metaText: '详情槽位 / 服务 / 菜单等宿主能力',
-            statusText: '打开',
-            statusKind: 'installed',
-            onTap: () => _openEntry(
-              () => _api.openVodPlusManager(),
-              '扩展模块',
-            ),
-          ),
-          _labCard(
-            leading: const CircleAvatar(
-              child: Icon(Icons.storefront_outlined),
-            ),
-            title: '模块市场',
-            info: '浏览并安装市场包（.vpm / 服务包）',
-            metaText: '可切换市场源，验签后安装',
-            statusText: '打开',
-            statusKind: 'installed',
-            onTap: () => _openEntry(
-              () => _api.openModuleMarket(),
-              '模块市场',
-            ),
-          ),
           SizedBox(
             height: 48,
             child: ListView.builder(

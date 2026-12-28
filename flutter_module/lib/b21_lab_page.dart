@@ -1110,8 +1110,10 @@ class _B21LabListViewState extends State<_B21LabListView>
                   ),
                 ),
                 const SizedBox(width: 8),
-                Chip(
-                  label: Text(statusText),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 132),
+                  child: Chip(
+                  label: Text(statusText, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false),
                   // Semantic status colour stays solid with
                   // white text paired, glass or not: a tinted
                   // alpha face left the default label colour
@@ -1119,6 +1121,7 @@ class _B21LabListViewState extends State<_B21LabListView>
                   labelStyle: const TextStyle(color: Colors.white),
                   backgroundColor: _statusColor(statusKind),
                   side: glassFrameSide(context),
+                  ),
                 ),
                 if (hasUpdate)
                   const Padding(
@@ -1157,14 +1160,14 @@ class _B21LabListViewState extends State<_B21LabListView>
     final List<B21LabPackage> visible = _visiblePackages;
     final bool showScan = _zone == 0;
     Widget body;
-    if (_loading) {
+    if (_loading && _zone != 2) {
       body = const Center(child: CircularProgressIndicator());
-    } else if (_errorText != null) {
+    } else if (_errorText != null && _zone != 2) {
       body = Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_errorText!),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(_errorText!, maxLines: 6, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center)),
             const SizedBox(height: 12),
             FilledButton(
               style: FilledButton.styleFrom(
@@ -1175,7 +1178,7 @@ class _B21LabListViewState extends State<_B21LabListView>
                 ),
               ),
               onPressed: _reload,
-              child: Text(shell?.retryLabel ?? ''),
+              child: Text((shell?.retryLabel ?? '').isEmpty ? '重试' : shell!.retryLabel),
             ),
           ],
         ),
@@ -1242,34 +1245,62 @@ class _B21LabListViewState extends State<_B21LabListView>
       // 模块区：后来引进的 VodPlus 模块——扩展模块（已装 .vpm
       // 管理/导入）与模块市场。不是可选模块化组件。
       body = ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         children: <Widget>[
+          if (_errorText != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Row(children: <Widget>[
+                Expanded(child: Text(_errorText!, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                TextButton(onPressed: _reload, child: Text((shell?.retryLabel ?? '').isEmpty ? '重试' : shell!.retryLabel)),
+              ]),
+            ),
+          // 市场置顶，模块功能直接展开（不再先点一层入口卡）。
           _labCard(
-            leading: const CircleAvatar(
-              child: Icon(Icons.extension_outlined),
-            ),
-            title: '扩展模块',
-            info: 'VodPlus 模块：导入 .vpm、已装模块管理',
-            metaText: '详情槽位 / 服务 / 菜单等宿主能力',
-            statusText: '打开',
-            statusKind: 'installed',
-            onTap: () => _openEntry(
-              () => _api.openVodPlusManager(),
-              '扩展模块',
-            ),
-          ),
-          _labCard(
-            leading: const CircleAvatar(
-              child: Icon(Icons.storefront_outlined),
-            ),
+            leading: const CircleAvatar(child: Icon(Icons.storefront_outlined)),
             title: '模块市场',
             info: '浏览并安装市场模块（.vpm / 服务包）',
             metaText: '可切换市场源，验签后安装',
             statusText: '打开',
             statusKind: 'installed',
-            onTap: () => _openEntry(
-              () => _api.openModuleMarket(),
-              '模块市场',
-            ),
+            onTap: () => _openEntry(() => _api.openModuleMarket(), '模块市场'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.swap_horiz_outlined),
+            title: const Text('市场源'),
+            subtitle: const Text('切换 / 添加 / 编辑 market.json 源地址'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openEntry(() => _api.openModuleMarket(), '模块市场'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.verified_outlined),
+            title: const Text('验签安装'),
+            subtitle: const Text('市场包双哈希 + .vpm 签名校验后安装'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openEntry(() => _api.openModuleMarket(), '模块市场'),
+          ),
+          _labCard(
+            leading: const CircleAvatar(child: Icon(Icons.extension_outlined)),
+            title: '扩展模块',
+            info: 'VodPlus 模块：导入 .vpm、已装模块管理',
+            metaText: '详情槽位 / 服务 / 菜单等宿主能力',
+            statusText: '打开',
+            statusKind: 'installed',
+            onTap: () => _openEntry(() => _api.openVodPlusManager(), '扩展模块'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.file_upload_outlined),
+            title: const Text('导入 .vpm'),
+            subtitle: const Text('从文件导入 VodPlus 模块包'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openEntry(() => _api.openVodPlusManager(), '扩展模块'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.widgets_outlined),
+            title: const Text('已装模块'),
+            subtitle: const Text('启用 / 停用 / 卸载 / 设置'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _openEntry(() => _api.openVodPlusManager(), '扩展模块'),
           ),
         ],
       );
@@ -1451,7 +1482,7 @@ class _B21LabListViewState extends State<_B21LabListView>
       // entirely hidden behind the floating bar (16dp + 64dp);
       // +82 puts a clear ~18dp gap above the bar, matching the
       // home page FABs.
-      floatingActionButton: _zone != 1
+      floatingActionButton: _zone != 1 || _loading || _errorText != null
           ? null
           : Padding(
         padding: const EdgeInsets.only(bottom: 82),

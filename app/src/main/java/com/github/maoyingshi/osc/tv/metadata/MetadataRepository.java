@@ -110,6 +110,15 @@ public final class MetadataRepository {
     public boolean platformRatingsAvailable() {
         return platformRatings != null && (platformRatingsAvailable == null || platformRatingsAvailable.getAsBoolean());
     }
+    /** True only when some field rule actually consumes the MDBList/platform chain. */
+    public boolean platformChainNeeded() {
+        MetadataFieldRules rules = fieldRules.get();
+        if (rules == null) rules = MetadataFieldRules.defaults();
+        for (Field field : Field.values())
+            for (Origin origin : rules.rule(field).order())
+                if (origin == Origin.MDBLIST || origin.isRatingOnly()) return true;
+        return false;
+    }
     MetadataRepository withMdblistDetails(WorkDetails details) { this.mdblistDetails = details; return this; }
 
     public Availability availability(Resource resource, Source source) {
@@ -187,6 +196,9 @@ public final class MetadataRepository {
             }
         }
         Map<Source, Identity> identities = new EnumMap<>(Source.class);
+        boolean pinUnavailable = pin != null && availability(resource, pin.source()) != Availability.AVAILABLE
+                && !(pin.source() == Source.TMDB && availability(resource, Source.TMDB) == Availability.NOT_CONFIGURED
+                        && (tmdbIdentity == null || pin.equals(tmdbIdentity)));
         if (pin != null && availability(resource, pin.source()) == Availability.AVAILABLE) identities.put(pin.source(), pin);
         if (tmdbIdentity != null && availability(resource, Source.TMDB) == Availability.AVAILABLE) identities.putIfAbsent(Source.TMDB, tmdbIdentity);
         Map<Origin, DetailMetadata> loaded = new EnumMap<>(Origin.class);
@@ -199,11 +211,11 @@ public final class MetadataRepository {
             if (pin != null && pin.source() == source) {
                 value = load(resource, pin, query.language());
                 if (value != null && !stopped()) remember(selectedSnapshots, new PinnedKey(resource, pin), value);
-            } else if (source != Source.TMDB && !stopped()) {
+            } else if (source != Source.TMDB && !pinUnavailable && !stopped()) {
                 Identity match = autoMatch(resource, source, query);
                 if (match != null) { identities.put(source, match); value = load(resource, match, query.language()); }
             }
-            if (source == Source.TMDB && (pin == null || pin.source() != Source.TMDB)) value = tmdb;
+            if (source == Source.TMDB && !pinUnavailable && (pin == null || pin.source() != Source.TMDB)) value = tmdb;
             loaded.put(origin, value);
             return value;
         };
@@ -348,10 +360,9 @@ public final class MetadataRepository {
      * An available pin wins (the trusted IMDb hint only when the pin is the
      * TMDB identity it came from). A TMDB pin/identity stays usable without
      * TMDB credentials (NOT_CONFIGURED) but not for a site-disabled source.
-     * An unavailable pin degrades to actively matching Douban/Bangumi
-     * instead of dropping MDBList entirely or borrowing a possibly stale
-     * TMDB identity; with no pin and no reusable TMDB identity the same
-     * active match runs rather than depending on which fields loaded first.
+     * An unavailable pin drops MDBList entirely rather than re-guessing by
+     * auto-match, which can cross to a same-name work; with no pin and no
+     * reusable TMDB identity the active match runs instead.
      */
     private MdbIdentity resolveMdbIdentity(Resource resource, Identity pin, Identity tmdbIdentity,
                                            String trustedImdbId, Map<Source, Identity> identities,
@@ -367,9 +378,9 @@ public final class MetadataRepository {
             if (pin.source() == Source.TMDB && tmdbAvailability == Availability.NOT_CONFIGURED
                     && (tmdbIdentity == null || pin.equals(tmdbIdentity)))
                 return new MdbIdentity(pin, hint);
-            if (pin.source() == Source.TMDB && tmdbAvailability == Availability.SITE_DISABLED)
-                return new MdbIdentity(null, "");
-            return new MdbIdentity(activeNativeMatch(identities, snapshot, pin.source()), "");
+            // Manual pin is authoritative: when its source is unavailable,
+            // never re-guess via auto-match (same-name works would cross).
+            return new MdbIdentity(null, "");
         }
         if (canReuseTmdb && (tmdbIdentity != null || !hint.isEmpty()))
             return new MdbIdentity(tmdbIdentity, hint);

@@ -80,6 +80,27 @@ public record DetailMetadata(String title, String overview, String poster, Strin
                 List.copyOf(mergedVideos.values()));
     }
 
+    /** Phase-2 merge: keep phase-1 fields that already came from a metadata
+     * source (differ from raw baseline) so text/poster do not jump; fill
+     * baseline/empty fields from this full resolve; ratings/links/videos union. */
+    public DetailMetadata mergeDeferred(DetailMetadata base, DetailMetadata raw) {
+        if (base == null) return this;
+        DetailMetadata baseline = raw == null ? EMPTY : raw;
+        java.util.LinkedHashMap<RatingSource, Rating> mergedRatings = new java.util.LinkedHashMap<>();
+        for (Rating r : ratings) mergedRatings.putIfAbsent(r.source(), r);
+        for (Rating r : base.ratings) mergedRatings.putIfAbsent(r.source(), r);
+        DetailMetadata filled = fill(base);
+        return new DetailMetadata(
+                keep(base.title, baseline.title, title), keep(base.overview, baseline.overview, overview),
+                keep(base.poster, baseline.poster, poster), keep(base.backdrop, baseline.backdrop, backdrop),
+                base.year != 0 && base.year != baseline.year ? base.year : year,
+                keep(base.genre, baseline.genre, genre), keep(base.region, baseline.region, region),
+                keep(base.actors, baseline.actors, actors), keep(base.directors, baseline.directors, directors),
+                null, List.copyOf(mergedRatings.values()), filled.photos, filled.ratingLinks, filled.videos);
+    }
+    private static String keep(String base, String baseline, String full) {
+        return !base.isEmpty() && !base.equals(baseline) ? base : first(full, base);
+    }
     private static String first(String value, String fallback) {
         return value.isEmpty() ? fallback : value;
     }

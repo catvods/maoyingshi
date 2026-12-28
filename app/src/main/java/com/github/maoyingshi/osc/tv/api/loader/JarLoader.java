@@ -565,7 +565,7 @@ public class JarLoader {
         // Its cached copy is only a read-only DEX target, never a substitute for the source.
         if (jarUrl.startsWith(Server.get().getAddress("/file/"))) {
             deleteQuietly(next);
-            return downloadVerifiedJar(jarUrl, md5Required ? expectedMd5 : "", cached, downloader, fileGen, epochGuard);
+            return downloadVerifiedJar(jarUrl, md5Required ? expectedMd5 : "", cached, downloader, fileGen, epochGuard, true);
         }
         if (md5Required) {
             if (isValidJarFile(cached, expectedMd5)) {
@@ -628,6 +628,12 @@ public class JarLoader {
 
     private static File downloadVerifiedJar(String jarUrl, String expectedMd5, File cached, JarDownloader downloader,
                                             AtomicInteger fileGen, BooleanSupplier epochGuard) {
+        return downloadVerifiedJar(jarUrl, expectedMd5, cached, downloader, fileGen, epochGuard, false);
+    }
+
+    private static File downloadVerifiedJar(String jarUrl, String expectedMd5, File cached, JarDownloader downloader,
+                                            AtomicInteger fileGen, BooleanSupplier epochGuard,
+                                            boolean transientFallback) {
         File candidate = candidateFile(cached, ".candidate.");
         try {
             File downloaded = downloader.download(jarUrl, candidate);
@@ -637,11 +643,27 @@ public class JarLoader {
                 Download.moveAtomically(downloaded, cached);
                 return cached;
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable error) {
+            // Local gateway not ready yet (connect/timeout) is transient:
+            // a still-valid cache may serve. Deleted/corrupt/md5-mismatch
+            // sources fail deterministically above and never fall back.
+            if (transientFallback && isTransient(error) && epochGuard.getAsBoolean()
+                    && isValidJarFile(cached, expectedMd5)) return cached;
         } finally {
             deleteQuietly(candidate);
         }
         return null;
+    }
+
+    private static boolean isTransient(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.net.ConnectException
+                    || cause instanceof java.net.SocketTimeoutException
+                    || cause instanceof java.net.UnknownHostException) return true;
+            String message = String.valueOf(cause.getMessage());
+            if (message.contains("Failed to connect") || message.contains("Connection refused")) return true;
+        }
+        return false;
     }
 
     static boolean isValidJarFile(File file, String expectedMd5) {

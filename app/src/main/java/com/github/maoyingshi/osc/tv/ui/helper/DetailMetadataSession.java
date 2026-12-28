@@ -416,7 +416,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
                 // Phase 1 renders the overlay without the MDBList/OMDb chain;
                 // phase 2 (below) merges platform ratings in when they land,
                 // so slow rating providers never block detail rendering.
-                boolean deferRatings = repository.platformRatingsAvailable();
+                boolean deferRatings = repository.platformRatingsAvailable() && repository.platformChainNeeded();
                 DetailMetadata result = repository.resolve(requested, requestedQuery, requestedRaw, requestedTmdb,
                         requestedIdentity, requestedImdbId, !deferRatings);
                 if (Thread.currentThread().isInterrupted()) return null;
@@ -460,7 +460,7 @@ public final class DetailMetadataSession implements DefaultLifecycleObserver {
                 // symmetrically: MDBList work fields/trailer/ratings from the
                 // full resolve, anything it left empty from the rendered
                 // base (see DetailMetadata.fill).
-                DetailMetadata merged = full.fill(base);
+                DetailMetadata merged = full.mergeDeferred(base, requestedRaw);
                 if (merged.equals(base)) return null;
                 ui.execute(() -> {
                     synchronized (Engine.this) {

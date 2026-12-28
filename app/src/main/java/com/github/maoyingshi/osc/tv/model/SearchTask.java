@@ -95,6 +95,9 @@ public final class SearchTask implements Callable<Result> {
             // Empty results often carry a hint msg (fork EMPTY_HINT / spider
             // "not found"); that must not block the simplified fallback.
             if (!"1".equals(page) || !result.getList().isEmpty()) return result;
+            // Blank/invalid source response is a broken site, not a wording
+            // miss: re-querying simplified only doubles the failure count.
+            if (SiteApi.EMPTY_HINT.equals(result.getMsg())) return result;
             String simplified = Trans.t2s(false, keyword);
             if (simplified.equals(keyword) || cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()
                     || elapsedMillis() >= Constant.TIMEOUT_SEARCH_SITE - 3_000L) return result;

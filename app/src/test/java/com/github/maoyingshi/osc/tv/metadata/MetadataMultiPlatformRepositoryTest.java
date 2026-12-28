@@ -165,7 +165,7 @@ public class MetadataMultiPlatformRepositoryTest {
         assertTrue(resolve(repository()).ratings().isEmpty()); assertEquals(0, calls.get());
     }
 
-    @Test public void unavailablePinDegradesToActiveNativeMatchForRatingsAndWork() throws Exception {
+    @Test public void unavailablePinNeverReguessesForRatingsAndWork() throws Exception {
         pins.put(resource, douban); disabled.add(Source.DOUBAN);
         ratingRule(Mode.AGGREGATE, Origin.MDBLIST);
         rules = rules.withRule(Field.OVERVIEW, new Rule(Mode.PRIORITY, List.of(Origin.MDBLIST)));
@@ -180,14 +180,11 @@ public class MetadataMultiPlatformRepositoryTest {
                     calls.incrementAndGet(); selectedIdentity = id; selectedHint = hint; return platforms;
                 })
                 .withMdblistDetails((id, language, hint) -> {
-                    assertEquals(Source.BANGUMI, id.source()); assertEquals("", hint);
-                    return new DetailMetadata("", "MDBList synopsis", "", "", 0, "", "", "", "", null);
+                    throw new AssertionError("unavailable pin must not re-guess identity");
                 });
         DetailMetadata result = resolve(repo);
-        assertEquals("MDBList synopsis", result.overview());
-        assertEquals(1, result.ratings().size());
-        assertEquals(Source.BANGUMI, selectedIdentity.source());
-        assertEquals("", selectedHint);
+        assertTrue(result.ratings().isEmpty());
+        assertEquals(0, calls.get());
     }
 
     @Test public void policyChangeDuringLookupDropsScoresAndLinks() throws Exception {

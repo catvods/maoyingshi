@@ -39,6 +39,22 @@ public final class MetadataAccess {
             })
             .withMdblistDetails(MetadataAccess::resolveMdblistDetails);
 
+    // Short memo so one resolve's ratings + work calls share one fetch,
+    // including empty/failed results the service cache does not retain.
+    private record Memo(DetailMetadata value, long atMs) {}
+    private static final java.util.concurrent.ConcurrentHashMap<String, Memo> FETCH_MEMO =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static DetailMetadata fetchMemo(int tmdbId, String imdb, MediaType type, String key, String lang) {
+        String memoKey = tmdbId + "|" + imdb + "|" + type + "|" + lang + "|" + Integer.toHexString(key.hashCode());
+        long now = System.currentTimeMillis();
+        Memo memo = FETCH_MEMO.get(memoKey);
+        if (memo != null && now - memo.atMs() < 60_000L) return memo.value();
+        DetailMetadata value = MDBLIST.fetchDetails(tmdbId, imdb, type, key, lang);
+        if (FETCH_MEMO.size() > 64) FETCH_MEMO.clear();
+        FETCH_MEMO.put(memoKey, new Memo(value, now));
+        return value;
+    }
+
     private MetadataAccess() {}
 
     private static DetailMetadata.RatingResult resolveRatings(DetailMetadata.Identity identity, String language,
@@ -60,7 +76,7 @@ public final class MetadataAccess {
                 MetadataPreferences.isWikidataEnabled(), current,
                 IMDB_BRIDGE,
                 (id, imdb, type, key) -> {
-                    DetailMetadata data = MDBLIST.fetchDetails(id, imdb, type, key, config.getLanguage());
+                    DetailMetadata data = fetchMemo(id, imdb, type, key, config.getLanguage());
                     return data == null ? DetailMetadata.RatingResult.EMPTY : new DetailMetadata.RatingResult(data.ratings(), data.ratingLinks());
                 }, (id, key) -> OmdbService.ratings(OmdbService.fetch(id, key)));
     }
@@ -75,7 +91,7 @@ public final class MetadataAccess {
         if (tmdbId <= 0 && !MetadataExternalRatings.validImdbId(imdb) && identity != null && MetadataPreferences.isWikidataEnabled())
             imdb = MetadataExternalRatings.bridgeId(identity, language, IMDB_BRIDGE);
         if (Thread.currentThread().isInterrupted() || revision != MetadataPreferences.policyRevision()) return null;
-        DetailMetadata result = MDBLIST.fetchDetails(tmdbId, imdb, identity == null ? MediaType.UNKNOWN : identity.type(),
+        DetailMetadata result = fetchMemo(tmdbId, imdb, identity == null ? MediaType.UNKNOWN : identity.type(),
                 key, config.getLanguage());
         TmdbConfig latest = TmdbConfig.effectiveCurrent();
         return revision == MetadataPreferences.policyRevision() && MetadataPreferences.isEnabled()

@@ -280,7 +280,7 @@ public class SiteApi {
         return text.isEmpty() || (!text.startsWith("{") && !text.startsWith("["));
     }
 
-    private static final String EMPTY_HINT = "站源返回为空，可能加载失败（源未报告具体原因）";
+    public static final String EMPTY_HINT = "站源返回为空，可能加载失败（源未报告具体原因）";
 
     /**
      * spider 空结果的统一判定（home/category/search 共用）：

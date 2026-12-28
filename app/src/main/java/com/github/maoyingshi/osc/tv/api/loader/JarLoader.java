@@ -482,8 +482,13 @@ public class JarLoader {
         // rejected until the loader is cleared.
         if (result == JarTrustDialog.Result.UNAVAILABLE) return false;
         boolean accepted = result == JarTrustDialog.Result.APPROVED;
-        synchronized (stateLock) {
-            if (!closed) trustDecisions.put(decisionKey, accepted);
+        // Only an approval is remembered. A denial (cancel/back) is
+        // not cached: the next parse asks again instead of staying
+        // silently rejected until the loader is cleared.
+        if (accepted) {
+            synchronized (stateLock) {
+                if (!closed) trustDecisions.put(decisionKey, Boolean.TRUE);
+            }
         }
         return accepted;
     }
@@ -661,7 +666,20 @@ public class JarLoader {
                     deleteQuietly(next);
                 }
             }
-            return downloadVerifiedJar(jarUrl, expectedMd5, cached, downloader, fileGen, epochGuard, false, approver);
+            File downloaded = downloadVerifiedJar(jarUrl, expectedMd5, cached, downloader, fileGen, epochGuard, false, approver);
+            if (downloaded != null) return downloaded;
+            // Download failed or its digest was denied: a cached
+            // archive whose digest mismatches must still get the
+            // confirmation prompt instead of silently never loading.
+            if (approver != null && isValidJarFile(cached, "")) {
+                String actualMd5 = md5Hex(cached);
+                if (!actualMd5.isEmpty() && !actualMd5.equalsIgnoreCase(expectedMd5)
+                        && approver.approve(jarUrl, expectedMd5, actualMd5, cached)
+                        && epochGuard.getAsBoolean()) {
+                    return cached;
+                }
+            }
+            return null;
         }
         if (next.exists()) {
             if (isValidJarFile(next, "")) {

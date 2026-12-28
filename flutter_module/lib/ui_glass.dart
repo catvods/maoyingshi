@@ -168,7 +168,7 @@ class UiConfig {
   /// ~3.4:1; surfaces that need more pass their own higher floor
   /// (dialogs/sheets 0.92, chips 0.88, card info strips 0.55).
   double get globalTintAlpha =>
-      (0.95 - 0.4 * globalTranslucency).clamp(0.55, 0.95);
+      (0.98 - 0.1 * globalTranslucency).clamp(0.88, 0.98);
 
   /// True when the all-components glass treatment is on: the global
   /// switch alone decides, exactly like the liquid-glass switch on
@@ -668,8 +668,8 @@ class _GlassSurfaceState extends State<GlassSurface> {
           // 0.92) instead of multiplying translucency into
           // see-through overlap. Fixed chrome that really blurs
           // keeps the slider's own alpha.
-          if (_inScrollable && floor < 0.72) floor = 0.72;
-          if (widget.keepBlurWhileScrolling && floor < 0.68) floor = 0.68;
+          if (_inScrollable && floor < 0.94) floor = 0.94;
+          if (widget.keepBlurWhileScrolling && floor < 0.92) floor = 0.92;
           if (nested) {
             final double nestedFloor =
                 (0.78 + 0.06 * (depth - 1)).clamp(0.78, 0.92).toDouble();

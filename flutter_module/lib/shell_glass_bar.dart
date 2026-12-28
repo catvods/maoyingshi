@@ -456,11 +456,23 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               behavior: HitTestBehavior.opaque,
               onTap: () => widget.onTap(item),
               onLongPress: () => widget.onLongPress(item),
-              child: Center(child: content),
+              child: Center(
+                  child: spec.shape != BottomNavShape.capsule &&
+                          spec.shape != BottomNavShape.island &&
+                          selected
+                      ? Opacity(opacity: 0, child: content)
+                      : content),
             ),
           );
         }).toList(),
     );
+    if (spec.shape == BottomNavShape.bump ||
+        spec.shape == BottomNavShape.notch ||
+        spec.shape == BottomNavShape.wave ||
+        spec.shape == BottomNavShape.stack) {
+      return _buildShapedBar(items, rowContent, dark, surface, accent,
+          unselected, barHeight, glassRef, refBlue, refPill, skin);
+    }
     // Sliding selection pill + bar drag (b8-glass-geometry): one pill
     // overlay shared by taps and drags, positioned in tab-index units
     // so it can follow the finger continuously and animate to the
@@ -1056,7 +1068,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     // pale selected tint, soft shadow, bright rim) but never
     // reshape the bar — every preset keeps its own geometry
     // under every skin.
-    if (!spec.splitQuickAction) return barBody;
+    if (!spec.splitQuickAction) {
+      if (spec.widthFactor < 1) {
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: FractionallySizedBox(
+              widthFactor: spec.widthFactor, child: barBody),
+        );
+      }
+      return barBody;
+    }
     return Row(
       children: [
         Expanded(child: barBody),
@@ -1064,6 +1085,282 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         _buildQuickAction(dark, surface, accent, barHeight),
       ],
     );
+  }
+
+
+  /// Shaped presets （选中凸起/凹口/波浪水滴/层叠卡片）: own outline,
+  /// selected adornment follows the same drag position as the pill
+  /// in other presets; tap/long-press/drag all preserved.
+  Widget _buildShapedBar(
+    List<B11NavItem> items,
+    Widget rowContent,
+    bool dark,
+    Color surface,
+    Color accent,
+    Color unselected,
+    double barHeight,
+    bool glassRef,
+    Color refBlue,
+    Color refPill,
+    UiStyle skin,
+  ) {
+    final BottomNavStyleSpec spec = widget.style.spec;
+    final cfg = uiConfig.value;
+    final bool useGlass = cfg.glassEnabled || spec.forceGlass;
+    final int selected = _selectedIndex(items);
+    const double lift = 24;
+    final double totalH = lift + barHeight + widget.bottomInset;
+    final Color face = useGlass
+        ? (dark
+                ? Color.lerp(surface, const Color(0xFF2C3E55), 0.55)!
+                : Color.lerp(surface, const Color(0xFFDCE9F7), 0.88)!)
+            .withAlpha(dark ? 150 : 215)
+        : (dark ? surface : Color.lerp(surface, Colors.white, 0.6)!);
+    final Color sel = glassRef ? refBlue : accent;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double w = constraints.maxWidth;
+        if (!w.isFinite) return rowContent;
+        final double cellWidth = w / items.length;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: _onBarDragStart,
+          onHorizontalDragUpdate: (DragUpdateDetails d) =>
+              _onBarDragUpdate(d, cellWidth, items.length),
+          onHorizontalDragEnd: (_) => _onBarDragEnd(items, selected),
+          onHorizontalDragCancel: () => _onBarDragCancel(selected),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: _pillTarget),
+            duration: _dragging
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
+            curve: Curves.easeOutBack,
+            builder: (BuildContext context, double pos, Widget? _) {
+              _pillCurrent = pos;
+              final double cx = (pos + 0.5) * cellWidth;
+              final int near = pos.round().clamp(0, items.length - 1);
+              final B11NavItem item = items[near];
+              final _NavShapeClipper clipper = _NavShapeClipper(
+                  spec.shape, cx, lift, barHeight + widget.bottomInset);
+              final Widget barFace = ClipPath(
+                clipper: clipper,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: useGlass
+                          ? BackdropFilter(
+                              filter: ImageFilter.blur(
+                                  sigmaX: (cfg.glassBlur * 0.9)
+                                      .clamp(0.0, 100.0)
+                                      .toDouble(),
+                                  sigmaY: (cfg.glassBlur * 0.9)
+                                      .clamp(0.0, 100.0)
+                                      .toDouble()),
+                              child: Container(color: face),
+                            )
+                          : Container(color: face),
+                    ),
+                    Positioned(
+                        top: lift,
+                        left: 0,
+                        right: 0,
+                        height: barHeight,
+                        child: rowContent),
+                  ],
+                ),
+              );
+              final Widget adornment = _shapedAdornment(
+                  spec.shape, item, cx, lift, sel, refPill, dark, skin);
+              return SizedBox(
+                height: totalH,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (spec.shape == BottomNavShape.stack) ...[
+                      Positioned(
+                        top: lift + 5,
+                        left: 7,
+                        right: 7,
+                        height: barHeight,
+                        child: Transform.rotate(
+                          angle: -0.018,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: face.withAlpha(dark ? 120 : 170),
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: lift + 3,
+                        left: 4,
+                        right: 4,
+                        height: barHeight,
+                        child: Transform.rotate(
+                          angle: 0.014,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: face.withAlpha(dark ? 150 : 200),
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    Positioned.fill(
+                      child: CustomPaint(
+                          painter: _NavShapeShadowPainter(clipper, dark)),
+                    ),
+                    Positioned.fill(child: barFace),
+                    adornment,
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _shapedAdornment(BottomNavShape shape, B11NavItem item, double cx,
+      double lift, Color sel, Color refPill, bool dark, UiStyle skin) {
+    final Widget glyph = Icon(
+        uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true),
+        size: 23,
+        color: shape == BottomNavShape.stack
+            ? sel
+            : Colors.white);
+    final Widget label = Text(item.label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+            fontSize: 11, fontWeight: FontWeight.w600, color: sel));
+    switch (shape) {
+      case BottomNavShape.bump:
+        return Positioned(
+          left: cx - 30,
+          top: lift - 20,
+          width: 60,
+          child: IgnorePointer(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.lerp(sel, Colors.white, 0.22)!,
+                        sel,
+                      ]),
+                  border: Border.all(
+                      color: Colors.white.withAlpha(dark ? 90 : 200),
+                      width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                        color: sel.withAlpha(110),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5)),
+                  ],
+                ),
+                child: Center(child: glyph),
+              ),
+              const SizedBox(height: 3),
+              label,
+            ]),
+          ),
+        );
+      case BottomNavShape.notch:
+        return Positioned(
+          left: cx - 30,
+          top: lift - 18,
+          width: 60,
+          child: IgnorePointer(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: sel,
+                  border: Border.all(
+                      color: Colors.white.withAlpha(dark ? 90 : 200),
+                      width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                        color: sel.withAlpha(100),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4)),
+                  ],
+                ),
+                child: Center(child: glyph),
+              ),
+              const SizedBox(height: 5),
+              label,
+            ]),
+          ),
+        );
+      case BottomNavShape.wave:
+        return Positioned(
+          left: cx - 30,
+          top: lift - 24,
+          width: 60,
+          child: IgnorePointer(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(
+                width: 48,
+                height: 56,
+                child: Stack(alignment: Alignment.center, children: [
+                  CustomPaint(
+                      size: const Size(48, 56),
+                      painter: _DropletPainter(sel)),
+                  Padding(
+                      padding: const EdgeInsets.only(top: 10), child: glyph),
+                ]),
+              ),
+              const SizedBox(height: 2),
+              label,
+            ]),
+          ),
+        );
+      case BottomNavShape.stack:
+        return Positioned(
+          left: cx - 31,
+          top: lift - 13,
+          width: 62,
+          child: IgnorePointer(
+            child: Transform.rotate(
+              angle: -0.035,
+              child: Container(
+                height: 62,
+                decoration: BoxDecoration(
+                  color: dark
+                      ? const Color(0xFF2A2E36)
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(17),
+                  border: Border.all(
+                      color: sel.withAlpha(90), width: 1),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withAlpha(dark ? 110 : 55),
+                        blurRadius: 16,
+                        offset: const Offset(0, 7)),
+                  ],
+                ),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [glyph, const SizedBox(height: 2), label]),
+              ),
+            ),
+          ),
+        );
+      default:
+        return const SizedBox.shrink();
+    }
   }
 
   /// 分离按钮: no shared capsule — every item is its own circle
@@ -2218,4 +2515,107 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
       ),
     );
   }
+}
+
+
+/// Outline for shaped bottom-nav presets. [cx] is the selected
+/// centre (animated with drag), [top] the bar's top edge.
+class _NavShapeClipper extends CustomClipper<Path> {
+  const _NavShapeClipper(this.shape, this.cx, this.top, this.barH);
+  final BottomNavShape shape;
+  final double cx;
+  final double top;
+  final double barH;
+
+  Path pathFor(Size size) {
+    final double w = size.width;
+    final double bottom = top + barH;
+    const double r = 28;
+    final Path p = Path();
+    if (shape == BottomNavShape.notch) {
+      p.moveTo(0, top + r);
+      p.quadraticBezierTo(0, top, r, top);
+      p.lineTo(cx - 34, top);
+      // Concave dip the selected disc sinks into.
+      p.cubicTo(cx - 20, top, cx - 18, top + 24, cx, top + 24);
+      p.cubicTo(cx + 18, top + 24, cx + 20, top, cx + 34, top);
+      p.lineTo(w - r, top);
+      p.quadraticBezierTo(w, top, w, top + r);
+    } else if (shape == BottomNavShape.wave) {
+      p.moveTo(0, top + 8);
+      const double amp = 5;
+      final double seg = w / 6;
+      for (int i = 0; i < 6; i++) {
+        final double x0 = i * seg;
+        p.quadraticBezierTo(x0 + seg / 2,
+            top + 8 + (i.isEven ? -amp * 2 : amp * 2), x0 + seg, top + 8);
+      }
+      p.lineTo(w, top + r);
+    } else {
+      final double rr = shape == BottomNavShape.stack ? 22 : r;
+      p.moveTo(0, top + rr);
+      p.quadraticBezierTo(0, top, rr, top);
+      p.lineTo(w - rr, top);
+      p.quadraticBezierTo(w, top, w, top + rr);
+    }
+    p.lineTo(w, bottom - r);
+    p.quadraticBezierTo(w, bottom, w - r, bottom);
+    p.lineTo(r, bottom);
+    p.quadraticBezierTo(0, bottom, 0, bottom - r);
+    p.close();
+    return p;
+  }
+
+  @override
+  Path getClip(Size size) => pathFor(size);
+
+  @override
+  bool shouldReclip(_NavShapeClipper old) =>
+      old.shape != shape || old.cx != cx || old.top != top;
+}
+
+class _NavShapeShadowPainter extends CustomPainter {
+  const _NavShapeShadowPainter(this.clipper, this.dark);
+  final _NavShapeClipper clipper;
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawShadow(clipper.pathFor(size),
+        Colors.black.withAlpha(dark ? 160 : 90), 10, false);
+  }
+
+  @override
+  bool shouldRepaint(_NavShapeShadowPainter old) =>
+      old.clipper.cx != clipper.cx || old.dark != dark;
+}
+
+class _DropletPainter extends CustomPainter {
+  const _DropletPainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final double h = size.height;
+    final Path p = Path()
+      ..moveTo(w / 2, 0)
+      ..cubicTo(w * 0.62, h * 0.30, w, h * 0.48, w, h * 0.68)
+      ..cubicTo(w, h * 0.90, w * 0.78, h, w / 2, h)
+      ..cubicTo(w * 0.22, h, 0, h * 0.90, 0, h * 0.68)
+      ..cubicTo(0, h * 0.48, w * 0.38, h * 0.30, w / 2, 0)
+      ..close();
+    canvas.drawShadow(p, color.withAlpha(140), 8, false);
+    canvas.drawPath(
+        p,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color.lerp(color, Colors.white, 0.25)!, color],
+          ).createShader(Offset.zero & size));
+    canvas.drawCircle(Offset(w * 0.34, h * 0.58), 4,
+        Paint()..color = Colors.white.withAlpha(150));
+  }
+
+  @override
+  bool shouldRepaint(_DropletPainter old) => old.color != color;
 }

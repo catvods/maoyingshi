@@ -467,6 +467,62 @@ class _StylePreview extends StatelessWidget {
             bar = capsule(height: 30, child: iconRow(selectedOnlyLabel: true));
           case BottomNavStyle.compact:
             bar = capsule(height: 24, child: iconRow());
+          case BottomNavStyle.island:
+            bar = FractionallySizedBox(
+                widthFactor: 0.8,
+                child: capsule(height: 26, child: iconRow()));
+          case BottomNavStyle.bump:
+          case BottomNavStyle.notch:
+          case BottomNavStyle.wave:
+          case BottomNavStyle.stack:
+            bar = Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                if (style == BottomNavStyle.stack)
+                  Transform.rotate(
+                    angle: -0.03,
+                    child: Container(
+                      height: 30,
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(
+                        color: barSurface.withAlpha(160),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: rim, width: 1),
+                      ),
+                    ),
+                  ),
+                capsule(height: 30, child: iconRow()),
+                Positioned(
+                  left: 10,
+                  top: style == BottomNavStyle.notch ? -4 : -12,
+                  child: Container(
+                    width: style == BottomNavStyle.stack ? 30 : 26,
+                    height: style == BottomNavStyle.stack ? 30 : 26,
+                    decoration: BoxDecoration(
+                      color: style == BottomNavStyle.stack
+                          ? scheme.surface
+                          : accent,
+                      shape: style == BottomNavStyle.stack
+                          ? BoxShape.rectangle
+                          : BoxShape.circle,
+                      borderRadius: style == BottomNavStyle.stack
+                          ? BorderRadius.circular(9)
+                          : null,
+                      border: Border.all(color: rim, width: 1),
+                    ),
+                    child: Icon(
+                      uiStyleTabIcon(_previewTokens[0], ui,
+                          selected: true),
+                      size: 13,
+                      color: style == BottomNavStyle.stack
+                          ? accent
+                          : Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            );
           case BottomNavStyle.classic:
           case BottomNavStyle.liquid:
             bar = capsule(height: 30, child: iconRow());

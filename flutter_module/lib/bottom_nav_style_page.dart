@@ -480,8 +480,12 @@ class _StylePreview extends StatelessWidget {
           case BottomNavStyle.elastic:
           case BottomNavStyle.drawer:
           case BottomNavStyle.flat:
-            bar = capsule(height: 30, child: iconRow());
+            bar = Container(height: 30, decoration: BoxDecoration(color: barSurface, border: Border.all(color: rim, width: 1)), child: iconRow());
           case BottomNavStyle.dual:
+            bar = Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+              Row(children: [Expanded(flex: 1, child: capsule(height: 30, child: const SizedBox.shrink())), const SizedBox(width: 30), Expanded(flex: 3, child: capsule(height: 30, child: iconRow()))]),
+              Positioned(left: 18, top: -10, child: Container(width: 26, height: 26, decoration: BoxDecoration(color: accent, shape: BoxShape.circle, border: Border.all(color: rim, width: 1)), child: Icon(uiStyleTabIcon(_previewTokens[0], ui, selected: true), size: 13, color: Colors.white))),
+            ]);
           case BottomNavStyle.dualClassic:
             bar = Stack(
               clipBehavior: Clip.none,
@@ -503,7 +507,7 @@ class _StylePreview extends StatelessWidget {
                 capsule(height: 30, child: iconRow()),
                 Positioned(
                   left: 10,
-                  top: style == BottomNavStyle.notch ? -4 : -12,
+                  top: -20,
                   child: Container(
                     width: style == BottomNavStyle.wave
                         ? 34

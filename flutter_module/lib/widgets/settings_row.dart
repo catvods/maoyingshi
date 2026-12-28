@@ -146,7 +146,10 @@ class SettingsRow extends StatelessWidget {
         // the exact solid face, so style identity (grouping,
         // badges, switches, layout) still reads at a glance.
         if (style == UiStyle.current) {
-          return Padding(
+          return PressScale(
+            pressedScale: 0.985,
+            borderRadius: radius,
+            child: Padding(
             padding: EdgeInsets.only(top: t.rowTopMargin),
             child: GlassSurface(
               borderRadius: radius,
@@ -162,6 +165,7 @@ class SettingsRow extends StatelessWidget {
                 ),
               ),
             ),
+            ),
           );
         }
         // Inside a SettingsGroup the container owns the face,
@@ -170,12 +174,16 @@ class SettingsRow extends StatelessWidget {
         // content and ripple.
         if (style != UiStyle.current &&
             SettingsGroupScope.of(context)) {
-          return Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: onTap,
-              onLongPress: onLongPress,
-              child: content,
+          return PressScale(
+            pressedScale: 0.985,
+            borderRadius: radius,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onTap,
+                onLongPress: onLongPress,
+                child: content,
+              ),
             ),
           );
         }
@@ -184,7 +192,10 @@ class SettingsRow extends StatelessWidget {
           UiStyle.harmony => scheme.surfaceContainerLowest,
           _ => scheme.surfaceContainer,
         };
-        return Padding(
+        return PressScale(
+          pressedScale: 0.985,
+          borderRadius: radius,
+          child: Padding(
           padding: EdgeInsets.only(top: t.rowTopMargin),
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -233,6 +244,7 @@ class SettingsRow extends StatelessWidget {
                 ),
               ),
             ),
+          ),
           ),
         );
       },

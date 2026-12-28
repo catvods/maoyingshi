@@ -86,6 +86,7 @@
         <item name="android:navigationBarColor">@color/webhtv_color_surface</item>
         <item name="android:statusBarColor">@color/webhtv_color_surface</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.WebHTV.Dialog</item>
+        <item name="materialButtonStyle">@style/Widget.WebHTV.Button.Filled</item>
         <item name="bottomSheetDialogTheme">@style/ThemeOverlay.WebHTV.BottomSheetDialog</item>
         <!--
             TV 焦点语义属性必须在基底主题上就绑定：BottomSheet 用的是 Material 的
@@ -110,6 +111,7 @@
     <style name="Theme.WebHTV.TV" parent="Theme.WebHTV" />
 
     <style name="Theme.WebHTV.Dialog" parent="Theme.Material3.DayNight.Dialog.Alert">
+        <item name="buttonBarButtonStyle">@style/Widget.WebHTV.Button.Text</item>
         <item name="android:windowNoTitle">true</item>
         <item name="alertDialogStyle">@style/Widget.WebHTV.Dialog</item>
         <item name="android:windowBackground">@color/webhtv_color_surface_container_high</item>
@@ -151,6 +153,7 @@
     </style>
 
     <style name="ThemeOverlay.WebHTV.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="buttonBarButtonStyle">@style/Widget.WebHTV.Button.Text</item>
         <item name="colorSurface">@color/webhtv_color_surface_container_high</item>
         <item name="colorOnSurface">@color/webhtv_color_on_surface</item>
         <item name="colorOnSurfaceVariant">@color/webhtv_color_on_surface_variant</item>
@@ -200,21 +203,25 @@
     </style>
 
     <style name="Widget.WebHTV.Button.Filled" parent="Widget.Material3.Button">
+        <item name="android:stateListAnimator">@animator/button_press</item>
         <item name="backgroundTint">?attr/colorPrimary</item>
         <item name="android:textColor">?attr/colorOnPrimary</item>
     </style>
 
     <style name="Widget.WebHTV.Button.Tonal" parent="Widget.Material3.Button.TonalButton">
+        <item name="android:stateListAnimator">@animator/button_press</item>
         <item name="backgroundTint">?attr/colorSecondaryContainer</item>
         <item name="android:textColor">?attr/colorOnSecondaryContainer</item>
     </style>
 
     <style name="Widget.WebHTV.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:stateListAnimator">@animator/button_press</item>
         <item name="strokeColor">?attr/colorOutline</item>
         <item name="android:textColor">?attr/colorPrimary</item>
     </style>
 
     <style name="Widget.WebHTV.Button.Text" parent="Widget.Material3.Button.TextButton">
+        <item name="android:stateListAnimator">@animator/button_press</item>
         <item name="android:textColor">?attr/colorPrimary</item>
     </style>
 

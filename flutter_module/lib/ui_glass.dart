@@ -2110,9 +2110,14 @@ class StyleFloatingButton extends StatelessWidget {
           onPressed: onPressed,
           child: content,
         );
+        final Widget pressed = PressScale(
+          pressedScale: 0.92,
+          borderRadius: BorderRadius.circular(buttonSize / 2),
+          child: button,
+        );
         return tooltip == null
-            ? button
-            : Tooltip(message: tooltip!, child: button);
+            ? pressed
+            : Tooltip(message: tooltip!, child: pressed);
       },
     );
   }
@@ -2204,6 +2209,100 @@ class StyleBackTopPill extends StatelessWidget {
 /// both read; the selected accent face pairs by luminance because
 /// theme accents are often bright. Global glass swaps the
 /// unselected face for the glass tint + rim.
+
+/// Press feedback for the custom button families (filter/zone
+/// pills, settings rows, lab cards, floating buttons): a quick
+/// scale-down with a soft highlight while the finger is down, then
+/// an elastic rebound on release. A [Listener] only observes —
+/// it never enters the gesture arena, so the child's own tap,
+/// ripple and long-press keep working exactly as before, and a
+/// drag that turns into a scroll cancels the pressed state once
+/// it moves past a small slop instead of leaving the row shrunk
+/// while the list scrolls. The transform wraps the finished
+/// child (text/icons are never inside a blur layer) and rests at
+/// exactly 1.0, so glyphs stay sharp at rest.
+class PressScale extends StatefulWidget {
+  const PressScale({
+    super.key,
+    required this.child,
+    this.enabled = true,
+    this.pressedScale = 0.96,
+    this.borderRadius,
+  });
+
+  final Widget child;
+  final bool enabled;
+  final double pressedScale;
+  final BorderRadius? borderRadius;
+
+  @override
+  State<PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<PressScale> {
+  bool _pressed = false;
+  Offset? _downPosition;
+
+  void _setPressed(bool value) {
+    if (_pressed == value || !mounted) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (PointerDownEvent event) {
+        _downPosition = event.position;
+        _setPressed(true);
+      },
+      onPointerMove: (PointerMoveEvent event) {
+        final Offset? down = _downPosition;
+        if (down != null && (event.position - down).distance > 12) {
+          _setPressed(false);
+        }
+      },
+      onPointerUp: (_) {
+        _downPosition = null;
+        _setPressed(false);
+      },
+      onPointerCancel: (_) {
+        _downPosition = null;
+        _setPressed(false);
+      },
+      child: AnimatedScale(
+        scale: _pressed ? widget.pressedScale : 1.0,
+        duration: Duration(milliseconds: _pressed ? 90 : 260),
+        curve: _pressed ? Curves.easeOut : Curves.elasticOut,
+        child: Stack(
+          children: <Widget>[
+            widget.child,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _pressed ? 1 : 0,
+                  duration: const Duration(milliseconds: 120),
+                  curve: Curves.easeOut,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: (dark ? Colors.white : Colors.black)
+                          .withAlpha(18),
+                      borderRadius: widget.borderRadius ??
+                          BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class CategoryPillChip extends StatelessWidget {
   const CategoryPillChip({
     super.key,
@@ -2518,7 +2617,11 @@ class CategoryPillChip extends StatelessWidget {
           button: true,
           selected: selected,
           label: label,
-          child: Opacity(
+          child: PressScale(
+            enabled: onTap != null,
+            pressedScale: 0.94,
+            borderRadius: borderRadius,
+            child: Opacity(
             opacity: onTap == null ? 0.45 : 1,
             child: Material(
               color: Colors.transparent,
@@ -2527,6 +2630,7 @@ class CategoryPillChip extends StatelessWidget {
                 onTap: onTap,
                 child: pill,
               ),
+            ),
             ),
           ),
         );

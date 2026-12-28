@@ -1072,7 +1072,10 @@ class _B21LabListViewState extends State<_B21LabListView>
   }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool iosCard = uiStyle.value == UiStyle.ios;
-    return Card(
+    return PressScale(
+      pressedScale: 0.985,
+      borderRadius: BorderRadius.circular(12),
+      child: Card(
       margin: const EdgeInsets.symmetric(
         horizontal: 12,
         vertical: 6,
@@ -1127,6 +1130,7 @@ class _B21LabListViewState extends State<_B21LabListView>
         ),
         onTap: onTap,
         onLongPress: onLongPress,
+        ),
       ),
     );
   }

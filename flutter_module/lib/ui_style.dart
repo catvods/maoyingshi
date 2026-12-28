@@ -1921,8 +1921,8 @@ class UiStyleSwitch extends StatelessWidget {
                   : const <BoxShadow>[],
             ),
             child: AnimatedAlign(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOut,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutBack,
               alignment:
                   value ? Alignment.centerRight : Alignment.centerLeft,
               child: Container(

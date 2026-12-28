@@ -121,7 +121,7 @@ public final class PlaybackPanelTheme {
         // text underneath when it is on.
         boolean glass = ThemeController.glassEnabled();
         float t = glass ? ThemeController.glassTranslucency() : 0f;
-        int alpha = 0xFF; // 播放设置/浮层面板不透：压详情/视频透字即叠字，通透度不降面板
+        int alpha = glass ? Math.max(0xE8, (int)(0xFF*(1f-0.09f*t))) : 0xFF; // 跟随通透度，地板E8+窗口模糊不叠字
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         int stroke = glass ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutline(), 0x66);

@@ -475,6 +475,12 @@ class _StylePreview extends StatelessWidget {
           case BottomNavStyle.notch:
           case BottomNavStyle.wave:
           case BottomNavStyle.stack:
+          case BottomNavStyle.stretch:
+          case BottomNavStyle.floatYield:
+          case BottomNavStyle.elastic:
+          case BottomNavStyle.drawer:
+          case BottomNavStyle.dual:
+          case BottomNavStyle.ink:
             bar = Stack(
               clipBehavior: Clip.none,
               alignment: Alignment.center,

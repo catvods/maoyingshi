@@ -318,8 +318,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             items.isNotEmpty
         ? items[_pillTarget.round().clamp(0, items.length - 1)].token
         : _effectiveToken;
-    final Widget rowContent = Row(
-        children: items.map((B11NavItem item) {
+    Widget buildRowContent(int? hideIndex) => Row(
+        children: items.asMap().entries.map((MapEntry<int, B11NavItem> entry) {
+          final B11NavItem item = entry.value;
           final bool selected = item.token == effToken;
           final Color color =
               glassRef ? (selected ? refBlue : refUnselected) : selected ? accent : unselected;
@@ -457,9 +458,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               onTap: () => widget.onTap(item),
               onLongPress: () => widget.onLongPress(item),
               child: Center(
-                  child: spec.shape != BottomNavShape.capsule &&
-                          spec.shape != BottomNavShape.island &&
-                          selected
+                  child: entry.key == hideIndex
                       ? Opacity(opacity: 0, child: content)
                       : content),
             ),
@@ -468,9 +467,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     );
     if (spec.shape != BottomNavShape.capsule &&
         spec.shape != BottomNavShape.island) {
-      return _buildShapedBar(items, rowContent, dark, surface, accent,
+      return _buildShapedBar(items, buildRowContent, dark, surface, accent,
           unselected, barHeight, glassRef, refBlue, refPill, skin);
     }
+    final Widget rowContent = buildRowContent(null);
     // Sliding selection pill + bar drag (b8-glass-geometry): one pill
     // overlay shared by taps and drags, positioned in tab-index units
     // so it can follow the finger continuously and animate to the
@@ -1091,7 +1091,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   /// in other presets; tap/long-press/drag all preserved.
   Widget _buildShapedBar(
     List<B11NavItem> items,
-    Widget rowContent,
+    Widget Function(int?) buildRowContent,
     bool dark,
     Color surface,
     Color accent,
@@ -1124,7 +1124,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double w = constraints.maxWidth;
-        if (!w.isFinite) return rowContent;
+        if (!w.isFinite) return buildRowContent(null);
         final double cellWidth = w / items.length;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -1165,6 +1165,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               final B11NavItem item = items[near];
               final _NavShapeClipper clipper = _NavShapeClipper(
                   spec.shape, cx, lift, barHeight + widget.bottomInset, cellWidth);
+              final bool showAdornment =
+                  selected >= 0 || _dragging || _settleIndex != null;
               final Widget barFace = ClipPath(
                 clipper: clipper,
                 child: Stack(
@@ -1188,12 +1190,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         left: 0,
                         right: 0,
                         height: barHeight,
-                        child: rowContent),
+                        child: buildRowContent(showAdornment ? near : null)),
                   ],
                 ),
               );
-              final bool showAdornment =
-                  selected >= 0 || _dragging || _settleIndex != null;
               final Widget adornment = showAdornment
                   ? _shapedAdornment(spec.shape, item, cx, lift, sel,
                       refPill, dark, skin, cellWidth, w)
@@ -1205,10 +1205,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   children: [
                     if (spec.shape == BottomNavShape.stack) ...[
                       Positioned(
-                        top: lift + 5,
-                        left: 7,
-                        right: 7,
-                        height: barHeight,
+                        top: lift + 3,
+                        left: 10,
+                        right: 10,
+                        height: barHeight - 8,
                         child: Transform.rotate(
                           angle: -0.018,
                           child: Container(
@@ -1220,10 +1220,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         ),
                       ),
                       Positioned(
-                        top: lift + 3,
-                        left: 4,
-                        right: 4,
-                        height: barHeight,
+                        top: lift + 1,
+                        left: 6,
+                        right: 6,
+                        height: barHeight - 5,
                         child: Transform.rotate(
                           angle: 0.014,
                           child: Container(
@@ -1254,13 +1254,27 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   Widget _shapedAdornment(BottomNavShape shape, B11NavItem item, double cx,
       double lift, Color sel, Color refPill, bool dark, UiStyle skin,
       double cellWidth, double barWidth) {
-    final Widget glyph = Icon(
-        uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true),
-        size: 23,
-        color: shape == BottomNavShape.stack ||
-                shape == BottomNavShape.elastic
-            ? sel
-            : Colors.white);
+    final Widget glyph = Stack(clipBehavior: Clip.none, children: [
+      Icon(
+          uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true),
+          size: 23,
+          color: shape == BottomNavShape.stack ||
+                  shape == BottomNavShape.elastic
+              ? sel
+              : Colors.white),
+      if (item.badgeCount > 0)
+        Positioned(
+          right: -6,
+          top: -4,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+            decoration: BoxDecoration(
+                color: Colors.red, borderRadius: BorderRadius.circular(8)),
+            child: Text(item.badgeCount > 99 ? '99+' : item.badgeCount.toString(),
+                style: const TextStyle(fontSize: 9, color: Colors.white)),
+          ),
+        ),
+    ]);
     final Widget label = Text(item.label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -1445,7 +1459,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           const Color(0xFF9FD8CB), const Color(0xFFF6C177),
           const Color(0xFF9CC4F2), const Color(0xFFF2A49C),
           const Color(0xFFC4B5E8), const Color(0xFFF2D38A)];
-        final Color tab = palette[item.token.hashCode.abs() % palette.length];
+        final Color tab = palette[item.token.codeUnits.fold<int>(0, (int a, int b) => a + b) % palette.length];
         return Positioned(
           left: cx - 27, top: lift - 14, width: 54,
           child: IgnorePointer(child: Container(height: 66,

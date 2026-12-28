@@ -31,6 +31,7 @@ enum BottomNavStyle {
   floatYield('float', '浮岛让位', '选中升起圆钮，顶边让位'),
   elastic('elastic', '弹线落点', '底部弹线，落点跟随选中'),
   drawer('drawer', '抽屉书签', '彩色书签抽出抬高'),
+  dualClassic('dualClassic', '分岛圆钮', '旧分岛改名保留，选中圆钮独立成岛'),
   dual('dual', '分岛', '滑到哪里，栏面从哪里断开');
 
   const BottomNavStyle(this.id, this.displayName, this.description);
@@ -186,6 +187,11 @@ enum BottomNavStyle {
             labelMode: BottomNavLabelMode.all,
             pillMode: BottomNavPillMode.none,
             shape: BottomNavShape.drawer),
+        BottomNavStyle.dualClassic => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.dualClassic),
         BottomNavStyle.dual => const BottomNavStyleSpec(
             barHeight: 64, iconSize: 22,
             labelMode: BottomNavLabelMode.all,
@@ -208,7 +214,7 @@ enum BottomNavLabelMode {
 
 /// Bar silhouette family. Shaped presets draw their own outline
 /// and a selected adornment that follows the drag position.
-enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual }
+enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic }
 
 /// How the selection is drawn.
 enum BottomNavPillMode {

@@ -1283,13 +1283,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             fontSize: 11, fontWeight: FontWeight.w600, color: sel));
     switch (shape) {
       case BottomNavShape.bump:
+      case BottomNavShape.dualClassic:
         // 照图 (options2 #3 中间凸起大圆钮): solid disc half
         // above the bar top with a white ring, label back inside
         // the bar on the same baseline as the other labels.
         return Positioned.fill(
           child: IgnorePointer(child: Stack(children: [
             Positioned(
-              left: cx - 28,
+              left: (cx - 28).clamp(2.0, barWidth - 58).toDouble(),
               top: lift - 28,
               width: 56,
               height: 56,
@@ -1311,7 +1312,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               ),
             ),
             Positioned(
-                left: cx - 30, top: lift + 40, width: 60, child: Center(child: label)),
+                left: (cx - 30).clamp(0.0, barWidth - 60).toDouble(), top: lift + 40, width: 60, child: Center(child: label)),
           ])),
         );
       case BottomNavShape.notch:
@@ -2662,7 +2663,7 @@ class _NavShapeClipper extends CustomClipper<Path> {
     final double bottom = top + barH;
     const double r = 28;
     final Path p = Path();
-    if (shape == BottomNavShape.dual && cellWidth > 0) {
+    if ((shape == BottomNavShape.dual || shape == BottomNavShape.dualClassic) && cellWidth > 0) {
       // 分岛 (user 2026-12-28): ONE break in the bar, and the
       // break follows the slide — wherever the finger/selection
       // goes, the bar splits open there into two islands, with

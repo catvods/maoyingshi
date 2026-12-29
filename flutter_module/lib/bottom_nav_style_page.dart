@@ -1165,13 +1165,23 @@ class _PreviewBarPainter extends CustomPainter {
       p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 12);
     } else {
       final double dcx = cx.clamp(26.0, w - 26).toDouble();
+      // Same elliptical-arc shoulder as the shipped notch
+      // clipper, scaled to the preview: flat cradle under
+      // the disc, arc sweeping up to the rim (not the old
+      // cubic S-ramp).
+      double dipY(double x) {
+        final double d = (x - dcx).abs();
+        if (d <= 11) return barTop + dipDepth;
+        if (d >= 34) return barTop;
+        final double t = (d - 11) / 23;
+        return barTop + dipDepth * math.sqrt(1 - t * t);
+      }
+
       p.moveTo(0, barTop + r);
       p.quadraticBezierTo(0, barTop, r, barTop);
-      p.lineTo(dcx - 20, barTop);
-      p.cubicTo(dcx - 12, barTop, dcx - 10, barTop + dipDepth, dcx,
-          barTop + dipDepth);
-      p.cubicTo(dcx + 10, barTop + dipDepth, dcx + 12, barTop, dcx + 20,
-          barTop);
+      for (double x = r; x < w - r; x += 2) {
+        p.lineTo(x, dipY(x));
+      }
       p.lineTo(w - r, barTop);
       p.quadraticBezierTo(w, barTop, w, barTop + r);
     }

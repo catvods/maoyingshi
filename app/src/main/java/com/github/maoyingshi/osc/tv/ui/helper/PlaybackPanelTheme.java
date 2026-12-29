@@ -76,7 +76,7 @@ public final class PlaybackPanelTheme {
         // （TypeFilterDialog）保证海报字不透出来叠字。
         boolean glass = glassOn && ThemeController.glassEnabled();
         float t = glass ? ThemeController.glassTranslucency() : 0f;
-        int alpha = glass ? Math.max(0xE8, Math.round(0xFF * (1f - 0.14f * t))) : 0xFF;
+        int alpha = glass ? Math.max(0xF2, Math.round(0xFF * (1f - 0.05f * t))) : 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         return new EmbossDrawable(fill, withAlpha(tokens.colorOutline(), 0x66),
                 ResUtil.dp2px(1),
@@ -132,7 +132,10 @@ public final class PlaybackPanelTheme {
         // ThemeController.applyGlassWindowBlur / ControlDialog，
         // 地板保证详情文字不透出来叠字）。chip 恒不透明
         // （shape()/applyPillChip 的 0xFF），不跟滑杆透。
-        int alpha = glass ? Math.max(0xE8, Math.round(0xFF * (1f - 0.14f * t))) : 0xFF;
+        // Translucency 0 is fully opaque; even at 100% the panel
+        // stays at the 0xF2 floor so detail text never ghosts
+        // through (slider travel shows in blur/scrim instead).
+        int alpha = glass ? Math.max(0xF2, Math.round(0xFF * (1f - 0.05f * t))) : 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         int stroke = glass ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutline(), 0x66);

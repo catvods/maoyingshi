@@ -210,11 +210,11 @@ public class TypeFilterDialog extends BaseBottomSheetDialog implements TypeAdapt
             // 与 ThemeController 同口径）：面板越透，身后海报字
             // 糊得越狠，不叠字且滑杆全程可见变化。
             float t = Setting.getGlassGlobalTranslucency() / 100f;
-            radiusDp = Math.max(radiusDp, Math.round(Math.max(
-                    Setting.getGlassGlobalBlur() * (0.4f + 1.2f * t),
-                    6f + 26f * t)));
+            // No blur floor: blur 0 means no window blur (the old
+            // 6+26t / 12dp floors forced it at translucency 0 too).
+            radiusDp = Math.max(radiusDp, Math.round(Math.min(48f,
+                    Setting.getGlassGlobalBlur() * (0.4f + 1.2f * t))));
         }
-        if (Setting.isLiquidGlass() || Setting.isGlassGlobal()) radiusDp = Math.max(radiusDp, 12);
         float density = getContext().getResources().getDisplayMetrics().density;
         int radiusPx = Math.round(radiusDp * density);
         // onCreateDialog 时 decorView 还没建，PhoneWindow.setBackgroundBlurRadius

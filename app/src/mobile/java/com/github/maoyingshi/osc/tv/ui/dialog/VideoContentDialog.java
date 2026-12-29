@@ -92,6 +92,7 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
     private void applySheetTheme() {
         if (binding == null) return;
         ThemeTokens tokens = detailThemeTokens(lightTheme);
+        binding.getRoot().setAlpha(1f);
         binding.getRoot().setBackground(PlaybackPanelTheme.sheetBackground(requireContext(), tokens));
         PlaybackPanelTheme.applyTitle(binding.title, tokens);
         PlaybackPanelTheme.applyMuted(binding.content, tokens);
@@ -120,7 +121,13 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
     protected void setBehavior(BottomSheetDialog dialog) {
         FrameLayout sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (sheet == null) return;
-        sheet.setBackgroundColor(ResUtil.getColor(R.color.transparent));
+        // Underlay the sheet container with the same panel face:
+        // the root background alone left the detail page showing
+        // through on device even at translucency 0, so the shell
+        // itself now carries the (near-)opaque tint too.
+        sheet.setAlpha(1f);
+        sheet.setBackground(PlaybackPanelTheme.sheetBackground(
+                dialog.getContext(), detailThemeTokens(lightTheme)));
         int height = getPanelHeight();
         ViewGroup.LayoutParams params = sheet.getLayoutParams();
         params.height = height;
@@ -137,6 +144,18 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
         Window window = dialog.getWindow();
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         window.setDimAmount(0f);
+        WindowManager.LayoutParams attrs = window.getAttributes();
+        attrs.alpha = 1f;
+        window.setAttributes(attrs);
+        // No forced window blur when the user set blur/translucency
+        // to 0 (bindDialog may have added it in onStart).
+        if (Setting.getGlassGlobalBlur() <= 0
+                || Setting.getGlassGlobalTranslucency() <= 0) {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                try { window.setBackgroundBlurRadius(0); } catch (RuntimeException ignored) {}
+            }
+            window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+        }
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         WindowCompat.setDecorFitsSystemWindows(window, true);
     }

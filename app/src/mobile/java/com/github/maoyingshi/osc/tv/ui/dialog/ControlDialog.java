@@ -288,9 +288,11 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(0.18f + 0.34f * t);
             if (android.os.Build.VERSION.SDK_INT >= 31
-                    && window.peekDecorView() != null) {
+                    && window.peekDecorView() != null
+                    && ThemeController.glassBlurDp() > 0) {
                 float density = getResources().getDisplayMetrics().density;
-                int radiusPx = Math.round((12f + 28f * t) * density);
+                int radiusPx = Math.round(Math.min(48f,
+                        ThemeController.glassBlurDp() * (0.4f + 1.2f * t)) * density);
                 try {
                     window.setBackgroundBlurRadius(radiusPx);
                     window.addFlags(
@@ -770,7 +772,12 @@ if (binding == null || controls == null || player == null) return;
     protected void setBehavior(BottomSheetDialog dialog) {
         FrameLayout sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (sheet == null) return;
-        sheet.setBackgroundColor(ResUtil.getColor(R.color.transparent));
+        // Same underlay as the synopsis sheet: shell carries the
+        // panel face too, so the detail page cannot show through
+        // at translucency 0.
+        sheet.setAlpha(1f);
+        sheet.setBackground(PlaybackPanelTheme.sheetBackground(
+                dialog.getContext(), PlaybackPanelTheme.tokens(dialog.getContext())));
         BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(sheet);
         behavior.setDraggable(false);
         setSheetHeight(sheet, behavior);

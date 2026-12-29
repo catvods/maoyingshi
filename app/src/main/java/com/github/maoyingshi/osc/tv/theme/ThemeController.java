@@ -554,14 +554,24 @@ public final class ThemeController {
             }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
-        // Blur radius scales with translucency too (0.4x at 0% to
-        // 1.6x at 100% of the blur setting, floored at 6+26t dp so
-        // behind-text is frosted unreadable even when the blur
-        // setting itself is low): the more see-through the tint,
-        // the harder the backdrop is blurred.
+        // Blur radius comes from the blur setting alone, scaled by
+        // translucency (0.4x at 0% to 1.6x at 100%). No floor: blur
+        // set to 0 means no window blur at all. The old 6+26t floor
+        // forced blur behind every dialog even at translucency 0 /
+        // blur 0, and on devices where cross-window blur composites
+        // the whole sheet translucent the panel stayed see-through
+        // however the sliders were set (on-device report).
+        if (glassBlurDp() <= 0) {
+            try {
+                window.setBackgroundBlurRadius(0);
+                window.clearFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
         float density = App.get().getResources().getDisplayMetrics().density;
-        float radiusDp = Math.max(glassBlurDp() * (0.4f + 1.2f * t),
-                6f + 26f * t);
+        float radiusDp = Math.min(48f, glassBlurDp() * (0.4f + 1.2f * t));
         int radiusPx = Math.round(radiusDp * density);
         try {
             window.setBackgroundBlurRadius(radiusPx);

@@ -37,6 +37,12 @@ public abstract class BaseBottomSheetDialog extends BottomSheetDialogFragment {
         });
         Window window = dialog.getWindow();
         if (window == null) return dialog;
+        // Sheet windows are never intentionally translucent; pin
+        // alpha so no theme/animation state can leave the panel
+        // see-through at translucency 0.
+        WindowManager.LayoutParams attrs = window.getAttributes();
+        attrs.alpha = 1f;
+        window.setAttributes(attrs);
         if (stableOverlay()) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_FULLSCREEN);
             window.setDimAmount(0f);

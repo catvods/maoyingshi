@@ -90,6 +90,7 @@ public final class EmbossDrawable extends Drawable {
         float shade = (darkFace ? 0.16f : 0.10f) + (selected ? 0.06f : 0f);
         int top = blend(fill, 0xFFFFFFFF, Math.min(lift, 0.42f));
         int bottom = blend(fill, 0xFF000000, Math.min(shade, 0.26f));
+        paint.setAlpha(255);
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new LinearGradient(0, face.top, 0, face.bottom,
                 new int[]{top, fill, bottom},

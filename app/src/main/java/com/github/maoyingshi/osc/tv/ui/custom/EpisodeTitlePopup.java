@@ -148,7 +148,12 @@ public class EpisodeTitlePopup {
 
     private static GradientDrawable background() {
         GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(0xF0222730);
+        drawable.setColor((0x222730) | ((com.github.maoyingshi.osc.tv.theme.ThemeController.glassEnabled()
+                ? com.github.maoyingshi.osc.tv.theme.ThemeTokens.alphaByte(
+                        com.github.maoyingshi.osc.tv.theme.ThemeTokens.PANEL_FULL_ALPHA,
+                        com.github.maoyingshi.osc.tv.theme.ThemeController
+                                .glassTranslucency())
+                : 0xFF) << 24));
         drawable.setCornerRadius(ResUtil.dp2px(8));
         drawable.setStroke(ResUtil.dp2px(1), 0x66FFFFFF);
         return drawable;

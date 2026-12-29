@@ -793,7 +793,7 @@ class ThemeCodeEditorState extends State<ThemeCodeEditor> {
                 decoration: BoxDecoration(
                   color: glassFaceColor(
                       context, scheme.surfaceContainerLow,
-                      minAlpha: 0.88),
+                      fullAlpha: GlassParams.selectedFullAlpha),
                   borderRadius: BorderRadius.circular(radius),
                   border: glassFrameBoxBorder(context) ??
                       Border.all(color: scheme.outlineVariant),
@@ -1030,6 +1030,7 @@ class _ThemeCodePageState extends State<_ThemeCodePage> {
         widget.scheme ?? Theme.of(context).colorScheme;
     final bool? discard = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         // Full derived component theme, not just a face colour:
         // title/body/buttons pair with the face in every
@@ -1140,7 +1141,7 @@ class _ThemeCodePageState extends State<_ThemeCodePage> {
                         horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
                       color: glassFaceColor(context, scheme.errorContainer,
-                          minAlpha: 0.88),
+                          fullAlpha: GlassParams.selectedFullAlpha),
                       borderRadius: BorderRadius.circular(
                           uiStyle.value.tokens.cardRadius),
                       border: glassFrameBoxBorder(context),

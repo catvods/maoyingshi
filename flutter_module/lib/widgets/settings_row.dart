@@ -449,16 +449,16 @@ class SettingsGroup extends StatelessWidget {
                   ? scheme.surfaceContainerLowest
                   : Colors.white,
               // iOS grouped glass card: frosts with the global
-              // switch off (fixed GlassParams tint/sigma), and
-              // really backdrop-blurs the soft page background
-              // — one bounded filter per group, never per row
+              // switch off (fixed GlassParams tint/sigma — the
+              // iOS style-identity exception), and really
+              // backdrop-blurs the soft page background — one
+              // bounded filter per group, never per row
               // (per-row filters ghosted/stuttered, run 116).
-              // The tint floor keeps scrolling neighbour text
-              // from ghosting through at translucency 100%.
+              // Glass on: row-category alpha (0.42 at
+              // translucency 100%, opaque at 0%).
               frosted: style == UiStyle.ios,
               scrollBlur: style == UiStyle.ios,
-              minTintAlpha:
-                  style == UiStyle.ios ? GlassParams.groupTintFloor : 0,
+              fullTintAlpha: GlassParams.rowFullAlpha,
               child: Material(
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(radius),

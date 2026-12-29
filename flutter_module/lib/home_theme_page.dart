@@ -116,6 +116,7 @@ class _HomeThemePageState extends State<HomeThemePage> {
   Future<void> _delete(HomeThemeEntry entry) async {
     final bool? sure = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return glassDialog(
           context: context,

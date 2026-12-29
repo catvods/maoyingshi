@@ -346,6 +346,7 @@ class _StylePreview extends StatelessWidget {
                 double? width,
                 int? hide,
                 int? selectedIndex,
+                Color? color,
               }) {
                 return Positioned(
                   left: left,
@@ -369,7 +370,7 @@ class _StylePreview extends StatelessWidget {
                                           ),
                                           child: glyph(i, selected: true),
                                         )
-                                      : glyph(i),
+                                      : glyph(i, color: color),
                                 ),
                         ),
                     ],
@@ -920,12 +921,19 @@ class _StylePreview extends StatelessWidget {
                       child: Container(
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          // Transparent lens: faint tint only,
-                          // card shows through the disc.
-                          color: scheme.brightness == Brightness.dark
-                              ? Colors.white.withAlpha(26)
-                              : Colors.white.withAlpha(70),
-                          border: Border.all(color: rim, width: 1),
+                          // Transparent lens only with glass on;
+                          // glass off previews the solid disc the
+                          // real bar renders then.
+                          color: !uiConfig.value.glassEnabled
+                              ? scheme.secondaryContainer
+                              : scheme.brightness == Brightness.dark
+                                  ? Colors.white.withAlpha(26)
+                                  : Colors.white.withAlpha(70),
+                          border: Border.all(
+                              color: uiConfig.value.glassEnabled
+                                  ? rim
+                                  : accent.withAlpha(140),
+                              width: 1),
                           boxShadow: [
                             BoxShadow(
                               color: accent.withAlpha(80),
@@ -979,7 +987,11 @@ class _StylePreview extends StatelessWidget {
                           ],
                         ),
                       ),
-                    rowIcons(top: 24, height: 34, hide: sel),
+                    rowIcons(
+                        top: 24,
+                        height: 34,
+                        hide: sel,
+                        color: Colors.white.withAlpha(200)),
                     Positioned(
                       left: cx - 17,
                       top: 29,
@@ -1029,7 +1041,11 @@ class _StylePreview extends StatelessWidget {
                         height: 32,
                         radius: 12,
                         color: const Color(0xFF0B1020)),
-                    rowIcons(top: 26, height: 32, hide: sel),
+                    rowIcons(
+                        top: 26,
+                        height: 32,
+                        hide: sel,
+                        color: Colors.white.withAlpha(200)),
                     Positioned(
                       left: cx - 14,
                       top: 12,
@@ -1165,16 +1181,17 @@ class _PreviewBarPainter extends CustomPainter {
       p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 12);
     } else {
       final double dcx = cx.clamp(26.0, w - 26).toDouble();
-      // Same elliptical-arc shoulder as the shipped notch
-      // clipper, scaled to the preview: flat cradle under
-      // the disc, arc sweeping up to the rim (not the old
-      // cubic S-ramp).
+      // Same narrow smootherstep shoulder as the shipped
+      // notch/float clipper, scaled to the preview: flat
+      // cradle under the disc, depth back at the rim before
+      // the neighbour icon.
       double dipY(double x) {
         final double d = (x - dcx).abs();
-        if (d <= 11) return barTop + dipDepth;
-        if (d >= 34) return barTop;
-        final double t = (d - 11) / 23;
-        return barTop + dipDepth * math.sqrt(1 - t * t);
+        if (d <= 5) return barTop + dipDepth;
+        if (d >= 19) return barTop;
+        final double t = (d - 5) / 14;
+        final double smooth = t * t * t * (10 - 15 * t + 6 * t * t);
+        return barTop + dipDepth * (1 - smooth);
       }
 
       p.moveTo(0, barTop + r);

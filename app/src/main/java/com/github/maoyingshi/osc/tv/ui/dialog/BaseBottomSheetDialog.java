@@ -128,12 +128,15 @@ public abstract class BaseBottomSheetDialog extends BottomSheetDialogFragment {
     }
 
     /**
-     * Underlay the sheet container with the same panel face the
-     * root draws: a transparent container left the page behind
-     * ghosting through the panel at both translucency ends
-     * (live source/EPG/line/program sheets, playback settings,
-     * synopsis). Two FA-floored layers composite to effectively
-     * opaque while blur/scrim still carry the slider.
+     * Sheet container face, exactly one panel layer: when the
+     * content root already draws the panel (sheetBackground /
+     * panelBackground / XML shape), the container stays
+     * transparent under glass so two panel alphas do not stack
+     * toward opaque (0.30 over 0.30 would composite to 0.51 at
+     * translucency 100%); when the root has no background, the
+     * container carries the single panel face. Glass off is
+     * opaque either way. Anti-ghosting is scrim + minimum blur
+     * (ThemeController.applyGlassWindowEffects).
      */
     protected void underlaySheet(FrameLayout sheet) {
         underlaySheet(sheet, false);
@@ -142,6 +145,12 @@ public abstract class BaseBottomSheetDialog extends BottomSheetDialogFragment {
     protected void underlaySheet(FrameLayout sheet, boolean drawer) {
         if (sheet == null) return;
         sheet.setAlpha(1f);
+        boolean rootHasPanel = sheet.getChildCount() > 0
+                && sheet.getChildAt(0).getBackground() != null;
+        if (rootHasPanel && ThemeController.glassEnabled()) {
+            sheet.setBackground(null);
+            return;
+        }
         android.content.Context context = sheet.getContext();
         sheet.setBackground(drawer
                 ? com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.drawerBackground(

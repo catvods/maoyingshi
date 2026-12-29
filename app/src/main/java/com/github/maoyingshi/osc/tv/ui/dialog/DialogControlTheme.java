@@ -659,16 +659,25 @@ public final class DialogControlTheme {
     }
 
     /**
-     * Control-face alpha floor: glass-derived container/surface tokens
-     * bottom out at 0.80 alpha, and a button/card/input face stacked
-     * on a glass panel showed the page through. Faces are floored at
-     * 0xE6 (0.90); a fully transparent colour stays transparent so
-     * outlined faces keep their see-through normal state.
+     * Control face on a glass panel: the token alpha is the
+     * category composite target (panel/row/chip/selected from
+     * ThemeTokens.glass), raised to at least chip so a
+     * surface/container face still reads as a disc/card on the
+     * panel; the painted alpha is solved from the panel alpha
+     * (double-layer composite, no stacking toward opaque).
+     * Glass off / translucency 0: opaque. A fully transparent
+     * colour stays transparent (outlined normal state).
      */
     private static int face(int color) {
         int alpha = (color >>> 24) & 0xFF;
         if (alpha == 0) return color;
-        return withAlpha(color, Math.max(alpha, 0xE6));
+        if (!ThemeController.glassEnabled()) return color;
+        float t = ThemeController.glassTranslucency();
+        float composite = Math.max(alpha / 255f,
+                ThemeTokens.alphaAt(ThemeTokens.CHIP_FULL_ALPHA, t));
+        float panel = ThemeTokens.alphaAt(ThemeTokens.PANEL_FULL_ALPHA, t);
+        return withAlpha(color,
+                Math.round(255f * ThemeTokens.innerAlpha(composite, panel)));
     }
 
     private static int opaque(int color) {
@@ -682,12 +691,12 @@ public final class DialogControlTheme {
                 : tokens.colorOutline();
     }
 
-    /** buttonStates for background tints, with the face alpha floor. */
+    /** buttonStates for background tints, with composite-solved face alpha. */
     private static ColorStateList bgStates(int disabled, int focused, int pressed, int normal) {
         return buttonStates(face(disabled), face(focused), face(pressed), face(normal));
     }
 
-    /** checkedStates for background tints, with the face alpha floor. */
+    /** checkedStates for background tints, with composite-solved face alpha. */
     private static ColorStateList bgCheckedStates(int checked, int disabled, int focused, int normal) {
         return checkedStates(face(checked), face(disabled), face(focused), face(normal));
     }

@@ -82,6 +82,7 @@ class _GlobalThemePageState extends State<GlobalThemePage> {
   Future<void> _deleteUser(GlobalThemeEntry entry) async {
     final bool? sure = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return glassDialog(
           context: context,

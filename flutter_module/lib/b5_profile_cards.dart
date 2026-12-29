@@ -1189,6 +1189,7 @@ Future<void> showProfileTileModeMenu(
 ) async {
   final String? chosen = await showDialog<String>(
     context: context,
+    barrierColor: glassBarrierColor(),
     builder: (BuildContext context) {
       return glassDialog(
         context: context,
@@ -1269,6 +1270,7 @@ Future<void> showProfileLayoutEditor(
 
   await showModalBottomSheet<void>(
     context: context,
+    barrierColor: glassBarrierColor(),
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     shape: RoundedRectangleBorder(

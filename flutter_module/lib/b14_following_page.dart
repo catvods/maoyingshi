@@ -580,6 +580,7 @@ class _B14FollowingPageState extends State<B14FollowingPage>
     final TextEditingController tokenController = TextEditingController();
     final String? choice = await showDialog<String>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) => glassDialog(
         context: context,
         solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,
@@ -650,6 +651,7 @@ class _B14FollowingPageState extends State<B14FollowingPage>
       }
       final bool? importIt = await showDialog<bool>(
         context: context,
+        barrierColor: glassBarrierColor(),
         builder: (BuildContext context) => glassDialog(
           context: context,
           solidColor: Theme.of(context).colorScheme.surfaceContainerHigh,

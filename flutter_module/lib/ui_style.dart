@@ -36,11 +36,20 @@ import 'package:material_ui/material_ui.dart';
 ///   is untouched).
 /// - The shell bottom bar reads it as a skin over whichever of
 ///   the seven presets is effective.
-/// Global-glass alpha mirrored from ui_glass.dart's UiConfig
-/// (set on every config load; 0 = switch off). Lets the custom
-/// switch and search-field faces in this file join the glass
-/// treatment without a circular import.
+/// Global-glass panel alpha mirrored from ui_glass.dart's UiConfig
+/// (set on every config load; 0 = switch off, 1 = translucency
+/// 0%, [GlassParams.panelFullAlpha] = translucency 100%). Lets
+/// the custom switch and search-field faces in this file join
+/// the glass treatment without a circular import.
 double uiGlassAlpha = 0;
+
+/// Translucency 0..1 recovered from [uiGlassAlpha] (0 while the
+/// switch is off, where faces stay opaque anyway).
+double get uiGlassT => uiGlassAlpha <= 0
+    ? 0
+    : ((1 - uiGlassAlpha) / (1 - GlassParams.panelFullAlpha))
+        .clamp(0.0, 1.0)
+        .toDouble();
 
 /// The shared glass parameters every glass surface in the app
 /// renders with (GlassSurface in ui_glass.dart, the settings
@@ -66,8 +75,7 @@ abstract final class GlassParams {
   /// scrollable that opted into real blur (the settings grouped
   /// card: one filter per group, never per row — per-row
   /// filters ghosted and stuttered, run 116). Past ~14 the blur
-  /// behind the high tint floor is visually saturated while
-  /// the kernel cost keeps growing.
+  /// is visually saturated while the kernel cost keeps growing.
   static const double scrollBlurSigma = 14;
 
   /// Fixed frost sigma for a surface that frosts even with the
@@ -76,15 +84,50 @@ abstract final class GlassParams {
 
   /// Fixed frost tint alpha with the global switch off: white
   /// glass over the soft page background in light mode, deep
-  /// glass in dark mode. High enough that scrolling neighbour
-  /// text never ghosts through the card face.
+  /// glass in dark mode. This is the one deliberate exception
+  /// to "glass off = opaque": the iOS style's own chrome /
+  /// grouped card frost belongs to the style identity, not to
+  /// the global glass switch (user-approved exception).
   static const double frostTintLight = 0.94;
   static const double frostTintDark = 0.74;
 
-  /// Tint floor for the grouped card while the global glass
-  /// sliders drive it, so translucency 100% still cannot turn
-  /// the card into a clear plate over moving list text.
-  static const double groupTintFloor = 0.88;
+  /// True-translucency targets (user 2026-12-29: 透明度 100
+  /// 真透）: the face alpha each category reaches at
+  /// translucency 100%. Every category travels the full slider
+  /// from opaque at 0% to its target at 100% via [alphaAt] —
+  /// no fixed readability floor pins it near-opaque any more.
+  /// Anti-ghosting is carried by backdrop blur (floating
+  /// surfaces keep a minimum sigma) and the scrim, not by
+  /// refusing to go transparent.
+  static const double panelFullAlpha = 0.30;
+  static const double chromeFullAlpha = 0.35;
+  static const double rowFullAlpha = 0.42;
+  static const double chipFullAlpha = 0.50;
+  static const double selectedFullAlpha = 0.55;
+
+  /// Face alpha for a category whose full-translucency target
+  /// is [fullAlpha], at translucency [t] (0..1): opaque at
+  /// t=0, [fullAlpha] at t=1, linear between
+  /// (panel: 1 - 0.70t).
+  static double alphaAt(double fullAlpha, double t) =>
+      1 - (1 - fullAlpha) * t.clamp(0.0, 1.0);
+
+  /// Inner-layer alpha so a face stacked on an already
+  /// translucent [outerAlpha] plate composites to exactly
+  /// [compositeAlpha] instead of stacking toward opaque:
+  /// composite = 1 - (1-outer)(1-inner), solved for inner.
+  /// 0 when the outer plate alone already reaches the target.
+  static double innerAlpha(double compositeAlpha, double outerAlpha) {
+    // Translucency 0: composite is opaque and the inner face
+    // paints opaque too (its hue must still read as a chip/row
+    // on the panel), not clear.
+    if (compositeAlpha >= 1) return 1;
+    if (outerAlpha >= compositeAlpha) return 0;
+    if (outerAlpha <= 0) return compositeAlpha;
+    return (1 - (1 - compositeAlpha) / (1 - outerAlpha))
+        .clamp(0.0, 1.0)
+        .toDouble();
+  }
 }
 
 /// The one soft glass shadow: a faint contact layer grounding
@@ -756,9 +799,9 @@ ThemeData glassifyTheme(
         }
         if (states.contains(WidgetState.pressed) ||
             states.contains(WidgetState.selected)) {
-          return tint(Color.lerp(face, scheme.primary, 0.18)!);
+          return tint(Color.lerp(face, scheme.primary, 0.18)!, selectedAlpha);
         }
-        return tint(face);
+        return tint(face, chipAlpha);
       }),
       foregroundColor: WidgetStateProperty.resolveWith((states) =>
           states.contains(WidgetState.disabled)
@@ -775,23 +818,31 @@ ThemeData glassifyTheme(
     );
   }
 
-  // Chrome (bare app bars) keeps a translucent floor; the page
-  // face itself does not (see below).
-  final double chromeAlpha = alpha < 0.88 ? 0.88 : alpha;
+  // [alpha] is the panel alpha (1 - 0.70t); recover t and
+  // derive every category from its full-translucency target
+  // (GlassParams): chrome 0.35, row 0.42, chip 0.50,
+  // selected 0.55 at t=1, all opaque at t=0. No fixed floor.
+  final double t =
+      ((1 - alpha) / (1 - GlassParams.panelFullAlpha)).clamp(0.0, 1.0);
+  final double panelAlpha = alpha;
+  final double chromeAlpha = GlassParams.alphaAt(GlassParams.chromeFullAlpha, t);
+  final double rowAlpha = GlassParams.alphaAt(GlassParams.rowFullAlpha, t);
+  final double chipAlpha = GlassParams.alphaAt(GlassParams.chipFullAlpha, t);
+  final double selectedAlpha =
+      GlassParams.alphaAt(GlassParams.selectedFullAlpha, t);
   return base.copyWith(
     // Page face: opaque, deliberately — except a base theme
     // whose scaffold is fully transparent on purpose (iOS:
     // the shell paints a fixed soft gradient behind the
     // Navigator, uiStylePageBackground, so the page bottom
     // shows that soft base, never the black window or a
-    // previous route's text). The alpha argument is
-    // uiGlassAlpha, clamped 0.8–1.0 at load (ui_glass.dart), so
-    // even the old 0.88 scaffold floor left 12% of whatever sits
-    // behind the route — the black host window, the wallpaper,
-    // or the previous route's text — showing through the page
-    // bottom at translucency 100%, and page text (paired with
-    // the solid scaffold colour) collided with it. No floor
-    // short of opaque stops text ghosting through, so the
+    // previous route's text). The alpha argument is the panel
+    // alpha (0.30 at translucency 100%), so tinting the scaffold
+    // with it would leave whatever sits behind the route — the
+    // black host window, the wallpaper, or the previous route's
+    // text — showing through the page bottom, and page text
+    // (paired with the solid scaffold colour) would collide
+    // with it. The page bottom is not a glass face, so the
     // page bottom is the solid scaffold colour and the glass lives on the
     // components above it. Canvas follows the same rule
     // (dropdown-button menus and other canvas-coloured surfaces
@@ -821,7 +872,7 @@ ThemeData glassifyTheme(
     dropdownMenuTheme: (base.dropdownMenuTheme).copyWith(
       menuStyle: MenuStyle(
         backgroundColor: WidgetStatePropertyAll<Color>(
-          tint(scheme.surfaceContainerHigh, 0.92),
+          tint(scheme.surfaceContainerHigh, panelAlpha),
         ),
         surfaceTintColor:
             const WidgetStatePropertyAll<Color>(Colors.transparent),
@@ -837,23 +888,23 @@ ThemeData glassifyTheme(
     ),
     textSelectionTheme: (base.textSelectionTheme).copyWith(
       cursorColor: scheme.primary,
-      selectionColor: tint(scheme.primaryContainer, 0.55),
+      selectionColor: tint(scheme.primaryContainer, selectedAlpha),
       selectionHandleColor: scheme.primary,
     ),
     cardTheme: (base.cardTheme).copyWith(
-      color: tint(base.cardTheme.color ?? scheme.surfaceContainerLow),
+      color: tint(base.cardTheme.color ?? scheme.surfaceContainerLow, rowAlpha),
       shape: shapeOf(base.cardTheme.shape, 12),
       elevation: 4,
       shadowColor: Colors.black
           .withAlpha(scheme.brightness == Brightness.dark ? 84 : 32),
     ),
     chipTheme: (base.chipTheme).copyWith(
-      backgroundColor: tint(scheme.surfaceContainerHigh),
+      backgroundColor: tint(scheme.surfaceContainerHigh, chipAlpha),
       selectedColor: tint(
         Color.lerp(scheme.primaryContainer, scheme.primary, 0.22)!,
-        alpha < 0.88 ? 0.88 : alpha,
+        selectedAlpha,
       ),
-      secondarySelectedColor: tint(scheme.secondaryContainer),
+      secondarySelectedColor: tint(scheme.secondaryContainer, chipAlpha),
       disabledColor: tint(scheme.surfaceContainerHighest, 0.4),
       // Label/checkmark paired with the glass faces above:
       // unselected text on the surface tint, selected text and
@@ -917,12 +968,12 @@ ThemeData glassifyTheme(
               states.contains(WidgetState.selected)) {
             return tint(
               Color.lerp(scheme.primaryContainer, scheme.primary, 0.14)!,
-              alpha < 0.88 ? 0.88 : alpha,
+              selectedAlpha,
             );
           }
           return tint(
             scheme.surfaceContainerHigh,
-            alpha < 0.72 ? 0.72 : alpha,
+            chipAlpha,
           );
         }),
         side: WidgetStatePropertyAll<BorderSide>(side),
@@ -942,9 +993,9 @@ ThemeData glassifyTheme(
                 ? tint(
                     Color.lerp(
                         scheme.primaryContainer, scheme.primary, 0.22)!,
-                    alpha < 0.88 ? 0.88 : alpha,
+                    selectedAlpha,
                   )
-                : tint(scheme.surfaceContainerHigh)),
+                : tint(scheme.surfaceContainerHigh, chipAlpha)),
         foregroundColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected)
                 ? scheme.onPrimaryContainer
@@ -958,7 +1009,7 @@ ThemeData glassifyTheme(
       ),
     ),
     floatingActionButtonTheme: (base.floatingActionButtonTheme).copyWith(
-      backgroundColor: tint(scheme.primaryContainer),
+      backgroundColor: tint(scheme.primaryContainer, chipAlpha),
       foregroundColor: scheme.onPrimaryContainer,
       shape: shapeOf(base.floatingActionButtonTheme.shape, 16),
       elevation: 5,
@@ -969,7 +1020,7 @@ ThemeData glassifyTheme(
     dialogTheme: (base.dialogTheme).copyWith(
       backgroundColor: tint(
         base.dialogTheme.backgroundColor ?? scheme.surfaceContainerHigh,
-        0.92,
+        panelAlpha,
       ),
       shape: shapeOf(base.dialogTheme.shape, 28),
     ),
@@ -977,7 +1028,7 @@ ThemeData glassifyTheme(
       backgroundColor: tint(
         base.bottomSheetTheme.backgroundColor ??
             scheme.surfaceContainerLow,
-        0.92,
+        panelAlpha,
       ),
       // Top corners only when the style set no shape: a sheet
       // sits flush with the screen bottom.
@@ -991,16 +1042,16 @@ ThemeData glassifyTheme(
             ),
     ),
     popupMenuTheme: (base.popupMenuTheme).copyWith(
-      color: tint(base.popupMenuTheme.color ?? scheme.surfaceContainer, 0.92),
+      color: tint(base.popupMenuTheme.color ?? scheme.surfaceContainer, panelAlpha),
       shape: shapeOf(base.popupMenuTheme.shape, 12),
     ),
     snackBarTheme: (base.snackBarTheme).copyWith(
-      backgroundColor: tint(scheme.inverseSurface, 0.9),
+      backgroundColor: tint(scheme.inverseSurface, panelAlpha),
       shape: shapeOf(base.snackBarTheme.shape, 12),
     ),
     inputDecorationTheme: (base.inputDecorationTheme).copyWith(
       filled: true,
-      fillColor: tint(scheme.surfaceContainerHigh),
+      fillColor: tint(scheme.surfaceContainerHigh, rowAlpha),
       border: OutlineInputBorder(
         borderRadius: _inputRadius(base),
         borderSide: side,
@@ -1017,36 +1068,37 @@ ThemeData glassifyTheme(
     listTileTheme: (base.listTileTheme).copyWith(
       tileColor: tint(
         base.listTileTheme.tileColor ?? scheme.surfaceContainerLow,
+        rowAlpha,
       ),
-      selectedTileColor: tint(scheme.primaryContainer, 0.88),
+      selectedTileColor: tint(scheme.primaryContainer, selectedAlpha),
       selectedColor: scheme.onPrimaryContainer,
       shape: shapeOf(base.listTileTheme.shape, 12),
     ),
     expansionTileTheme: (base.expansionTileTheme).copyWith(
-      backgroundColor: tint(scheme.surfaceContainerLow),
-      collapsedBackgroundColor: tint(scheme.surfaceContainerLow),
+      backgroundColor: tint(scheme.surfaceContainerLow, rowAlpha),
+      collapsedBackgroundColor: tint(scheme.surfaceContainerLow, rowAlpha),
       shape: shapeOf(base.expansionTileTheme.shape, 16),
       collapsedShape: shapeOf(base.expansionTileTheme.collapsedShape, 16),
     ),
     bannerTheme: (base.bannerTheme).copyWith(
-      backgroundColor: tint(scheme.error, 0.85),
+      backgroundColor: tint(scheme.error, selectedAlpha),
       contentTextStyle: TextStyle(color: scheme.onError),
     ),
     sliderTheme: (base.sliderTheme).copyWith(
-      inactiveTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
+      inactiveTrackColor: tint(scheme.surfaceContainerHighest, chipAlpha),
       thumbColor: scheme.primary,
       overlayColor: tint(scheme.primary, 0.16),
     ),
     progressIndicatorTheme: (base.progressIndicatorTheme).copyWith(
       color: scheme.primary,
-      linearTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
-      circularTrackColor: tint(scheme.surfaceContainerHighest, 0.7),
+      linearTrackColor: tint(scheme.surfaceContainerHighest, chipAlpha),
+      circularTrackColor: tint(scheme.surfaceContainerHighest, chipAlpha),
     ),
     tabBarTheme: (base.tabBarTheme).copyWith(
       indicator: BoxDecoration(
         color: tint(
           Color.lerp(scheme.primaryContainer, scheme.primary, 0.22)!,
-          0.88,
+          selectedAlpha,
         ),
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: side.color, width: 1),
@@ -1068,16 +1120,14 @@ ThemeData glassifyTheme(
     ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
-        // Same face family as the text button above: a real
-        // tint + rim at rest (floor 0.72, not the old flat
-        // 0.62, so the onSurface glyph keeps its pairing over
-        // poster art), primary-container tint pressed.
+        // Same face family as the text button above: chip
+        // tint + rim at rest, selected tint pressed.
         backgroundColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.pressed)
-                ? tint(scheme.primaryContainer, 0.88)
+                ? tint(scheme.primaryContainer, selectedAlpha)
                 : tint(
                     scheme.surfaceContainerHigh,
-                    alpha < 0.72 ? 0.72 : alpha,
+                    chipAlpha,
                   )),
         foregroundColor: WidgetStatePropertyAll<Color>(scheme.onSurface),
         side: WidgetStatePropertyAll<BorderSide>(side),
@@ -1114,7 +1164,7 @@ ThemeData glassifyTheme(
                 ? scheme.primary
                 : scheme.surfaceContainerHighest)
             : c;
-        return tint(face, selected ? (alpha < 0.82 ? 0.82 : alpha) : 0.7);
+        return tint(face, selected ? selectedAlpha : chipAlpha);
       }),
       thumbColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.disabled)) {
@@ -1137,7 +1187,7 @@ ThemeData glassifyTheme(
     // the pale surface tint while the check stayed the stock
     // light onPrimary/white, i.e. an invisible tick on a pale
     // plate in light themes. Selected fill is the style's
-    // selected colour (iOS green / primary) at a 0.88 floor,
+    // selected colour (iOS green / primary) at the selected alpha,
     // the check is the colour paired with that fill (the
     // style's own check colour, else onPrimary for primary);
     // unselected is a surface glass plate with a visible rim.
@@ -1147,12 +1197,12 @@ ThemeData glassifyTheme(
           return tint(scheme.surfaceContainerHighest, 0.4);
         }
         if (!states.contains(WidgetState.selected)) {
-          return tint(scheme.surfaceContainerHigh, 0.55);
+          return tint(scheme.surfaceContainerHigh, chipAlpha);
         }
         final Color? c = base.checkboxTheme.fillColor?.resolve(states);
         final Color face =
             (c == null || c.a == 0) ? scheme.primary : c;
-        return tint(face, alpha < 0.88 ? 0.88 : alpha);
+        return tint(face, selectedAlpha);
       }),
       checkColor: WidgetStateProperty.resolveWith((states) {
         final Color? c = base.checkboxTheme.checkColor?.resolve(states);
@@ -1169,7 +1219,7 @@ ThemeData glassifyTheme(
     ),
     tooltipTheme: (base.tooltipTheme).copyWith(
       decoration: BoxDecoration(
-        color: tint(scheme.inverseSurface, 0.9),
+        color: tint(scheme.inverseSurface, panelAlpha),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: side.color, width: 1),
         boxShadow: <BoxShadow>[
@@ -1183,7 +1233,7 @@ ThemeData glassifyTheme(
       textStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 12),
     ),
     drawerTheme: (base.drawerTheme).copyWith(
-      backgroundColor: tint(scheme.surfaceContainerLow),
+      backgroundColor: tint(scheme.surfaceContainerLow, panelAlpha),
     ),
     scrollbarTheme: (base.scrollbarTheme).copyWith(
       thumbColor: WidgetStatePropertyAll<Color>(
@@ -1315,7 +1365,7 @@ InputDecoration uiStyleSearchDecoration(
   };
   final Color fill = uiGlassAlpha > 0
       ? scheme.surfaceContainerHigh
-          .withAlpha((uiGlassAlpha.clamp(0.8, 1.0) * 255).round())
+          .withAlpha((GlassParams.alphaAt(GlassParams.rowFullAlpha, uiGlassT) * 255).round())
       : switch (style) {
     UiStyle.ios => dark
         ? const Color(0xFF1C1C1E).withAlpha(210)
@@ -1890,7 +1940,12 @@ class _UiStyleSwitchState extends State<UiStyleSwitch> {
         if (uiGlassAlpha > 0) {
           // Glass track: same style colour, translucent, with
           // the highlight frame; thumb keeps its shadow.
-          track = track.withAlpha(value ? 217 : 178);
+          track = track.withValues(
+              alpha: GlassParams.alphaAt(
+                  value
+                      ? GlassParams.selectedFullAlpha
+                      : GlassParams.chipFullAlpha,
+                  uiGlassT));
         }
         final Color thumbBase = style == UiStyle.material
             ? (value ? scheme.onPrimary : scheme.outline)

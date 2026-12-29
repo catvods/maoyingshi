@@ -95,8 +95,8 @@ public class DiceFragment extends BaseFragment implements DiceHistoryAdapter.OnH
     private static final int CHIP_POOL_CHECKED_BG = 0xFFAC6F9C;
     private static final int CHIP_MOOD_CHECKED_BG = 0xFF7F9E7F;
     private static final int CHIP_PURPLE_CHECKED_BG = 0xFF8A7CC8;
-    /** 未选中底：深 slate、90% 不透明——盖住 Chip 默认的浅色 surface，任何背景色下都是深底白字；描边 50% 白。 */
-    private static final int CHIP_UNCHECKED_BG = 0xE61E2430;
+    /** 未选中底：深 slate——盖住 Chip 默认的浅色 surface，任何背景色下都是深底白字；描边 50% 白。alpha 走 chip 类别（见 chipBg）。 */
+    private static final int CHIP_UNCHECKED_BG = 0xFF1E2430;
     private static final int CHIP_UNCHECKED_STROKE = 0x80FFFFFF;
     /** 摇一摇通栏按钮：启用态帽檐紫实心，禁用态（摇片中）暗紫实心，文字始终白字（禁用态 70% 白）。 */
     private static final int SHAKE_BG = 0xFF8A5CF6;
@@ -828,10 +828,27 @@ public class DiceFragment extends BaseFragment implements DiceHistoryAdapter.OnH
     }
 
     /** 可选 chip 共用：选中实心彩色 + 白字 + 对勾，未选中深色半透明底 + 纯白字 + 浅色描边（贴参考图药丸样式）。未选中底不用 TRANSPARENT：ChipDrawable 会把透明底与主题默认的浅色 surface 合成，实测整片变浅灰底、浅字压上去看不清（第 7 轮用户截图）。 */
+    /** Chip face alpha by category: glass on scales to the
+     *  category alpha at translucency 100%, glass off opaque. */
+    private static int chipBg(int color, float fullAlpha) {
+        int alpha = com.github.maoyingshi.osc.tv.theme.ThemeController
+                .glassEnabled()
+                ? com.github.maoyingshi.osc.tv.theme.ThemeTokens.alphaByte(
+                        fullAlpha, com.github.maoyingshi.osc.tv.theme
+                                .ThemeController.glassTranslucency())
+                : 0xFF;
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
+
     private void styleSelectableChip(Chip chip, int checkedBg) {
         chip.setChipBackgroundColor(new ColorStateList(
                 new int[][]{{android.R.attr.state_checked}, {}},
-                new int[]{checkedBg, CHIP_UNCHECKED_BG}));
+                new int[]{chipBg(checkedBg,
+                                com.github.maoyingshi.osc.tv.theme.ThemeTokens
+                                        .SELECTED_FULL_ALPHA),
+                        chipBg(CHIP_UNCHECKED_BG,
+                                com.github.maoyingshi.osc.tv.theme.ThemeTokens
+                                        .CHIP_FULL_ALPHA)}));
         chip.setTextColor(new ColorStateList(
                 new int[][]{{android.R.attr.state_checked}, {}},
                 new int[]{Color.WHITE, Color.WHITE}));
@@ -849,7 +866,9 @@ public class DiceFragment extends BaseFragment implements DiceHistoryAdapter.OnH
 
     /** 不可选中药丸（+ 保存 / 预设）：深色半透明底 + 白字 + 浅色描边，与可选 chip 的未选中态同款（同款透明底变浅灰问题见 styleSelectableChip）。 */
     private void styleOutlineChip(Chip chip) {
-        chip.setChipBackgroundColor(ColorStateList.valueOf(CHIP_UNCHECKED_BG));
+        chip.setChipBackgroundColor(ColorStateList.valueOf(chipBg(
+                CHIP_UNCHECKED_BG,
+                com.github.maoyingshi.osc.tv.theme.ThemeTokens.CHIP_FULL_ALPHA)));
         chip.setTextColor(ColorStateList.valueOf(Color.WHITE));
         chip.setCheckedIconVisible(false);
         chip.setChipStrokeColor(ColorStateList.valueOf(CHIP_UNCHECKED_STROKE));

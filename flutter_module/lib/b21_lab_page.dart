@@ -634,6 +634,7 @@ class _B21LabListViewState extends State<_B21LabListView>
     String dialogError = '';
     final bool? imported = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
@@ -755,6 +756,7 @@ class _B21LabListViewState extends State<_B21LabListView>
     Timer? settingsPickTimer;
     final bool? saved = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
@@ -959,6 +961,7 @@ class _B21LabListViewState extends State<_B21LabListView>
     if (_pluginGroups.isEmpty) return;
     showModalBottomSheet<void>(
       context: context,
+      barrierColor: glassBarrierColor(),
       backgroundColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -1853,6 +1856,7 @@ class _B21LabDetailViewState extends State<_B21LabDetailView>
     Timer? settingsPickTimer;
     final bool? saved = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {

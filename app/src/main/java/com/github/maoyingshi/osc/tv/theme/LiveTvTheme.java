@@ -45,9 +45,9 @@ public final class LiveTvTheme {
 
     // ------------------------------------------------------------------ 纯颜色决策
 
-    /** 嵌入模式列表容器底色：整页底色，盖住身后的深色壁纸。 */
+    /** 嵌入模式列表容器底色：整页底色，恒不透明（页面底不是玻璃面）。 */
     public static int listBackground(@NonNull ThemeTokens tokens) {
-        return tokens.colorSurface();
+        return tokens.colorSurface() | 0xFF000000;
     }
 
     /** TV 卡片底色。 */
@@ -85,13 +85,26 @@ public final class LiveTvTheme {
         return panelFace(tokens.colorSurfaceContainerHigh());
     }
 
-    // Sheet face alpha floor, same contract as PlaybackPanelTheme:
-    // translucency 0 fully opaque, full translucency still 0xFA
-    // so the live picture/list text never ghosts through. The
-    // tokens already carry the glass factor; this only raises
-    // alpha, never lowers a solid face.
+    // Sheet face: panel category (alpha 0.30 at translucency
+    // 100%, opaque at 0% / glass off), same contract as
+    // PlaybackPanelTheme. Anti-ghosting is the window scrim +
+    // minimum blur (ThemeController.applyGlassWindowEffects,
+    // re-applied after the live dialogs clear FLAG_DIM_BEHIND).
     private static int panelFace(int color) {
-        int alpha = Math.max((color >>> 24) & 0xFF, 0xFA);
+        int alpha = ThemeController.glassEnabled()
+                ? ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
+                        ThemeController.glassTranslucency())
+                : 0xFF;
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
+
+    /** Pill face solved against the panel (composite target). */
+    private static int pillFace(int color, float fullAlpha) {
+        if (!ThemeController.glassEnabled()) return color | 0xFF000000;
+        float t = ThemeController.glassTranslucency();
+        float composite = ThemeTokens.alphaAt(fullAlpha, t);
+        float panel = ThemeTokens.alphaAt(ThemeTokens.PANEL_FULL_ALPHA, t);
+        int alpha = Math.round(255f * ThemeTokens.innerAlpha(composite, panel));
         return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
@@ -100,14 +113,16 @@ public final class LiveTvTheme {
         return panelFace(tokens.colorSurfaceContainer());
     }
 
-    /** pill 底色（常态）。 */
+    /** pill 底色（常态）：chip 类别，与面板复合拉满 0.50。 */
     public static int pillFill(@NonNull ThemeTokens tokens) {
-        return tokens.colorSurfaceContainerHighest();
+        return pillFace(tokens.colorSurfaceContainerHighest(),
+                ThemeTokens.CHIP_FULL_ALPHA);
     }
 
-    /** pill 底色（选中态，与选中文字配对）。 */
+    /** pill 底色（选中态，与选中文字配对）：选中类别，复合拉满 0.55。 */
     public static int pillFillSelected(@NonNull ThemeTokens tokens) {
-        return tokens.colorSecondaryContainer();
+        return pillFace(tokens.colorSecondaryContainer(),
+                ThemeTokens.SELECTED_FULL_ALPHA);
     }
 
     /** pill 文字色（常态）。 */

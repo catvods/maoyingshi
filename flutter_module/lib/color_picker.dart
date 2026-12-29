@@ -105,6 +105,7 @@ Future<Color?> showColorPickerDialog(
 }) {
   return showDialog<Color>(
     context: context,
+    barrierColor: glassBarrierColor(),
     builder: (BuildContext context) => _ColorPickerDialog(
         title: title, initialColor: initialColor, scheme: scheme),
   );
@@ -347,7 +348,7 @@ ThemeData derivedDialogTheme(ThemeData base, ColorScheme scheme) {
   return glassifyTheme(
     derived,
     scheme,
-    cfg.globalTintAlpha.clamp(0.62, 0.9).toDouble(),
+    cfg.panelAlpha,
     null,
   );
 }

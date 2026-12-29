@@ -204,6 +204,7 @@ class _B20HkPageState extends State<B20HkPage> with WidgetsBindingObserver {
     if (shell == null || _busy) return;
     final String? kind = await showDialog<String>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return glassDialog(
           context: context,
@@ -291,6 +292,7 @@ class _B20HkPageState extends State<B20HkPage> with WidgetsBindingObserver {
     String? dialogError;
     final bool? imported = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
@@ -369,6 +371,7 @@ class _B20HkPageState extends State<B20HkPage> with WidgetsBindingObserver {
     String? dialogError;
     final bool? imported = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {

@@ -221,6 +221,7 @@ class _B18BrowsePageState extends State<B18BrowsePage>
     if (param.type == 'enumeration' && param.options.isNotEmpty) {
       final B18ParamOption? chosen = await showDialog<B18ParamOption>(
         context: context,
+        barrierColor: glassBarrierColor(),
         builder: (BuildContext context) {
           return glassDialog(
             context: context,
@@ -268,6 +269,7 @@ class _B18BrowsePageState extends State<B18BrowsePage>
           TextEditingController(text: param.value);
       final String? submitted = await showDialog<String>(
         context: context,
+        barrierColor: glassBarrierColor(),
         builder: (BuildContext context) {
           return glassDialog(
             context: context,

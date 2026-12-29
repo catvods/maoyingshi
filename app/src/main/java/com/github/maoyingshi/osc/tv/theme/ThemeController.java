@@ -502,8 +502,26 @@ public final class ThemeController {
         if (dialog == null || dialog.getWindow() == null) return;
         refreshFrom(dialog.getContext());
         ThemeBinder.bind(dialog.getWindow().getDecorView(), baseline, current);
-        applyGlassWindowBlur(dialog);
+        applyGlassWindowEffects(dialog);
+        // Several sheet dialogs (live source/EPG/line/program,
+        // danmaku/subtitle/track, quick search, episode list...)
+        // clear FLAG_DIM_BEHIND in their own configureWindow,
+        // which runs after the base class binds in onStart.
+        // Re-apply once the decor is attached so the scrim +
+        // minimum blur survive that clearing — at panel alpha
+        // 0.30 the backdrop must be dimmed/frosted or its text
+        // ghosts through （防叠字）.
+        dialog.getWindow().getDecorView().post(
+                () -> applyGlassDim(dialog));
     }
+
+    /**
+     * Windows whose dim this class added/raised, with the
+     * pre-glass dim state, so toggling glass off in place
+     * restores exactly what the dialog itself had set.
+     */
+    private static final java.util.Map<android.view.Window, float[]>
+            GLASS_DIMMED = Collections.synchronizedMap(new WeakHashMap<>());
 
     /** Re-resolves baseline/current from preferences when an activity is reachable. */
     private static void refreshFrom(Context context) {
@@ -519,61 +537,85 @@ public final class ThemeController {
     }
 
     /**
-     * 液态玻璃控件：弹窗背后的实时模糊（API 31+ 才有 Window 背景模糊）。面板本身已由
-     * 玻璃 token 写成半透明，配上背景模糊才是完整的玻璃弹窗；低版本只剩半透明面板。
-     * 模糊半径取「模糊效果」设置（0-40dp），0 表示不模糊。
+     * 弹窗玻璃窗口效果：scrim 随通透度（dim 0.18 -> 0.52）+
+     * 背景模糊（API 31+ Window 背景模糊；低版本只剩 scrim）。
+     * 面板 alpha 拉满只有 0.30（真透），身后文字靠 scrim 压暗
+     * + 浮层最小模糊（12t dp，模糊设置 0 时也保留）糊成光影，
+     * 不成可读叠字；通透度 0 面板全不透明、最小模糊为 0。
+     * 玻璃关：清模糊并恢复弹窗原有 dim。
      */
-    private static void applyGlassWindowBlur(Dialog dialog) {
+    /** Scrim half of {@link #applyGlassWindowEffects}, re-applied post-attach. */
+    public static void applyGlassDim(Dialog dialog) {
+        if (dialog == null || dialog.getWindow() == null) return;
+        if (!glassEnabled()) return;
+        android.view.Window window = dialog.getWindow();
+        float t = glassTranslucency();
+        android.view.WindowManager.LayoutParams params = window.getAttributes();
+        boolean dimmed = (params.flags
+                & android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0;
+        if (!GLASS_DIMMED.containsKey(window)) {
+            GLASS_DIMMED.put(window,
+                    new float[]{params.dimAmount, dimmed ? 1f : 0f});
+        }
+        float dim = 0.18f + 0.34f * t;
+        params.flags |= android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        if (params.dimAmount < dim || !dimmed) params.dimAmount = dim;
+        window.setAttributes(params);
+    }
+
+    public static void applyGlassWindowEffects(Dialog dialog) {
+        if (dialog == null) return;
         android.view.Window window = dialog.getWindow();
         if (window == null) return;
-        // Explicitly clear, not just skip: a dialog window re-bound after
-        // global glass was toggled off in place must lose its blur too.
         if (!glassEnabled()) {
+            float[] previous = GLASS_DIMMED.remove(window);
+            if (previous != null) {
+                android.view.WindowManager.LayoutParams params =
+                        window.getAttributes();
+                if (previous[1] > 0f) {
+                    params.flags |= android.view.WindowManager.LayoutParams
+                            .FLAG_DIM_BEHIND;
+                } else {
+                    params.flags &= ~android.view.WindowManager.LayoutParams
+                            .FLAG_DIM_BEHIND;
+                }
+                params.dimAmount = previous[0];
+                window.setAttributes(params);
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                window.setBackgroundBlurRadius(0);
-                window.clearFlags(
-                        android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                try {
+                    window.setBackgroundBlurRadius(0);
+                    window.clearFlags(
+                            android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                } catch (RuntimeException ignored) {
+                }
             }
             return;
         }
         float t = glassTranslucency();
-        // Scrim: as translucency rises the page behind is dimmed
-        // harder, so its text cannot ghost through the panel
-        // (overlapped text) while the slider still visibly
-        // changes the result over its whole travel — the panel
-        // tint itself stops at its readability floor. Only raise
-        // an existing dim; dialogs that deliberately cleared
-        // FLAG_DIM_BEHIND (bottom sheets) set their own scrim.
         android.view.WindowManager.LayoutParams params = window.getAttributes();
-        if ((params.flags
-                & android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) {
-            float dim = 0.30f + 0.30f * t;
-            if (params.dimAmount < dim) {
-                params.dimAmount = dim;
-                window.setAttributes(params);
-            }
+        boolean dimmed = (params.flags
+                & android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0;
+        if (!GLASS_DIMMED.containsKey(window)) {
+            GLASS_DIMMED.put(window,
+                    new float[]{params.dimAmount, dimmed ? 1f : 0f});
         }
+        float dim = 0.18f + 0.34f * t;
+        params.flags |= android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        if (params.dimAmount < dim || !dimmed) params.dimAmount = dim;
+        window.setAttributes(params);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
-        // Blur radius comes from the blur setting alone, scaled by
-        // translucency (0.4x at 0% to 1.6x at 100%). No floor: blur
-        // set to 0 means no window blur at all. The old 6+26t floor
-        // forced blur behind every dialog even at translucency 0 /
-        // blur 0, and on devices where cross-window blur composites
-        // the whole sheet translucent the panel stayed see-through
-        // however the sliders were set (on-device report).
-        if (glassBlurDp() <= 0) {
-            try {
+        float density = App.get().getResources().getDisplayMetrics().density;
+        float radiusDp = Math.min(48f, Math.max(
+                glassBlurDp() * (0.4f + 1.2f * t), 12f * t));
+        int radiusPx = Math.round(radiusDp * density);
+        try {
+            if (radiusPx <= 0) {
                 window.setBackgroundBlurRadius(0);
                 window.clearFlags(
                         android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            } catch (RuntimeException ignored) {
+                return;
             }
-            return;
-        }
-        float density = App.get().getResources().getDisplayMetrics().density;
-        float radiusDp = Math.min(48f, glassBlurDp() * (0.4f + 1.2f * t));
-        int radiusPx = Math.round(radiusDp * density);
-        try {
             window.setBackgroundBlurRadius(radiusPx);
             window.addFlags(
                     android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
@@ -589,7 +631,7 @@ public final class ThemeController {
             window.setAttributes(blurParams);
         } catch (RuntimeException ignored) {
             // Window blur unavailable on this vendor build: the
-            // tint floor + scrim above still keep text readable.
+            // scrim above still dims the backdrop.
         }
     }
 

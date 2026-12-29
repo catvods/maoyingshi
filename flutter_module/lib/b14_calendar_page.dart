@@ -188,6 +188,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
     _traktSecretController.text = '';
     final String? action = await showDialog<String>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) => glassDialog(
         context: context,
         child: GlassDialogShell(
@@ -248,6 +249,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
           final List<String> parts = result.split('|');
           await showDialog<void>(
             context: context,
+            barrierColor: glassBarrierColor(),
             builder: (BuildContext context) => glassDialog(
               context: context,
               child: GlassDialogShell(
@@ -331,6 +333,7 @@ class _B14CalendarPageState extends State<B14CalendarPage>
         : screen.detailNoOverviewLabel);
     final bool? go = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) => glassDialog(
         context: context,
         child: GlassDialogShell(

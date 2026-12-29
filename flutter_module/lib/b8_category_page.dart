@@ -610,9 +610,10 @@ class _FilterSectionState extends State<_FilterSection> {
     // The filter area is a panel with its own themed face, not bare
     // chips on whatever the page background happens to be: solid
     // surfaceContainerLow with glass off; with global glass on, the
-    // same face as a high-tint blurred GlassSurface (minTintAlpha
-    // floor, so poster text can never show through the panel and
-    // collide with the group titles / chips). Group titles pair
+    // same face as a blurred GlassSurface (panel alpha 0.30 at
+    // translucency 100% + minimum blur, so poster text frosts
+    // instead of colliding with the group titles / chips).
+    // Group titles pair
     // onSurfaceVariant with that face; chips stay CategoryPillChip.
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -621,7 +622,7 @@ class _FilterSectionState extends State<_FilterSection> {
       child: GlassSurface(
         solidColor: scheme.surfaceContainerLow,
         tintColor: scheme.surfaceContainerLow,
-        minTintAlpha: 0.92,
+        fullTintAlpha: GlassParams.panelFullAlpha,
         showRim: false,
         child: SingleChildScrollView(
           controller: _panelController,

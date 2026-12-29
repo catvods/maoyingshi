@@ -1601,7 +1601,7 @@ class _StickyTabBarDelegate extends SliverPersistentHeaderDelegate {
     return GlassSurface(
       solidColor: overlapsContent ? pinnedBackground : Colors.transparent,
       keepBlurWhileScrolling: overlapsContent,
-      minTintAlpha: overlapsContent ? 0.88 : 0,
+      fullTintAlpha: overlapsContent ? GlassParams.chromeFullAlpha : 0,
       showRim: overlapsContent,
       shadow: overlapsContent,
       child: builder(),
@@ -2417,7 +2417,7 @@ class _CustomShapeCard extends StatelessWidget {
                             .surfaceContainer,
                         // Badge text over the poster art: tint
                         // floor like the VodCard badges.
-                        minTintAlpha: 0.75,
+                        fullTintAlpha: GlassParams.chipFullAlpha,
                         borderRadius: BorderRadius.circular(
                             safeRadius.clamp(4.0, 12.0).toDouble()),
                         padding: const EdgeInsets.all(4),

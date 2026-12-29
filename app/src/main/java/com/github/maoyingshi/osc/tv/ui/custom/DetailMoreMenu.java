@@ -101,7 +101,12 @@ public final class DetailMoreMenu {
         int line = withAlpha(surfaceLight == light ? tokens.colorOutlineVariant() : tokens.colorInverseOnSurface(), 0x66);
         GradientDrawable surface = new GradientDrawable();
         int fill = surfaceLight == light ? tokens.colorSurfaceContainer() : tokens.colorInverseSurface();
-        surface.setColor(withAlpha(fill, 0xF7));
+        surface.setColor(withAlpha(fill,
+                com.github.maoyingshi.osc.tv.theme.ThemeController.glassEnabled()
+                        ? ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
+                                com.github.maoyingshi.osc.tv.theme.ThemeController
+                                        .glassTranslucency())
+                        : 0xFF));
         surface.setCornerRadius(dp(context, 18));
         surface.setStroke(Math.max(1, dp(context, 1) / 2), line);
         popup.setBackgroundDrawable(surface);

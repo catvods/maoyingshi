@@ -37,7 +37,8 @@ public class SiteDialogThemeSourceTest {
         assertTrue(theme.contains("ThemeController.applyFromPreferences(activity)"));
         assertFalse(theme.contains("DynamicColors.apply"));
         assertFalse(theme.contains("SDK_INT"));
-        assertTrue("panel alpha floor prevents see-through overlap", theme.contains("PANEL_ALPHA_FLOOR"));
+        assertTrue("panel uses true-translucency category alpha", theme.contains("PANEL_FULL_ALPHA"));
+        assertTrue("faces composite-solved over panel", theme.contains("faceOnPanel"));
         assertTrue("selected glass face is paired", theme.contains("tokens.colorPrimaryContainer()"));
         assertTrue(theme.contains("tokens.colorOnPrimaryContainer()"));
     }

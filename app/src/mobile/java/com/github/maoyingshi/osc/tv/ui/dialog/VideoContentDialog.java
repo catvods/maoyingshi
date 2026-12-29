@@ -126,8 +126,9 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
         // through on device even at translucency 0, so the shell
         // itself now carries the (near-)opaque tint too.
         sheet.setAlpha(1f);
-        sheet.setBackground(PlaybackPanelTheme.sheetBackground(
-                dialog.getContext(), detailThemeTokens(lightTheme)));
+        // Root already draws the panel; container stays clear
+        // under glass (single panel layer, no alpha stacking).
+        underlaySheet(sheet);
         int height = getPanelHeight();
         ViewGroup.LayoutParams params = sheet.getLayoutParams();
         params.height = height;
@@ -147,15 +148,11 @@ public class VideoContentDialog extends BaseBottomSheetDialog {
         WindowManager.LayoutParams attrs = window.getAttributes();
         attrs.alpha = 1f;
         window.setAttributes(attrs);
-        // No forced window blur when the user set blur/translucency
-        // to 0 (bindDialog may have added it in onStart).
-        if (Setting.getGlassGlobalBlur() <= 0
-                || Setting.getGlassGlobalTranslucency() <= 0) {
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                try { window.setBackgroundBlurRadius(0); } catch (RuntimeException ignored) {}
-            }
-            window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-        }
+        // True translucency: scrim follows t and a minimum blur
+        // (12t dp) keeps the text behind frosted even at blur
+        // setting 0; at t=0 the panel is opaque and both are off.
+        com.github.maoyingshi.osc.tv.theme.ThemeController
+                .applyGlassWindowEffects(dialog);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         WindowCompat.setDecorFitsSystemWindows(window, true);
     }

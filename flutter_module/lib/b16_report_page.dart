@@ -106,6 +106,7 @@ class _B16ReportPageState extends State<B16ReportPage>
     String selected = _range;
     final String? chosen = await showDialog<String>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {

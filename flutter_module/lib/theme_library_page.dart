@@ -285,6 +285,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return glassDialog(
           context: context,
@@ -879,6 +880,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
   Future<bool> _confirm(String title, String body) async {
     final bool? sure = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return glassDialog(
           context: context,
@@ -1445,18 +1447,12 @@ class _CurrentSummaryCard extends StatelessWidget {
 }
 
 /// The face colour for a container-paired chip/button under
-/// global glass: the tint alpha is floored at 0.88, exactly like
-/// CategoryPillChip's unselected face. glassButtonColor alone
-/// washes primaryContainer / surfaceContainerHighest to the page
-/// surface at high translucency, so the selected chip lost its
-/// face (only border + bold remained) and its onPrimaryContainer
-/// label floated on the page; flooring keeps face and label a
-/// pair at every translucency. Glass off: the plain colour.
+/// global glass: selected-category alpha (0.55 at translucency
+/// 100%, opaque at 0%). Glass off: the plain solid colour.
 Color _flooredGlassColor(Color base) {
   final UiConfig cfg = uiConfig.value;
   if (!cfg.globalGlassActive) return base;
-  final double alpha = cfg.globalTintAlpha < 0.88 ? 0.88 : cfg.globalTintAlpha;
-  return base.withAlpha((alpha * 255).round());
+  return base.withValues(alpha: cfg.selectedAlpha);
 }
 
 /// 新建我的主题： listens to uiConfig itself so flipping global

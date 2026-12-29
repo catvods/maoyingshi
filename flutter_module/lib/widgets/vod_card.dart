@@ -152,11 +152,9 @@ class VodCard extends StatelessWidget {
                             constraints: const BoxConstraints(maxWidth: 92),
                             child: GlassSurface(
                               solidColor: scheme.surfaceContainer,
-                              // Badge text floats over the poster:
-                              // the tint must cover the art behind
-                              // it at any translucency, like the
-                              // chip/dialog floors in ui_glass.
-                              minTintAlpha: 0.75,
+                              // Badge face: chip-category alpha
+                              // (0.50 at translucency 100%).
+                              fullTintAlpha: GlassParams.chipFullAlpha,
                               borderRadius: BorderRadius.only(
                                 topLeft: Radius.circular(safeRadius),
                                 topRight: Radius.circular(safeRadius),
@@ -183,7 +181,7 @@ class VodCard extends StatelessWidget {
                             constraints: const BoxConstraints(maxWidth: 100),
                             child: GlassSurface(
                               solidColor: scheme.surfaceContainer,
-                              minTintAlpha: 0.75,
+                              fullTintAlpha: GlassParams.chipFullAlpha,
                               borderRadius: const BorderRadius.only(
                                 topRight: Radius.circular(4),
                                 bottomRight: Radius.circular(4),
@@ -233,14 +231,10 @@ class VodCard extends StatelessWidget {
                         solidColor: glass
                             ? scheme.surfaceContainer
                             : const Color(0x66000000),
-                        // White name/remarks on a black scrim over
-                        // the wallpaper: at translucency 100% the
-                        // global tint floor alone gives ~3.4:1 over
-                        // a white wall; 0.55 holds ~4.8:1, so the
-                        // name never disappears into a light
-                        // background. The glass face pairs with
-                        // onSurface, so the same floor is safe.
-                        minTintAlpha: 0.55,
+                        // Info strip: selected-category alpha
+                        // (0.55 at translucency 100%, opaque at
+                        // 0%); glass face pairs with onSurface.
+                        fullTintAlpha: GlassParams.selectedFullAlpha,
                         padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,

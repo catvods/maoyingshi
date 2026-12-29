@@ -230,6 +230,7 @@ class _B19PluginPageState extends State<B19PluginPage>
     String? dialogError;
     final bool? fetch = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
@@ -466,6 +467,7 @@ class _B19PluginPageState extends State<B19PluginPage>
     }
     final bool? install = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return glassDialog(
           context: context,
@@ -522,6 +524,7 @@ class _B19PluginPageState extends State<B19PluginPage>
       if (screen.remoteResultLines.isNotEmpty) {
         await showDialog<void>(
           context: context,
+          barrierColor: glassBarrierColor(),
           builder: (BuildContext context) {
             return glassDialog(
               context: context,
@@ -568,6 +571,7 @@ class _B19PluginPageState extends State<B19PluginPage>
     String? dialogError;
     final bool? saved = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setDialogState) {
@@ -641,6 +645,7 @@ class _B19PluginPageState extends State<B19PluginPage>
     if (!mounted) return;
     final bool? deleted = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return glassDialog(
           context: context,

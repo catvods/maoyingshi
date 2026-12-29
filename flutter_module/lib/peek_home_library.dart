@@ -5813,19 +5813,17 @@ class _PinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     // Same shape as the b11 sticky tab bar: one GlassSurface
     // whose face/rim/shadow switch with overlap (no remount at
-    // the threshold). Glass off it paints the historical face
-    // exactly (surface at alpha 242 overlapped, transparent at
-    // rest); on, the tint floor keeps tab labels readable over
-    // the scrolling posters.
+    // the threshold). Glass off: opaque surface overlapped,
+    // transparent at rest; on: chrome alpha (0.35 at
+    // translucency 100%) with backdrop blur over the posters.
     return SizedBox(
       height: height,
       child: GlassSurface(
-        solidColor: overlapsContent
-            ? scheme.surface.withAlpha(242)
-            : Colors.transparent,
+        solidColor:
+            overlapsContent ? scheme.surface : Colors.transparent,
         tintColor: scheme.surface,
         keepBlurWhileScrolling: overlapsContent,
-        minTintAlpha: overlapsContent ? 0.88 : 0,
+        fullTintAlpha: overlapsContent ? GlassParams.chromeFullAlpha : 0,
         showRim: overlapsContent,
         shadow: overlapsContent,
         child: child,

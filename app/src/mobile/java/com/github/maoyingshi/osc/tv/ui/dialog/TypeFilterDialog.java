@@ -196,8 +196,8 @@ public class TypeFilterDialog extends BaseBottomSheetDialog implements TypeAdapt
      * 窗口背景真模糊（API 31+）：液态玻璃与全局玻璃任一开都模糊，
      * 半径取已开那套的模糊设置（两套都开取大者），下限 12dp——
      * 面板压在海报网格上，半径太小身后标题仍可辨、与 chip 字叠字；
-     * 高 tint 底（filterSheetBackground）是另一道保证，低版本无
-     * 窗口模糊时靠它盖字。两套玻璃都关则明确清零，面板全不透明。
+     * scrim 随通透度加深是另一道保证，低版本无窗口模糊时
+     * 靠它压字。两套玻璃都关则明确清零，面板全不透明。
      * ThemeController.bindDialog 只按液态玻璃设半径且在 initView
      * 之后跑，这里在 setBehavior（show 时）再设一次覆盖它。
      */
@@ -210,10 +210,13 @@ public class TypeFilterDialog extends BaseBottomSheetDialog implements TypeAdapt
             // 与 ThemeController 同口径）：面板越透，身后海报字
             // 糊得越狠，不叠字且滑杆全程可见变化。
             float t = Setting.getGlassGlobalTranslucency() / 100f;
-            // No blur floor: blur 0 means no window blur (the old
-            // 6+26t / 12dp floors forced it at translucency 0 too).
+            // Minimum blur 12t dp even at blur setting 0: the
+            // panel is truly translucent now (0.30 at 100%), so
+            // poster titles behind must stay frosted, not readable
+            // ghost text. At t=0 the panel is opaque, floor is 0.
             radiusDp = Math.max(radiusDp, Math.round(Math.min(48f,
-                    Setting.getGlassGlobalBlur() * (0.4f + 1.2f * t))));
+                    Math.max(Setting.getGlassGlobalBlur() * (0.4f + 1.2f * t),
+                            12f * t))));
         }
         float density = getContext().getResources().getDisplayMetrics().density;
         int radiusPx = Math.round(radiusDp * density);

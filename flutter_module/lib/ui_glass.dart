@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'bottom_nav_style.dart';
 import 'ui_style.dart';
 
+export 'ui_style.dart' show GlassParams;
+
 /// Global UI configuration shared by every Flutter screen in the app:
 /// the liquid-glass parameters and the user's theme colors.
 ///
@@ -152,30 +154,30 @@ class UiConfig {
   /// True when glass surfaces should actually blur.
   bool get glassActive => glassEnabled && glassBlur > 0;
 
-  /// The tint alpha for the global surfaces: the same formula as
-  /// [tintAlpha], fed with the global translucency instead of the
-  /// bar's, so the two chains never influence each other.
-  ///
-  /// The floor is a readability floor, not a look choice: at
-  /// translucency 100% a raw see-through formula would leave
-  /// every text-bearing glass face (buttons via
-  /// [glassButtonColor], card info strips, badges, rows) a
-  /// near-clear plate whose paired foreground sits straight on
-  /// whatever is behind it — white card names over a light
-  /// wallpaper measured a 1.12:1 contrast, i.e. gone. So the
-  /// tint itself only travels 1.00 -> 0.80 over the whole
-  /// slider; surfaces that need more pass their own higher
-  /// floor (dialogs/sheets 0.92, chips 0.88, scrolling rows
-  /// 0.94, card info strips 0.55), and those floors stay.
-  /// Where a floor pins the tint, the rest of the slider travel
-  /// is carried by channels that cannot ghost text through:
-  /// backdrop-blur sigma, dialog scrim darkness, face-gradient
-  /// contrast, rim and shadow strength all scale with
-  /// [globalTranslucency] over its full range (see
-  /// [GlassSurface] and [glassDialog]), so no part of the
-  /// slider is dead.
-  double get globalTintAlpha =>
-      (1.0 - 0.2 * globalTranslucency).clamp(0.8, 1.0);
+  /// Face alphas for the global surfaces, by category
+  /// (GlassParams targets): each travels the full slider from
+  /// opaque at translucency 0% to its target at 100% — panel
+  /// 1 - 0.70t (0.30 at full), chrome 0.35, row 0.42, chip
+  /// 0.50, selected 0.55. User 2026-12-29: 透明度 100 真透；
+  /// the old readability floors (tint pinned at 0.80-0.94)
+  /// are gone. Anti-ghosting is carried by backdrop blur
+  /// (floating surfaces keep a minimum sigma, see
+  /// [GlassSurface]) and by the scrim ([glassBarrierColor]),
+  /// not by refusing to go transparent. Glass off: callers
+  /// paint the solid colour and never read these.
+  double get panelAlpha =>
+      GlassParams.alphaAt(GlassParams.panelFullAlpha, globalTranslucency);
+  double get chromeAlpha =>
+      GlassParams.alphaAt(GlassParams.chromeFullAlpha, globalTranslucency);
+  double get rowAlpha =>
+      GlassParams.alphaAt(GlassParams.rowFullAlpha, globalTranslucency);
+  double get chipAlpha =>
+      GlassParams.alphaAt(GlassParams.chipFullAlpha, globalTranslucency);
+  double get selectedAlpha =>
+      GlassParams.alphaAt(GlassParams.selectedFullAlpha, globalTranslucency);
+
+  /// Panel alpha under its historical name.
+  double get globalTintAlpha => panelAlpha;
 
   /// True when the all-components glass treatment is on: the global
   /// switch alone decides, exactly like the liquid-glass switch on
@@ -347,9 +349,7 @@ Future<void> _loadUiConfigOnce() async {
     // Identical re-delivery (resume + brightness + route triggers
     // for one foreground return) must not notify: every listener
     // rebuilds, the shell app included.
-    uiGlassAlpha = next.globalGlassActive
-        ? next.globalTintAlpha.clamp(0.8, 1.0).toDouble()
-        : 0;
+    uiGlassAlpha = next.globalGlassActive ? next.panelAlpha : 0;
     if (next != uiConfig.value) uiConfig.value = next;
   } catch (_) {
     // Keep the previous config; a later route assertion retries.
@@ -364,22 +364,28 @@ Future<void> _loadUiConfigOnce() async {
 /// prime suspect in the stutter that got the first all-components
 /// glass rollout reverted.
 class _GlassBlurScope extends InheritedWidget {
-  const _GlassBlurScope({required this.depth, required super.child});
+  const _GlassBlurScope({
+    required this.depth,
+    required this.compositeAlpha,
+    required super.child,
+  });
 
-  /// How many glass surfaces already wrap this subtree. Nested
-  /// surfaces raise their tint floor with depth (see the builder):
-  /// glass stacked on glass at the same translucency multiplies
-  /// into see-through mush where poster titles and the panel's
-  /// own text collide (user screenshot, site picker over home).
+  /// How many glass surfaces already wrap this subtree.
   final int depth;
 
-  static int depthOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_GlassBlurScope>()?.depth ??
-      0;
+  /// Composite face alpha of the wrapping surfaces. A nested
+  /// surface solves its own alpha from this (GlassParams
+  /// .innerAlpha) so the stack composites to the nested
+  /// category's target instead of multiplying toward opaque.
+  final double compositeAlpha;
+
+  static _GlassBlurScope? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_GlassBlurScope>();
 
   @override
   bool updateShouldNotify(_GlassBlurScope oldWidget) =>
-      oldWidget.depth != depth;
+      oldWidget.depth != depth ||
+      oldWidget.compositeAlpha != compositeAlpha;
 }
 
 /// A surface painted with the app's liquid glass when the global
@@ -459,7 +465,7 @@ class GlassSurface extends StatefulWidget {
     this.padding,
     this.showRim = true,
     this.keepBlurWhileScrolling = false,
-    this.minTintAlpha = 0,
+    this.fullTintAlpha = 0,
     this.shadow = true,
     this.frosted = false,
     this.scrollBlur = false,
@@ -484,13 +490,15 @@ class GlassSurface extends StatefulWidget {
   /// surfaces leave this false and never backdrop-blur.
   final bool keepBlurWhileScrolling;
 
-  /// Floor for the glass tint alpha. Fixed floating panels that sit
-  /// over poster grids / text (dialogs, sheets, the category filter
-  /// panel) pass ~0.92: the translucency slider alone can drop the
-  /// tint to 0.05, and even blurred, poster titles then show through
-  /// and collide with the panel's own text. The blur still comes
-  /// from the global setting; only the tint stops short of clear.
-  final double minTintAlpha;
+  /// Face alpha at translucency 100% for this surface's
+  /// category (GlassParams targets: panel 0.30, chrome 0.35,
+  /// row 0.42, chip 0.50, selected 0.55); the slider travels
+  /// opaque -> this value over its full range. 0 = pick by
+  /// context (chrome / scrolling row / panel). Nested inside
+  /// another glass surface the painted alpha is solved from
+  /// the ancestor composite so the stack lands on this
+  /// category's alpha, not on the product of both layers.
+  final double fullTintAlpha;
 
   /// Cast the glass drop shadow (sticky bars that must sit
   /// flush turn this off while not overlapping content).
@@ -603,7 +611,9 @@ class _GlassSurfaceState extends State<GlassSurface> {
     // Whether an ancestor GlassSurface is already blurring the
     // backdrop; read here because the builder below runs under this
     // widget, where the scope it installs must not count itself.
-    final int depth = _GlassBlurScope.depthOf(context);
+    final _GlassBlurScope? scope = _GlassBlurScope.of(context);
+    final int depth = scope?.depth ?? 0;
+    final double outerAlpha = scope?.compositeAlpha ?? 0;
     final bool nested = depth > 0;
     // Listens to the interface style too: under iOS the fixed
     // chrome (keepBlurWhileScrolling app-bar surfaces) is frosted
@@ -652,39 +662,37 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // black strip. A clear face stays clear: no tint, no
         // brightness lift, no shadow of an invisible plate.
         final bool clearFace = base.a == 0;
-        // iOS chrome frost: a denser tint than the global glass
-        // default (content under an iOS nav bar is a wash, not a
-        // readable ghost) and no brightness lift.
-        final double rawTintAlpha = iosFrost
+        // Category target at translucency 100%: explicit
+        // fullTintAlpha wins, else chrome (fixed bar) / row
+        // (in a scrollable) / panel. The painted alpha travels
+        // opaque -> target over the whole slider; nested, it is
+        // solved from the ancestor composite so the stack lands
+        // on the category alpha instead of stacking toward
+        // opaque (panel 0.30 + chip face = chip 0.50 composite,
+        // not 0.65). iOS frost (glass off, style identity) keeps
+        // its fixed tint — the one exception to opaque-off.
+        final double fullAlpha = widget.fullTintAlpha.isFinite &&
+                widget.fullTintAlpha > 0
+            ? widget.fullTintAlpha.clamp(0.0, 1.0).toDouble()
+            : widget.keepBlurWhileScrolling
+                ? GlassParams.chromeFullAlpha
+                : _inScrollable
+                    ? GlassParams.rowFullAlpha
+                    : GlassParams.panelFullAlpha;
+        final double targetAlpha =
+            GlassParams.alphaAt(fullAlpha, cfg.globalTranslucency);
+        final double tintAlpha = iosFrost
             ? 0.72
             : styleFrost
                 ? (cfg.darkMode
                     ? GlassParams.frostTintDark
                     : GlassParams.frostTintLight)
-                : cfg.globalTintAlpha;
-        double floor = widget.minTintAlpha.isFinite
-            ? widget.minTintAlpha.clamp(0.0, 1.0).toDouble()
-            : 0.0;
-        if (!fixedFrost) {
-          // Readability floors by stacking context. A surface in a
-          // scrollable gets no backdrop blur, so its tint alone
-          // must cover what is under it: floor 0.72. A surface
-          // nested inside another glass surface sits over an
-          // already-translucent plate, so each level stops
-          // clearer than the last (0.78, +0.06 per level, cap
-          // 0.92) instead of multiplying translucency into
-          // see-through overlap. Fixed chrome that really blurs
-          // keeps the slider's own alpha.
-          if (_inScrollable && floor < 0.94) floor = 0.94;
-          if (widget.keepBlurWhileScrolling && floor < 0.92) floor = 0.92;
-          if (nested) {
-            final double nestedFloor =
-                (0.78 + 0.06 * (depth - 1)).clamp(0.78, 0.92).toDouble();
-            if (floor < nestedFloor) floor = nestedFloor;
-          }
-        }
-        final double tintAlpha =
-            rawTintAlpha < floor ? floor : rawTintAlpha;
+                : nested
+                    ? GlassParams.innerAlpha(targetAlpha, outerAlpha)
+                    : targetAlpha;
+        final double compositeAlpha = fixedFrost
+            ? tintAlpha
+            : 1 - (1 - outerAlpha) * (1 - tintAlpha);
         final double brightness = fixedFrost
             ? 0.0
             : (0.5 - cfg.globalTranslucency).clamp(0.0, 0.5) * 0.12;
@@ -705,12 +713,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
                           end: Alignment.bottomCenter,
                           colors: <Color>[
                             // Face-gradient contrast scales with
-                            // translucency over its full range:
-                            // where a readability floor pins the
-                            // tint alpha, this (with rim/shadow/
-                            // blur/scrim) is what keeps the upper
-                            // half of the slider visibly moving
-                            // without letting text ghost through.
+                            // translucency over its full range.
                             Color.lerp(
                                     base,
                                     Colors.white,
@@ -842,27 +845,34 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // surface installs no scope, so its children still blur
         // if they need to.
         // Blur sigma scales with translucency (0.35x at 0% to
-        // 1.65x at 100%, still capped below): the more see-through
-        // the tint gets, the harder the backdrop is frosted, so
-        // behind-text stays unreadable (no ghosting) while the
-        // slider keeps a visible effect even where a tint floor
-        // pins the alpha. Blur 0 stays 0 — clear glass is the
-        // user's explicit choice, carried then by gradient/rim/
-        // shadow/scrim instead.
+        // 1.65x at 100%, still capped below). Floating surfaces
+        // (dialogs/sheets/panels/chrome — anything not list
+        // content) also keep a minimum sigma that grows with
+        // translucency (12t, even at blur setting 0): at panel
+        // alpha 0.30 the backdrop text must be frosted into
+        // light/shade, not readable ghost text （防叠字）. At
+        // translucency 0 the face is opaque and the minimum is
+        // 0, so 0% stays a solid plate with no filter cost.
+        final double minSigma = fixedFrost || _inScrollable
+            ? 0
+            : 12 * cfg.globalTranslucency;
+        final double scrollMinSigma = widget.scrollBlur && _inScrollable
+            ? 8 * cfg.globalTranslucency
+            : 0;
         final double sigma = fixedFrost
             ? (widget.scrollBlur
                 ? GlassParams.scrollBlurSigma
                 : GlassParams.frostSigma)
             : (cfg.globalBlur * (0.35 + 1.3 * cfg.globalTranslucency))
                 .clamp(
-                0.0,
-                // In-scrollable opt-in blur stays bounded
-                // however high the slider sits (see
-                // [GlassParams.scrollBlurSigma]).
-                widget.scrollBlur && _inScrollable
-                    ? GlassParams.scrollBlurSigma
-                    : _glassBlurMaxSigma,
-              );
+                  minSigma > scrollMinSigma ? minSigma : scrollMinSigma,
+                  // In-scrollable opt-in blur stays bounded
+                  // however high the slider sits (see
+                  // [GlassParams.scrollBlurSigma]).
+                  widget.scrollBlur && _inScrollable
+                      ? GlassParams.scrollBlurSigma
+                      : _glassBlurMaxSigma,
+                );
         // Blur 0: tint + rim + shadow only, no save-layer filter
         // pass for a sigma that blurs nothing. In a scrollable
         // only a [GlassSurface.scrollBlur] opt-in (one grouped
@@ -896,8 +906,11 @@ class _GlassSurfaceState extends State<GlassSurface> {
                 ],
               )
             : stack;
-        final Widget scoped =
-            _GlassBlurScope(depth: depth + 1, child: body);
+        final Widget scoped = _GlassBlurScope(
+          depth: depth + 1,
+          compositeAlpha: clearFace ? outerAlpha : compositeAlpha,
+          child: body,
+        );
         // RepaintBoundary: in a scrolling list each surface's
         // glass becomes its own layer, so a neighbour's repaint
         // (a splash, a progress tick) never re-rasterises it.
@@ -936,45 +949,25 @@ class _GlassSurfaceState extends State<GlassSurface> {
 }
 
 /// The background color for a Material-style button or chip whose
-/// style only takes a color: the translucent glass tint while the
-/// global glass switch is on, the plain color while it is off.
-/// The tint carries the readability floor from
-/// [UiConfig.globalTintAlpha], so a button label paired through
-/// [glassButtonForeground] (or a plain on-color) stays legible
-/// at translucency 100% instead of floating on a clear plate.
+/// style only takes a color: the chip-category glass tint while
+/// the global glass switch is on (opaque at translucency 0%,
+/// alpha 0.50 at 100%), the plain solid color while it is off.
 /// Large surfaces should use [GlassSurface] so they get the real
 /// backdrop blur.
 Color glassButtonColor(BuildContext context, Color base) {
   final UiConfig cfg = uiConfig.value;
   if (!cfg.globalGlassActive) return base;
-  // Buttons/chips carry text and get no backdrop blur, so their
-  // tint stops at 0.62 however clear the slider sits — below
-  // that the label floats on whatever poster art is behind it.
-  final double alpha = cfg.globalTintAlpha < 0.62
-      ? 0.62
-      : cfg.globalTintAlpha;
-  return base.withAlpha((alpha * 255).round());
+  return base.withValues(alpha: cfg.chipAlpha);
 }
 
 /// The foreground paired with a [glassButtonColor] fill, chosen
-/// by measured contrast instead of a translucency threshold:
-/// the fill's effective colour is estimated by blending the
-/// tinted [base] over the page surface, and whichever of
-/// [onBase] / [base] reads better on that estimate wins. The
-/// old threshold returned [base] unconditionally once the tint
-/// thinned — right for an accent fill with a white label, wrong
-/// for a surface-container fill whose [base] is near the page
-/// colour itself (the label vanished into its own plate), and
-/// wrong the other way for a bright accent whose white label
-/// still beat the accent on the washed fill. With the tint
-/// floor in [UiConfig.globalTintAlpha] the estimate is bounded,
-/// so the winner stays legible at translucency 100%.
+/// by measured contrast: the fill's effective colour is
+/// estimated by blending the chip tint over the page surface,
+/// and whichever of [onBase] / [base] reads better wins.
 Color glassButtonForeground(BuildContext context, Color base, Color onBase) {
   final UiConfig cfg = uiConfig.value;
   if (!cfg.globalGlassActive) return onBase;
-  final double alpha =
-      cfg.globalTintAlpha < 0.62 ? 0.62 : cfg.globalTintAlpha;
-  final Color fill = base.withAlpha((alpha * 255).round());
+  final Color fill = base.withValues(alpha: cfg.chipAlpha);
   final Color effective =
       Color.alphaBlend(fill, Theme.of(context).colorScheme.surface);
   double contrast(Color foreground) {
@@ -988,60 +981,67 @@ Color glassButtonForeground(BuildContext context, Color base, Color onBase) {
   return contrast(onBase) >= contrast(base) ? onBase : base;
 }
 
+/// Barrier scrim for showDialog / showModalBottomSheet: while
+/// the global glass is on, darkness follows translucency
+/// (0.18 at 0% to 0.52 at 100%) so the page behind a truly
+/// transparent panel is dimmed into shade instead of readable
+/// ghost text; glass off keeps the stock barrier (null).
+Color? glassBarrierColor() {
+  final UiConfig cfg = uiConfig.value;
+  if (!cfg.globalGlassActive) return null;
+  return Colors.black.withValues(alpha: 0.18 + 0.34 * cfg.globalTranslucency);
+}
+
 /// The glass face colour for a solid control face that only
 /// takes a colour (selected tabs/cells, editor panels, code
 /// editor face): the plain [base] while the global glass switch
-/// is off (zero change), its translucent tint while on. The tint
-/// alpha follows the global translucency but never drops below
-/// [minAlpha] — these faces carry text with no backdrop blur,
-/// so the floor is what keeps the paired foreground readable
-/// over poster art / wallpaper at translucency 100%.
+/// is off (opaque, zero change), its category tint while on —
+/// opaque at translucency 0%, [fullAlpha] at 100% (row 0.42 by
+/// default).
 Color glassFaceColor(
   BuildContext context,
   Color base, {
-  double minAlpha = 0.72,
+  double fullAlpha = GlassParams.rowFullAlpha,
 }) {
   final UiConfig cfg = uiConfig.value;
   if (!cfg.globalGlassActive) return base;
-  final double floor = minAlpha.clamp(0.0, 0.95).toDouble();
-  final double alpha = cfg.globalTintAlpha.clamp(floor, 1.0).toDouble();
-  return base.withAlpha((alpha * 255).round());
+  return base.withValues(
+      alpha: GlassParams.alphaAt(fullAlpha, cfg.globalTranslucency));
 }
 
-/// [glassFaceColor] for a selected face: floor 0.88, matching
-/// the selected chip / segmented / tab faces in the component
-/// theme (ui_style.dart glassifyTheme), so a selected cell
-/// reads as the same pale glass capsule everywhere and its
-/// on-container label keeps its contrast.
+/// [glassFaceColor] for a selected face: alpha 0.55 at
+/// translucency 100%, matching the selected chip / segmented /
+/// tab faces in the component theme (ui_style.dart
+/// glassifyTheme).
 Color glassSelectedColor(BuildContext context, Color base) =>
-    glassFaceColor(context, base, minAlpha: 0.88);
+    glassFaceColor(context, base, fullAlpha: GlassParams.selectedFullAlpha);
 
 /// RefreshIndicator disc face: null while the global glass is
-/// off (the stock disc, zero change), a glass tint of the
-/// surface-container face at the selected-face floor while on,
-/// so the spinner disc joins the glass treatment instead of
-/// staying a solid slab over the list.
+/// off (the stock disc, zero change), a selected-category
+/// glass tint while on.
 Color? glassRefreshBackgroundColor(BuildContext context) {
   if (!uiConfig.value.globalGlassActive) return null;
   return glassFaceColor(
     context,
     Theme.of(context).colorScheme.surfaceContainerHigh,
-    minAlpha: 0.88,
+    fullAlpha: GlassParams.selectedFullAlpha,
   );
 }
 
 /// A native design-layer face colour (peek_home_library
 /// _card/_panel/cells): the theme's own translucent face
 /// ([base] at its written [alpha]) while the global glass is
-/// off, the same hue with its alpha clamped up to [floor]
-/// while on, so design faces join the glass treatment without
-/// their text pairing or geometry changing — the hue and the
-/// ink written against it stay exactly the theme's.
-Color glassDesignFace(Color base, double alpha, {double floor = 0.72}) {
-  if (!uiConfig.value.globalGlassActive) {
+/// off; while on, the written alpha is the full-translucency
+/// target — opaque at translucency 0%, the theme's alpha at
+/// 100% — so design faces follow the slider like every other
+/// face instead of being floored near-opaque.
+Color glassDesignFace(Color base, double alpha) {
+  final UiConfig cfg = uiConfig.value;
+  if (!cfg.globalGlassActive) {
     return base.withValues(alpha: alpha);
   }
-  return base.withValues(alpha: alpha < floor ? floor : alpha);
+  return base.withValues(
+      alpha: GlassParams.alphaAt(alpha, cfg.globalTranslucency));
 }
 
 /// The glass frame as a [Border] without a [BuildContext], for
@@ -1323,11 +1323,12 @@ Widget glassDialog({
         _ => scheme.surfaceContainerHigh,
       };
   final bool glass = uiConfig.value.globalGlassActive;
-  // Note: the barrier scrim belongs to the caller's showDialog,
-  // not this widget; the anti-ghosting channels here are the
-  // 0.92 tint floor plus blur sigma scaling with translucency
-  // in GlassSurface. Native dialogs get the scrim channel in
-  // ThemeController.applyGlassWindowBlur.
+  // Note: the barrier scrim belongs to the caller's showDialog
+  // (glassBarrierColor, darkness follows translucency); the
+  // anti-ghosting channels here are the panel alpha travelling
+  // to 0.30 plus the floating-surface minimum blur sigma in
+  // GlassSurface. Native dialogs get the same scrim/blur
+  // channels in ThemeController.applyGlassWindowBlur.
   return Dialog(
     // Compact pickers pass a tighter inset; everyone else keeps
     // the stock Dialog inset exactly.
@@ -1344,10 +1345,9 @@ Widget glassDialog({
       borderRadius: BorderRadius.circular(r),
       solidColor: face,
       tintColor: face,
-      // Fixed panel over content: tint floor so poster text behind
-      // the dialog cannot show through and collide with its text,
-      // however high the translucency slider sits.
-      minTintAlpha: 0.92,
+      // Panel category: alpha 0.30 at translucency 100% (true
+      // translucency), opaque at 0%.
+      fullTintAlpha: GlassParams.panelFullAlpha,
       child: child,
     ),
   );
@@ -1482,7 +1482,7 @@ Widget glassSheet({
     borderRadius: BorderRadius.vertical(top: Radius.circular(r)),
     solidColor: face,
     tintColor: face,
-    minTintAlpha: 0.92,
+    fullTintAlpha: GlassParams.panelFullAlpha,
     child: child,
   );
 }
@@ -1792,18 +1792,12 @@ _FloatingChromeFace _navPresetFace(
   final BottomNavStyle preset = bottomNavStyleController.effective.value;
   final bool glassOn = cfg.glassEnabled || preset == BottomNavStyle.liquid;
   final double t = cfg.glassTranslucency;
-  // Readability floor like UiConfig.globalTintAlpha: in dark
-  // mode the formula reaches 0 at translucency 100%, leaving the
-  // accent icon/label floating on arbitrary content. The bar
-  // itself keeps its own thinner formula (the user's chosen
-  // translucency for the bar); this small floating button is a
-  // text/icon carrier, so its face stops at 0.32.
-  double alpha = (dark
-          ? 0.27 * (2 - 2 * t)
-          : (t <= 0.5 ? 0.88 - 0.16 * t : 0.80 - 0.90 * (t - 0.5)))
-      .clamp(0.32, 0.92)
-      .toDouble();
-  if (preset == BottomNavStyle.liquid) alpha *= 0.85;
+  // Liquid-glass chain (the bar's own slider): light face
+  // reaches 0.35 at translucency 100% (chrome category), dark
+  // formula reaches 0 so it stops at the same chrome target
+  // band instead of vanishing.
+  double alpha = GlassParams.alphaAt(GlassParams.chromeFullAlpha, t);
+  if (preset == BottomNavStyle.liquid) alpha *= 1 - 0.15 * t;
   // Reference texture while glass is on, same constants as the
   // bar itself (shell_glass_bar): pale-blue glass face, grey-blue
   // selection lens, filled blue glyph. Glass off keeps the
@@ -1818,9 +1812,14 @@ _FloatingChromeFace _navPresetFace(
   Color background = glassOn
       ? tintBase.withValues(alpha: alpha)
       : scheme.surfaceContainerLow;
-  final Color refLens = dark
-      ? const Color(0xFF3A4453).withAlpha(235)
-      : const Color(0xFFD8DEE8).withAlpha(242);
+  // Selected lens follows the liquid translucency too:
+  // selected-category alpha (0.55 at t=1), opaque at t=0 /
+  // glass off (the solid branch below never reads it then).
+  final Color refLens = (dark
+          ? const Color(0xFF3A4453)
+          : const Color(0xFFD8DEE8))
+      .withValues(
+          alpha: GlassParams.alphaAt(GlassParams.selectedFullAlpha, t));
   if (preset == BottomNavStyle.separate && !pill) {
     // The preset's selected circle: the grey-blue lens face
     // while glass is on, accent-tinted solid while off.
@@ -1871,7 +1870,8 @@ _FloatingChromeFace _navPresetFace(
     shapedForeground = selColor;
   } else if (preset == BottomNavStyle.drawer) {
     background = glassOn
-        ? scheme.primaryContainer.withAlpha(235)
+        ? scheme.primaryContainer.withValues(
+            alpha: GlassParams.alphaAt(GlassParams.selectedFullAlpha, t))
         : scheme.primaryContainer;
     shapedForeground = scheme.onPrimaryContainer;
   } else if (preset == BottomNavStyle.elastic) {
@@ -2546,26 +2546,26 @@ class CategoryPillChip extends StatelessWidget {
           // (reference panel), all translucent + highlight rim.
           switch (style) {
             case UiStyle.ios:
-              fill = scheme.onSurface.withAlpha(217);
+              fill = scheme.onSurface.withValues(alpha: cfg.selectedAlpha);
               foreground = scheme.surface;
             case UiStyle.material:
-              fill = scheme.secondaryContainer.withAlpha(217);
+              fill = scheme.secondaryContainer.withValues(alpha: cfg.selectedAlpha);
               foreground = scheme.onSecondaryContainer;
             case UiStyle.harmony:
-              fill = accentColor.withAlpha(217);
+              fill = accentColor.withValues(alpha: cfg.selectedAlpha);
               foreground = onAccent;
               gradient = LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: <Color>[
                   Color.lerp(accentColor, Colors.white, 0.14)!
-                      .withAlpha(225),
-                  accentColor.withAlpha(210),
+                      .withValues(alpha: cfg.selectedAlpha),
+                  accentColor.withValues(alpha: cfg.selectedAlpha),
                 ],
               );
             case UiStyle.current:
               fill = Color.lerp(scheme.primaryContainer, accentColor, 0.25)!
-                  .withAlpha(217);
+                  .withValues(alpha: cfg.selectedAlpha);
               foreground = scheme.onPrimaryContainer;
           }
           final BorderSide? side = glassFrameSide(context);
@@ -2618,18 +2618,11 @@ class CategoryPillChip extends StatelessWidget {
               ];
           }
         } else if (cfg.globalGlassActive) {
-          // Over wallpaper / a fixed dark surface the chip cannot go
-          // near-clear: the paired onSurface label would sit straight
-          // on the wall (light theme + dark wall = black on black).
-          // Floor the fill alpha so the label's own face covers it;
-          // on a scheme surface the panel behind already pairs.
-          // Floor everywhere, not only over wallpaper: on a
-          // themed panel (filter sheet) a near-clear chip lost
-          // its face against the panel and the label floated.
-          fill = scheme.surfaceContainerHighest.withAlpha(
-              ((cfg.globalTintAlpha < 0.88 ? 0.88 : cfg.globalTintAlpha) *
-                      255)
-                  .round());
+          // Chip category: alpha 0.50 at translucency 100%,
+          // opaque at 0% (true translucency; the panel behind
+          // plus blur/scrim carry anti-ghosting).
+          fill = scheme.surfaceContainerHighest
+              .withValues(alpha: cfg.chipAlpha);
           foreground = scheme.onSurface;
           final BorderSide? side = glassFrameSide(context);
           border = side == null ? null : Border.all(color: side.color);
@@ -2644,9 +2637,10 @@ class CategoryPillChip extends StatelessWidget {
           final Color wall = onDark ? Colors.white : cfg.onWallpaper;
           switch (style) {
             case UiStyle.harmony:
+              // Glass off: opaque face (Harmony white card).
               fill = onDark
-                  ? Colors.white.withAlpha(242)
-                  : scheme.surfaceContainerLowest.withAlpha(242);
+                  ? Colors.white
+                  : scheme.surfaceContainerLowest;
               foreground = onDark
                   ? Colors.black
                   : scheme.onSurface;

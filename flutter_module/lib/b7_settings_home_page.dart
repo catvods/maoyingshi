@@ -409,15 +409,14 @@ class _SettingsHomeViewState extends State<SettingsHomeView>
               UiStyle.material => (28.0, FontWeight.w400),
               UiStyle.current => (30.0, FontWeight.bold),
             };
-            // Global glass: the folded header stops at the glass
-            // tint floor (0.88) instead of going solid, with the
-            // frame fading in on its bottom edge as it folds;
-            // at rest (progress 0) it stays transparent either
-            // way. Off: transparent→solid exactly as before.
+            // Global glass: the folded header takes the chrome
+            // alpha (0.35 at translucency 100%, opaque at 0%),
+            // with the frame fading in on its bottom edge as it
+            // folds; at rest (progress 0) it stays transparent
+            // either way. Off: transparent→solid exactly as before.
             final UiConfig cfg = uiConfig.value;
             final double headerAlpha = cfg.globalGlassActive
-                ? progress *
-                    cfg.globalTintAlpha.clamp(0.88, 0.95).toDouble()
+                ? progress * cfg.chromeAlpha
                 : progress;
             final BorderSide? frameSide = glassFrameSide(context);
             return AppBar(

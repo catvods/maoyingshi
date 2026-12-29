@@ -29,8 +29,6 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
                               ColorStateList buttonText, ColorStateList buttonStroke,
                               boolean glass, int outlineVariant) {
 
-    /** Panel alpha floor: below this, poster/list text behind shows through and overlaps. */
-    private static final int PANEL_ALPHA_FLOOR = 0xEB; // 0.92
 
     public static SiteDialogTheme resolve(Context context, int seedColor) {
         // Refresh the snapshot first so a theme/glass change made on another
@@ -44,8 +42,12 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         }
         ThemeTokens tokens = ThemeController.current();
         boolean glass = ThemeController.glassEnabled();
-        int surface = tokens.colorSurfaceContainer();
-        if (glass) surface = withAlphaFloor(surface, PANEL_ALPHA_FLOOR);
+        // Panel category: alpha 0.30 at translucency 100%
+        // (true translucency), opaque at 0% / glass off.
+        int surface = withAlpha(tokens.colorSurfaceContainer(), glass
+                ? ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
+                        ThemeController.glassTranslucency())
+                : 0xFF);
         int primary = tokens.colorPrimary();
         // Selected face: solid primary off glass (paired onPrimary text);
         // glass face is the translucent primaryContainer with its paired
@@ -54,7 +56,11 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         int selectedFg = glass ? tokens.colorOnPrimaryContainer() : tokens.colorOnPrimary();
         return new SiteDialogTheme(surface, tokens.colorOnSurface(), tokens.colorOnSurfaceVariant(),
                 ColorStateList.valueOf(primary),
-                states(selectedBg, tokens.colorPrimaryContainer(), tokens.colorSurface()),
+                states(faceOnPanel(selectedBg, ThemeTokens.SELECTED_FULL_ALPHA, glass),
+                        faceOnPanel(tokens.colorPrimaryContainer(),
+                                ThemeTokens.SELECTED_FULL_ALPHA, glass),
+                        faceOnPanel(tokens.colorSurface(),
+                                ThemeTokens.CHIP_FULL_ALPHA, glass)),
                 states(selectedFg, tokens.colorOnPrimaryContainer(), tokens.colorOnSurface()),
                 glass
                         ? states(ThemeTokens.GLASS_OUTLINE, primary, ThemeTokens.GLASS_OUTLINE)
@@ -62,8 +68,22 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
                 glass, tokens.colorOutlineVariant());
     }
 
-    private static int withAlphaFloor(int color, int floor) {
-        return (color & 0x00FFFFFF) | (Math.max(floor, color >>> 24) << 24);
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
+
+    /**
+     * Face stacked on the panel, solved so the composite lands
+     * on its category target (chip 0.50 / selected 0.55 at
+     * translucency 100%); glass off keeps the colour as-is.
+     */
+    private static int faceOnPanel(int color, float fullAlpha, boolean glass) {
+        if (!glass) return color;
+        float t = ThemeController.glassTranslucency();
+        float composite = ThemeTokens.alphaAt(fullAlpha, t);
+        float panel = ThemeTokens.alphaAt(ThemeTokens.PANEL_FULL_ALPHA, t);
+        return withAlpha(color,
+                Math.round(255f * ThemeTokens.innerAlpha(composite, panel)));
     }
 
     private static ColorStateList states(int selected, int active, int normal) {
@@ -77,7 +97,7 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
     }
 
     /**
-     * Panel shell: surfaceContainer at the alpha floor with a 1dp rim
+     * Panel shell: surfaceContainer at the panel alpha with a 1dp rim
      * (glass outline under glass, outlineVariant otherwise), 22dp corners
      * matching the former shape_site_dialog.
      */
@@ -158,7 +178,7 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         }
         GradientDrawable disc = new GradientDrawable();
         disc.setShape(GradientDrawable.OVAL);
-        emboss(disc, withAlphaFloor(surface, 0xE6));
+        emboss(disc, faceOnPanel(surface, ThemeTokens.CHIP_FULL_ALPHA, glass));
         disc.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         image.setBackground(disc);
         image.setElevation(ResUtil.dp2px(3));
@@ -218,7 +238,7 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
                     background == null ? NO_BACKGROUND : background});
         }
         GradientDrawable capsule = new GradientDrawable();
-        emboss(capsule, withAlphaFloor(surface, 0xE6));
+        emboss(capsule, faceOnPanel(surface, ThemeTokens.ROW_FULL_ALPHA, glass));
         capsule.setCornerRadius(ResUtil.dp2px(28));
         capsule.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         edit.setBackground(capsule);

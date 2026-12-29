@@ -478,7 +478,7 @@ class _B22TheaterPageState extends State<B22TheaterPage>
             backgroundColor: glassFaceColor(
               context,
               _dramaRefreshBackground,
-              minAlpha: 0.88,
+              fullAlpha: GlassParams.selectedFullAlpha,
             ),
             onRefresh: () => _refresh(forceRetry: true),
             child: GridView.builder(

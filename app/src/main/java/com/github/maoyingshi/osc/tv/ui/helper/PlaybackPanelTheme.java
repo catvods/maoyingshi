@@ -21,8 +21,11 @@ import com.github.maoyingshi.osc.tv.utils.ResUtil;
  * 逻辑：亮/暗取全局主题（ThemeController.isNight），色值取详情页 token
  * （ThemeController.tokensForDetail），面板与 chip 的面统一走
  * {@link EmbossDrawable} 浮雕（垂直顶高光/底暗边 + 柔影，玻璃开/关
- * 都成立，区别只在填充 alpha 地板），色值取主题 surface 系，
- * 压在视频/海报上不透字。
+ * 都成立），色值取主题 surface 系。透明度同全局口径：面板
+ * alpha 1-0.70t（拉满 0.30 真透）、chip/行/选中/toolbar 按
+ * 类别目标与面板复合反算（拉满复合 0.50/0.42/0.55/0.35），
+ * 通透度 0 与玻璃关全不透明；防叠字靠窗口 scrim + 最小模糊
+ * （ThemeController.applyGlassWindowEffects）。
  * 圆角跟界面风格走（iOS 20 / 鸿蒙 24 / Material 28 / 原生 22），
  * chip 圆角同理（10 / 14 / 8 / 8）。
  */
@@ -70,12 +73,11 @@ public final class PlaybackPanelTheme {
      */
     public static Drawable filterSheetBackground(Context context, ThemeTokens tokens, boolean glassOn) {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
-        // 与 panelGradient 同口径：玻璃开时 alpha 全程跟通透度
-        // 滑杆（255->0xB8），关时全不透明；窗口模糊/scrim
-        // （TypeFilterDialog）保证海报字不透出来叠字。
         boolean glass = glassOn && ThemeController.glassEnabled();
-        float t = glass ? ThemeController.glassTranslucency() : 0f;
-        int alpha = glass ? Math.round(0xFF - (0xFF - 0xB8) * t) : 0xFF;
+        int alpha = glass
+                ? ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
+                        ThemeController.glassTranslucency())
+                : 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         return new EmbossDrawable(fill, withAlpha(tokens.colorOutline(), 0x66),
                 ResUtil.dp2px(1),
@@ -89,22 +91,25 @@ public final class PlaybackPanelTheme {
      * 收成 9dp 与 Flutter CategoryPillChip 一致），颜色成对走 token——
      * 常态 surfaceContainerHigh + onSurface，选中/激活
      * primaryContainer + onPrimaryContainer + 2dp primary 描边，
-     * 按下/聚焦 surfaceContainerHighest。填充强制不透明：chip 压在
-     * 面板上再透一层，海报字会从 chip 底透出来。
+     * 按下/聚焦 surfaceContainerHighest。填充按类别目标与面板
+     * 复合反算（chip 拉满复合 0.50、选中 0.55）。
      * 每个 chip 一份新 drawable（有状态，不可共用）。
      */
     public static void applyPillChip(TextView chip, ThemeTokens tokens) {
         if (chip == null || tokens == null) return;
         float radius = ResUtil.dp2px("material".equals(uiStyle(chip.getContext())) ? 9 : 17);
         Drawable pressed = shape(chip.getContext(),
-                withAlpha(tokens.colorSurfaceContainerHighest(), 0xFF),
-                tokens.colorPrimary(), 2, radius, true);
+                tokens.colorSurfaceContainerHighest(),
+                tokens.colorPrimary(), 2, radius, true,
+                ThemeTokens.SELECTED_FULL_ALPHA);
         Drawable selected = shape(chip.getContext(),
-                withAlpha(tokens.colorPrimaryContainer(), 0xFF),
-                tokens.colorPrimary(), 2, radius, true);
+                tokens.colorPrimaryContainer(),
+                tokens.colorPrimary(), 2, radius, true,
+                ThemeTokens.SELECTED_FULL_ALPHA);
         Drawable def = shape(chip.getContext(),
-                withAlpha(tokens.colorSurfaceContainerHigh(), 0xFF),
-                tokens.colorOutlineVariant(), 1, radius, false);
+                tokens.colorSurfaceContainerHigh(),
+                tokens.colorOutlineVariant(), 1, radius, false,
+                ThemeTokens.CHIP_FULL_ALPHA);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);
         states.addState(new int[]{android.R.attr.state_activated}, selected);
@@ -118,20 +123,13 @@ public final class PlaybackPanelTheme {
     }
 
     private static Drawable panelGradient(Context context, ThemeTokens tokens, float[] radii) {
-        // Glass on: alpha follows the translucency slider over
-        // its whole travel; off: fully solid. The emboss face
-        // (top highlight / shaded foot) is drawn either way.
+        // Panel category: alpha 1 - 0.70t (0.30 at translucency
+        // 100%, true translucency), opaque at 0% / glass off.
         boolean glass = ThemeController.glassEnabled();
-        float t = glass ? ThemeController.glassTranslucency() : 0f;
-        // 跟随通透度滑杆全程：255 -> 0xB8（用户 2026-12-29：
-        // 透明度写死改跟随；此前 255->0xFA 只变 2%，等于
-        // 写死）。拉满仍有 72% 填充，叠加随滑杆加深的
-        // scrim + 窗口背景模糊（ControlDialog /
-        // ThemeController.applyGlassWindowBlur），身后详情
-        // 文字糊成光影、不成可读叠字；chip 恒不透明
-        // （shape()/applyPillChip 的 0xFF），不跟滑杆透。
-        // 通透度 0 全不透明，玻璃关全不透明。
-        int alpha = glass ? Math.round(0xFF - (0xFF - 0xB8) * t) : 0xFF;
+        int alpha = glass
+                ? ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
+                        ThemeController.glassTranslucency())
+                : 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         int stroke = glass ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutline(), 0x66);
@@ -148,7 +146,8 @@ public final class PlaybackPanelTheme {
      */
     public static void applyChip(TextView chip, ThemeTokens tokens) {
         if (chip == null || tokens == null) return;
-        chip.setBackground(chipBackground(chip.getContext(), tokens));
+        chip.setBackground(chipBackground(chip.getContext(), tokens,
+                ThemeTokens.CHIP_FULL_ALPHA));
         chip.setTextColor(textColors(tokens, false));
         glassElevation(chip);
     }
@@ -156,7 +155,8 @@ public final class PlaybackPanelTheme {
     /** 整行条目（EPG/节目单行）的主题底：状态阶梯与 chip 一致，字色走 applyRowText。 */
     public static void applyRow(View row, ThemeTokens tokens) {
         if (row == null || tokens == null) return;
-        row.setBackground(chipBackground(row.getContext(), tokens));
+        row.setBackground(chipBackground(row.getContext(), tokens,
+                ThemeTokens.ROW_FULL_ALPHA));
         glassElevation(row);
     }
 
@@ -173,7 +173,8 @@ public final class PlaybackPanelTheme {
     /** 行尾小图标按钮（直播源的启动/密码图标）：主题底 + onSurface 图标色。 */
     public static void applyIconButton(ImageView icon, ThemeTokens tokens) {
         if (icon == null || tokens == null) return;
-        icon.setBackground(chipBackground(icon.getContext(), tokens));
+        icon.setBackground(chipBackground(icon.getContext(), tokens,
+                ThemeTokens.CHIP_FULL_ALPHA));
         glassElevation(icon);
         icon.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
     }
@@ -195,7 +196,8 @@ public final class PlaybackPanelTheme {
         if (icon == null || tokens == null) return;
         icon.setImageTintList(ColorStateList.valueOf(tokens.colorOnSurface()));
         if (ThemeController.glassEnabled()) {
-            icon.setBackground(chipBackground(icon.getContext(), tokens));
+            icon.setBackground(chipBackground(icon.getContext(), tokens,
+                    ThemeTokens.CHIP_FULL_ALPHA));
             glassElevation(icon);
         }
     }
@@ -204,13 +206,14 @@ public final class PlaybackPanelTheme {
     public static Drawable inputBackground(Context context, ThemeTokens tokens) {
         return shape(context, tokens.colorSurfaceContainerHigh(),
                 tokens.colorOutlineVariant(), 1,
-                ResUtil.dp2px(chipRadiusDp(context)), false);
+                ResUtil.dp2px(chipRadiusDp(context)), false,
+                ThemeTokens.ROW_FULL_ALPHA);
     }
 
-    /** 标题栏底（TMDB 播放弹窗）：surfaceContainer 浮雕面，与面板同族、不透字。 */
+    /** 标题栏底（TMDB 播放弹窗）：chrome 类别，与面板复合拉满 0.35。 */
     public static Drawable toolbarBackground(Context context, ThemeTokens tokens) {
-int alpha = 0xFF;
-        int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
+        int fill = withAlpha(tokens.colorSurfaceContainer(),
+                innerAlphaByte(ThemeTokens.CHROME_FULL_ALPHA));
         int stroke = ThemeController.glassEnabled() ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutlineVariant(), 0x80);
         return new EmbossDrawable(fill, stroke, ResUtil.dp2px(1), 0f,
@@ -219,21 +222,24 @@ int alpha = 0xFF;
 
     /** 旧签名兼容：无 Context 时密度按 2 估，浮雕线宽略粗但不崩。 */
     public static Drawable toolbarBackground(ThemeTokens tokens) {
-int alpha = 0xFF;
-        int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
+        int fill = withAlpha(tokens.colorSurfaceContainer(),
+                innerAlphaByte(ThemeTokens.CHROME_FULL_ALPHA));
         int stroke = ThemeController.glassEnabled() ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutlineVariant(), 0x80);
         return new EmbossDrawable(fill, stroke, ResUtil.dp2px(1), 0f, false, 2f);
     }
 
-    private static Drawable chipBackground(Context context, ThemeTokens tokens) {
+    private static Drawable chipBackground(Context context, ThemeTokens tokens,
+                                           float fullAlpha) {
         float radius = ResUtil.dp2px(chipRadiusDp(context));
         Drawable pressed = shape(context, tokens.colorSurfaceContainerHighest(),
-                tokens.colorPrimary(), 2, radius, true);
+                tokens.colorPrimary(), 2, radius, true,
+                ThemeTokens.SELECTED_FULL_ALPHA);
         Drawable selected = shape(context, tokens.colorPrimaryContainer(),
-                tokens.colorPrimary(), 2, radius, true);
+                tokens.colorPrimary(), 2, radius, true,
+                ThemeTokens.SELECTED_FULL_ALPHA);
         Drawable def = shape(context, tokens.colorSurfaceContainerHigh(),
-                tokens.colorOutlineVariant(), 1, radius, false);
+                tokens.colorOutlineVariant(), 1, radius, false, fullAlpha);
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed}, pressed);
         states.addState(new int[]{android.R.attr.state_activated}, selected);
@@ -259,20 +265,34 @@ int alpha = 0xFF;
     }
 
     /**
-     * chip/行/图标按钮的浮雕面：玻璃开时填充 alpha 跟通透度滑杆但
-     * 地板 0xF0（压在面板上再透一层，海报字会从 chip 底透出来），
-     * 关时全不透明；两种情况都画顶高光/底暗边，选中态加强一档且
-     * 保留 accent 描边，常态描边走玻璃 rim / outlineVariant。
+     * chip/行/图标按钮的浮雕面：填充 alpha 按类别目标
+     * （fullAlpha = 拉满复合 alpha）与面板 alpha 反算，
+     * 双层复合恰好落在类别目标上、不叠向不透明；通透度 0
+     * 与玻璃关全不透明。选中态加强一档且保留 accent 描边，
+     * 常态描边走玻璃 rim / outlineVariant。
      */
     private static Drawable shape(Context context, int fill, int stroke,
-                                  int strokeWidthDp, float radius, boolean selected) {
+                                  int strokeWidthDp, float radius, boolean selected,
+                                  float fullAlpha) {
         boolean glass = ThemeController.glassEnabled();
-int alpha = 0xFF;
-        int base = withAlpha(fill, alpha);
+        int base = withAlpha(fill, innerAlphaByte(fullAlpha));
         int rim = strokeWidthDp > 1 ? stroke
                 : (glass ? ThemeTokens.GLASS_OUTLINE : stroke);
         return new EmbossDrawable(base, rim, ResUtil.dp2px(strokeWidthDp),
                 radius, selected, density(context));
+    }
+
+    /**
+     * Painted alpha byte for a face whose composite over the
+     * panel must land on its category target: solves
+     * composite = 1-(1-panel)(1-inner). Glass off / t=0: opaque.
+     */
+    private static int innerAlphaByte(float fullAlpha) {
+        if (!ThemeController.glassEnabled()) return 0xFF;
+        float t = ThemeController.glassTranslucency();
+        float composite = ThemeTokens.alphaAt(fullAlpha, t);
+        float panel = ThemeTokens.alphaAt(ThemeTokens.PANEL_FULL_ALPHA, t);
+        return Math.round(255f * ThemeTokens.innerAlpha(composite, panel));
     }
 
     private static float density(Context context) {

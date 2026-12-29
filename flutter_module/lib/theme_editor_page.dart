@@ -633,6 +633,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     final ScrollController scrollController = ScrollController();
     final String? picked = await showDialog<String>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         final ColorScheme scheme = _editingScheme();
         const double itemExtent = 60;
@@ -785,6 +786,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     final ColorScheme editing = _editingScheme();
     final bool? discard = await showDialog<bool>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return _editingDialog(
           context,
@@ -1031,6 +1033,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
       final ColorScheme editing = _editingScheme();
       final bool? discard = await showDialog<bool>(
         context: context,
+        barrierColor: glassBarrierColor(),
         builder: (BuildContext context) {
           return _editingDialog(
             context,
@@ -1118,7 +1121,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: glassFaceColor(context, scheme.primaryContainer,
-            minAlpha: 0.88),
+            fullAlpha: GlassParams.selectedFullAlpha),
         borderRadius:
             BorderRadius.circular(uiStyle.value.tokens.cardRadius),
         border: Border.all(color: scheme.primary.withAlpha(90)),
@@ -1133,7 +1136,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
                 height: 38,
                 decoration: BoxDecoration(
                   color: glassFaceColor(context, scheme.primary,
-                      minAlpha: 0.88),
+                      fullAlpha: GlassParams.selectedFullAlpha),
                   borderRadius: BorderRadius.circular(12),
                   border: glassFrameBoxBorder(context),
                 ),
@@ -1233,6 +1236,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     );
     final String? picked = await showDialog<String>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         final ColorScheme scheme = _editingScheme();
         final double listHeight = (options.length * itemExtent - 8)
@@ -1321,6 +1325,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
   Future<void> _pickPosterShape() async {
     final String? picked = await showDialog<String>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         final ColorScheme scheme = _editingScheme();
         final double cellRadius = uiStyle.value.tokens.cardRadius;

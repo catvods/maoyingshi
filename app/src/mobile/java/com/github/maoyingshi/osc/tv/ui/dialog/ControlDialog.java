@@ -276,37 +276,13 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         if (dialog == null || dialog.getWindow() == null) return;
         Window window = dialog.getWindow();
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        // 播放设置弹窗透明度跟全局通透度滑杆变、同时不叠字：
-        // 面板 alpha 全程跟滑杆（PlaybackPanelTheme，255->0xB8），
-        // chip 恒不透明；身后详情文字靠随滑杆加深的 scrim
-        // （dim 0.18->0.52）+ 随滑杆加大的窗口背景模糊
-        // （12->40dp，此前是 10+30t 的 px、密度 3 的机器上
-        // 只有约 3-13dp，详情字仍可辨、透出来叠字）压住。
-        // 玻璃关时保持原样：无 dim、无模糊、面板全不透明。
+        // 播放设置弹窗真透：面板 alpha 1-0.70t（拉满 0.30，
+        // PlaybackPanelTheme），chip 复合 0.50；身后详情文字靠
+        // scrim（dim 0.18+0.34t）+ 窗口背景模糊（最小 12t dp
+        // 防叠字）压住，统一走 ThemeController。玻璃关时无
+        // dim、无模糊、面板全不透明。
         if (ThemeController.glassEnabled()) {
-            float t = ThemeController.glassTranslucency();
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setDimAmount(0.18f + 0.34f * t);
-            if (android.os.Build.VERSION.SDK_INT >= 31
-                    && window.peekDecorView() != null
-                    && ThemeController.glassBlurDp() > 0) {
-                float density = getResources().getDisplayMetrics().density;
-                int radiusPx = Math.round(Math.min(48f,
-                        ThemeController.glassBlurDp() * (0.4f + 1.2f * t)) * density);
-                try {
-                    window.setBackgroundBlurRadius(radiusPx);
-                    window.addFlags(
-                            WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-                    WindowManager.LayoutParams params = window.getAttributes();
-                    // blurBehindRadius is a hidden LayoutParams field
-                    // (not in the SDK stub): write it reflectively.
-                    try {
-                        params.getClass().getField("blurBehindRadius")
-                                .setInt(params, radiusPx);
-                    } catch (Exception ignored2) {}
-                    window.setAttributes(params);
-                } catch (Exception ignored) {}
-            }
+            ThemeController.applyGlassWindowEffects(dialog);
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             window.setDimAmount(0f);
@@ -776,8 +752,9 @@ if (binding == null || controls == null || player == null) return;
         // panel face too, so the detail page cannot show through
         // at translucency 0.
         sheet.setAlpha(1f);
-        sheet.setBackground(PlaybackPanelTheme.sheetBackground(
-                dialog.getContext(), PlaybackPanelTheme.tokens(dialog.getContext())));
+        // Root already draws the panel; container stays clear
+        // under glass (single panel layer, no alpha stacking).
+        underlaySheet(sheet);
         BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(sheet);
         behavior.setDraggable(false);
         setSheetHeight(sheet, behavior);

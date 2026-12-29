@@ -348,7 +348,7 @@ class _HistoryCard extends StatelessWidget {
                               solidColor: scheme.surfaceContainer,
                               // Twin of the VodCard badge floor:
                               // badge text floats over the poster.
-                              minTintAlpha: 0.75,
+                              fullTintAlpha: GlassParams.chipFullAlpha,
                               borderRadius: const BorderRadius.only(
                                 topLeft: Radius.circular(8),
                                 topRight: Radius.circular(8),
@@ -375,7 +375,7 @@ class _HistoryCard extends StatelessWidget {
                             constraints: const BoxConstraints(maxWidth: 100),
                             child: GlassSurface(
                               solidColor: scheme.surfaceContainer,
-                              minTintAlpha: 0.75,
+                              fullTintAlpha: GlassParams.chipFullAlpha,
                               borderRadius: const BorderRadius.only(
                                 topRight: Radius.circular(4),
                                 bottomRight: Radius.circular(4),
@@ -418,7 +418,7 @@ class _HistoryCard extends StatelessWidget {
                         solidColor: glass
                             ? scheme.surfaceContainer
                             : const Color(0x66000000),
-                        minTintAlpha: 0.55,
+                        fullTintAlpha: GlassParams.selectedFullAlpha,
                         padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,

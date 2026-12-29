@@ -106,9 +106,15 @@ public final class LightDialog {
     public static Drawable shell(Context context) {
         boolean glass = ThemeController.glassEnabled();
         int fill = ThemeController.current().colorSurfaceContainerHigh();
-        if (glass && android.graphics.Color.alpha(fill) < 0xD9) {
-            fill = (fill & 0x00FFFFFF) | (0xD9 << 24);
-        }
+        // Panel category alpha (0.30 at translucency 100%),
+        // opaque at 0% / glass off; dialogOpacity still applies
+        // once via bindWindowBackground.
+        int alpha = glass
+                ? com.github.maoyingshi.osc.tv.theme.ThemeTokens.alphaByte(
+                        com.github.maoyingshi.osc.tv.theme.ThemeTokens.PANEL_FULL_ALPHA,
+                        ThemeController.glassTranslucency())
+                : 0xFF;
+        fill = (fill & 0x00FFFFFF) | (alpha << 24);
         return ThemeEditorUi.shape(context, fill,
                 glass ? com.github.maoyingshi.osc.tv.theme.ThemeTokens.GLASS_OUTLINE : 0,
                 glass ? 1 : 0, 22);

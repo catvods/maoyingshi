@@ -728,6 +728,7 @@ class _PhotoViewerState extends State<_PhotoViewer> {
     final B17PhotoItem photo = widget.photos[_index];
     final String? chosen = await showDialog<String>(
       context: context,
+      barrierColor: glassBarrierColor(),
       builder: (BuildContext context) {
         return glassDialog(
           context: context,

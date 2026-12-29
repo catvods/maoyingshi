@@ -239,24 +239,58 @@ public record ThemeTokens(
      * （chip 选中态的 secondaryContainer@65%）不在此列——alpha 不精确相等，
      * 所以保持原样；要动它就得改编译期颜色，那会连开关关掉时的外观一起改掉。
      */
+    // True-translucency category targets (user 2026-12-29:
+    // 透明度 100 真透）, same口径 as Flutter GlassParams: face
+    // alpha at translucency 100%. Every category travels the
+    // full slider from opaque at 0% to its target at 100%
+    // (panel 1 - 0.70t); no fixed readability floor.
+    public static final float PANEL_FULL_ALPHA = 0.30f;
+    public static final float CHROME_FULL_ALPHA = 0.35f;
+    public static final float ROW_FULL_ALPHA = 0.42f;
+    public static final float CHIP_FULL_ALPHA = 0.50f;
+    public static final float SELECTED_FULL_ALPHA = 0.55f;
+
+    /** Face alpha for a category at translucency t (0..1). */
+    public static float alphaAt(float fullAlpha, float t) {
+        float clamped = Math.max(0f, Math.min(1f, t));
+        return 1f - (1f - fullAlpha) * clamped;
+    }
+
+    /**
+     * Inner-layer alpha so a face stacked on an already
+     * translucent outer plate composites to exactly
+     * compositeAlpha: composite = 1-(1-outer)(1-inner).
+     * 0 when the outer plate alone reaches the target.
+     */
+    public static float innerAlpha(float compositeAlpha, float outerAlpha) {
+        // Translucency 0: composite opaque, inner face opaque
+        // too (chip/row hue must still read on the panel).
+        if (compositeAlpha >= 1f) return 1f;
+        if (outerAlpha >= compositeAlpha) return 0f;
+        if (outerAlpha <= 0f) return compositeAlpha;
+        return Math.max(0f, Math.min(1f,
+                1f - (1f - compositeAlpha) / (1f - outerAlpha)));
+    }
+
+    /** 0..255 alpha byte for a category at translucency t. */
+    public static int alphaByte(float fullAlpha, float t) {
+        return Math.round(255f * alphaAt(fullAlpha, t));
+    }
+
     public ThemeTokens glass(float translucency) {
-        // Readability floor: translucency maps 0->1.0, 1->0.95
-        // alpha. The old 0.88 floor still let page text ghost
-        // through sheet/dialog shells at full translucency
-        // (on-device sweep), and translucency 0 must be fully
-        // opaque even when a custom theme token carries its own
-        // alpha (glassFill floors the result). Slider travel
-        // shows in window blur + scrim (ThemeController) and in
-        // panels' own alpha (PlaybackPanelTheme 0xFA floor).
-        float factor = 1f - 0.05f * Math.max(0f, Math.min(1f, translucency));
+        float t = Math.max(0f, Math.min(1f, translucency));
+        float panel = alphaAt(PANEL_FULL_ALPHA, t);
+        float row = alphaAt(ROW_FULL_ALPHA, t);
+        float chip = alphaAt(CHIP_FULL_ALPHA, t);
+        float selected = alphaAt(SELECTED_FULL_ALPHA, t);
         return new ThemeTokens(
                 colorPrimary(),
                 colorOnPrimary(),
-                glassFill(colorPrimaryContainer(), factor),
+                glassFill(colorPrimaryContainer(), selected),
                 colorOnPrimaryContainer(),
                 colorSecondary(),
                 colorOnSecondary(),
-                glassFill(colorSecondaryContainer(), factor),
+                glassFill(colorSecondaryContainer(), selected),
                 colorOnSecondaryContainer(),
                 colorTertiary(),
                 colorOnTertiary(),
@@ -272,18 +306,18 @@ public record ThemeTokens(
                 colorOnWarning(),
                 colorWarningContainer(),
                 colorOnWarningContainer(),
-                glassFill(colorSurface(), factor),
+                glassFill(colorSurface(), panel),
                 colorSurfaceDim(),
                 colorSurfaceBright(),
-                glassFill(colorSurfaceContainerLowest(), factor),
-                glassFill(colorSurfaceContainerLow(), factor),
-                glassFill(colorSurfaceContainer(), factor),
-                glassFill(colorSurfaceContainerHigh(), factor),
-                glassFill(colorSurfaceContainerHighest(), factor),
+                glassFill(colorSurfaceContainerLowest(), panel),
+                glassFill(colorSurfaceContainerLow(), panel),
+                glassFill(colorSurfaceContainer(), panel),
+                glassFill(colorSurfaceContainerHigh(), row),
+                glassFill(colorSurfaceContainerHighest(), chip),
                 colorOnSurface(),
                 colorOnSurfaceVariant(),
                 GLASS_OUTLINE,
-                glassFill(colorOutlineVariant(), Math.max(factor, 0.85f)),
+                glassFill(colorOutlineVariant(), selected),
                 colorInverseSurface(),
                 colorInverseOnSurface(),
                 colorInversePrimary(),
@@ -308,12 +342,13 @@ public record ThemeTokens(
         );
     }
 
-    /** 按系数缩放一个填充色的不透明度，色相与彩度不变。 */
-    private static int glassFill(int color, float factor) {
-        int alpha = Math.round(((color >>> 24) & 0xFF) * factor);
-        // Floor at the factor itself: a token that already carries
-        // alpha must not make translucency 0 see-through.
-        alpha = Math.max(alpha, Math.round(255f * factor));
-        return (color & 0x00FFFFFF) | (Math.max(0, Math.min(255, alpha)) << 24);
+    /**
+     * Set a fill colour's alpha to the category alpha (hue
+     * unchanged). Translucency 0 therefore paints opaque even
+     * when a custom theme token carries its own alpha.
+     */
+    private static int glassFill(int color, float alpha) {
+        int a = Math.max(0, Math.min(255, Math.round(255f * alpha)));
+        return (color & 0x00FFFFFF) | (a << 24);
     }
 }

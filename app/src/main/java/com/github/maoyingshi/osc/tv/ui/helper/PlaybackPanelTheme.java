@@ -70,13 +70,12 @@ public final class PlaybackPanelTheme {
      */
     public static Drawable filterSheetBackground(Context context, ThemeTokens tokens, boolean glassOn) {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
-        // 与 panelGradient 同口径：玻璃开时 alpha 跟通透度滑杆
-        // （255->0xFA 地板），关时全不透明。此前写死 0xFF，
-        // 滑杆对筛选面板完全无效；地板 + 窗口模糊/scrim
+        // 与 panelGradient 同口径：玻璃开时 alpha 全程跟通透度
+        // 滑杆（255->0xB8），关时全不透明；窗口模糊/scrim
         // （TypeFilterDialog）保证海报字不透出来叠字。
         boolean glass = glassOn && ThemeController.glassEnabled();
         float t = glass ? ThemeController.glassTranslucency() : 0f;
-        int alpha = glass ? Math.max(0xFA, Math.round(0xFF * (1f - 0.02f * t))) : 0xFF;
+        int alpha = glass ? Math.round(0xFF - (0xFF - 0xB8) * t) : 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         return new EmbossDrawable(fill, withAlpha(tokens.colorOutline(), 0x66),
                 ResUtil.dp2px(1),
@@ -119,23 +118,20 @@ public final class PlaybackPanelTheme {
     }
 
     private static Drawable panelGradient(Context context, ThemeTokens tokens, float[] radii) {
-        // Glass on: alpha follows the translucency slider within
-        // a readable band floored at 0xF5; off: fully solid. The
-        // emboss face (top highlight / shaded foot) is drawn either
-        // way — only the fill alpha changes, so panels never go
-        // flat when the glass switch is off and never show the
-        // text underneath when it is on.
+        // Glass on: alpha follows the translucency slider over
+        // its whole travel; off: fully solid. The emboss face
+        // (top highlight / shaded foot) is drawn either way.
         boolean glass = ThemeController.glassEnabled();
         float t = glass ? ThemeController.glassTranslucency() : 0f;
-        // 跟随通透度滑杆全程：255 -> 0xFA 地板（
-        // 之后由窗口模糊半径 + scrim 继续随滑杆变，见
-        // ThemeController.applyGlassWindowBlur / ControlDialog，
-        // 地板保证详情文字不透出来叠字）。chip 恒不透明
+        // 跟随通透度滑杆全程：255 -> 0xB8（用户 2026-12-29：
+        // 透明度写死改跟随；此前 255->0xFA 只变 2%，等于
+        // 写死）。拉满仍有 72% 填充，叠加随滑杆加深的
+        // scrim + 窗口背景模糊（ControlDialog /
+        // ThemeController.applyGlassWindowBlur），身后详情
+        // 文字糊成光影、不成可读叠字；chip 恒不透明
         // （shape()/applyPillChip 的 0xFF），不跟滑杆透。
-        // Translucency 0 is fully opaque; even at 100% the panel
-        // stays at the 0xFA floor so detail text never ghosts
-        // through (slider travel shows in blur/scrim instead).
-        int alpha = glass ? Math.max(0xFA, Math.round(0xFF * (1f - 0.02f * t))) : 0xFF;
+        // 通透度 0 全不透明，玻璃关全不透明。
+        int alpha = glass ? Math.round(0xFF - (0xFF - 0xB8) * t) : 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         int stroke = glass ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutline(), 0x66);

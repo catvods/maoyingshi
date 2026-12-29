@@ -3234,21 +3234,33 @@ class _NavShapeClipper extends CustomClipper<Path> {
     } else if (active &&
         (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield)) {
       // Deep concave dip the selected disc sinks into (user
-      // 2026-12-28: 凹口程度加大). The top edge is sampled
-      // from a dip profile centred on the UNclamped cx: the
-      // old clamped centre left a full-height white pillar
-      // beside the disc at the first/last cell — the extra
-      // white crescent circled 2026-12-29 （没修好还是有多余）.
-      // Now the dip opens through that end of the bar: at an
-      // end cell the edge beside the disc is already sunk
-      // ~20dp, no white pillar; middle cells keep the full
-      // dip with both shoulders. Profile: full depth within
-      // 30dp of cx, easing out to the rim at 64dp.
+      // 2026-12-28: 凹口程度加大), centred on the UNclamped
+      // cx so the dip opens through the bar end at the
+      // first/last cell instead of leaving a full-height
+      // white pillar beside the disc (circled 2026-12-29).
+      // The shoulder is a true elliptical arc (user
+      // 2026-12-29: 这个地方弄成弧形）: the old smoothstep
+      // profile read as a straight diagonal ramp from the
+      // disc up to the rim with a pointed wedge at the bar
+      // end. Depth follows sqrt(1 - t^2) from the flat
+      // cradle under the disc, so the edge curves around
+      // the disc and sweeps up to the rim as one arc; at an
+      // end cell the edge is already sunk ~33dp at the bar
+      // end, so the corner blend rounds into the arc with
+      // no wedge tip and no white pillar. Reach is capped
+      // by the cell width so at 5-6 cells the arc is back
+      // at the rim before the neighbour icon and never
+      // shears its top.
+      final double flat = shape == BottomNavShape.floatYield ? 26 : 22;
+      final double reach = cellWidth > 0
+          ? (cellWidth - 12).clamp(42.0, 68.0).toDouble()
+          : 68;
       double dipY(double x) {
         final double d = (x - cx).abs();
-        final double t = ((64 - d) / 34).clamp(0.0, 1.0).toDouble();
-        final double ease = t * t * (3 - 2 * t);
-        return top + 36 * ease;
+        if (d <= flat) return top + 36;
+        if (d >= reach) return top;
+        final double t = (d - flat) / (reach - flat);
+        return top + 36 * math.sqrt(1 - t * t);
       }
       p.moveTo(0, dipY(0) + 20);
       p.quadraticBezierTo(0, dipY(0), 20, dipY(20));

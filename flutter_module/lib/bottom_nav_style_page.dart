@@ -1255,8 +1255,8 @@ class _StylePreview extends StatelessWidget {
                       top: 22,
                       width: 26,
                       height: 42,
-                      child: CustomPaint(
-                        painter: const _PreviewRibbonPainter(
+                      child: const CustomPaint(
+                        painter: _PreviewRibbonPainter(
                             color: Color(0xFFFF4D6D)),
                       ),
                     ),

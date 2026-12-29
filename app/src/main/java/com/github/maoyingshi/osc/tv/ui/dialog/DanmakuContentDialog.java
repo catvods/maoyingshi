@@ -271,7 +271,12 @@ public final class DanmakuContentDialog {
         @Override
         public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
             binding = DanmakuContentDialog.inflate(inflater, container);
-            binding.getRoot().setBackgroundResource(R.drawable.shape_dialog_glass_panel);
+            // Theme panel face (FA alpha floor), not the fixed
+            // translucent indigo gradient that ghosted text.
+            binding.getRoot().setBackground(
+                    com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.drawerBackground(
+                            requireContext(),
+                            com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.tokens(requireContext())));
             FrameLayout overlay = new FrameLayout(requireContext());
             overlay.setBackgroundColor(Color.TRANSPARENT);
             overlay.setOnClickListener(view -> dismiss());

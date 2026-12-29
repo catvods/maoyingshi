@@ -160,7 +160,7 @@ public class LiveProgramDialog extends BaseBottomSheetDialog implements LiveProg
     protected void setBehavior(BottomSheetDialog dialog) {
         FrameLayout sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (sheet == null) return;
-        sheet.setBackgroundColor(ResUtil.getColor(com.github.maoyingshi.osc.tv.R.color.transparent));
+        underlaySheet(sheet);
         int height = getPanelHeight();
         ViewGroup.LayoutParams params = sheet.getLayoutParams();
         params.height = height;

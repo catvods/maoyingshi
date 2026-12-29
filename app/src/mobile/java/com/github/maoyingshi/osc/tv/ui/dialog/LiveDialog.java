@@ -175,7 +175,7 @@ public class LiveDialog extends BaseBottomSheetDialog implements LiveAdapter.OnC
     protected void setBehavior(BottomSheetDialog dialog) {
         FrameLayout sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (sheet == null) return;
-        sheet.setBackgroundColor(ResUtil.getColor(R.color.transparent));
+        underlaySheet(sheet, drawer);
         int height = drawer ? WindowManager.LayoutParams.MATCH_PARENT : getPanelHeight();
         ViewGroup.LayoutParams params = sheet.getLayoutParams();
         params.width = drawer ? ViewGroup.LayoutParams.MATCH_PARENT : params.width;

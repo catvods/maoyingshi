@@ -127,11 +127,35 @@ public abstract class BaseBottomSheetDialog extends BottomSheetDialogFragment {
         return false;
     }
 
+    /**
+     * Underlay the sheet container with the same panel face the
+     * root draws: a transparent container left the page behind
+     * ghosting through the panel at both translucency ends
+     * (live source/EPG/line/program sheets, playback settings,
+     * synopsis). Two FA-floored layers composite to effectively
+     * opaque while blur/scrim still carry the slider.
+     */
+    protected void underlaySheet(FrameLayout sheet) {
+        underlaySheet(sheet, false);
+    }
+
+    protected void underlaySheet(FrameLayout sheet, boolean drawer) {
+        if (sheet == null) return;
+        sheet.setAlpha(1f);
+        android.content.Context context = sheet.getContext();
+        sheet.setBackground(drawer
+                ? com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.drawerBackground(
+                        context, com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.tokens(context))
+                : com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.sheetBackground(
+                        context, com.github.maoyingshi.osc.tv.ui.helper.PlaybackPanelTheme.tokens(context)));
+    }
+
     protected void setBehavior(BottomSheetDialog dialog) {
         FrameLayout sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (sheet == null) return;
         sheet.setClickable(true);
         sheet.setFocusable(true);
+        if (!transparent()) underlaySheet(sheet);
         if (transparent()) {
             int color = ResUtil.getColor(R.color.transparent);
             sheet.setBackgroundColor(color);

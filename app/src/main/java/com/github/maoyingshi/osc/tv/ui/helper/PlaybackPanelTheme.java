@@ -71,12 +71,12 @@ public final class PlaybackPanelTheme {
     public static Drawable filterSheetBackground(Context context, ThemeTokens tokens, boolean glassOn) {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
         // 与 panelGradient 同口径：玻璃开时 alpha 跟通透度滑杆
-        // （255->0xE8 地板），关时全不透明。此前写死 0xFF，
+        // （255->0xFA 地板），关时全不透明。此前写死 0xFF，
         // 滑杆对筛选面板完全无效；地板 + 窗口模糊/scrim
         // （TypeFilterDialog）保证海报字不透出来叠字。
         boolean glass = glassOn && ThemeController.glassEnabled();
         float t = glass ? ThemeController.glassTranslucency() : 0f;
-        int alpha = glass ? Math.max(0xF2, Math.round(0xFF * (1f - 0.05f * t))) : 0xFF;
+        int alpha = glass ? Math.max(0xFA, Math.round(0xFF * (1f - 0.02f * t))) : 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         return new EmbossDrawable(fill, withAlpha(tokens.colorOutline(), 0x66),
                 ResUtil.dp2px(1),
@@ -127,15 +127,15 @@ public final class PlaybackPanelTheme {
         // text underneath when it is on.
         boolean glass = ThemeController.glassEnabled();
         float t = glass ? ThemeController.glassTranslucency() : 0f;
-        // 跟随通透度滑杆全程：255 -> 0xE8 地板（约 64% 处触底，
+        // 跟随通透度滑杆全程：255 -> 0xFA 地板（
         // 之后由窗口模糊半径 + scrim 继续随滑杆变，见
         // ThemeController.applyGlassWindowBlur / ControlDialog，
         // 地板保证详情文字不透出来叠字）。chip 恒不透明
         // （shape()/applyPillChip 的 0xFF），不跟滑杆透。
         // Translucency 0 is fully opaque; even at 100% the panel
-        // stays at the 0xF2 floor so detail text never ghosts
+        // stays at the 0xFA floor so detail text never ghosts
         // through (slider travel shows in blur/scrim instead).
-        int alpha = glass ? Math.max(0xF2, Math.round(0xFF * (1f - 0.05f * t))) : 0xFF;
+        int alpha = glass ? Math.max(0xFA, Math.round(0xFF * (1f - 0.02f * t))) : 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         int stroke = glass ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutline(), 0x66);

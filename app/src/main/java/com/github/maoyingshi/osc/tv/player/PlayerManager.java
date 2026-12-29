@@ -7937,7 +7937,7 @@ public void resetTrack(int type) {
         logPlaybackRoute();
         long prepareTimeout = PlaybackStartupPolicy.prepareTimeoutMs(timeout,
                 vodStartupPending && reload == null && !timeshift.isActive() && switchRefresh == null,
-                Uri.parse(spec.getUrl()).getScheme());
+                Uri.parse(spec.getUrl() == null ? "" : spec.getUrl()).getScheme());
         vodStartupPending = prepareTimeout != timeout;
         if (SpiderDebug.isEnabled()) SpiderDebug.log("player", "setMediaItem timeout=%d notify=%s spec=%s", prepareTimeout, notifyPrepare, debugSpec());
         armSwitchStartup(timeout);
@@ -10957,7 +10957,7 @@ public void resetTrack(int type) {
     private void armSwitchStartup(long timeout) {
         if (switchRefresh == null) return;
         if (switchStartup != null || !SwitchStartupGuard.eligible(timeout == Constant.TIMEOUT_PLAY,
-                timeshift.isActive() || player.isCurrentMediaItemLive(), Uri.parse(spec.getUrl()).getScheme())) {
+                timeshift.isActive() || player.isCurrentMediaItemLive(), Uri.parse(spec.getUrl() == null ? "" : spec.getUrl()).getScheme())) {
             cancelSwitchStartup();
             return;
         }

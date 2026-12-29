@@ -842,7 +842,7 @@ public class PlayerSetting {
     /** Android can return a white-on-black preset even when system captions are off. */
     @Nullable
     public static CaptioningManager.CaptionStyle getSystemCaptionStyle(Context context) {
-        if (!isCaption()) return null;
+        if (!isCaption() || context == null) return null;
         try {
             CaptioningManager manager = context.getSystemService(CaptioningManager.class);
             return manager != null && manager.isEnabled() ? manager.getUserStyle() : null;

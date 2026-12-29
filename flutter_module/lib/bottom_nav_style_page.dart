@@ -676,7 +676,7 @@ class _StylePreview extends StatelessWidget {
                       ),
                     ),
                     rowIcons(top: 32, height: 28, hide: sel),
-                    widePill(top: 12, width: 42, height: 20, color: accent, textColor: scheme.onPrimary),
+                    widePill(top: 12, width: 48, height: 20, color: accent, textColor: scheme.onPrimary),
                   ];
                 case BottomNavStyle.stack:
                   // 层叠: offset under-cards, selected card抽出.
@@ -747,7 +747,7 @@ class _StylePreview extends StatelessWidget {
                     rowIcons(top: 28, height: 32, hide: sel),
                     widePill(
                       top: 32,
-                      width: 40,
+                      width: 46,
                       height: 24,
                       color: scheme.brightness == Brightness.dark
                           ? accent
@@ -888,6 +888,163 @@ class _StylePreview extends StatelessWidget {
                     disc(centreX: cx, top: 15, diameter: 30),
                     selLabel(top: 48),
                   ];
+                case BottomNavStyle.crescent:
+                  // 弧形月牙: crescent band, selected rides crest.
+                  children = [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewCrescentPainter(
+                            fill: barSurface, rim: rim),
+                      ),
+                    ),
+                    rowIcons(top: 28, height: 30, hide: sel),
+                    Positioned(
+                      left: cx - 7,
+                      top: 16,
+                      width: 14,
+                      height: 14,
+                      child: glyph(sel, selected: true, size: 14, color: accent),
+                    ),
+                    selLabel(top: 32),
+                  ];
+                case BottomNavStyle.lens:
+                  // 透镜浮岛: pale lens disc floating above capsule.
+                  children = [
+                    face(top: 32, height: 28, radius: 14),
+                    rowIcons(top: 32, height: 28, hide: sel),
+                    Positioned(
+                      left: cx - 16,
+                      top: 6,
+                      width: 32,
+                      height: 32,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: scheme.brightness == Brightness.dark
+                              ? const Color(0xFF33465E)
+                              : const Color(0xFFDCEBFA),
+                          border: Border.all(color: rim, width: 1),
+                          boxShadow: [
+                            BoxShadow(
+                              color: accent.withAlpha(80),
+                              blurRadius: 7,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            glyph(sel, selected: true, size: 12, color: accent),
+                            Text(
+                              labels[sel],
+                              style: TextStyle(
+                                fontSize: 6.5,
+                                fontWeight: FontWeight.w700,
+                                color: accent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.film:
+                  // 胶片齿孔: black strip, holes, amber frame.
+                  children = [
+                    face(
+                        top: 24,
+                        height: 34,
+                        radius: 7,
+                        color: const Color(0xFF111111)),
+                    for (final double holeTop in <double>[27, 52])
+                      Positioned(
+                        left: 6,
+                        right: 6,
+                        top: holeTop,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            for (int i = 0; i < 9; i++)
+                              Container(
+                                width: 5,
+                                height: 3,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withAlpha(215),
+                                  borderRadius: BorderRadius.circular(1),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    rowIcons(top: 24, height: 34, hide: sel),
+                    Positioned(
+                      left: cx - 17,
+                      top: 29,
+                      width: 34,
+                      height: 24,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                              color: const Color(0xFFFFB300), width: 1.5),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            glyph(sel,
+                                selected: true,
+                                size: 10,
+                                color: const Color(0xFFFFB300)),
+                            Text(
+                              labels[sel],
+                              style: const TextStyle(
+                                fontSize: 6.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFFFB300),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.neon:
+                  // 霓虹描边: dark bar, cyan neon ring + label.
+                  children = [
+                    face(
+                        top: 26,
+                        height: 32,
+                        radius: 12,
+                        color: const Color(0xFF0B1020)),
+                    rowIcons(top: 26, height: 32, hide: sel),
+                    Positioned(
+                      left: cx - 14,
+                      top: 12,
+                      width: 28,
+                      height: 28,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color: const Color(0xFF22D3EE), width: 1.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF22D3EE).withAlpha(140),
+                              blurRadius: 8,
+                            ),
+                          ],
+                        ),
+                        child: Center(
+                          child: glyph(sel,
+                              selected: true,
+                              size: 12,
+                              color: const Color(0xFF22D3EE)),
+                        ),
+                      ),
+                    ),
+                    selLabel(top: 47, color: const Color(0xFF22D3EE)),
+                  ];
                 case BottomNavStyle.dualClassic:
                   // 分岛圆钮: ONE intact capsule (no break), disc
                   // inside the bar face with its label below it,
@@ -906,6 +1063,43 @@ class _StylePreview extends StatelessWidget {
       },
     );
   }
+}
+
+/// 弧形月牙 preview: crescent band (both edges bend together).
+class _PreviewCrescentPainter extends CustomPainter {
+  const _PreviewCrescentPainter({required this.fill, required this.rim});
+
+  final Color fill;
+  final Color rim;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    const double top = 24;
+    const double bottom = 60;
+    final Path p = Path()
+      ..moveTo(0, top + 12)
+      ..quadraticBezierTo(0, top + 5, 12, top + 4)
+      ..quadraticBezierTo(w / 2, top - 4, w - 12, top + 4)
+      ..quadraticBezierTo(w, top + 5, w, top + 12)
+      ..lineTo(w, bottom - 12)
+      ..quadraticBezierTo(w, bottom - 5, w - 12, bottom - 4)
+      ..quadraticBezierTo(w / 2, bottom + 4, 12, bottom - 4)
+      ..quadraticBezierTo(0, bottom - 5, 0, bottom - 12)
+      ..close();
+    canvas.drawPath(p, Paint()..color = fill);
+    canvas.drawPath(
+      p,
+      Paint()
+        ..color = rim
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PreviewCrescentPainter old) =>
+      old.fill != fill || old.rim != rim;
 }
 
 /// Mini bar outline for the shaped previews: a rounded bar

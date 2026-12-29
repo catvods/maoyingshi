@@ -3514,13 +3514,13 @@ private boolean runtimeHasSourceBundle;
         mBinding.name.setText(name);
         mBinding.progressLayout.showContent();
         if (!VodDetailRecovery.canSearch(PlayerSetting.isAutoChange(), getSite().isChangeable(),
-                name, getPlayId(), getMark()) || isFromCollect()) {
+                name, getPlayId(), getMark())) {
             showError(getString(message));
             return true;
         }
         showProgress();
         Notify.show(R.string.play_detail_recovering);
-        mViewModel.recoverDetail(key, id, name, item == null ? "" : item.getYear(), (candidate, detail) -> {
+        mViewModel.recoverDetail(key, id, name, item != null && !item.getYear().trim().isEmpty() ? item.getYear() : getTmdbVodYear(), (candidate, detail) -> {
             if (isFinishing() || isDestroyed() || isPlaybackExiting() || isRedirect() || hasOtherBindingOwner(service())
                     || !detailFailed || !key.equals(getKey()) || !id.equals(getId())) return;
             if (candidate == null || !PlayerSetting.isAutoChange() || !getSite().isChangeable()) {
@@ -6930,12 +6930,12 @@ private boolean runtimeHasSourceBundle;
             cancelKeySeek();
             PlayerManager danmakuManager = player();
             String beforeTrace = danmakuManager.getPlaybackTraceId();
-            Runnable refresh = isOriginSession() || !getPlayId().isEmpty() || mHistory == null ? null : () -> {
+            Runnable refresh = isOriginSession() || mHistory == null ? null : () -> {
                 if (requestId != playerKernelSwitchRequestId || !isCurrentPlayerContentRequest(requestId, generation, key, flag, episode)
                         || !canApplyPlayerContentRequest(requestId, generation, key, flag, episode)) return;
                 if (player() != danmakuManager || player().getPlayerType() != type || mHistory == null) return;
                 SpiderDebug.log("video-flow", "switch startup refresh type=%d position=%d", type, position);
-                mHistory.setPosition(position);
+                mHistory.setPosition(player().getPosition() > 0 ? player().getPosition() : position);
                 resetNextEpisodePreload();
                 onRefresh(false, type);
             };

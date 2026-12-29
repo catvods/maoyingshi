@@ -82,12 +82,22 @@ public final class LiveTvTheme {
 
     /** 设置面板渐变上沿。 */
     public static int panelTop(@NonNull ThemeTokens tokens) {
-        return tokens.colorSurfaceContainerHigh();
+        return panelFace(tokens.colorSurfaceContainerHigh());
+    }
+
+    // Sheet face alpha floor, same contract as PlaybackPanelTheme:
+    // translucency 0 fully opaque, full translucency still 0xFA
+    // so the live picture/list text never ghosts through. The
+    // tokens already carry the glass factor; this only raises
+    // alpha, never lowers a solid face.
+    private static int panelFace(int color) {
+        int alpha = Math.max((color >>> 24) & 0xFF, 0xFA);
+        return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
     /** 设置面板渐变下沿。 */
     public static int panelBottom(@NonNull ThemeTokens tokens) {
-        return tokens.colorSurfaceContainer();
+        return panelFace(tokens.colorSurfaceContainer());
     }
 
     /** pill 底色（常态）。 */

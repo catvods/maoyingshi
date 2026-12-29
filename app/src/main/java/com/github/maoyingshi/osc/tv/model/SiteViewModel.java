@@ -303,8 +303,11 @@ public class SiteViewModel extends ViewModel {
         cancelDetailRecovery();
         List<Site> sites = new ArrayList<>();
         for (Site site : VodConfig.get().getSites()) {
+            // The broken origin site cannot recover itself; keeping
+            // it only burns one of the eight search slots.
             if (site.isChangeable() && site.isSearchable() && site.isQuickSearch()
-                    && !SiteApi.PUSH.equals(site.getKey())) sites.add(site);
+                    && !SiteApi.PUSH.equals(site.getKey())
+                    && !site.getKey().equals(key)) sites.add(site);
         }
         SiteHealthStore.sortSites(sites);
         detailLookup = new DetailLookup(new VodDetailRecovery(name, year, key, id), callback);
@@ -344,6 +347,10 @@ public class SiteViewModel extends ViewModel {
 
         void advance() {
             if (probing) return;
+            // Unknown original year: wait for every search so a
+            // same-title work from another year cannot slip past
+            // accepts() simply by answering first.
+            if (searching > 0 && candidates.needsYearDisambiguation()) return;
             Vod next = candidates.next();
             if (next == null) {
                 if (searching == 0 || candidates.exhausted()) finish(null, null);

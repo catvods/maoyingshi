@@ -31,7 +31,9 @@ final class Dv5PlaybackPolicy {
                 } else {
                     otherVideo = true;
                 }
-                playable |= group.isTrackSelected(i) || support == C.FORMAT_HANDLED;
+                // Selected-but-unsupported is not playable: it used to
+                // KEEP and leave a black screen with no error.
+                playable |= support == C.FORMAT_HANDLED;
             }
         }
         if (!profile5) return Action.DEFAULT;

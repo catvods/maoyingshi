@@ -72,7 +72,7 @@ public class VodDetailRecoveryTest {
         assertFalse(VodDetailRecovery.canSearch(false, true, "title", "", ""));
         assertFalse(VodDetailRecovery.canSearch(true, false, "title", "", ""));
         assertFalse(VodDetailRecovery.canSearch(true, true, "title", "3", ""));
-        assertFalse(VodDetailRecovery.canSearch(true, true, "title", "", "S1E1"));
+        assertTrue(VodDetailRecovery.canSearch(true, true, "title", "", "S1E1")); // favourite/history mark still recovers
     }
 
     @Test public void failedDetailThenValidAlternativeSkipsBlankFirstLineAndEpisode() {
@@ -93,6 +93,29 @@ public class VodDetailRecoveryTest {
         assertNull(run.next());
     }
 
+    @Test public void unknownYearWithSeveralYearsOfferedNeverGuesses() {
+        var run = new VodDetailRecovery("title", "", "a", "42");
+        assertTrue(run.needsYearDisambiguation());
+        assertTrue(run.offer(movie("b", "1", "title", "2024")));
+        assertTrue(run.offer(movie("c", "2", "title", "1988")));
+        Vod candidate = run.next();
+        Vod detail = movie("b", "1", "title", "2024");
+        Flag good = new Flag();
+        good.getEpisodes().add(new Episode() { @Override public String getUrl() { return "opaque"; } });
+        detail.setFlags(List.of(good));
+        assertFalse(run.accepts(candidate, detail));
+    }
+
+    @Test public void knownYearNeedsAYearCarrier() {
+        var run = new VodDetailRecovery("title", "2024", "a", "42");
+        Vod candidate = movie("b", "1", "title", "");
+        Vod detail = movie("b", "1", "title", "");
+        Flag good = new Flag();
+        good.getEpisodes().add(new Episode() { @Override public String getUrl() { return "opaque"; } });
+        detail.setFlags(List.of(good));
+        assertFalse(run.accepts(candidate, detail));
+    }
+
     private static Vod movie(String site, String id, String name, String year) {
         return new Vod() {
             @Override public String getSiteKey() { return site; }
@@ -105,3 +128,4 @@ public class VodDetailRecoveryTest {
         };
     }
 }
+

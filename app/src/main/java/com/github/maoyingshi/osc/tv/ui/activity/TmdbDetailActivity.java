@@ -10096,7 +10096,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private boolean refreshAndSwitchInlinePlayer(int playerType) {
-        if (playerType == player().getPlayerType()) {
+        return refreshAndSwitchInlinePlayer(playerType, false);
+    }
+
+    private boolean refreshAndSwitchInlinePlayer(int playerType, boolean force) {
+        if (!force && playerType == player().getPlayerType()) {
             cancelPendingInlinePlayerSwitch();
             return true;
         }
@@ -10128,7 +10132,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                         currentInlineResult = result;
                         inlineHttpRefreshAttempted = false;
                         useParse = result.shouldUseParse();
-                                        player().switchPlayer(playerType, result, activePlaybackKey(), metadata, useParse, position, speed, repeat);
+                                        // Switch-startup retry refresh, same as VideoActivity:
+                                        // a slow source gets one re-fetch at the current
+                                        // position instead of a bare timeout error.
+                                        player().switchPlayer(playerType, result, activePlaybackKey(), metadata, useParse, position, speed, repeat,
+                                                () -> refreshAndSwitchInlinePlayer(playerType, true));
                         rememberInlinePlayerKernel(playerType);
                     }
                     finishInlinePlayerSwitch();

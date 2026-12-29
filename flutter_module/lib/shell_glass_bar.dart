@@ -343,8 +343,22 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         children: items.asMap().entries.map((MapEntry<int, B11NavItem> entry) {
           final B11NavItem item = entry.value;
           final bool selected = item.token == effToken;
-          final Color color =
-              glassRef ? (selected ? refBlue : refUnselected) : selected ? accent : unselected;
+          // 胶片/霓虹 faces are dark in light and dark mode alike,
+          // so their glyphs/labels never take the light-mode
+          // near-black unselected colour.
+          final Color color = spec.shape == BottomNavShape.film
+              ? (selected
+                  ? const Color(0xFFFFB300)
+                  : Colors.white.withAlpha(200))
+              : spec.shape == BottomNavShape.neon
+                  ? (selected
+                      ? const Color(0xFF22D3EE)
+                      : Colors.white.withAlpha(200))
+                  : glassRef
+                      ? (selected ? refBlue : refUnselected)
+                      : selected
+                          ? accent
+                          : unselected;
           final Widget label = Text(
             item.label,
             style: TextStyle(
@@ -422,7 +436,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               spec.labelMode == BottomNavLabelMode.all ||
                   (spec.labelMode == BottomNavLabelMode.selectedOnly &&
                       selected);
-          final Widget content;
+          Widget content;
           if (spec.pillMode == BottomNavPillMode.inlineExpanded &&
               selected) {
             // 标签展开: the selected item draws its own expanded
@@ -463,6 +477,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             );
           } else {
             content = icon;
+          }
+          if (spec.shape == BottomNavShape.crescent && items.length > 1) {
+            // Items ride the crescent arc: centre raised, ends
+            // settled, matching the clipped face below.
+            final double t =
+                (entry.key - (items.length - 1) / 2) / ((items.length - 1) / 2);
+            content = Transform.translate(
+              offset: Offset(0, -8 * (1 - t * t) + 3 * t * t),
+              child: content,
+            );
           }
           // 贴底通栏 calendar page face: tinted page with a
           // binding strip across the top. A strip widget, not a
@@ -1237,12 +1261,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             : (t <= 0.5 ? 0.88 - 0.16 * t : 0.80 - 0.90 * (t - 0.5)))
         .clamp(0.05, 0.92)
         .toDouble();
-    final Color face = useGlass
-        ? (dark
-                ? Color.lerp(surface, const Color(0xFF2C3E55), 0.55)!
-                : Color.lerp(surface, const Color(0xFFDCE9F7), 0.88)!)
-            .withValues(alpha: faceAlpha)
-        : (dark ? surface : Color.lerp(surface, Colors.white, 0.6)!);
+    final Color face = spec.shape == BottomNavShape.film
+        ? const Color(0xFF111111).withValues(alpha: useGlass ? 0.94 : 1)
+        : spec.shape == BottomNavShape.neon
+            ? const Color(0xFF0B1020).withValues(alpha: useGlass ? 0.94 : 1)
+            : useGlass
+                ? (dark
+                        ? Color.lerp(surface, const Color(0xFF2C3E55), 0.55)!
+                        : Color.lerp(surface, const Color(0xFFDCE9F7), 0.88)!)
+                    .withValues(alpha: faceAlpha)
+                : (dark ? surface : Color.lerp(surface, Colors.white, 0.6)!);
     final Color sel = glassRef ? refBlue : accent;
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -1430,11 +1458,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     // reaches at most 8dp into a neighbour cell — over its
     // empty padding, never over its glyph or label.
     double pillWidth(double maxWidth) {
-      final double raw = math.min(
-          maxWidth,
-          math.min(cellWidth + 16,
-              math.min(2 * cx - 8, 2 * (barWidth - cx) - 8)));
-      return raw < 40 ? 40 : raw;
+      // No end-shrink: at 5-6 cells the old 2*cx-8 cap squeezed
+      // first/last pills to ~46dp and the label vanished. The
+      // pill keeps its width and clampLeft shifts it inside the
+      // bar; cellWidth+18 caps neighbour overlap to the empty
+      // padding beside the neighbour glyph/label.
+      final double raw = math.min(maxWidth, cellWidth + 18);
+      return raw < 56 ? 56 : raw;
     }
     switch (shape) {
       case BottomNavShape.dualClassic:
@@ -1545,7 +1575,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // deliberately unlike bump/notch discs.
         final double waveWidth = pillWidth(88);
         return Positioned(
-          left: cx - waveWidth / 2,
+          left: clampLeft(waveWidth),
           top: lift - 14,
           width: waveWidth,
           child: IgnorePointer(
@@ -1563,19 +1593,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ],
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   glyph,
-                  const SizedBox(width: 5),
+                  const SizedBox(width: 4),
                   Flexible(
-                    fit: FlexFit.loose,
-                    child: Text(item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: onSel)),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(item.label,
+                          maxLines: 1,
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: onSel)),
+                    ),
                   ),
                 ]),
               ),
@@ -1616,7 +1647,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.stretch:
         final double stretchWidth = pillWidth(84);
         return Positioned(
-          left: cx - stretchWidth / 2,
+          left: clampLeft(stretchWidth),
           top: lift + 9,
           width: stretchWidth,
           child: IgnorePointer(
@@ -1628,19 +1659,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 boxShadow: [BoxShadow(color: Colors.black.withAlpha(70), blurRadius: 12, offset: const Offset(0, 4))],
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   glyph,
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 4),
                   Flexible(
-                    fit: FlexFit.loose,
-                    child: Text(item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: dark ? onSel : Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600)),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(item.label,
+                          maxLines: 1,
+                          style: TextStyle(
+                              color: dark ? onSel : Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600)),
+                    ),
                   ),
                 ]),
               ),
@@ -1726,6 +1758,225 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               child: Center(child: glyph)),
             const SizedBox(height: 2), label,
           ])),
+        );
+      case BottomNavShape.crescent:
+        // 弧形月牙: no disc/pill at all — the whole bar bends
+        // and the selected icon+label rides the arc crest in
+        // accent, raised by the same parabola as the row items.
+        final int count = cellWidth > 0 ? (barWidth / cellWidth).round() : 1;
+        final double pos = cellWidth > 0 ? cx / cellWidth - 0.5 : 0;
+        final double tt = count > 1
+            ? ((pos - (count - 1) / 2) / ((count - 1) / 2)).clamp(-1.0, 1.0).toDouble()
+            : 0;
+        final double dy = -8 * (1 - tt * tt) + 3 * tt * tt;
+        return Positioned(
+          left: clampLeft(60),
+          top: lift + 9 + dy,
+          width: 60,
+          child: IgnorePointer(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(
+                  uiStyleTabIcon(item.token, skin,
+                      selected: true, currentFilled: true),
+                  size: 25,
+                  color: sel),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(item.label,
+                    maxLines: 1,
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: sel)),
+              ),
+            ]),
+          ),
+        );
+      case BottomNavShape.lens:
+        // 透镜浮岛: pale glass lens floats clear above the
+        // capsule with icon+label inside it — unlike 凸起's
+        // solid accent disc half-embedded in the top edge.
+        return Positioned(
+          left: clampLeft(58, 4),
+          top: lift - 22,
+          width: 58,
+          height: 58,
+          child: IgnorePointer(
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: dark
+                      ? [const Color(0xFF46586E), const Color(0xFF2C3E55)]
+                      : [const Color(0xFFF2F7FE), const Color(0xFFCFE2F7)],
+                ),
+                border: Border.all(
+                    color: Colors.white.withAlpha(dark ? 90 : 200), width: 1.5),
+                boxShadow: [
+                  BoxShadow(
+                      color: sel.withAlpha(90),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6)),
+                ],
+              ),
+              child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                        uiStyleTabIcon(item.token, skin,
+                            selected: true, currentFilled: true),
+                        size: 23,
+                        color: sel),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(item.label,
+                            maxLines: 1,
+                            style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: sel)),
+                      ),
+                    ),
+                  ]),
+            ),
+          ),
+        );
+      case BottomNavShape.film:
+        // 胶片齿孔: sprocket holes along both edges of the
+        // black strip; the selected cell is the film frame
+        // (amber outline, icon+label inside).
+        final int holes = math.max(6, (barWidth / 20).floor());
+        Widget holeRow(double top) => Positioned(
+              left: 8,
+              right: 8,
+              top: top,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (int i = 0; i < holes; i++)
+                    Container(
+                      width: 8,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(215),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                ],
+              ),
+            );
+        final double frameWidth =
+            math.min(76.0, math.max(54.0, cellWidth + 12));
+        return Positioned.fill(
+          child: IgnorePointer(
+            child: Stack(clipBehavior: Clip.none, children: [
+              holeRow(lift + 4),
+              holeRow(lift + 55),
+              Positioned(
+                left: clampLeft(frameWidth),
+                top: lift + 11,
+                width: frameWidth,
+                height: 42,
+                child: Container(
+                  decoration: BoxDecoration(
+                    border:
+                        Border.all(color: const Color(0xFFFFB300), width: 2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                            uiStyleTabIcon(item.token, skin,
+                                selected: true, currentFilled: true),
+                            size: 20,
+                            color: const Color(0xFFFFB300)),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(item.label,
+                                maxLines: 1,
+                                style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFFFFB300))),
+                          ),
+                        ),
+                      ]),
+                ),
+              ),
+            ]),
+          ),
+        );
+      case BottomNavShape.neon:
+        // 霓虹描边: double cyan neon ring with glow around the
+        // selected icon on the near-black bar, label below in
+        // the same neon.
+        const Color neon = Color(0xFF22D3EE);
+        final double neonLeft = clampLeft(54, 4);
+        return Positioned.fill(
+          child: IgnorePointer(
+            child: Stack(clipBehavior: Clip.none, children: [
+              Positioned(
+                left: neonLeft,
+                top: lift - 10,
+                width: 54,
+                height: 54,
+                child: Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: neon, width: 2),
+                    boxShadow: [
+                      BoxShadow(
+                          color: neon.withAlpha(150),
+                          blurRadius: 14,
+                          spreadRadius: 1),
+                    ],
+                  ),
+                  child: Container(
+                    margin: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: neon.withAlpha(120), width: 1),
+                    ),
+                    child: Center(
+                      child: Icon(
+                          uiStyleTabIcon(item.token, skin,
+                              selected: true, currentFilled: true),
+                          size: 23,
+                          color: neon),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: (neonLeft + 27 - 30)
+                    .clamp(2.0, math.max(2.0, barWidth - 62))
+                    .toDouble(),
+                top: lift + 46,
+                width: 60,
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(item.label,
+                        maxLines: 1,
+                        style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: neon)),
+                  ),
+                ),
+              ),
+            ]),
+          ),
         );
       default:
         return const SizedBox.shrink();
@@ -2997,21 +3248,52 @@ class _NavShapeClipper extends CustomClipper<Path> {
         p.lineTo(x, waveY(x));
       }
       p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 20);
+    } else if (shape == BottomNavShape.crescent) {
+      // 弧形月牙: top and bottom edges bend the same way —
+      // centre high, ends settled — a crescent band, not a
+      // capsule with a bump. Band stays >=48dp at the ends so
+      // end-cell icon+label (arc-offset with the row) fit.
+      p.moveTo(0, top + 20);
+      p.quadraticBezierTo(0, top + 10, 18, top + 9);
+      p.quadraticBezierTo(w / 2, top - 7, w - 18, top + 9);
+      p.quadraticBezierTo(w, top + 10, w, top + 20);
+      if (squareBottom) {
+        p.lineTo(w, bottom);
+        p.lineTo(0, bottom);
+      } else {
+        p.lineTo(w, bottom - 20);
+        p.quadraticBezierTo(w, bottom - 10, w - 18, bottom - 9);
+        p.quadraticBezierTo(w / 2, bottom + 7, 18, bottom - 9);
+        p.quadraticBezierTo(0, bottom - 10, 0, bottom - 20);
+      }
+      p.close();
+      return p;
     } else {
-      final double rr = shape == BottomNavShape.stack ? 22 : r;
+      final double rr = shape == BottomNavShape.stack
+          ? 22
+          : shape == BottomNavShape.film
+              ? 14
+              : shape == BottomNavShape.neon
+                  ? 24
+                  : r;
       p.moveTo(0, top + rr);
       p.quadraticBezierTo(0, top, rr, top);
       p.lineTo(w - rr, top);
       p.quadraticBezierTo(w, top, w, top + rr);
     }
+    final double br = shape == BottomNavShape.film
+        ? 14
+        : shape == BottomNavShape.neon
+            ? 24
+            : r;
     if (squareBottom) {
       p.lineTo(w, bottom);
       p.lineTo(0, bottom);
     } else {
-      p.lineTo(w, bottom - r);
-      p.quadraticBezierTo(w, bottom, w - r, bottom);
-      p.lineTo(r, bottom);
-      p.quadraticBezierTo(0, bottom, 0, bottom - r);
+      p.lineTo(w, bottom - br);
+      p.quadraticBezierTo(w, bottom, w - br, bottom);
+      p.lineTo(br, bottom);
+      p.quadraticBezierTo(0, bottom, 0, bottom - br);
     }
     p.close();
     return p;

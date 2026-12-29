@@ -475,7 +475,7 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     protected void setBehavior(BottomSheetDialog dialog) {
         FrameLayout sheet = dialog.findViewById(com.google.android.material.R.id.design_bottom_sheet);
         if (sheet == null) return;
-        sheet.setBackgroundColor(ResUtil.getColor(R.color.transparent));
+        underlaySheet(sheet);
         BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(sheet);
         behavior.setDraggable(false);
         setSheetHeight(sheet, behavior);

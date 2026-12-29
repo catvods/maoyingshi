@@ -1876,6 +1876,22 @@ _FloatingChromeFace _navPresetFace(
     shapedForeground = scheme.onPrimaryContainer;
   } else if (preset == BottomNavStyle.elastic) {
     shapedForeground = selColor;
+  } else if (preset == BottomNavStyle.crescent) {
+    // 弧形月牙: accent face like the arc-crest selection.
+    background = selColor;
+    shapedForeground = onSel;
+  } else if (preset == BottomNavStyle.lens) {
+    // 透镜浮岛: pale lens face, accent glyph.
+    background = glassOn ? refLens : scheme.secondaryContainer;
+    shapedForeground = selColor;
+  } else if (preset == BottomNavStyle.film) {
+    // 胶片齿孔: black strip face, amber glyph.
+    background = const Color(0xFF111111);
+    shapedForeground = const Color(0xFFFFB300);
+  } else if (preset == BottomNavStyle.neon) {
+    // 霓虹描边: near-black face, neon glyph (ring via border).
+    background = const Color(0xFF0B1020);
+    shapedForeground = const Color(0xFF22D3EE);
   }
   // Shared soft shadow while glass is on (the bar's own depth
   // cue); the historical single shadow on solid faces.
@@ -1921,6 +1937,7 @@ _FloatingChromeFace _navPresetFace(
       // Square faces: 简洁通栏 / 贴底通栏 (flush strip, calendar
       // page) never round into a circle/pill.
       BottomNavStyle.simple || BottomNavStyle.flat => 4,
+      BottomNavStyle.film => 10,
       BottomNavStyle.stack => 14,
       BottomNavStyle.labels => pill ? 999 : 20,
       _ => 999,
@@ -1931,11 +1948,16 @@ _FloatingChromeFace _navPresetFace(
     dispersion: glassOn && cfg.glassDispersion,
     // No white ring around the button (多余白色块去掉）: the
     // frame is the scheme outline, accent discs need none.
-    borderColor: accentDisc ||
-            preset == BottomNavStyle.stretch ||
-            preset == BottomNavStyle.stack
-        ? null
-        : scheme.outlineVariant.withAlpha(glassOn ? 150 : 255),
+    borderColor: preset == BottomNavStyle.neon
+        ? const Color(0xFF22D3EE)
+        : preset == BottomNavStyle.film
+            ? const Color(0xFFFFB300)
+            : accentDisc ||
+                    preset == BottomNavStyle.stretch ||
+                    preset == BottomNavStyle.stack ||
+                    preset == BottomNavStyle.crescent
+                ? null
+                : scheme.outlineVariant.withAlpha(glassOn ? 150 : 255),
     underline: !pill &&
         (preset == BottomNavStyle.simple ||
             preset == BottomNavStyle.flat ||
@@ -1952,6 +1974,10 @@ _FloatingChromeFace _navPresetFace(
       BottomNavStyle.stretch => pill ? null : 46,
       BottomNavStyle.stack => pill ? null : 54,
       BottomNavStyle.drawer => pill ? null : 52,
+      BottomNavStyle.crescent => pill ? null : 48,
+      BottomNavStyle.lens => pill ? null : 54,
+      BottomNavStyle.film => pill ? null : 50,
+      BottomNavStyle.neon => pill ? null : 52,
       _ => 56,
     },
     iconSize: switch (preset) {

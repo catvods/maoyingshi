@@ -33,7 +33,11 @@ enum BottomNavStyle {
   drawer('drawer', '抽屉书签', '彩色书签抽出抬高'),
   flat('flat', '贴底通栏', '贴底无浮起，选中像日历翻页'),
   dualClassic('dualClassic', '分岛圆钮', '完整栏面，选中圆钮收在栏内'),
-  dual('dual', '分岛', '滑到哪里，栏面从哪里断开');
+  dual('dual', '分岛', '滑到哪里，栏面从哪里断开'),
+  crescent('crescent', '弧形月牙', '整栏弯成月牙弧，选中随弧升起'),
+  lens('lens', '透镜浮岛', '选中透镜浮起放大，图文在镜内'),
+  film('film', '胶片齿孔', '黑胶片齿孔，选中是画面框'),
+  neon('neon', '霓虹描边', '深底霓虹光圈圈住选中');
 
   const BottomNavStyle(this.id, this.displayName, this.description);
 
@@ -202,6 +206,26 @@ enum BottomNavStyle {
             labelMode: BottomNavLabelMode.all,
             pillMode: BottomNavPillMode.none,
             shape: BottomNavShape.dual),
+        BottomNavStyle.crescent => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.crescent),
+        BottomNavStyle.lens => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.lens),
+        BottomNavStyle.film => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.film),
+        BottomNavStyle.neon => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.neon),
       };
 }
 
@@ -219,7 +243,7 @@ enum BottomNavLabelMode {
 
 /// Bar silhouette family. Shaped presets draw their own outline
 /// and a selected adornment that follows the drag position.
-enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic }
+enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic, crescent, lens, film, neon }
 
 /// How the selection is drawn.
 enum BottomNavPillMode {

@@ -115,7 +115,7 @@ public class ThemeBaseWiringTest {
      * <p>{@code shape_player_child_sheet_panel}, {@code shape_dialog_glass_panel},
      * {@code shape_dialog_control_glass_panel}, {@code shape_quick_search_panel},
      * {@code shape_danmaku_sheet_panel} and {@code shape_danmaku_setting_panel} are all
-     * {@code #E62F315E -> #D6282955 -> #CC303463} (or {@code #E61F1F22}); composited over
+     * {@code #FA2F315E -> #F2282955 -> #FA303463} (or {@code #FA1F1F22}); composited over
      * any frame they stay dark, so their foreground must not follow the palette.
      *
      * <p>These are the mobile peers of the leanback sheets. Historically leanback used the

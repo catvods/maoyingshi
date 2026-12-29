@@ -240,18 +240,15 @@ public record ThemeTokens(
      * 所以保持原样；要动它就得改编译期颜色，那会连开关关掉时的外观一起改掉。
      */
     public ThemeTokens glass(float translucency) {
-        // Readability floor: translucency maps 0->1.0, 0.5->0.94,
-        // 1->0.88 alpha, over the slider's whole travel. (The
-        // 0.02 slope this replaces moved alpha by 2% end to end —
-        // the slider looked dead on every native surface.) The
-        // 0.88 floor keeps dialog/sheet shells (binder-rewritten
-        // surface tokens) from showing page text through at full
-        // translucency; the window blur + scrim in
-        // ThemeController.applyGlassWindowBlur scale with the
-        // same slider and suppress whatever is behind, and
-        // panels that need a higher floor override alpha
-        // themselves (PlaybackPanelTheme 0xE8, chips opaque).
-        float factor = 1f - 0.12f * Math.max(0f, Math.min(1f, translucency));
+        // Readability floor: translucency maps 0->1.0, 1->0.95
+        // alpha. The old 0.88 floor still let page text ghost
+        // through sheet/dialog shells at full translucency
+        // (on-device sweep), and translucency 0 must be fully
+        // opaque even when a custom theme token carries its own
+        // alpha (glassFill floors the result). Slider travel
+        // shows in window blur + scrim (ThemeController) and in
+        // panels' own alpha (PlaybackPanelTheme 0xFA floor).
+        float factor = 1f - 0.05f * Math.max(0f, Math.min(1f, translucency));
         return new ThemeTokens(
                 colorPrimary(),
                 colorOnPrimary(),
@@ -314,6 +311,9 @@ public record ThemeTokens(
     /** 按系数缩放一个填充色的不透明度，色相与彩度不变。 */
     private static int glassFill(int color, float factor) {
         int alpha = Math.round(((color >>> 24) & 0xFF) * factor);
+        // Floor at the factor itself: a token that already carries
+        // alpha must not make translucency 0 see-through.
+        alpha = Math.max(alpha, Math.round(255f * factor));
         return (color & 0x00FFFFFF) | (Math.max(0, Math.min(255, alpha)) << 24);
     }
 }

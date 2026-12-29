@@ -2938,7 +2938,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         // 变回「先整页转一次、再在播放器窗口里转一次」的两层加载。
         if (!shouldRevealShellWhileLoading()) mBinding.progressLayout.showProgress();
         prefetchDirectTmdbDetail();
-        boolean preservePlayback = mRestoringConfigurationPlayback && service() != null && !player().isEmpty();
+        boolean preservePlayback = isPreservingExistingPlayback();
         beginDetailRequest(preservePlayback);
         if (!preservePlayback) mViewModel.stopPlayer();
         mViewModel.detailContent(getKey(), getId(), refresh);
@@ -3202,6 +3202,23 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         retireOwnedPlayback();
     }
 
+    /**
+     * Existing playback that a detail (re)load must not clear:
+     * configuration restore, or background playback of this very
+     * title still running in the service when the user re-enters
+     * its detail page. The old check only honoured configuration
+     * restore, so re-entering stopped and cleared background
+     * playback (position lost) even for the same episode.
+     */
+    private boolean isPreservingExistingPlayback() {
+        if (service() == null || player() == null || player().isEmpty()) return false;
+        if (mRestoringConfigurationPlayback) return true;
+        String playingKey = player().getKey();
+        return playingKey != null && !playingKey.isEmpty()
+                && com.github.maoyingshi.osc.tv.player.PlaybackOwnershipKeys
+                        .sameSession(getHistoryKey(), playingKey);
+    }
+
     private void retireOwnedPlayback() {
         if (service() != null && isOwner() && !player().isEmpty()) {
             player().stop();
@@ -3233,13 +3250,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.name.setText(name);
         mBinding.progressLayout.showContent();
         if (!VodDetailRecovery.canSearch(PlayerSetting.isAutoChange(), getSite().isChangeable(),
-                name, getPlayId(), getMark()) || isFromCollect()) {
+                name, getPlayId(), getMark())) {
             showError(getString(message));
             return true;
         }
         showProgress();
         Notify.show(R.string.play_detail_recovering);
-        mViewModel.recoverDetail(key, id, name, item == null ? "" : item.getYear(), (candidate, detail) -> {
+        mViewModel.recoverDetail(key, id, name, item != null && !item.getYear().trim().isEmpty() ? item.getYear() : getTmdbVodYear(), (candidate, detail) -> {
             if (isFinishing() || isDestroyed() || isPlaybackExiting() || isRedirect() || hasOtherBindingOwner(service())
                     || !detailFailed || !key.equals(getKey()) || !id.equals(getId())) return;
             if (candidate == null || !PlayerSetting.isAutoChange() || !getSite().isChangeable()) {
@@ -7012,12 +7029,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         } else {
             PlayerManager danmakuManager = player();
             String beforeTrace = danmakuManager.getPlaybackTraceId();
-            Runnable refresh = isOriginSession() || !getPlayId().isEmpty() || mHistory == null ? null : () -> {
+            Runnable refresh = isOriginSession() || mHistory == null ? null : () -> {
                 if (requestId != playerKernelSwitchRequestId || !isCurrentPlayerContentRequest(requestId, generation, key, flag, episode)
                         || !canApplyPlayerContentRequest(requestId, generation, key, flag, episode)) return;
                 if (player() != danmakuManager || player().getPlayerType() != type || mHistory == null) return;
                 SpiderDebug.log("video-flow", "switch startup refresh type=%d position=%d", type, position);
-                mHistory.setPosition(position);
+                mHistory.setPosition(player().getPosition() > 0 ? player().getPosition() : position);
                 resetNextEpisodePreload();
                 onRefresh(false, type);
             };
@@ -7559,7 +7576,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private void checkFlag(Vod item) {
         boolean empty = item.getFlags().isEmpty();
         mBinding.flag.setVisibility(empty ? View.GONE : View.VISIBLE);
-        boolean preservePlayback = mRestoringConfigurationPlayback && service() != null && !player().isEmpty();
+        boolean preservePlayback = isPreservingExistingPlayback();
         if (preservePlayback) {
             if (!empty) restoreFlagSelectionWithoutPlayback();
         } else if (!getPlayId().isEmpty()) {

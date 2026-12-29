@@ -17,41 +17,74 @@ public final class VodDetailRecovery {
     private final String year;
     private final ArrayDeque<Vod> pending = new ArrayDeque<>();
     private final Set<Identity> seen = new HashSet<>();
+    private final Set<String> offeredYears = new HashSet<>();
     private int attempts;
 
     public VodDetailRecovery(String title, String year, String site, String id) {
-        this.title = title.trim();
-        this.year = year.trim();
+        this.title = title == null ? "" : title.trim();
+        this.year = year == null ? "" : year.trim();
         seen.add(new Identity(site, id));
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value.trim();
     }
 
     public boolean matches(Vod item) {
         if (item == null || item.isAction() || item.isFolder() || title.isEmpty()) return false;
-        if (!title.equals(item.getName().trim())) return false;
-        String other = item.getYear().trim();
+        if (!title.equals(text(item.getName()))) return false;
+        String other = text(item.getYear());
         return year.isEmpty() || other.isEmpty() || year.equals(other);
     }
 
+    // A favourite/history entry (collect flag, episode mark) is not
+    // exempt from recovery: the mark stays in the intent and the
+    // recovered detail re-selects that episode by name. Only an
+    // explicit playId (direct episode link) keeps the stop page.
     public static boolean canSearch(boolean auto, boolean changeable, String title, String playId, String mark) {
-        return auto && changeable && !title.trim().isEmpty() && playId.isEmpty() && mark.isEmpty();
+        return auto && changeable && !text(title).isEmpty() && text(playId).isEmpty();
+    }
+
+    /** Original year unknown: probing must wait for every search so
+     *  same-title candidates from different years are all visible
+     *  before one is accepted (see {@link #accepts}). */
+    public boolean needsYearDisambiguation() {
+        return year.isEmpty();
     }
 
     public boolean accepts(Vod candidate, Vod detail) {
         if (!matches(detail)) return false;
-        String expected = candidate.getYear().trim();
-        String actual = detail.getYear().trim();
-        return (expected.isEmpty() || actual.isEmpty() || expected.equals(actual))
-                && prepareMedia(detail);
+        String expected = text(candidate.getYear());
+        String actual = text(detail.getYear());
+        if (!expected.isEmpty() && !actual.isEmpty() && !expected.equals(actual)) return false;
+        if (!year.isEmpty()) {
+            // Known year: at least one of candidate/detail must
+            // actually carry it. Both empty is unverifiable and
+            // used to switch to a same-title different-year work.
+            if (!year.equals(expected) && !year.equals(actual)) return false;
+        } else if (offeredYears.size() > 1) {
+            // Unknown year but the searches surfaced the same title
+            // from several years: picking the first would be a coin
+            // flip between different works. Stay on the stop page.
+            return false;
+        }
+        return prepareMedia(detail);
     }
 
     public boolean offer(Vod item) {
-        if (pending.size() + attempts >= MAX_DETAILS || !matches(item)) return false;
+        // Queue more than MAX_DETAILS: attempts only count probes,
+        // and an early wrong-year candidate must not evict a later
+        // correct one from the queue before it is even seen.
+        if (pending.size() >= MAX_DETAILS * 3 || !matches(item)) return false;
         if (item.getSiteKey().isEmpty() || item.getId().isEmpty() || !item.getPlayId().isEmpty()) return false;
         if (!seen.add(new Identity(item.getSiteKey(), item.getId()))) return false;
+        String offered = text(item.getYear());
+        if (!offered.isEmpty()) offeredYears.add(offered);
         return pending.offer(item);
     }
 
     public Vod next() {
+        if (attempts >= MAX_DETAILS) return null;
         Vod next = pending.poll();
         if (next != null) attempts++;
         return next;

@@ -1294,7 +1294,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               // as a false highlight with no adornment on it.
               final _NavShapeClipper clipper = _NavShapeClipper(
                   spec.shape, cx, lift, barHeight + widget.bottomInset,
-                  cellWidth,
+                  cellWidth: cellWidth,
                   active: showAdornment,
                   squareBottom: widget.edgeToEdge);
               final Widget barFace = ClipPath(
@@ -2900,7 +2900,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
 /// centre (animated with drag), [top] the bar's top edge.
 class _NavShapeClipper extends CustomClipper<Path> {
   const _NavShapeClipper(this.shape, this.cx, this.top, this.barH,
-      [this.cellWidth = 0, this.active = true, this.squareBottom = false]);
+      {this.cellWidth = 0, this.active = true, this.squareBottom = false});
   final BottomNavShape shape;
   final double cx;
   final double top;

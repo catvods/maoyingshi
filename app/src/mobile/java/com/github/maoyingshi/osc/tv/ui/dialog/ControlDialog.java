@@ -296,7 +296,12 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
                     window.addFlags(
                             WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
                     WindowManager.LayoutParams params = window.getAttributes();
-                    params.blurBehindRadius = radiusPx;
+                    // blurBehindRadius is a hidden LayoutParams field
+                    // (not in the SDK stub): write it reflectively.
+                    try {
+                        params.getClass().getField("blurBehindRadius")
+                                .setInt(params, radiusPx);
+                    } catch (Exception ignored2) {}
                     window.setAttributes(params);
                 } catch (Exception ignored) {}
             }

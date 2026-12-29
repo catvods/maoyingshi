@@ -569,7 +569,13 @@ public final class ThemeController {
                     android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
             android.view.WindowManager.LayoutParams blurParams =
                     window.getAttributes();
-            blurParams.blurBehindRadius = radiusPx;
+            // LayoutParams.blurBehindRadius is a hidden field (not in
+            // the SDK stub), so write it reflectively; failure just
+            // leaves setBackgroundBlurRadius above in effect.
+            try {
+                blurParams.getClass().getField("blurBehindRadius")
+                        .setInt(blurParams, radiusPx);
+            } catch (Exception ignored2) {}
             window.setAttributes(blurParams);
         } catch (RuntimeException ignored) {
             // Window blur unavailable on this vendor build: the

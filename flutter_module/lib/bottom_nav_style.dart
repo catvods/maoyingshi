@@ -44,7 +44,11 @@ enum BottomNavStyle {
   capsuleString('capsuleString', '独立胶囊串', '每格一颗胶囊'),
   ribbon('ribbon', '垂带书签', '选中垂下一条带'),
   origami('origami', '折纸底栏', '两端向内折起'),
-  dots('dots', '圆点指示', '无栏面，圆点变胶囊');
+  dots('dots', '圆点指示', '无栏面，圆点变胶囊'),
+  zipper('zipper', '拉链', '拉链头滑到选中项，齿口开合'),
+  domino('domino', '多米诺', '骨牌逐格，选中倾倒抬起'),
+  curtain('curtain', '剧场幕布', '红幕金边，选中在聚光灯下'),
+  fan('fan', '折扇', '扇骨展开，选中扇面高亮');
 
   const BottomNavStyle(this.id, this.displayName, this.description);
 
@@ -271,6 +275,26 @@ enum BottomNavStyle {
             labelMode: BottomNavLabelMode.all,
             pillMode: BottomNavPillMode.none,
             shape: BottomNavShape.dots),
+        BottomNavStyle.zipper => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.zipper),
+        BottomNavStyle.domino => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.domino),
+        BottomNavStyle.curtain => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.curtain),
+        BottomNavStyle.fan => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.fan),
       };
 }
 
@@ -288,7 +312,7 @@ enum BottomNavLabelMode {
 
 /// Bar silhouette family. Shaped presets draw their own outline
 /// and a selected adornment that follows the drag position.
-enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic, crescent, lens, film, neon, sideDock, turntable, groove, capsuleString, ribbon, origami, dots }
+enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic, crescent, lens, film, neon, sideDock, turntable, groove, capsuleString, ribbon, origami, dots, zipper, domino, curtain, fan }
 
 /// How the selection is drawn.
 enum BottomNavPillMode {

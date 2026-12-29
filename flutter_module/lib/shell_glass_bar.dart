@@ -1407,7 +1407,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               // adornment slides over them.
               final bool noFace =
                   spec.shape == BottomNavShape.capsuleString ||
-                      spec.shape == BottomNavShape.dots;
+                      spec.shape == BottomNavShape.dots ||
+                      spec.shape == BottomNavShape.domino;
               final Color cellRim = dark
                   ? Colors.white.withAlpha(36)
                   : Colors.black.withAlpha(22);
@@ -1623,6 +1624,92 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                             ],
                           ),
                         ),
+                    // 拉链: tape + teeth, open behind the
+                    // slider (left of cx), closed ahead of it.
+                    if (spec.shape == BottomNavShape.zipper)
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _ZipperPainter(cx, lift, dark),
+                        ),
+                      ),
+                    // 多米诺: one ivory tile per cell with a
+                    // divider and corner pips; gaps guaranteed
+                    // by tile width <= cell - 14.
+                    if (spec.shape == BottomNavShape.domino)
+                      for (int i = 0; i < items.length; i++)
+                        Positioned(
+                          left: (i + 0.5) * cellWidth -
+                              math.min(cellWidth - 14, 46) / 2,
+                          top: lift + 5,
+                          width: math.min(cellWidth - 14, 46),
+                          height: 54,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: dark
+                                  ? const Color(0xFF23262D)
+                                  : const Color(0xFFFFFBF0),
+                              borderRadius:
+                                  BorderRadius.circular(8),
+                              border: Border.all(
+                                  color: cellRim, width: 1),
+                              boxShadow: [
+                                BoxShadow(
+                                    color: Colors.black
+                                        .withAlpha(dark ? 110 : 45),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 3)),
+                              ],
+                            ),
+                            child: Stack(children: [
+                              Positioned(
+                                left: 6,
+                                right: 6,
+                                top: 36,
+                                height: 1,
+                                child: Container(
+                                    color: (dark
+                                            ? Colors.white
+                                            : Colors.black)
+                                        .withAlpha(60)),
+                              ),
+                              for (int p = 0; p < (i % 3) + 1; p++)
+                                Positioned(
+                                  left: 5.0 + p * 7,
+                                  top: 4,
+                                  width: 4,
+                                  height: 4,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: (dark
+                                              ? Colors.white
+                                              : Colors.black)
+                                          .withAlpha(120),
+                                    ),
+                                  ),
+                                ),
+                            ]),
+                          ),
+                        ),
+                    // 剧场幕布: red side curtains + gold
+                    // valance over a dark stage.
+                    if (spec.shape == BottomNavShape.curtain)
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter:
+                              _CurtainPainter(lift, barHeight, dark),
+                        ),
+                      ),
+                    // 折扇: ribs radiating from the bottom
+                    // pivot, selected sector lit.
+                    if (spec.shape == BottomNavShape.fan)
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _FanPainter(
+                              cx, lift, barHeight, dark, sel,
+                              showAdornment),
+                        ),
+                      ),
                     Positioned(
                         // 圆点指示 icons centre in their 48dp
                         // circles (centre lift+26), 8dp above
@@ -2141,9 +2228,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       Icon(
           uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true),
           size: 23,
-          color: shape == BottomNavShape.stack ||
+              color: shape == BottomNavShape.stack ||
                   shape == BottomNavShape.elastic ||
                   shape == BottomNavShape.dots ||
+                  shape == BottomNavShape.domino ||
+                  shape == BottomNavShape.fan ||
                   shape == BottomNavShape.origami
               ? sel
               : shape == BottomNavShape.ribbon
@@ -3032,6 +3121,173 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     ),
                   ]),
             ),
+          ),
+        );
+      case BottomNavShape.zipper:
+        // 拉链: metal slider body with a pull ring hanging
+        // below it; icon + label ride on the slider.
+        final double sliderWidth = fitWidth(58);
+        return Positioned(
+          left: clampLeft(sliderWidth),
+          top: lift + 6,
+          width: sliderWidth,
+          height: 54,
+          child: IgnorePointer(
+            child: Stack(clipBehavior: Clip.none, children: [
+              Container(
+                height: 46,
+                decoration: BoxDecoration(
+                  color: sel,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: Colors.white.withAlpha(90), width: 1),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withAlpha(90),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4)),
+                  ],
+                ),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [glyph, const SizedBox(height: 1), label]),
+              ),
+              Positioned(
+                left: sliderWidth / 2 - 7,
+                top: 42,
+                width: 14,
+                height: 14,
+                child: Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                        color: dark
+                            ? const Color(0xFFC9CDD6)
+                            : const Color(0xFF8A8F9C),
+                        width: 2.5),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        );
+      case BottomNavShape.domino:
+        // 多米诺: the selected tile tips over and lifts,
+        // accent-edged, over its own cell tile.
+        final double tileWidth = math.min(cellWidth - 10, 50);
+        return Positioned(
+          left: cx - tileWidth / 2,
+          top: lift + 1,
+          width: tileWidth,
+          height: 58,
+          child: IgnorePointer(
+            child: Transform.rotate(
+              angle: -0.12,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: dark
+                      ? const Color(0xFF2B2F38)
+                      : const Color(0xFFFFFBF0),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: sel, width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withAlpha(100),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5)),
+                  ],
+                ),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      glyph,
+                      const SizedBox(height: 2),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 3),
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown, child: label),
+                      ),
+                    ]),
+              ),
+            ),
+          ),
+        );
+      case BottomNavShape.curtain:
+        // 剧场幕布: selected item in a gold spotlight.
+        final double spotWidth = fitWidth(58);
+        return Positioned(
+          left: clampLeft(spotWidth),
+          top: lift + 3,
+          width: spotWidth,
+          height: 58,
+          child: IgnorePointer(
+            child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const RadialGradient(colors: [
+                        Color(0xFFFFF3C4),
+                        Color(0xFFFFD54F),
+                      ]),
+                      boxShadow: [
+                        BoxShadow(
+                            color: const Color(0xFFFFD54F)
+                                .withAlpha(130),
+                            blurRadius: 16,
+                            offset: const Offset(0, 2)),
+                      ],
+                    ),
+                    child: Center(
+                        child: badgedIcon(
+                            22, const Color(0xFF5D4037))),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(item.label,
+                      maxLines: 1,
+                      style: const TextStyle(
+                          fontSize: 11,
+                          height: 1.0,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFFFD54F))),
+                ]),
+          ),
+        );
+      case BottomNavShape.fan:
+        // 折扇: selected rib tip disc in accent.
+        final double fanWidth = fitWidth(56);
+        return Positioned(
+          left: clampLeft(fanWidth),
+          top: lift + 5,
+          width: fanWidth,
+          height: 54,
+          child: IgnorePointer(
+            child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: refPill,
+                      border: Border.all(color: sel, width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                            color: Colors.black.withAlpha(70),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3)),
+                      ],
+                    ),
+                    child: Center(child: glyph),
+                  ),
+                  const SizedBox(height: 2),
+                  label,
+                ]),
           ),
         );
       default:
@@ -4233,7 +4489,8 @@ class _NavShapeClipper extends CustomClipper<Path> {
     const double r = 28;
     final Path p = Path();
     if (shape == BottomNavShape.capsuleString ||
-        shape == BottomNavShape.dots) {
+        shape == BottomNavShape.dots ||
+        shape == BottomNavShape.domino) {
       // No shared face (and no shared shadow): each cell
       // draws its own capsule/circle.
       return p;
@@ -4711,6 +4968,162 @@ class _RoulettePainter extends CustomPainter {
       old.orbit != orbit ||
       old.dark != dark ||
       old.showHighlight != showHighlight;
+}
+
+/// 拉链 face: two tape strips and metal teeth along the
+/// centre line; teeth splay open behind the slider (left
+/// of cx) and stay closed ahead of it.
+class _ZipperPainter extends CustomPainter {
+  const _ZipperPainter(this.cx, this.top, this.dark);
+  final double cx;
+  final double top;
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double midY = top + 32;
+    final Paint tape = Paint()
+      ..color = (dark ? Colors.white : Colors.black).withAlpha(28);
+    canvas.drawRect(Rect.fromLTRB(10, midY - 9, size.width - 10, midY - 3), tape);
+    canvas.drawRect(Rect.fromLTRB(10, midY + 3, size.width - 10, midY + 9), tape);
+    final Paint tooth = Paint()
+      ..color = dark ? const Color(0xFFC9CDD6) : const Color(0xFF8A8F9C);
+    for (double x = 14; x < size.width - 14; x += 9) {
+      final double open = x < cx - 24
+          ? ((cx - 24 - x) / 90).clamp(0.0, 1.0).toDouble() * 7
+          : 0;
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, midY - 5 - open, 6, 4),
+              const Radius.circular(1.5)),
+          tooth);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(x + 4.5, midY + 1 + open, 6, 4),
+              const Radius.circular(1.5)),
+          tooth);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ZipperPainter old) =>
+      old.cx != cx || old.top != top || old.dark != dark;
+}
+
+/// 剧场幕布 face: dark stage, red velvet side curtains with
+/// fold stripes and a scalloped gold-trimmed valance.
+class _CurtainPainter extends CustomPainter {
+  const _CurtainPainter(this.top, this.barH, this.dark);
+  final double top;
+  final double barH;
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final double bottom = top + barH;
+    canvas.drawRect(Rect.fromLTRB(0, top, w, bottom),
+        Paint()..color = const Color(0xFF1A0E14).withAlpha(235));
+    const Color velvet = Color(0xFF8E1220);
+    const Color velvetDark = Color(0xFF5E0B16);
+    for (final bool left in <bool>[true, false]) {
+      final double edge = left ? 0 : w;
+      final double inner = left ? 30 : w - 30;
+      final Path curtain = Path()
+        ..moveTo(edge, top)
+        ..lineTo(inner, top)
+        ..quadraticBezierTo(
+            left ? 18 : w - 18, top + barH * 0.45, inner - (left ? 4 : -4), bottom)
+        ..lineTo(edge, bottom)
+        ..close();
+      canvas.drawPath(curtain, Paint()..color = velvet);
+      final Paint fold = Paint()
+        ..color = velvetDark
+        ..strokeWidth = 3
+        ..style = PaintingStyle.stroke;
+      for (int i = 1; i <= 3; i++) {
+        final double x = left ? i * 7.0 : w - i * 7.0;
+        canvas.drawLine(Offset(x, top), Offset(x + (left ? 2 : -2), bottom), fold);
+      }
+    }
+    // Valance: scalloped swags across the top with gold trim.
+    final Path valance = Path()..moveTo(0, top);
+    const double swag = 44;
+    for (double x = 0; x < w; x += swag) {
+      valance.quadraticBezierTo(
+          x + swag / 2, top + 20, math.min(x + swag, w), top + 4);
+    }
+    valance
+      ..lineTo(w, top)
+      ..close();
+    canvas.drawPath(valance, Paint()..color = velvet);
+    final Paint trim = Paint()
+      ..color = const Color(0xFFD4AF37)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    for (double x = 0; x < w; x += swag) {
+      final Path arc = Path()
+        ..moveTo(x, top + 4)
+        ..quadraticBezierTo(
+            x + swag / 2, top + 20, math.min(x + swag, w), top + 4);
+      canvas.drawPath(arc, trim);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CurtainPainter old) =>
+      old.top != top || old.barH != barH || old.dark != dark;
+}
+
+/// 折扇 face: paper sectors and ribs radiating from the
+/// bottom-centre pivot; the sector under cx is lit.
+class _FanPainter extends CustomPainter {
+  const _FanPainter(
+      this.cx, this.top, this.barH, this.dark, this.sel, this.active);
+  final double cx;
+  final double top;
+  final double barH;
+  final bool dark;
+  final Color sel;
+  final bool active;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final Offset pivot = Offset(w / 2, top + barH + 26);
+    const int ribs = 13;
+    for (int i = 0; i < ribs; i++) {
+      final double t = i / (ribs - 1);
+      final double x = 8 + t * (w - 16);
+      final bool lit = active && (x - cx).abs() < w / ribs;
+      canvas.drawLine(
+          pivot,
+          Offset(x, top + 3),
+          Paint()
+            ..color = lit
+                ? sel.withAlpha(200)
+                : (dark ? Colors.white : Colors.black)
+                    .withAlpha(dark ? 70 : 55)
+            ..strokeWidth = lit ? 2.5 : 1.5
+            ..strokeCap = StrokeCap.round);
+    }
+    if (active) {
+      final Path sector = Path()
+        ..moveTo(pivot.dx, pivot.dy)
+        ..lineTo(cx - w / ribs, top + 2)
+        ..lineTo(cx + w / ribs, top + 2)
+        ..close();
+      canvas.drawPath(
+          sector, Paint()..color = sel.withAlpha(dark ? 60 : 45));
+    }
+    canvas.drawCircle(pivot, 5, Paint()..color = sel);
+  }
+
+  @override
+  bool shouldRepaint(_FanPainter old) =>
+      old.cx != cx ||
+      old.top != top ||
+      old.barH != barH ||
+      old.dark != dark ||
+      old.sel != sel ||
+      old.active != active;
 }
 
 /// 折纸底栏 fold shading: darker triangles at both folded

@@ -1310,6 +1310,138 @@ class _StylePreview extends StatelessWidget {
                       textColor: scheme.onSecondaryContainer,
                     ),
                   ];
+                case BottomNavStyle.zipper:
+                  children = [
+                    face(top: 22, height: 36, radius: 18),
+                    Positioned(
+                      left: 8,
+                      right: 8,
+                      top: 38,
+                      height: 4,
+                      child: Container(
+                          color: iconColor.withAlpha(90)),
+                    ),
+                    rowIcons(top: 22, height: 36, hide: sel),
+                    Positioned(
+                      left: cx - 13,
+                      top: 24,
+                      width: 26,
+                      height: 30,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: accent,
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Column(
+                          mainAxisAlignment:
+                              MainAxisAlignment.center,
+                          children: [
+                            glyph(sel,
+                                selected: true,
+                                size: 10,
+                                color: Colors.white),
+                            Text(labels[sel],
+                                maxLines: 1,
+                                style: const TextStyle(
+                                    fontSize: 6,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.domino:
+                  children = [
+                    for (int i = 0; i < _previewTokens.length; i++)
+                      Positioned(
+                        left: (i + 0.5) * cell - 11,
+                        top: i == sel ? 19 : 22,
+                        width: 22,
+                        height: 36,
+                        child: Transform.rotate(
+                          angle: i == sel ? -0.12 : 0,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: scheme.brightness ==
+                                      Brightness.dark
+                                  ? const Color(0xFF23262D)
+                                  : const Color(0xFFFFFBF0),
+                              borderRadius:
+                                  BorderRadius.circular(5),
+                              border: Border.all(
+                                  color: i == sel ? accent : rim,
+                                  width: i == sel ? 1.5 : 1),
+                            ),
+                            child: Column(
+                              mainAxisAlignment:
+                                  MainAxisAlignment.center,
+                              children: [
+                                glyph(i,
+                                    selected: i == sel,
+                                    size: 10,
+                                    color:
+                                        i == sel ? accent : null),
+                                Text(labels[i],
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                        fontSize: 6,
+                                        color: i == sel
+                                            ? accent
+                                            : iconColor)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ];
+                case BottomNavStyle.curtain:
+                  children = [
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 20,
+                      height: 40,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1A0E14),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
+                    for (final bool left in <bool>[true, false])
+                      Positioned(
+                        left: left ? 0 : w - 16,
+                        top: 20,
+                        width: 16,
+                        height: 40,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF8E1220),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                    rowIcons(top: 24, height: 32, hide: sel),
+                    disc(centreX: cx, top: 25, diameter: 24),
+                    selLabel(top: 51, fontSize: 6.5),
+                  ];
+                case BottomNavStyle.fan:
+                  children = [
+                    face(top: 22, height: 36, radius: 18),
+                    for (int i = 0; i < 7; i++)
+                      Positioned(
+                        left: 10 + i * (w - 20) / 6 - 0.75,
+                        top: 24,
+                        width: 1.5,
+                        height: 32,
+                        child: Container(
+                            color: iconColor.withAlpha(80)),
+                      ),
+                    rowIcons(top: 22, height: 36, hide: sel),
+                    disc(centreX: cx, top: 25, diameter: 24),
+                    selLabel(top: 51, fontSize: 6.5),
+                  ];
                 case BottomNavStyle.dots:
                   // 圆点指示: bare circles, selected widened
                   // into a pill, dot row underneath.

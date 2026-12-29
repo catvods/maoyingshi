@@ -1083,6 +1083,290 @@ class _StylePreview extends StatelessWidget {
                     disc(centreX: cx, top: 27, diameter: 22),
                     selLabel(top: 51, fontSize: 6.5),
                   ];
+                case BottomNavStyle.sideDock:
+                  // 侧边竖坞: vertical dock at the right edge,
+                  // selected item highlighted in place.
+                  children = [
+                    face(left: w - 26, top: 2, width: 26, height: 60, radius: 13),
+                    Positioned(
+                      left: w - 22,
+                      top: 2 + sel * 10 - 4,
+                      width: 18,
+                      height: 18,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: scheme.secondaryContainer,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: w - 26,
+                      top: 2,
+                      width: 26,
+                      height: 60,
+                      child: Column(
+                        children: [
+                          for (int i = 0;
+                              i < _previewTokens.length;
+                              i++)
+                            Expanded(
+                              child: Center(
+                                child: glyph(i,
+                                    selected: i == sel,
+                                    size: 9,
+                                    color: i == sel ? accent : null),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.turntable:
+                  // 半圆转盘: semicircular disc, selected at
+                  // the top centre, the rest along the arc.
+                  final double discD = math.min(w * 0.72, 112);
+                  final double discR = discD / 2;
+                  final double orbit = discR - 15;
+                  children = [
+                    Positioned(
+                      left: w / 2 - discR,
+                      top: 64 - discR,
+                      width: discD,
+                      height: discR,
+                      child: CustomPaint(
+                        painter: _PreviewTurntablePainter(
+                            fill: barSurface, rim: rim),
+                      ),
+                    ),
+                    Positioned(
+                      left: w / 2 - 11,
+                      top: 64 - orbit - 11,
+                      width: 22,
+                      height: 22,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: scheme.secondaryContainer,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                    for (int i = 0; i < _previewTokens.length; i++)
+                      Positioned(
+                        left: w / 2 +
+                            orbit *
+                                math.sin((i - sel) * 28 * math.pi / 180) -
+                            7,
+                        top: 64 -
+                            orbit *
+                                math.cos((i - sel) * 28 * math.pi / 180) -
+                            7,
+                        width: 14,
+                        height: 14,
+                        child: glyph(i,
+                            selected: i == sel,
+                            size: 11,
+                            color: i == sel ? accent : null),
+                      ),
+                  ];
+                case BottomNavStyle.groove:
+                  // 凹槽滑轨: groove track across the capsule,
+                  // accent knob sliding in it.
+                  children = [
+                    face(top: 26, height: 32, radius: 16),
+                    Positioned(
+                      left: 8,
+                      right: 8,
+                      top: 39,
+                      height: 6,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: iconColor.withAlpha(55),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                    rowIcons(top: 26, height: 32, hide: sel),
+                    disc(centreX: cx, top: 26, diameter: 28),
+                    selLabel(top: 44, color: Colors.white, fontSize: 6),
+                  ];
+                case BottomNavStyle.capsuleString:
+                  // 独立胶囊串: one capsule per cell, selected
+                  // dark (light) / accent (dark).
+                  children = [
+                    for (int i = 0; i < _previewTokens.length; i++)
+                      Positioned(
+                        left: i * cell + 2,
+                        top: 22,
+                        width: cell - 4,
+                        height: 36,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: i == sel
+                                ? (scheme.brightness == Brightness.dark
+                                    ? accent
+                                    : const Color(0xFF14161A))
+                                : barSurface,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: rim, width: 1),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              glyph(i,
+                                  selected: i == sel,
+                                  size: 11,
+                                  color: i == sel
+                                      ? (scheme.brightness ==
+                                              Brightness.dark
+                                          ? scheme.onPrimary
+                                          : Colors.white)
+                                      : null),
+                              Text(
+                                labels[i],
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 6.5,
+                                  fontWeight: i == sel
+                                      ? FontWeight.w600
+                                      : FontWeight.normal,
+                                  color: i == sel
+                                      ? (scheme.brightness ==
+                                              Brightness.dark
+                                          ? scheme.onPrimary
+                                          : Colors.white)
+                                      : iconColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ];
+                case BottomNavStyle.ribbon:
+                  // 垂带书签: coloured ribbon hanging past the
+                  // bar bottom with a V notch.
+                  children = [
+                    face(top: 22, height: 32, radius: 16),
+                    rowIcons(top: 22, height: 32, hide: sel),
+                    Positioned(
+                      left: cx - 13,
+                      top: 22,
+                      width: 26,
+                      height: 42,
+                      child: CustomPaint(
+                        painter: const _PreviewRibbonPainter(
+                            color: Color(0xFFFF4D6D)),
+                      ),
+                    ),
+                    Positioned(
+                      left: cx - 13,
+                      top: 27,
+                      width: 26,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          glyph(sel,
+                              selected: true,
+                              size: 11,
+                              color: Colors.white),
+                          Text(
+                            labels[sel],
+                            maxLines: 1,
+                            style: const TextStyle(
+                              fontSize: 6.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.origami:
+                  // 折纸底栏: trapezoid deck, folded ends,
+                  // pale pill on the selected cell.
+                  children = [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewOrigamiPainter(
+                            fill: barSurface, rim: rim),
+                      ),
+                    ),
+                    rowIcons(top: 26, height: 32, hide: sel),
+                    widePill(
+                      top: 29,
+                      width: 44,
+                      height: 26,
+                      color: scheme.secondaryContainer,
+                      textColor: scheme.onSecondaryContainer,
+                    ),
+                  ];
+                case BottomNavStyle.dots:
+                  // 圆点指示: bare circles, selected widened
+                  // into a pill, dot row underneath.
+                  children = [
+                    for (int i = 0; i < _previewTokens.length; i++)
+                      if (i != sel)
+                        Positioned(
+                          left: (i + 0.5) * cell - 13,
+                          top: 20,
+                          width: 26,
+                          height: 26,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: barSurface,
+                              shape: BoxShape.circle,
+                              border:
+                                  Border.all(color: rim, width: 1),
+                            ),
+                            child: Center(child: glyph(i, size: 11)),
+                          ),
+                        ),
+                    Positioned(
+                      left: cx - 24,
+                      top: 20,
+                      width: 48,
+                      height: 26,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: scheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            glyph(sel, selected: true, size: 10),
+                            Text(
+                              labels[sel],
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 6.5,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.onSecondaryContainer,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    for (int i = 0; i < _previewTokens.length; i++)
+                      Positioned(
+                        left: (i + 0.5) * cell - 2.5,
+                        top: 53,
+                        width: 5,
+                        height: 5,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: i == sel
+                                ? accent
+                                : iconColor.withAlpha(90),
+                          ),
+                        ),
+                      ),
+                  ];
               }
               return Stack(clipBehavior: Clip.none, children: children);
             },
@@ -1129,6 +1413,103 @@ class _PreviewCrescentPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PreviewCrescentPainter old) =>
+      old.fill != fill || old.rim != rim;
+}
+
+/// 半圆转盘 preview: semicircular disc face + rim.
+class _PreviewTurntablePainter extends CustomPainter {
+  const _PreviewTurntablePainter({required this.fill, required this.rim});
+  final Color fill;
+  final Color rim;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double radius = size.width / 2;
+    final Path p = Path()
+      ..moveTo(0, radius)
+      ..arcToPoint(Offset(size.width, radius),
+          radius: Radius.circular(radius))
+      ..close();
+    canvas.drawPath(p, Paint()..color = fill);
+    canvas.drawPath(
+        p,
+        Paint()
+          ..color = rim
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1);
+  }
+
+  @override
+  bool shouldRepaint(_PreviewTurntablePainter old) =>
+      old.fill != fill || old.rim != rim;
+}
+
+/// 垂带书签 preview: ribbon rectangle with a V notch.
+class _PreviewRibbonPainter extends CustomPainter {
+  const _PreviewRibbonPainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Path p = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, size.height)
+      ..lineTo(size.width / 2, size.height - 7)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(p, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_PreviewRibbonPainter old) => old.color != color;
+}
+
+/// 折纸底栏 preview: trapezoid deck with shaded fold ends.
+class _PreviewOrigamiPainter extends CustomPainter {
+  const _PreviewOrigamiPainter({required this.fill, required this.rim});
+  final Color fill;
+  final Color rim;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    const double top = 26;
+    const double bottom = 58;
+    final Path deck = Path()
+      ..moveTo(12, top + 2)
+      ..lineTo(w - 12, top + 2)
+      ..lineTo(w, top + 14)
+      ..lineTo(w - 6, bottom)
+      ..lineTo(6, bottom)
+      ..lineTo(0, top + 14)
+      ..close();
+    canvas.drawPath(deck, Paint()..color = fill);
+    final Paint fold = Paint()..color = rim.withAlpha(120);
+    canvas.drawPath(
+        Path()
+          ..moveTo(0, top + 14)
+          ..lineTo(12, top + 2)
+          ..lineTo(6, bottom)
+          ..close(),
+        fold);
+    canvas.drawPath(
+        Path()
+          ..moveTo(w, top + 14)
+          ..lineTo(w - 12, top + 2)
+          ..lineTo(w - 6, bottom)
+          ..close(),
+        fold);
+    canvas.drawPath(
+        deck,
+        Paint()
+          ..color = rim
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1);
+  }
+
+  @override
+  bool shouldRepaint(_PreviewOrigamiPainter old) =>
       old.fill != fill || old.rim != rim;
 }
 

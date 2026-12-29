@@ -1851,7 +1851,9 @@ _FloatingChromeFace _navPresetFace(
     BottomNavStyle.dual ||
     BottomNavStyle.dualClassic ||
     BottomNavStyle.floatYield ||
-    BottomNavStyle.wave =>
+    BottomNavStyle.wave ||
+    BottomNavStyle.turntable ||
+    BottomNavStyle.groove =>
       true,
     _ => false,
   };
@@ -1889,6 +1891,21 @@ _FloatingChromeFace _navPresetFace(
     // 胶片齿孔: black strip face, amber glyph.
     background = const Color(0xFF111111);
     shapedForeground = const Color(0xFFFFB300);
+  } else if (preset == BottomNavStyle.capsuleString ||
+      preset == BottomNavStyle.dots) {
+    // 独立胶囊串/圆点指示 selected capsule: near-black in
+    // light, accent in dark, like the bar's selected capsule.
+    background = dark ? selColor : const Color(0xFF14161A);
+    shapedForeground = dark ? onSel : Colors.white;
+  } else if (preset == BottomNavStyle.ribbon) {
+    // 垂带书签: accent ribbon face, paired glyph.
+    background = selColor;
+    shapedForeground = onSel;
+  } else if (preset == BottomNavStyle.sideDock ||
+      preset == BottomNavStyle.origami) {
+    // 侧边竖坞/折纸底栏: grey-blue lens face, accent glyph.
+    background = glassOn ? refLens : scheme.secondaryContainer;
+    shapedForeground = selColor;
   } else if (preset == BottomNavStyle.neon) {
     // 霓虹描边: near-black face, neon glyph (ring via border).
     background = const Color(0xFF0B1020);
@@ -1939,7 +1956,7 @@ _FloatingChromeFace _navPresetFace(
       // page) never round into a circle/pill.
       BottomNavStyle.simple || BottomNavStyle.flat => 4,
       BottomNavStyle.film => 10,
-      BottomNavStyle.stack => 14,
+      BottomNavStyle.stack || BottomNavStyle.origami => 14,
       BottomNavStyle.labels => pill ? 999 : 20,
       _ => 999,
     },
@@ -1956,7 +1973,10 @@ _FloatingChromeFace _navPresetFace(
             : accentDisc ||
                     preset == BottomNavStyle.stretch ||
                     preset == BottomNavStyle.stack ||
-                    preset == BottomNavStyle.crescent
+                    preset == BottomNavStyle.crescent ||
+                    preset == BottomNavStyle.capsuleString ||
+                    preset == BottomNavStyle.dots ||
+                    preset == BottomNavStyle.ribbon
                 ? null
                 : scheme.outlineVariant.withAlpha(glassOn ? 150 : 255),
     underline: !pill &&
@@ -1979,6 +1999,13 @@ _FloatingChromeFace _navPresetFace(
       BottomNavStyle.lens => pill ? null : 54,
       BottomNavStyle.film => pill ? null : 50,
       BottomNavStyle.neon => pill ? null : 52,
+      BottomNavStyle.sideDock => pill ? null : 48,
+      BottomNavStyle.turntable => pill ? null : 52,
+      BottomNavStyle.groove => pill ? null : 48,
+      BottomNavStyle.capsuleString => pill ? null : 46,
+      BottomNavStyle.ribbon => pill ? null : 52,
+      BottomNavStyle.origami => pill ? null : 50,
+      BottomNavStyle.dots => pill ? null : 46,
       _ => 56,
     },
     iconSize: switch (preset) {
@@ -1992,7 +2019,8 @@ _FloatingChromeFace _navPresetFace(
       BottomNavStyle.dualClassic => 22,
       _ => 24,
     },
-    borderRadius: preset == BottomNavStyle.drawer
+    borderRadius: preset == BottomNavStyle.drawer ||
+            preset == BottomNavStyle.ribbon
         ? const BorderRadius.vertical(
             top: Radius.circular(14), bottom: Radius.circular(4))
         : null,
@@ -2225,7 +2253,9 @@ class StyleFloatingButton extends StatelessWidget {
         final bool expanded = followNavPreset &&
             (preset == BottomNavStyle.labels ||
                 preset == BottomNavStyle.wave ||
-                preset == BottomNavStyle.stretch) &&
+                preset == BottomNavStyle.stretch ||
+                preset == BottomNavStyle.capsuleString ||
+                preset == BottomNavStyle.dots) &&
             label != null &&
             label!.isNotEmpty;
         final Widget content = expanded

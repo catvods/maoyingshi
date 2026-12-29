@@ -1055,7 +1055,7 @@ class _StylePreview extends StatelessWidget {
                         ),
                       ),
                     ),
-                    selLabel(top: 47, color: neonColor)),
+                    selLabel(top: 47, color: neonColor),
                   ];
                 case BottomNavStyle.dualClassic:
                   // 分岛圆钮: ONE intact capsule (no break), disc

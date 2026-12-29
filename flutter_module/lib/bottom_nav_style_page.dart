@@ -1051,7 +1051,7 @@ class _StylePreview extends StatelessWidget {
                           child: glyph(sel,
                               selected: true,
                               size: 12,
-                              color: neonColor)),
+                              color: neonColor),
                         ),
                       ),
                     ),

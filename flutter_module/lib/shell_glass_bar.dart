@@ -479,12 +479,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             content = icon;
           }
           if (spec.shape == BottomNavShape.crescent && items.length > 1) {
-            // Items ride the crescent arc: centre raised, ends
+            // Items ride the bridge arc: centre raised, ends
             // settled, matching the clipped face below.
             final double t =
                 (entry.key - (items.length - 1) / 2) / ((items.length - 1) / 2);
             content = Transform.translate(
-              offset: Offset(0, -8 * (1 - t * t) + 3 * t * t),
+              offset: Offset(0, -14 * (1 - t * t) + 6 * t * t),
               child: content,
             );
           }
@@ -1354,7 +1354,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               );
               final Widget adornment = showAdornment
                   ? _shapedAdornment(spec.shape, item, cx, lift, sel,
-                      refPill, dark, skin, cellWidth, w)
+                      refPill, dark, skin, cellWidth, w, near)
                   : const SizedBox.shrink();
               return SizedBox(
                 height: totalH,
@@ -1411,7 +1411,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
 
   Widget _shapedAdornment(BottomNavShape shape, B11NavItem item, double cx,
       double lift, Color sel, Color refPill, bool dark, UiStyle skin,
-      double cellWidth, double barWidth) {
+      double cellWidth, double barWidth, int itemIndex) {
     // Foreground on the accent disc/pill: a pale theme accent
     // (glass off) would wash a white glyph out.
     final Color onSel =
@@ -1760,7 +1760,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ])),
         );
       case BottomNavShape.crescent:
-        // 弧形月牙: no disc/pill at all — the whole bar bends
+        // 圆弧桥: no disc/pill at all — the whole bar arches
         // and the selected icon+label rides the arc crest in
         // accent, raised by the same parabola as the row items.
         final int count = cellWidth > 0 ? (barWidth / cellWidth).round() : 1;
@@ -1768,7 +1768,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         final double tt = count > 1
             ? ((pos - (count - 1) / 2) / ((count - 1) / 2)).clamp(-1.0, 1.0).toDouble()
             : 0;
-        final double dy = -8 * (1 - tt * tt) + 3 * tt * tt;
+        final double dy = -14 * (1 - tt * tt) + 6 * tt * tt;
         return Positioned(
           left: clampLeft(60),
           top: lift + 9 + dy,
@@ -1794,7 +1794,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         );
       case BottomNavShape.lens:
-        // 透镜浮岛: pale glass lens floats clear above the
+        // 透镜浮岛: transparent glass lens floats clear above the
         // capsule with icon+label inside it — unlike 凸起's
         // solid accent disc half-embedded in the top edge.
         return Positioned(
@@ -1803,26 +1803,41 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           width: 58,
           height: 58,
           child: IgnorePointer(
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: dark
-                      ? [const Color(0xFF46586E), const Color(0xFF2C3E55)]
-                      : [const Color(0xFFF2F7FE), const Color(0xFFCFE2F7)],
+            child: Stack(alignment: Alignment.center, children: [
+              // Transparent lens (user 2026-12-29: 圆弄成透明):
+              // only a faint tint + rim over a real backdrop
+              // blur, so the poster/bar shows through the disc.
+              // Foreground stays outside the filter, sharp.
+              Positioned.fill(
+                child: ClipOval(
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: dark
+                              ? [
+                                  Colors.white.withAlpha(38),
+                                  Colors.white.withAlpha(12)
+                                ]
+                              : [
+                                  Colors.white.withAlpha(64),
+                                  Colors.white.withAlpha(18)
+                                ],
+                        ),
+                        border: Border.all(
+                            color: Colors.white
+                                .withAlpha(dark ? 110 : 170),
+                            width: 1.5),
+                      ),
+                    ),
+                  ),
                 ),
-                border: Border.all(
-                    color: Colors.white.withAlpha(dark ? 90 : 200), width: 1.5),
-                boxShadow: [
-                  BoxShadow(
-                      color: sel.withAlpha(90),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6)),
-                ],
               ),
-              child: Column(
+              Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(
@@ -1843,7 +1858,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       ),
                     ),
                   ]),
-            ),
+            ]),
           ),
         );
       case BottomNavShape.film:
@@ -1916,10 +1931,24 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         );
       case BottomNavShape.neon:
-        // 霓虹描边: double cyan neon ring with glow around the
+        // 霓虹描边: double neon ring with glow around the
         // selected icon on the near-black bar, label below in
-        // the same neon.
-        const Color neon = Color(0xFF22D3EE);
+        // the same neon. Every option gets its own colour
+        // (user 2026-12-29: 每个选项一个颜色, at least 6-7):
+        // a 7-colour palette cycled by item index, so up to
+        // seven tabs are all different and dragging re-colours
+        // the ring as it crosses each cell.
+        const List<Color> neonPalette = <Color>[
+          Color(0xFF22D3EE), // cyan
+          Color(0xFFF472B6), // pink
+          Color(0xFFFBBF24), // amber
+          Color(0xFF34D399), // green
+          Color(0xFFA78BFA), // violet
+          Color(0xFFFB7185), // rose red
+          Color(0xFF60A5FA), // blue
+        ];
+        final Color neon =
+            neonPalette[itemIndex % neonPalette.length];
         final double neonLeft = clampLeft(54, 4);
         return Positioned.fill(
           child: IgnorePointer(
@@ -1968,7 +1997,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     fit: BoxFit.scaleDown,
                     child: Text(item.label,
                         maxLines: 1,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                             color: neon)),
@@ -3204,18 +3233,29 @@ class _NavShapeClipper extends CustomClipper<Path> {
       return p;
     } else if (active &&
         (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield)) {
-      p.moveTo(0, top + r);
-      p.quadraticBezierTo(0, top, r, top);
-      final double dcx = cx.clamp(46.0, w - 46).toDouble();
-      p.lineTo(dcx - 46, top);
       // Deep concave dip the selected disc sinks into (user
-      // 2026-12-28: 凹口程度加大 — wider and deeper than v1).
-      // dcx clamped so an end-cell dip never folds back over
-      // the corner into a sharp spike.
-      p.cubicTo(dcx - 28, top, dcx - 24, top + 36, dcx, top + 36);
-      p.cubicTo(dcx + 24, top + 36, dcx + 28, top, dcx + 46, top);
-      p.lineTo(w - r, top);
-      p.quadraticBezierTo(w, top, w, top + r);
+      // 2026-12-28: 凹口程度加大). The top edge is sampled
+      // from a dip profile centred on the UNclamped cx: the
+      // old clamped centre left a full-height white pillar
+      // beside the disc at the first/last cell — the extra
+      // white crescent circled 2026-12-29 （没修好还是有多余）.
+      // Now the dip opens through that end of the bar: at an
+      // end cell the edge beside the disc is already sunk
+      // ~20dp, no white pillar; middle cells keep the full
+      // dip with both shoulders. Profile: full depth within
+      // 30dp of cx, easing out to the rim at 64dp.
+      double dipY(double x) {
+        final double d = (x - cx).abs();
+        final double t = ((64 - d) / 34).clamp(0.0, 1.0).toDouble();
+        final double ease = t * t * (3 - 2 * t);
+        return top + 36 * ease;
+      }
+      p.moveTo(0, dipY(0) + 20);
+      p.quadraticBezierTo(0, dipY(0), 20, dipY(20));
+      for (double x = 22; x < w - 20; x += 2) {
+        p.lineTo(x, dipY(x));
+      }
+      p.quadraticBezierTo(w, dipY(w), w, dipY(w) + 20);
     } else if (active && shape == BottomNavShape.wave) {
       // 海浪 (user 2026-12-28): the whole top edge is a sea
       // wave — repeating crests/troughs across the bar, phase
@@ -3249,22 +3289,27 @@ class _NavShapeClipper extends CustomClipper<Path> {
       }
       p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 20);
     } else if (shape == BottomNavShape.crescent) {
-      // 弧形月牙: top and bottom edges bend the same way —
-      // centre high, ends settled — a crescent band, not a
-      // capsule with a bump. Band stays >=48dp at the ends so
-      // end-cell icon+label (arc-offset with the row) fit.
-      p.moveTo(0, top + 20);
-      p.quadraticBezierTo(0, top + 10, 18, top + 9);
-      p.quadraticBezierTo(w / 2, top - 7, w - 18, top + 9);
-      p.quadraticBezierTo(w, top + 10, w, top + 20);
+      // 圆弧桥 (user 2026-12-29: 弄成圆弧桥形): an arch
+      // bridge deck — the top edge arcs high over the middle
+      // (ends settled ~30dp lower) and the underside is a
+      // concave arch cut up into the middle, so the band is
+      // a bridge span on two end piers, not a crescent band
+      // bending both edges the same way. Items ride the deck
+      // arc (row + adornment share the parabola); end piers
+      // stay >=48dp tall so end icon+label fit.
+      p.moveTo(0, top + 34);
+      p.quadraticBezierTo(0, top + 18, 18, top + 16);
+      p.quadraticBezierTo(w / 2, top - 30, w - 18, top + 16);
+      p.quadraticBezierTo(w, top + 18, w, top + 34);
       if (squareBottom) {
         p.lineTo(w, bottom);
         p.lineTo(0, bottom);
       } else {
-        p.lineTo(w, bottom - 20);
-        p.quadraticBezierTo(w, bottom - 10, w - 18, bottom - 9);
-        p.quadraticBezierTo(w / 2, bottom + 7, 18, bottom - 9);
-        p.quadraticBezierTo(0, bottom - 10, 0, bottom - 20);
+        p.lineTo(w, bottom - 18);
+        p.quadraticBezierTo(w, bottom - 4, w - 16, bottom - 2);
+        // Concave arch underside: rises 18dp into the middle.
+        p.quadraticBezierTo(w / 2, bottom - 34, 16, bottom - 2);
+        p.quadraticBezierTo(0, bottom - 4, 0, bottom - 18);
       }
       p.close();
       return p;

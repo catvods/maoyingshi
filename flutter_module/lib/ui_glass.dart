@@ -1877,12 +1877,13 @@ _FloatingChromeFace _navPresetFace(
   } else if (preset == BottomNavStyle.elastic) {
     shapedForeground = selColor;
   } else if (preset == BottomNavStyle.crescent) {
-    // 弧形月牙: accent face like the arc-crest selection.
+    // 圆弧桥: accent face like the bridge-crest selection.
     background = selColor;
     shapedForeground = onSel;
   } else if (preset == BottomNavStyle.lens) {
-    // 透镜浮岛: pale lens face, accent glyph.
-    background = glassOn ? refLens : scheme.secondaryContainer;
+    // 透镜浮岛: transparent lens face (faint tint over the
+    // backdrop blur), accent glyph — like the bar's disc.
+    background = Colors.white.withAlpha(dark ? 36 : 64);
     shapedForeground = selColor;
   } else if (preset == BottomNavStyle.film) {
     // 胶片齿孔: black strip face, amber glyph.

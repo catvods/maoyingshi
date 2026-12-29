@@ -889,7 +889,7 @@ class _StylePreview extends StatelessWidget {
                     selLabel(top: 48),
                   ];
                 case BottomNavStyle.crescent:
-                  // 弧形月牙: crescent band, selected rides crest.
+                  // 圆弧桥: arch bridge deck, selected rides crest.
                   children = [
                     Positioned.fill(
                       child: CustomPaint(
@@ -908,7 +908,7 @@ class _StylePreview extends StatelessWidget {
                     selLabel(top: 32),
                   ];
                 case BottomNavStyle.lens:
-                  // 透镜浮岛: pale lens disc floating above capsule.
+                  // 透镜浮岛: transparent lens disc floating above capsule.
                   children = [
                     face(top: 32, height: 28, radius: 14),
                     rowIcons(top: 32, height: 28, hide: sel),
@@ -920,9 +920,11 @@ class _StylePreview extends StatelessWidget {
                       child: Container(
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
+                          // Transparent lens: faint tint only,
+                          // card shows through the disc.
                           color: scheme.brightness == Brightness.dark
-                              ? const Color(0xFF33465E)
-                              : const Color(0xFFDCEBFA),
+                              ? Colors.white.withAlpha(26)
+                              : Colors.white.withAlpha(70),
                           border: Border.all(color: rim, width: 1),
                           boxShadow: [
                             BoxShadow(
@@ -1010,7 +1012,17 @@ class _StylePreview extends StatelessWidget {
                     ),
                   ];
                 case BottomNavStyle.neon:
-                  // 霓虹描边: dark bar, cyan neon ring + label.
+                  // 霓虹描边: dark bar, neon ring + label; colour cycles
+                  // a 7-colour palette by item index (each option
+                  // its own colour), preview ring uses sel's.
+                  const List<Color> neonPalette = <Color>[
+                    Color(0xFF22D3EE), Color(0xFFF472B6),
+                    Color(0xFFFBBF24), Color(0xFF34D399),
+                    Color(0xFFA78BFA), Color(0xFFFB7185),
+                    Color(0xFF60A5FA),
+                  ];
+                  final Color neonColor =
+                      neonPalette[sel % neonPalette.length];
                   children = [
                     face(
                         top: 26,
@@ -1027,10 +1039,10 @@ class _StylePreview extends StatelessWidget {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                              color: const Color(0xFF22D3EE), width: 1.5),
+                              color: neonColor, width: 1.5),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF22D3EE).withAlpha(140),
+                              color: neonColor.withAlpha(140),
                               blurRadius: 8,
                             ),
                           ],
@@ -1039,11 +1051,11 @@ class _StylePreview extends StatelessWidget {
                           child: glyph(sel,
                               selected: true,
                               size: 12,
-                              color: const Color(0xFF22D3EE)),
+                              color: neonColor)),
                         ),
                       ),
                     ),
-                    selLabel(top: 47, color: const Color(0xFF22D3EE)),
+                    selLabel(top: 47, color: neonColor)),
                   ];
                 case BottomNavStyle.dualClassic:
                   // 分岛圆钮: ONE intact capsule (no break), disc
@@ -1065,7 +1077,7 @@ class _StylePreview extends StatelessWidget {
   }
 }
 
-/// 弧形月牙 preview: crescent band (both edges bend together).
+/// 圆弧桥 preview: arched deck, concave arch underside.
 class _PreviewCrescentPainter extends CustomPainter {
   const _PreviewCrescentPainter({required this.fill, required this.rim});
 
@@ -1077,15 +1089,17 @@ class _PreviewCrescentPainter extends CustomPainter {
     final double w = size.width;
     const double top = 24;
     const double bottom = 60;
+    // Bridge: deck arcs up over the middle, underside is a
+    // concave arch — matches the shipped clipper.
     final Path p = Path()
-      ..moveTo(0, top + 12)
-      ..quadraticBezierTo(0, top + 5, 12, top + 4)
-      ..quadraticBezierTo(w / 2, top - 4, w - 12, top + 4)
-      ..quadraticBezierTo(w, top + 5, w, top + 12)
-      ..lineTo(w, bottom - 12)
-      ..quadraticBezierTo(w, bottom - 5, w - 12, bottom - 4)
-      ..quadraticBezierTo(w / 2, bottom + 4, 12, bottom - 4)
-      ..quadraticBezierTo(0, bottom - 5, 0, bottom - 12)
+      ..moveTo(0, top + 16)
+      ..quadraticBezierTo(0, top + 8, 10, top + 7)
+      ..quadraticBezierTo(w / 2, top - 14, w - 10, top + 7)
+      ..quadraticBezierTo(w, top + 8, w, top + 16)
+      ..lineTo(w, bottom - 8)
+      ..quadraticBezierTo(w, bottom - 2, w - 9, bottom - 1)
+      ..quadraticBezierTo(w / 2, bottom - 16, 9, bottom - 1)
+      ..quadraticBezierTo(0, bottom - 2, 0, bottom - 8)
       ..close();
     canvas.drawPath(p, Paint()..color = fill);
     canvas.drawPath(

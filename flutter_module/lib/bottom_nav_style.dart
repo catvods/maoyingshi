@@ -34,10 +34,10 @@ enum BottomNavStyle {
   flat('flat', '贴底通栏', '贴底无浮起，选中像日历翻页'),
   dualClassic('dualClassic', '分岛圆钮', '完整栏面，选中圆钮收在栏内'),
   dual('dual', '分岛', '滑到哪里，栏面从哪里断开'),
-  crescent('crescent', '弧形月牙', '整栏弯成月牙弧，选中随弧升起'),
-  lens('lens', '透镜浮岛', '选中透镜浮起放大，图文在镜内'),
+  crescent('crescent', '圆弧桥', '整栏拱成圆弧桥，选中随桥面升起'),
+  lens('lens', '透镜浮岛', '透明透镜浮起放大，图文在镜内'),
   film('film', '胶片齿孔', '黑胶片齿孔，选中是画面框'),
-  neon('neon', '霓虹描边', '深底霓虹光圈圈住选中');
+  neon('neon', '霓虹描边', '深底霓虹光圈，每项一种颜色');
 
   const BottomNavStyle(this.id, this.displayName, this.description);
 

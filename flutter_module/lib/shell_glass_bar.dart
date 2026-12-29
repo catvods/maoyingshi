@@ -2928,8 +2928,18 @@ class _NavShapeClipper extends CustomClipper<Path> {
       // the selected disc sitting in the gap. cx is animated
       // with the drag, so the gap travels with the finger.
       const double gapHalf = 34;
+      // At the first/last cell the outer island is only a
+      // ~11dp full-height sliver of bar face beside the disc —
+      // the extra white crescent the user circled on both
+      // sides (2026-12-29). An island narrower than half a
+      // cell (capped 44dp) is not drawn at all: the break
+      // simply opens to that end of the bar, disc in the gap,
+      // no white sliver left or right. Middle cells keep
+      // both full islands; the shadow painter shares this
+      // path, so no sliver shadow remains either.
+      final double minIsland = math.min(44.0, cellWidth * 0.5);
       void island(double l, double rgt) {
-        if (rgt - l < 8) return;
+        if (rgt - l < minIsland) return;
         p.addRRect(squareBottom
             ? RRect.fromRectAndCorners(Rect.fromLTRB(l, top, rgt, bottom),
                 topLeft: const Radius.circular(28),

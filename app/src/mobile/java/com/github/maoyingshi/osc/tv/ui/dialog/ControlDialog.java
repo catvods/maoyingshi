@@ -277,7 +277,7 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
         Window window = dialog.getWindow();
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         // 播放设置弹窗透明度跟全局通透度滑杆变、同时不叠字：
-        // 面板 alpha 跟滑杆（PlaybackPanelTheme，地板 0xE8），
+        // 面板 alpha 全程跟滑杆（PlaybackPanelTheme，255->0xB8），
         // chip 恒不透明；身后详情文字靠随滑杆加深的 scrim
         // （dim 0.18->0.52）+ 随滑杆加大的窗口背景模糊
         // （12->40dp，此前是 10+30t 的 px、密度 3 的机器上

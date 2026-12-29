@@ -1125,7 +1125,7 @@ class _StylePreview extends StatelessWidget {
                 case BottomNavStyle.turntable:
                   // 半圆转盘: semicircular disc, selected at
                   // the top centre, the rest along the arc.
-                  final double discD = math.min(w * 0.72, 112);
+                  final double discD = math.min(w * 0.62, 104);
                   final double discR = discD / 2;
                   final double orbit = discR - 15;
                   children = [
@@ -1136,7 +1136,10 @@ class _StylePreview extends StatelessWidget {
                       height: discR,
                       child: CustomPaint(
                         painter: _PreviewTurntablePainter(
-                            fill: barSurface, rim: rim),
+                            fill: barSurface,
+                            rim: rim,
+                            sel: sel,
+                            count: _previewTokens.length),
                       ),
                     ),
                     Positioned(
@@ -1146,8 +1149,10 @@ class _StylePreview extends StatelessWidget {
                       height: 22,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: scheme.secondaryContainer,
                           shape: BoxShape.circle,
+                          border: Border.all(
+                              color: const Color(0xFFFFD54F),
+                              width: 1.5),
                         ),
                       ),
                     ),
@@ -1166,7 +1171,9 @@ class _StylePreview extends StatelessWidget {
                         child: glyph(i,
                             selected: i == sel,
                             size: 11,
-                            color: i == sel ? accent : null),
+                            color: i == sel
+                                ? const Color(0xFFFFD54F)
+                                : Colors.white),
                       ),
                   ];
                 case BottomNavStyle.groove:
@@ -1196,9 +1203,9 @@ class _StylePreview extends StatelessWidget {
                   children = [
                     for (int i = 0; i < _previewTokens.length; i++)
                       Positioned(
-                        left: i * cell + 2,
+                        left: i * cell + 3,
                         top: 22,
-                        width: cell - 4,
+                        width: cell - 6,
                         height: 36,
                         child: Container(
                           decoration: BoxDecoration(
@@ -1416,32 +1423,90 @@ class _PreviewCrescentPainter extends CustomPainter {
       old.fill != fill || old.rim != rim;
 }
 
-/// 半圆转盘 preview: semicircular disc face + rim.
+/// 俄罗斯轮盘 preview: red/black pockets (first green),
+/// gold separators and hub, pointer at the top; the
+/// selected pocket sits under the pointer.
 class _PreviewTurntablePainter extends CustomPainter {
-  const _PreviewTurntablePainter({required this.fill, required this.rim});
+  const _PreviewTurntablePainter(
+      {required this.fill,
+      required this.rim,
+      required this.sel,
+      required this.count});
   final Color fill;
   final Color rim;
+  final int sel;
+  final int count;
 
   @override
   void paint(Canvas canvas, Size size) {
     final double radius = size.width / 2;
-    final Path p = Path()
+    final Offset centre = Offset(radius, radius);
+    const Color gold = Color(0xFFD4AF37);
+    final double outer = radius - 3;
+    final double inner = radius - 26;
+    final double step = 28 * math.pi / 180;
+    final Path disc = Path()
       ..moveTo(0, radius)
       ..arcToPoint(Offset(size.width, radius),
           radius: Radius.circular(radius))
       ..close();
-    canvas.drawPath(p, Paint()..color = fill);
-    canvas.drawPath(
-        p,
+    canvas.drawPath(disc, Paint()..color = fill);
+    for (int i = 0; i < count; i++) {
+      final double mid = -math.pi / 2 + (i - sel) * step;
+      final double half = step / 2 * 0.94;
+      final Path pocket = Path()
+        ..arcTo(Rect.fromCircle(center: centre, radius: outer),
+            mid - half, half * 2, false)
+        ..arcTo(Rect.fromCircle(center: centre, radius: inner),
+            mid + half, -half * 2, false)
+        ..close();
+      canvas.drawPath(
+          pocket,
+          Paint()
+            ..color = i == 0
+                ? const Color(0xFF1B7A43)
+                : i.isOdd
+                    ? const Color(0xFFB71C1C)
+                    : const Color(0xFF17181C));
+      canvas.drawPath(
+          pocket,
+          Paint()
+            ..color = gold.withAlpha(150)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.8);
+    }
+    canvas.drawCircle(centre, inner, Paint()..color = fill);
+    canvas.drawCircle(
+        centre,
+        inner,
         Paint()
-          ..color = rim
+          ..color = gold.withAlpha(170)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1);
+    canvas.drawCircle(centre, 7, Paint()..color = gold);
+    canvas.drawArc(
+        Rect.fromCircle(center: centre, radius: radius - 1.5),
+        math.pi,
+        math.pi,
+        false,
+        Paint()
+          ..color = const Color(0xFF6B4A2F)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3);
+    final Path pointer = Path()
+      ..moveTo(radius - 4, 0)
+      ..lineTo(radius + 4, 0)
+      ..lineTo(radius, 7)
+      ..close();
+    canvas.drawPath(pointer, Paint()..color = gold);
   }
 
   @override
   bool shouldRepaint(_PreviewTurntablePainter old) =>
-      old.fill != fill || old.rim != rim;
+      old.fill != fill ||
+      old.rim != rim ||
+      old.sel != sel ||
+      old.count != count;
 }
 
 /// 垂带书签 preview: ribbon rectangle with a V notch.

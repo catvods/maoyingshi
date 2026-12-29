@@ -1483,20 +1483,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       for (int i = 0; i < items.length; i++)
                         cellFace(
                             (i + 0.5) * cellWidth -
-                                math.min(cellWidth - 8, 80) / 2,
-                            lift + 6,
-                            math.min(cellWidth - 8, 80),
-                            52,
-                            26),
+                                math.min(cellWidth - 12, 76) / 2,
+                            lift + 7,
+                            math.min(cellWidth - 12, 76),
+                            50,
+                            25),
                     if (spec.shape == BottomNavShape.dots) ...[
                       for (int i = 0; i < items.length; i++)
                         cellFace(
                             (i + 0.5) * cellWidth -
-                                math.min(48.0, cellWidth - 6) / 2,
+                                math.min(46.0, cellWidth - 10) / 2,
                             lift + 2,
-                            math.min(48.0, cellWidth - 6),
-                            math.min(48.0, cellWidth - 6),
-                            24),
+                            math.min(46.0, cellWidth - 10),
+                            math.min(46.0, cellWidth - 10),
+                            23),
                       // Dot indicators: brightness/size follow
                       // the continuous drag position, so the
                       // dot lights up as the pill arrives.
@@ -1942,21 +1942,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     double blurSigma,
   ) {
     final int selected = _selectedIndex(items);
-    final Color idle = glassRef
-        ? (dark ? Colors.white : Colors.black)
-        : unselected;
-    final Color rim = dark
-        ? Colors.white.withAlpha(40)
-        : Colors.black.withAlpha(24);
+    // Roulette pockets are red/black/green in both modes, so
+    // the glyphs on them are always white (selected gold),
+    // never the theme's unselected colour.
+    const Color idle = Colors.white;
+    const Color gold = Color(0xFFFFD54F);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double w = constraints.maxWidth;
         if (!w.isFinite) return const SizedBox(height: 64);
-        final double diameter = math.min(w * 0.86, 280);
+        final double diameter = math.min(w * 0.68, 240);
         final double radius = diameter / 2;
         final double centreX = w / 2;
         final double centreY = radius;
-        final double orbit = radius - 36;
+        final double orbit = radius - 34;
         final double stepDeg =
             math.min(32.0, 180.0 / items.length);
         final double stepRad = stepDeg * math.pi / 180;
@@ -2048,8 +2047,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         ),
                         Positioned.fill(
                           child: CustomPaint(
-                            painter: _TurntableRingPainter(
-                                rim, orbit + 26),
+                            painter: _RoulettePainter(
+                              pos: clampedPos,
+                              stepRad: effStepRad,
+                              count: items.length,
+                              orbit: orbit,
+                              dark: dark,
+                              showHighlight: showHighlight,
+                            ),
                           ),
                         ),
                       ]),
@@ -2060,15 +2065,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 // items rotate under it as pos animates.
                 if (showHighlight)
                   Positioned(
-                    left: centreX - 26,
-                    top: centreY - orbit - 26,
-                    width: 52,
-                    height: 52,
+                    left: centreX - 27,
+                    top: centreY - orbit - 27,
+                    width: 54,
+                    height: 54,
                     child: IgnorePointer(
                       child: Container(
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: refPill,
+                          border:
+                              Border.all(color: gold, width: 2.5),
                         ),
                       ),
                     ),
@@ -2103,9 +2109,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           child: _navItemColumn(
                             items[i],
                             skin,
-                            showHighlight && i == near ? sel : idle,
+                            showHighlight && i == near
+                                ? gold
+                                : idle,
                             selected: showHighlight && i == near,
                             glassRef: glassRef,
+                            iconSize: 20,
+                            labelSize: 9.5,
                           ),
                         ),
                       ),
@@ -2835,17 +2845,17 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // capsules drawn on the face layer. Its width matches
         // those capsules (cell-8), so at rest it covers its
         // own capsule exactly and never reaches a neighbour.
-        final double capsuleWidth = math.min(cellWidth - 8, 80);
+        final double capsuleWidth = math.min(cellWidth - 12, 76);
         return Positioned(
           left: cx - capsuleWidth / 2,
-          top: lift + 6,
+          top: lift + 7,
           width: capsuleWidth,
-          height: 52,
+          height: 50,
           child: IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
                 color: dark ? sel : const Color(0xFF14161A),
-                borderRadius: BorderRadius.circular(26),
+                borderRadius: BorderRadius.circular(25),
                 boxShadow: [
                   BoxShadow(
                       color: Colors.black.withAlpha(80),
@@ -4555,31 +4565,152 @@ class _ClipShadowPainter extends CustomPainter {
       old.clipper != clipper || old.dark != dark;
 }
 
-/// Decorative orbit ring inside the turntable disc.
-class _TurntableRingPainter extends CustomPainter {
-  const _TurntableRingPainter(this.color, this.orbitRadius);
-  final Color color;
-  final double orbitRadius;
+/// Russian-roulette wheel face for 俄罗斯轮盘: wooden rim,
+/// red/black pockets (first pocket green, the zero), gold
+/// separators, centre hub with spokes, a fixed gold pointer
+/// at the top and an ivory ball resting on the rim. The
+/// pockets rotate with [pos] so the selected pocket sits
+/// under the pointer; glyphs are drawn upright above this.
+class _RoulettePainter extends CustomPainter {
+  const _RoulettePainter({
+    required this.pos,
+    required this.stepRad,
+    required this.count,
+    required this.orbit,
+    required this.dark,
+    required this.showHighlight,
+  });
+  final double pos;
+  final double stepRad;
+  final int count;
+  final double orbit;
+  final bool dark;
+  final bool showHighlight;
 
   @override
   void paint(Canvas canvas, Size size) {
     final double radius = size.width / 2;
+    final Offset centre = Offset(radius, radius);
+    const Color gold = Color(0xFFD4AF37);
+    final double outer = radius - 7;
+    final double inner = orbit - 23;
+    // Pockets.
+    for (int i = 0; i < count; i++) {
+      final double mid = -math.pi / 2 + (i - pos) * stepRad;
+      final double half = stepRad / 2 * 0.94;
+      final Path pocket = Path()
+        ..arcTo(
+            Rect.fromCircle(center: centre, radius: outer),
+            mid - half,
+            half * 2,
+            false)
+        ..arcTo(
+            Rect.fromCircle(center: centre, radius: inner),
+            mid + half,
+            -half * 2,
+            false)
+        ..close();
+      final Color fill = i == 0
+          ? const Color(0xFF1B7A43)
+          : i.isOdd
+              ? const Color(0xFFB71C1C)
+              : const Color(0xFF17181C);
+      canvas.drawPath(pocket, Paint()..color = fill.withAlpha(238));
+      canvas.drawPath(
+          pocket,
+          Paint()
+            ..color = gold.withAlpha(150)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1);
+    }
+    // Inner disc + spokes + hub.
+    canvas.drawCircle(
+        centre,
+        inner,
+        Paint()
+          ..color = (dark
+                  ? const Color(0xFF23262D)
+                  : const Color(0xFFF3EDE2))
+              .withAlpha(242));
+    canvas.drawCircle(
+        centre,
+        inner,
+        Paint()
+          ..color = gold.withAlpha(170)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5);
+    final Paint spoke = Paint()
+      ..color = gold.withAlpha(140)
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    for (int i = 0; i < count; i++) {
+      final double a = -math.pi / 2 + (i - pos) * stepRad;
+      canvas.drawLine(
+          centre + Offset(math.cos(a), math.sin(a)) * 17,
+          centre + Offset(math.cos(a), math.sin(a)) * (inner - 3),
+          spoke);
+    }
+    canvas.drawCircle(centre, 16, Paint()..color = gold);
+    canvas.drawCircle(
+        centre,
+        16,
+        Paint()
+          ..color = const Color(0xFF8A6D1F)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5);
+    canvas.drawCircle(centre, 6,
+        Paint()..color = const Color(0xFF17181C));
+    // Wooden outer rim + gold pinstripe.
     canvas.drawArc(
-      Rect.fromCircle(
-          center: Offset(radius, radius), radius: orbitRadius),
-      math.pi,
-      math.pi,
-      false,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
+        Rect.fromCircle(center: centre, radius: radius - 3.5),
+        math.pi,
+        math.pi,
+        false,
+        Paint()
+          ..color = dark
+              ? const Color(0xFF3A2A1E)
+              : const Color(0xFF6B4A2F)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 7);
+    canvas.drawArc(
+        Rect.fromCircle(center: centre, radius: outer + 1),
+        math.pi,
+        math.pi,
+        false,
+        Paint()
+          ..color = gold.withAlpha(190)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5);
+    if (showHighlight) {
+      // Fixed pointer at the top: the selected pocket
+      // rotates under it.
+      final Path pointer = Path()
+        ..moveTo(radius - 8, 1)
+        ..lineTo(radius + 8, 1)
+        ..lineTo(radius, 15)
+        ..close();
+      canvas.drawShadow(pointer, Colors.black.withAlpha(120), 3, false);
+      canvas.drawPath(pointer, Paint()..color = gold);
+      // Ivory ball resting on the rim beside the pointer.
+      final double ballAngle = -math.pi / 2 + 0.34;
+      final Offset ball = centre +
+          Offset(math.cos(ballAngle), math.sin(ballAngle)) *
+              (radius - 13);
+      canvas.drawCircle(ball + const Offset(0, 1.5), 4,
+          Paint()..color = Colors.black.withAlpha(90));
+      canvas.drawCircle(
+          ball, 4, Paint()..color = const Color(0xFFFFF8E7));
+    }
   }
 
   @override
-  bool shouldRepaint(_TurntableRingPainter old) =>
-      old.color != color || old.orbitRadius != orbitRadius;
+  bool shouldRepaint(_RoulettePainter old) =>
+      old.pos != pos ||
+      old.stepRad != stepRad ||
+      old.count != count ||
+      old.orbit != orbit ||
+      old.dark != dark ||
+      old.showHighlight != showHighlight;
 }
 
 /// 折纸底栏 fold shading: darker triangles at both folded

@@ -3308,56 +3308,45 @@ class _NavShapeClipper extends CustomClipper<Path> {
       return p;
     } else if (active &&
         (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield)) {
-      // Deep concave dip the selected disc sinks into （凹口）
-      // or floats over （浮岛让位）, centred on the UNclamped cx.
-      // The shoulder is narrow and smooth-ended, hugging the
-      // disc: the old wide elliptical arc (reach up to 68,
-      // vertical tangent where it met the rim) still ran
-      // 17-19dp deep under the neighbour icon's near edge at
-      // 6 cells, shearing its top （邻格图标削）, and mid-drag,
-      // centred between two cells, it clipped almost the
-      // whole visible neighbour icon away （拖动跨格邻格吞） —
-      // the row lives inside this clip. Now the depth is
-      // back above the icon tops (~13dp) just outside the
-      // disc's own silhouette and zero before the neighbour
-      // icon, at rest and mid-drag alike; the disc (drawn
-      // above the face) hides the steep part of the wall.
-      // Smootherstep ends flat at both the cradle and the
-      // rim, so no cusp where the dip meets the top edge.
+      // Circular-arc dip the selected disc sinks into （凹口）
+      // or floats over （浮岛让位）, centred on the UNclamped
+      // cx. The top edge follows ONE true circular arc
+      // (user 2026-12-29: 这个地方弄成圆弧） — the old
+      // smootherstep depth profile read as a long diagonal
+      // ramp beside the disc, and its first/last-cell depth
+      // shelf left a pointed white tongue under the disc at
+      // the bar end. The arc is the circle through the dip
+      // bottom (depth below the rim at cx) and the rim at
+      // +-reach, so the scoop hugs the disc as a round
+      // cradle; at the first/last cell the same arc simply
+      // runs out through the bar end (depth ~13-16dp at the
+      // end wall) and the corner blend below rounds it off
+      // — no shelf, no tongue, no white sliver. Reach stays
+      // inside the neighbour icon's near edge at rest
+      // (cellWidth - 11) for 4-7 cells, and depth beside
+      // the disc's own silhouette is back near the icon
+      // tops, so mid-drag the travelling arc does not shear
+      // the neighbour glyph the way the old wide elliptical
+      // dip did （邻格图标削/拖动跨格邻格吞）.
       final bool isFloat = shape == BottomNavShape.floatYield;
-      final double flat = isFloat ? 8 : 6;
-      double reach = isFloat ? 36 : 30;
+      double reach = 34;
       if (cellWidth > 0) {
-        // Very narrow cells (7+ items): compress the shoulder
-        // so it still clears the neighbour icon.
-        reach = math.min(reach, math.max(24.0, cellWidth - 8));
+        reach = (cellWidth * 0.64).clamp(28.0, 36.0).toDouble();
       }
-      double depthAt(double d) {
-        if (d <= flat) return 36;
-        if (d >= reach) return 0;
-        final double t = (d - flat) / (reach - flat);
-        final double smooth = t * t * t * (10 - 15 * t + 6 * t * t);
-        return 36 * (1 - smooth);
-      }
-
-      // First/last cell: a depth shelf on the outer side so
-      // the dip opens through the bar end (~28dp deep at the
-      // end wall) instead of leaving a full-height white
-      // pillar beside the disc. The shelf fades out as cx
-      // moves a cell inward, so dragging away from the end
-      // never pops the outline; with the small corner blend
-      // below, the end wall meets the dip as a rounded
-      // corner, not the pointed wedge the old 20dp blend
-      // threw up beside the disc （首末尖楔）.
-      double shelf(double distToEnd) =>
-          28 * ((reach + 20 - distToEnd) / 24).clamp(0.0, 1.0).toDouble();
-      final double leftShelf = shelf(cx);
-      final double rightShelf = shelf(w - cx);
+      // 凹口 sinks deeper than 浮岛让位 floats; depth stays
+      // below reach so the circle never overhangs (an arc
+      // deeper than its half-width curls back under itself
+      // and throws a pointed lip at the rim).
+      final double arcDepth =
+          math.min(isFloat ? 25.0 : 28.0, reach - 4);
+      final double arcR =
+          (reach * reach + arcDepth * arcDepth) / (2 * arcDepth);
       double dipY(double x) {
-        double depth = depthAt((x - cx).abs());
-        if (x < cx && leftShelf > depth) depth = leftShelf;
-        if (x > cx && rightShelf > depth) depth = rightShelf;
-        return top + depth;
+        final double d = (x - cx).abs();
+        if (d >= reach) return top;
+        return top +
+            (arcDepth - arcR) +
+            math.sqrt(math.max(0.0, arcR * arcR - d * d));
       }
 
       final double leftDepth = dipY(0) - top;

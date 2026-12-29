@@ -653,7 +653,7 @@ class _StylePreview extends StatelessWidget {
                           cx: cx,
                           fill: barSurface,
                           rim: rim,
-                          dipDepth: 18,
+                          dipDepth: 16,
                         ),
                       ),
                     ),
@@ -769,7 +769,7 @@ class _StylePreview extends StatelessWidget {
                           cx: cx,
                           fill: barSurface,
                           rim: rim,
-                          dipDepth: 10,
+                          dipDepth: 14,
                         ),
                       ),
                     ),
@@ -1181,17 +1181,19 @@ class _PreviewBarPainter extends CustomPainter {
       p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 12);
     } else {
       final double dcx = cx.clamp(26.0, w - 26).toDouble();
-      // Same narrow smootherstep shoulder as the shipped
-      // notch/float clipper, scaled to the preview: flat
-      // cradle under the disc, depth back at the rim before
-      // the neighbour icon.
+      // Same true circular-arc dip as the shipped
+      // notch/float clipper, scaled to the preview: the
+      // circle through the dip bottom and the rim at
+      // +-reach, cradling the preview disc.
+      final double reach = dipDepth + 6;
+      final double arcR =
+          (reach * reach + dipDepth * dipDepth) / (2 * dipDepth);
       double dipY(double x) {
         final double d = (x - dcx).abs();
-        if (d <= 5) return barTop + dipDepth;
-        if (d >= 19) return barTop;
-        final double t = (d - 5) / 14;
-        final double smooth = t * t * t * (10 - 15 * t + 6 * t * t);
-        return barTop + dipDepth * (1 - smooth);
+        if (d >= reach) return barTop;
+        return barTop +
+            (dipDepth - arcR) +
+            math.sqrt(math.max(0.0, arcR * arcR - d * d));
       }
 
       p.moveTo(0, barTop + r);

@@ -52,7 +52,7 @@ public class ModuleManifestTest {
     public void rejectUnknownModule() {
         ModuleManifest manifest = ModuleManifest.parse(JSON);
         manifest.module = "no-such";
-        assertTrue(manifest.validate("no-such", "arm64-v8a", 560).contains("未知模块"));
+        assertTrue(manifest.validate("no-such", "arm64-v8a", 560).contains("未知组件"));
     }
 
     @Test

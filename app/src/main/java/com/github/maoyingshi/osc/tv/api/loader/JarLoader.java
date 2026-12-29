@@ -34,6 +34,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
@@ -405,7 +406,8 @@ public class JarLoader {
                         fileGen,
                         () -> isEpochValid(expectedClearEpoch, expectedRecentEpoch),
                         (url, expectedMd5, actualMd5, candidate) ->
-                                trustOrConfirm(jar, url, expectedMd5, actualMd5, candidate)
+                                trustOrConfirm(jar, url, expectedMd5, actualMd5, candidate,
+                                        () -> isEpochValid(expectedClearEpoch, expectedRecentEpoch))
                 );
                 if (!isEpochValid(expectedClearEpoch, expectedRecentEpoch)) return;
                 if (resolved != null) loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, resolved);
@@ -422,7 +424,8 @@ public class JarLoader {
                         loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, local);
                     } else if (isMismatchedArchive(spec, local)) {
                         String actualMd5 = md5Hex(local);
-                        if (trustOrConfirm(jar, jarUrl, spec.expectedMd5(), actualMd5, local)) {
+                        if (trustOrConfirm(jar, jarUrl, spec.expectedMd5(), actualMd5, local,
+                                () -> isEpochValid(expectedClearEpoch, expectedRecentEpoch))) {
                             loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, local);
                         } else {
                             logDebug("parse skip local file md5 invalid/mismatch key=%s", key);
@@ -444,7 +447,8 @@ public class JarLoader {
                     loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, target);
                 } else if (isMismatchedArchive(spec, target)) {
                     String actualMd5 = md5Hex(target);
-                    if (trustOrConfirm(jar, jarUrl, spec.expectedMd5(), actualMd5, target)) {
+                    if (trustOrConfirm(jar, jarUrl, spec.expectedMd5(), actualMd5, target,
+                                () -> isEpochValid(expectedClearEpoch, expectedRecentEpoch))) {
                         loadResolvedFile(expectedClearEpoch, expectedRecentEpoch, key, target);
                     } else {
                         logDebug("parse skip local md5 invalid/mismatch key=%s", key);
@@ -463,7 +467,8 @@ public class JarLoader {
                 && !md5Hex(file).equalsIgnoreCase(spec.expectedMd5());
     }
 
-    private boolean trustOrConfirm(String jar, String jarUrl, String expectedMd5, String actualMd5, File candidate) {
+    private boolean trustOrConfirm(String jar, String jarUrl, String expectedMd5, String actualMd5, File candidate,
+                                   BooleanSupplier epochGuard) {
         if (!isValidJarFile(candidate, "") || !isValidMd5Hex(expectedMd5) || actualMd5 == null || actualMd5.isEmpty()) {
             return false;
         }
@@ -475,6 +480,12 @@ public class JarLoader {
             Boolean decision = trustDecisions.get(decisionKey);
             if (decision != null) return decision;
         }
+        // A clear/reload while downloading makes this load stale:
+        // never prompt for it, and never let its answer be cached
+        // into the new generation (detachLocked cleared the map,
+        // so a late approval would otherwise auto-approve the
+        // same digests after the reload without asking again).
+        if (!epochGuard.getAsBoolean()) return false;
         JarTrustDialog.Result result = confirmUntrustedJar(jarUrl, expectedMd5, actualMd5);
         // No UI to ask on (background / main thread / timeout) is not a
         // user decision: fail closed now, but do not cache it, so the
@@ -485,7 +496,7 @@ public class JarLoader {
         // Only an approval is remembered. A denial (cancel/back) is
         // not cached: the next parse asks again instead of staying
         // silently rejected until the loader is cleared.
-        if (accepted) {
+        if (accepted && epochGuard.getAsBoolean()) {
             synchronized (stateLock) {
                 if (!closed) trustDecisions.put(decisionKey, Boolean.TRUE);
             }
@@ -666,12 +677,29 @@ public class JarLoader {
                     deleteQuietly(next);
                 }
             }
-            File downloaded = downloadVerifiedJar(jarUrl, expectedMd5, cached, downloader, fileGen, epochGuard, false, approver);
+            // Remember a prompt the user already answered (or that
+            // could not be shown) during this resolve: cancelling
+            // the downloaded mismatch must not immediately re-ask
+            // about the cached mismatch — the dialog text is the
+            // same but for the digest, so it reads as the same
+            // prompt refusing to go away, and an UNAVAILABLE
+            // answer (no foreground UI) would otherwise stall
+            // another full prompt timeout on the cache. The
+            // cached prompt is for the download-failed case,
+            // where no prompt has been shown yet.
+            AtomicBoolean promptRejected = new AtomicBoolean();
+            JarDigestApprover trackingApprover = approver == null ? null
+                    : (url, expected, actual, candidate) -> {
+                        boolean approved = approver.approve(url, expected, actual, candidate);
+                        if (!approved) promptRejected.set(true);
+                        return approved;
+                    };
+            File downloaded = downloadVerifiedJar(jarUrl, expectedMd5, cached, downloader, fileGen, epochGuard, false, trackingApprover);
             if (downloaded != null) return downloaded;
-            // Download failed or its digest was denied: a cached
-            // archive whose digest mismatches must still get the
+            // Download failed without a prompt: a cached archive
+            // whose digest mismatches must still get the
             // confirmation prompt instead of silently never loading.
-            if (approver != null && isValidJarFile(cached, "")) {
+            if (approver != null && !promptRejected.get() && isValidJarFile(cached, "")) {
                 String actualMd5 = md5Hex(cached);
                 if (!actualMd5.isEmpty() && !actualMd5.equalsIgnoreCase(expectedMd5)
                         && approver.approve(jarUrl, expectedMd5, actualMd5, cached)

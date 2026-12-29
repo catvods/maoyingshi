@@ -3538,7 +3538,7 @@
     <string name="watch_disabled_hint">一起看已關閉</string>
     <string name="setting_module">組件</string>
     <string name="setting_module_sub">可選組件：播放核心、即時字幕等</string>
-    <string name="module_missing_prompt">請到模組裡面下載 %1$s</string>
+    <string name="module_missing_prompt">請到組件裡面下載 %1$s</string>
     <string name="module_go_download">去下載</string>
     <string name="module_download_all">下載全部（總包）</string>
     <string name="module_import">本地匯入</string>
@@ -3549,10 +3549,10 @@
     <string name="module_status_installed">已安裝</string>
     <string name="module_status_outdated">已過期</string>
     <string name="module_status_corrupt">已損壞</string>
-    <string name="module_disabled_hint">模組已關閉，打開開關後可用</string>
-    <string name="module_disabled_prompt">%1$s 模組已關閉，請到模組裡面打開 %1$s 開關</string>
-    <string name="module_corrupt_prompt">%1$s 模組已損壞，請到模組裡面重新下載 %1$s</string>
-    <string name="module_outdated_prompt">%1$s 模組已過期，請到模組裡面重新下載 %1$s</string>
+    <string name="module_disabled_hint">組件已關閉，打開開關後可用</string>
+    <string name="module_disabled_prompt">%1$s 組件已關閉，請到組件裡面打開 %1$s 開關</string>
+    <string name="module_corrupt_prompt">%1$s 組件已損壞，請到組件裡面重新下載 %1$s</string>
+    <string name="module_outdated_prompt">%1$s 組件已過期，請到組件裡面重新下載 %1$s</string>
     <string name="module_go_enable">去開啟</string>
     <string name="module_go_redownload">去重新下載</string>
     <string name="module_download_size">下載 %1$s</string>
@@ -3565,13 +3565,13 @@
     <string name="module_download_stage_probing">測速選鏡像</string>
     <string name="module_download_stage_retry">重試 %1$d/%2$d</string>
     <string name="module_mobile_confirm">目前為行動網路，下載大小 %1$s，繼續嗎？</string>
-    <string name="module_install_success">模組安裝成功</string>
+    <string name="module_install_success">組件安裝成功</string>
     <string name="module_install_failed">安裝失敗：%1$s</string>
     <string name="module_download_failed">下載失敗：%1$s</string>
-    <string name="module_pick_zip">選擇模組包</string>
+    <string name="module_pick_zip">選擇組件包</string>
     <string name="module_importing">匯入中…</string>
     <string name="module_busy">已有下載進行中，請稍候</string>
-    <string name="module_page_hint">模組是可選部件（播放核心、即時字幕等），基礎包保持小體積，需要時再下載對應模組。</string>
+    <string name="module_page_hint">組件是可選部件（播放核心、即時字幕等），基礎包保持小體積，需要時再下載對應組件。</string>
     <string name="module_disable_next_entry">%1$s 已在本程序載入無法卸載，下次進入起不再使用</string>
     <!-- 模組頁/設定/我的/追更等近期頁面繁體補齊（此前缺失回落英文） -->
     <string name="detail_plugin">外掛</string>

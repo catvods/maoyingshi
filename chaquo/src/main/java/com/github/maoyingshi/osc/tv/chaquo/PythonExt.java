@@ -297,17 +297,17 @@ final class PythonExt {
         return switch (state) {
             case AVAILABLE -> null;
             case DISABLED -> new IllegalStateException(
-                    "该 Python 源需要「Python 扩展」模块，Python 扩展 模块已关闭，"
-                            + "请到模块里面打开 Python 扩展 开关", error);
+                    "该 Python 源需要「Python 扩展」组件，Python 扩展 组件已关闭，"
+                            + "请到组件里面打开 Python 扩展 开关", error);
             case CORRUPT -> new IllegalStateException(
-                    "该 Python 源需要「Python 扩展」模块，Python 扩展 模块已损坏，"
-                            + "请到模块里面重新下载 Python 扩展", error);
+                    "该 Python 源需要「Python 扩展」组件，Python 扩展 组件已损坏，"
+                            + "请到组件里面重新下载 Python 扩展", error);
             case OUTDATED -> new IllegalStateException(
-                    "该 Python 源需要「Python 扩展」模块，Python 扩展 模块已过期，"
-                            + "请到模块里面重新下载 Python 扩展", error);
+                    "该 Python 源需要「Python 扩展」组件，Python 扩展 组件已过期，"
+                            + "请到组件里面重新下载 Python 扩展", error);
             default -> new IllegalStateException(
-                    "该 Python 源需要「Python 扩展」模块，Python 扩展 模块未安装，"
-                            + "请到模块里面下载 Python 扩展", error);
+                    "该 Python 源需要「Python 扩展」组件，Python 扩展 组件未安装，"
+                            + "请到组件里面下载 Python 扩展", error);
         };
     }
 }

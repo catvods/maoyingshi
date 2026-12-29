@@ -375,7 +375,7 @@ public final class ModuleManager {
         for (String name : definition.loadOrder) {
             File file = new File(dir, name);
             if (!file.isFile()) {
-                recordError(definition.id, new IOException("模块文件缺失：" + name));
+                recordError(definition.id, new IOException("组件文件缺失：" + name));
                 return false;
             }
             try {

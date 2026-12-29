@@ -70,8 +70,14 @@ public final class PlaybackPanelTheme {
      */
     public static Drawable filterSheetBackground(Context context, ThemeTokens tokens, boolean glassOn) {
         float radius = ResUtil.dp2px(panelRadiusDp(context));
-        // alpha 地板 0xF5 不降：筛选面板压在海报网格上，透字即叠字。
-        int fill = withAlpha(tokens.colorSurfaceContainer(), 0xFF);
+        // 与 panelGradient 同口径：玻璃开时 alpha 跟通透度滑杆
+        // （255->0xE8 地板），关时全不透明。此前写死 0xFF，
+        // 滑杆对筛选面板完全无效；地板 + 窗口模糊/scrim
+        // （TypeFilterDialog）保证海报字不透出来叠字。
+        boolean glass = glassOn && ThemeController.glassEnabled();
+        float t = glass ? ThemeController.glassTranslucency() : 0f;
+        int alpha = glass ? Math.max(0xE8, Math.round(0xFF * (1f - 0.14f * t))) : 0xFF;
+        int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         return new EmbossDrawable(fill, withAlpha(tokens.colorOutline(), 0x66),
                 ResUtil.dp2px(1),
                 new float[]{radius, radius, radius, radius, 0f, 0f, 0f, 0f},
@@ -121,7 +127,12 @@ public final class PlaybackPanelTheme {
         // text underneath when it is on.
         boolean glass = ThemeController.glassEnabled();
         float t = glass ? ThemeController.glassTranslucency() : 0f;
-        int alpha = glass ? Math.max(0xE8, (int)(0xFF*(1f-0.09f*t))) : 0xFF; // 跟随通透度，地板E8+窗口模糊不叠字
+        // 跟随通透度滑杆全程：255 -> 0xE8 地板（约 64% 处触底，
+        // 之后由窗口模糊半径 + scrim 继续随滑杆变，见
+        // ThemeController.applyGlassWindowBlur / ControlDialog，
+        // 地板保证详情文字不透出来叠字）。chip 恒不透明
+        // （shape()/applyPillChip 的 0xFF），不跟滑杆透。
+        int alpha = glass ? Math.max(0xE8, Math.round(0xFF * (1f - 0.14f * t))) : 0xFF;
         int fill = withAlpha(tokens.colorSurfaceContainer(), alpha);
         int stroke = glass ? ThemeTokens.GLASS_OUTLINE
                 : withAlpha(tokens.colorOutline(), 0x66);

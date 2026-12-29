@@ -94,7 +94,7 @@ public final class ModuleInstaller {
             return results;
         }
         if (modulesRoot == null) {
-            results.add(InstallResult.fail(null, "模块目录不可用"));
+            results.add(InstallResult.fail(null, "组件目录不可用"));
             return results;
         }
         try (ZipFile zip = new ZipFile(zipFile)) {
@@ -103,7 +103,7 @@ public final class ModuleInstaller {
             } else if (zip.getEntry(MANIFEST_NAME) != null) {
                 results.add(installSingleZip(zip, modulesRoot, abi, appVersionCode));
             } else {
-                results.add(InstallResult.fail(null, "安装包里没有 manifest.json（不是模块压缩包）"));
+                results.add(InstallResult.fail(null, "安装包里没有 manifest.json（不是组件压缩包）"));
             }
         } catch (IOException e) {
             results.add(InstallResult.fail(null, "安装包读取失败：" + message(e)));
@@ -167,7 +167,7 @@ public final class ModuleInstaller {
         String error = manifest.validate(null, abi, appVersionCode);
         if (error != null) return InstallResult.fail(moduleId, error);
         ModuleDefinition definition = ModuleDefinition.byId(moduleId);
-        if (definition == null) return InstallResult.fail(moduleId, "未知模块：" + moduleId);
+        if (definition == null) return InstallResult.fail(moduleId, "未知组件：" + moduleId);
 
         File staging = stagingDir(modulesRoot);
         try {

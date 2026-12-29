@@ -1292,7 +1292,11 @@ class _BackTopButton extends StatelessWidget {
     // Shared floating-chrome treatment: follows the theme scheme
     // and the interface style (原生 keeps the historical
     // surfaceContainerHighest pill).
-    return StyleBackTopPill(onPressed: onPressed);
+    return PressScale(
+      pressedScale: 0.94,
+      borderRadius: BorderRadius.circular(999),
+      child: StyleBackTopPill(onPressed: onPressed),
+    );
   }
 }
 

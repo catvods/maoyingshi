@@ -69,7 +69,7 @@ public class Thunder implements Source.Extractor {
         ModuleUnavailableException unavailable =
                 new ModuleUnavailableException(ModuleDefinition.THUNDER, state);
         ModulePrompt.showUnavailableFromForeground(unavailable);
-        throw new ExtractException("磁力/电驴播放需要迅雷模块，" + unavailable.getMessage());
+        throw new ExtractException("磁力/电驴播放需要迅雷组件，" + unavailable.getMessage());
     }
 
     @Override

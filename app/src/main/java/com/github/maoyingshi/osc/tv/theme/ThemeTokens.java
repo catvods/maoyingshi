@@ -240,13 +240,18 @@ public record ThemeTokens(
      * 所以保持原样；要动它就得改编译期颜色，那会连开关关掉时的外观一起改掉。
      */
     public ThemeTokens glass(float translucency) {
-        // Readability floor: translucency maps 0->1.0, 0.5->0.90,
-        // 1->0.80 alpha. The previous 0.62 floor let dialog/sheet
-        // shells (binder-rewritten surface tokens) show the page
-        // text through at full translucency; panels that need the
-        // station-panel 0.92 floor override alpha themselves
-        // (PlaybackPanelTheme / DialogControlTheme).
-        float factor = 1f - 0.02f * Math.max(0f, Math.min(1f, translucency));
+        // Readability floor: translucency maps 0->1.0, 0.5->0.94,
+        // 1->0.88 alpha, over the slider's whole travel. (The
+        // 0.02 slope this replaces moved alpha by 2% end to end —
+        // the slider looked dead on every native surface.) The
+        // 0.88 floor keeps dialog/sheet shells (binder-rewritten
+        // surface tokens) from showing page text through at full
+        // translucency; the window blur + scrim in
+        // ThemeController.applyGlassWindowBlur scale with the
+        // same slider and suppress whatever is behind, and
+        // panels that need a higher floor override alpha
+        // themselves (PlaybackPanelTheme 0xE8, chips opaque).
+        float factor = 1f - 0.12f * Math.max(0f, Math.min(1f, translucency));
         return new ThemeTokens(
                 colorPrimary(),
                 colorOnPrimary(),

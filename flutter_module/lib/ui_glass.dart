@@ -157,18 +157,25 @@ class UiConfig {
   /// bar's, so the two chains never influence each other.
   ///
   /// The floor is a readability floor, not a look choice: at
-  /// translucency 100% the raw formula lands on 0.05, and every
-  /// text-bearing glass face (buttons via [glassButtonColor],
-  /// card info strips, badges, rows) becomes a near-clear plate
-  /// whose paired foreground sits straight on whatever is behind
-  /// it — white card names over a light wallpaper measured a
-  /// 1.12:1 contrast, i.e. gone. 0.45 keeps the plate clearly
-  /// translucent (blur, rim and shadow still read as glass) while
-  /// the worst pairing (white on a black scrim over white) holds
-  /// ~3.4:1; surfaces that need more pass their own higher floor
-  /// (dialogs/sheets 0.92, chips 0.88, card info strips 0.55).
+  /// translucency 100% a raw see-through formula would leave
+  /// every text-bearing glass face (buttons via
+  /// [glassButtonColor], card info strips, badges, rows) a
+  /// near-clear plate whose paired foreground sits straight on
+  /// whatever is behind it — white card names over a light
+  /// wallpaper measured a 1.12:1 contrast, i.e. gone. So the
+  /// tint itself only travels 1.00 -> 0.80 over the whole
+  /// slider; surfaces that need more pass their own higher
+  /// floor (dialogs/sheets 0.92, chips 0.88, scrolling rows
+  /// 0.94, card info strips 0.55), and those floors stay.
+  /// Where a floor pins the tint, the rest of the slider travel
+  /// is carried by channels that cannot ghost text through:
+  /// backdrop-blur sigma, dialog scrim darkness, face-gradient
+  /// contrast, rim and shadow strength all scale with
+  /// [globalTranslucency] over its full range (see
+  /// [GlassSurface] and [glassDialog]), so no part of the
+  /// slider is dead.
   double get globalTintAlpha =>
-      (0.98 - 0.1 * globalTranslucency).clamp(0.88, 0.98);
+      (1.0 - 0.2 * globalTranslucency).clamp(0.8, 1.0);
 
   /// True when the all-components glass treatment is on: the global
   /// switch alone decides, exactly like the liquid-glass switch on
@@ -341,7 +348,7 @@ Future<void> _loadUiConfigOnce() async {
     // for one foreground return) must not notify: every listener
     // rebuilds, the shell app included.
     uiGlassAlpha = next.globalGlassActive
-        ? next.globalTintAlpha.clamp(0.62, 0.9).toDouble()
+        ? next.globalTintAlpha.clamp(0.8, 1.0).toDouble()
         : 0;
     if (next != uiConfig.value) uiConfig.value = next;
   } catch (_) {
@@ -697,12 +704,27 @@ class _GlassSurfaceState extends State<GlassSurface> {
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: <Color>[
-                            Color.lerp(base, Colors.white,
-                                    cfg.darkMode ? 0.20 : 0.30)!
+                            // Face-gradient contrast scales with
+                            // translucency over its full range:
+                            // where a readability floor pins the
+                            // tint alpha, this (with rim/shadow/
+                            // blur/scrim) is what keeps the upper
+                            // half of the slider visibly moving
+                            // without letting text ghost through.
+                            Color.lerp(
+                                    base,
+                                    Colors.white,
+                                    (cfg.darkMode ? 0.08 : 0.12) +
+                                        (cfg.darkMode ? 0.18 : 0.26) *
+                                            cfg.globalTranslucency)!
                                 .withAlpha((tintAlpha * 255).round()),
                             base.withAlpha((tintAlpha * 255).round()),
-                            Color.lerp(base, Colors.black,
-                                    cfg.darkMode ? 0.16 : 0.10)!
+                            Color.lerp(
+                                    base,
+                                    Colors.black,
+                                    (cfg.darkMode ? 0.06 : 0.04) +
+                                        (cfg.darkMode ? 0.14 : 0.10) *
+                                            cfg.globalTranslucency)!
                                 .withAlpha((tintAlpha * 255).round()),
                           ],
                           stops: const <double>[0.0, 0.45, 1.0],
@@ -819,11 +841,20 @@ class _GlassSurfaceState extends State<GlassSurface> {
         // surface never starts a second filter. A small tint-only
         // surface installs no scope, so its children still blur
         // if they need to.
+        // Blur sigma scales with translucency (0.35x at 0% to
+        // 1.65x at 100%, still capped below): the more see-through
+        // the tint gets, the harder the backdrop is frosted, so
+        // behind-text stays unreadable (no ghosting) while the
+        // slider keeps a visible effect even where a tint floor
+        // pins the alpha. Blur 0 stays 0 — clear glass is the
+        // user's explicit choice, carried then by gradient/rim/
+        // shadow/scrim instead.
         final double sigma = fixedFrost
             ? (widget.scrollBlur
                 ? GlassParams.scrollBlurSigma
                 : GlassParams.frostSigma)
-            : cfg.globalBlur.clamp(
+            : (cfg.globalBlur * (0.35 + 1.3 * cfg.globalTranslucency))
+                .clamp(
                 0.0,
                 // In-scrollable opt-in blur stays bounded
                 // however high the slider sits (see
@@ -887,6 +918,9 @@ class _GlassSurfaceState extends State<GlassSurface> {
                 cfg.darkMode,
                 cast: widget.shadow && !clearFace && !nested && !iosFrost,
                 small: _belowBlurThreshold,
+                strength: fixedFrost
+                    ? 1.0
+                    : 0.55 + 0.75 * cfg.globalTranslucency,
               ),
             ),
             child: ClipRRect(
@@ -970,7 +1004,7 @@ Color glassFaceColor(
   final UiConfig cfg = uiConfig.value;
   if (!cfg.globalGlassActive) return base;
   final double floor = minAlpha.clamp(0.0, 0.95).toDouble();
-  final double alpha = cfg.globalTintAlpha.clamp(floor, 0.95).toDouble();
+  final double alpha = cfg.globalTintAlpha.clamp(floor, 1.0).toDouble();
   return base.withAlpha((alpha * 255).round());
 }
 
@@ -1052,7 +1086,8 @@ Color _glassFrameColor(bool darkMode, [ColorScheme? scheme]) {
 /// (below the size threshold, or nested inside an already
 /// blurred surface): they get no shadow at all, keeping dense
 /// lists of small surfaces free of shadow raster cost.
-List<BoxShadow> _glassShadows(bool darkMode, {required bool cast, bool small = false}) {
+List<BoxShadow> _glassShadows(bool darkMode,
+    {required bool cast, bool small = false, double strength = 1.0}) {
   if (!cast) return const <BoxShadow>[];
   if (small) {
     // Below-threshold chips/buttons: a cheap contact shadow so the
@@ -1060,7 +1095,8 @@ List<BoxShadow> _glassShadows(bool darkMode, {required bool cast, bool small = f
     // no wide ambient layer — dense chip rows stay affordable.
     return <BoxShadow>[
       BoxShadow(
-        color: Colors.black.withAlpha(darkMode ? 72 : 30),
+        color: Colors.black
+            .withAlpha(((darkMode ? 72 : 30) * strength).round().clamp(0, 255)),
         offset: const Offset(0, 2),
         blurRadius: 6,
       ),
@@ -1070,7 +1106,12 @@ List<BoxShadow> _glassShadows(bool darkMode, {required bool cast, bool small = f
   // glassSoftShadow): the same shadow the grouped cards and
   // the bottom-bar capsule cast, so every glass plate in the
   // app floats at the same height.
-  return glassSoftShadow(darkMode);
+  return glassSoftShadow(darkMode)
+      .map((BoxShadow s) => s.copyWith(
+            color: s.color.withAlpha(
+                (s.color.a * 255 * strength).round().clamp(0, 255)),
+          ))
+      .toList();
 }
 
 /// The one embossed face gradient every button/chip/capsule shares:
@@ -1079,8 +1120,16 @@ List<BoxShadow> _glassShadows(bool darkMode, {required bool cast, bool small = f
 /// both ends so a picked cell reads raised, not just recoloured.
 /// Alpha of [base] is preserved on every stop.
 LinearGradient embossGradient(Color base, bool dark, {bool selected = false}) {
-  final double lift = (dark ? 0.20 : 0.30) + (selected ? 0.08 : 0);
-  final double shade = (dark ? 0.16 : 0.10) + (selected ? 0.06 : 0);
+  // Gradient contrast follows translucency over its full range
+  // (glass on), so chip/button faces keep changing where their
+  // tint alpha sits on its readability floor.
+  final UiConfig cfg = uiConfig.value;
+  final double scale =
+      cfg.globalGlassActive ? 0.55 + 0.65 * cfg.globalTranslucency : 1.0;
+  final double lift =
+      ((dark ? 0.20 : 0.30) + (selected ? 0.08 : 0)) * scale;
+  final double shade =
+      ((dark ? 0.16 : 0.10) + (selected ? 0.06 : 0)) * scale;
   return LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -1249,7 +1298,7 @@ RoundedRectangleBorder? glassFrameShape(
 /// content floating in the middle (the import-package dialog).
 /// [solidColor] is the face colour both ways; it defaults to the
 /// dialogTheme face for the style (surfaceContainerHigh under
-/// 当前/Material, surfaceContainerLowest under iOS/鸿蒙）.
+/// 当前/Material, surfaceContainerLow under iOS/鸿蒙）.
 Widget glassDialog({
   required BuildContext context,
   required Widget child,
@@ -1268,10 +1317,17 @@ Widget glassDialog({
   final ColorScheme scheme = Theme.of(context).colorScheme;
   final Color face = solidColor ??
       switch (uiStyle.value) {
-        UiStyle.ios || UiStyle.harmony => scheme.surfaceContainerLowest,
+        // surfaceContainerLow, not Lowest: Lowest is a pure-
+        // white block in light mode (多余白色块去掉）.
+        UiStyle.ios || UiStyle.harmony => scheme.surfaceContainerLow,
         _ => scheme.surfaceContainerHigh,
       };
   final bool glass = uiConfig.value.globalGlassActive;
+  // Note: the barrier scrim belongs to the caller's showDialog,
+  // not this widget; the anti-ghosting channels here are the
+  // 0.92 tint floor plus blur sigma scaling with translucency
+  // in GlassSurface. Native dialogs get the scrim channel in
+  // ThemeController.applyGlassWindowBlur.
   return Dialog(
     // Compact pickers pass a tighter inset; everyone else keeps
     // the stock Dialog inset exactly.
@@ -1664,7 +1720,8 @@ class _FloatingChromeFace {
       this.borderColor,
       this.underline = false,
       this.size,
-      this.iconSize = 24});
+      this.iconSize = 24,
+      this.borderRadius});
 
   final Color background;
   final Color foreground;
@@ -1689,6 +1746,10 @@ class _FloatingChromeFace {
   /// Preset diameter/height override (紧凑悬浮 smaller, …).
   final double? size;
   final double iconSize;
+
+  /// Asymmetric corner override （抽屉书签 top-rounded tab);
+  /// null = uniform [radius].
+  final BorderRadius? borderRadius;
 }
 
 /// The fold-restore button / back-to-top pill face in the current
@@ -1709,6 +1770,18 @@ class _FloatingChromeFace {
 /// - 分离按钮： true circle like the preset's own buttons,
 ///   accent-tinted selected face.
 /// - 分体导航： standalone circle like the split search button.
+/// - 悬浮窄岛： smaller 48dp circle, 21dp icon.
+/// - 凸起/凹口/分岛/浮岛让位： solid accent disc like the
+///   preset's selected disc (56/48/48/52dp), paired glyph.
+/// - 分岛圆钮： smaller 46dp accent disc (the in-bar disc).
+/// - 波浪/伸缩： wide accent/dark pill, fold button expands
+///   with the page name like 标签展开.
+/// - 层叠卡片： 14dp card on the grey-blue lens face.
+/// - 弹线落点： accent glyph + string underline on the bar face.
+/// - 抽屉书签： top-rounded bookmark tab, primary-container face.
+/// - 贴底通栏： square 4dp face + accent underline, like 简洁通栏.
+/// (The shaped presets used to fall through to the default
+/// 56dp circle, indistinguishable from 经典磨砂.)
 _FloatingChromeFace _navPresetFace(
   BuildContext context, {
   required bool pill,
@@ -1765,6 +1838,45 @@ _FloatingChromeFace _navPresetFace(
             background,
           );
   }
+  // Shaped presets: the fold button / back-to-top pill take the
+  // preset's selected-adornment face, not the default circle.
+  final Color selColor = glassOn
+      ? (dark ? const Color(0xFF409CFF) : const Color(0xFF0A84FF))
+      : scheme.primary;
+  final Color onSel = selColor.computeLuminance() > 0.55
+      ? const Color(0xFF22252B)
+      : Colors.white;
+  final bool accentDisc = switch (preset) {
+    BottomNavStyle.bump ||
+    BottomNavStyle.notch ||
+    BottomNavStyle.dual ||
+    BottomNavStyle.dualClassic ||
+    BottomNavStyle.floatYield ||
+    BottomNavStyle.wave =>
+      true,
+    _ => false,
+  };
+  Color? shapedForeground;
+  if (accentDisc) {
+    background = selColor;
+    shapedForeground = onSel;
+  } else if (preset == BottomNavStyle.stretch) {
+    // 伸缩's wide pill: near-black in light, accent in dark.
+    background = dark ? selColor : const Color(0xFF14161A);
+    shapedForeground = dark ? onSel : Colors.white;
+  } else if (preset == BottomNavStyle.stack) {
+    // 层叠 card: grey-blue lens (never a pure-white block),
+    // accent glyph/label like the bar's selected card.
+    background = glassOn ? refLens : scheme.secondaryContainer;
+    shapedForeground = selColor;
+  } else if (preset == BottomNavStyle.drawer) {
+    background = glassOn
+        ? scheme.primaryContainer.withAlpha(235)
+        : scheme.primaryContainer;
+    shapedForeground = scheme.onPrimaryContainer;
+  } else if (preset == BottomNavStyle.elastic) {
+    shapedForeground = selColor;
+  }
   // Shared soft shadow while glass is on (the bar's own depth
   // cue); the historical single shadow on solid faces.
   final List<BoxShadow> shadow = glassOn
@@ -1795,17 +1907,21 @@ _FloatingChromeFace _navPresetFace(
     // Reference glyph colours while glass is on: filled blue on
     // the fold button / lens, black (white in dark) on the
     // back-to-top pill — as on the bar.
-    glassOn
-        ? (pill && preset != BottomNavStyle.labels
-            ? (dark ? Colors.white : Colors.black)
-            : (dark
-                ? const Color(0xFF409CFF)
-                : const Color(0xFF0A84FF)))
-        : pill && preset != BottomNavStyle.labels
-            ? scheme.onSurface
-            : scheme.primary,
+    shapedForeground ??
+        (glassOn
+            ? (pill && preset != BottomNavStyle.labels
+                ? (dark ? Colors.white : Colors.black)
+                : (dark
+                    ? const Color(0xFF409CFF)
+                    : const Color(0xFF0A84FF)))
+            : pill && preset != BottomNavStyle.labels
+                ? scheme.onSurface
+                : scheme.primary),
     switch (preset) {
-      BottomNavStyle.simple => 4,
+      // Square faces: 简洁通栏 / 贴底通栏 (flush strip, calendar
+      // page) never round into a circle/pill.
+      BottomNavStyle.simple || BottomNavStyle.flat => 4,
+      BottomNavStyle.stack => 14,
       BottomNavStyle.labels => pill ? 999 : 20,
       _ => 999,
     },
@@ -1813,21 +1929,46 @@ _FloatingChromeFace _navPresetFace(
     presetMaterial: true,
     glassBlur: glassOn ? (cfg.glassBlur * 0.9).clamp(0.0, 100.0).toDouble() : 0,
     dispersion: glassOn && cfg.glassDispersion,
-    borderColor: preset == BottomNavStyle.simple && !glassOn
-        ? scheme.outlineVariant
-        : Colors.white.withAlpha(glassOn ? (dark ? 110 : 170) : 36),
-    underline: preset == BottomNavStyle.simple && !pill,
+    // No white ring around the button (多余白色块去掉）: the
+    // frame is the scheme outline, accent discs need none.
+    borderColor: accentDisc ||
+            preset == BottomNavStyle.stretch ||
+            preset == BottomNavStyle.stack
+        ? null
+        : scheme.outlineVariant.withAlpha(glassOn ? 150 : 255),
+    underline: !pill &&
+        (preset == BottomNavStyle.simple ||
+            preset == BottomNavStyle.flat ||
+            preset == BottomNavStyle.elastic),
     size: switch (preset) {
       BottomNavStyle.compact => 44,
       BottomNavStyle.separate => 52,
       BottomNavStyle.labels => pill ? null : 48,
+      BottomNavStyle.island => 48,
+      BottomNavStyle.notch || BottomNavStyle.dual => 48,
+      BottomNavStyle.dualClassic => 46,
+      BottomNavStyle.floatYield => 52,
+      BottomNavStyle.wave => pill ? null : 44,
+      BottomNavStyle.stretch => pill ? null : 46,
+      BottomNavStyle.stack => pill ? null : 54,
+      BottomNavStyle.drawer => pill ? null : 52,
       _ => 56,
     },
     iconSize: switch (preset) {
       BottomNavStyle.compact => 20,
-      BottomNavStyle.separate || BottomNavStyle.labels => 22,
+      BottomNavStyle.island => 21,
+      BottomNavStyle.separate ||
+      BottomNavStyle.labels ||
+      BottomNavStyle.wave ||
+      BottomNavStyle.stretch =>
+        22,
+      BottomNavStyle.dualClassic => 22,
       _ => 24,
     },
+    borderRadius: preset == BottomNavStyle.drawer
+        ? const BorderRadius.vertical(
+            top: Radius.circular(14), bottom: Radius.circular(4))
+        : null,
   );
 }
 
@@ -1893,7 +2034,8 @@ Widget _floatingChromeShell(
   required VoidCallback onPressed,
   required Widget child,
 }) {
-  final BorderRadius radius = BorderRadius.circular(face.radius);
+  final BorderRadius radius =
+      face.borderRadius ?? BorderRadius.circular(face.radius);
   if (face.presetMaterial) {
     // The bottom-nav preset's own material, mirroring the bar:
     // backdrop blur + tint when glass is on (the fold button is
@@ -2051,9 +2193,12 @@ class StyleFloatingButton extends StatelessWidget {
                 currentForeground: currentForeground,
               );
         final double buttonSize = face.size ?? size;
+        final BottomNavStyle preset =
+            bottomNavStyleController.effective.value;
         final bool expanded = followNavPreset &&
-            bottomNavStyleController.effective.value ==
-                BottomNavStyle.labels &&
+            (preset == BottomNavStyle.labels ||
+                preset == BottomNavStyle.wave ||
+                preset == BottomNavStyle.stretch) &&
             label != null &&
             label!.isNotEmpty;
         final Widget content = expanded
@@ -2112,7 +2257,9 @@ class StyleFloatingButton extends StatelessWidget {
         );
         final Widget pressed = PressScale(
           pressedScale: 0.92,
-          borderRadius: BorderRadius.circular(buttonSize / 2),
+          borderRadius: face.borderRadius ??
+              BorderRadius.circular(
+                  face.radius > buttonSize / 2 ? buttonSize / 2 : face.radius),
           child: button,
         );
         return tooltip == null

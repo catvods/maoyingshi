@@ -49,6 +49,11 @@ public final class SettingSearchIndex {
         entries.add(main(R.string.setting_vod, 0, "vod"));
         entries.add(main(R.string.setting_live, 0, "live"));
         entries.add(main(R.string.setting_wall, 0, "wall"));
+        // 主题界面 row: its subtitle carries 界面风格/底栏, so
+        // searching those lands here and the tap opens the theme
+        // library where both entries live. It and the 组件 row
+        // below were missing, so neither was searchable at all.
+        entries.add(main(R.string.setting_theme_library, R.string.setting_theme_library_sub, "homeTheme"));
         entries.add(main(R.string.setting_appearance, R.string.setting_appearance_sub, "appearance"));
         entries.add(main(R.string.setting_enhance, R.string.setting_enhance_sub, "widget"));
         entries.add(main(R.string.setting_personal, R.string.setting_personal_sub, "personal"));
@@ -64,6 +69,7 @@ public final class SettingSearchIndex {
         entries.add(main(R.string.setting_one_key_sync, R.string.setting_onekey_sub, "onekey"));
         entries.add(main(R.string.setting_drive_check, R.string.setting_drive_sub, "drive"));
         entries.add(main(R.string.setting_site_health, R.string.setting_site_health_sub, "site_health"));
+        entries.add(main(R.string.setting_module, R.string.setting_module_sub, "module"));
         entries.add(main(R.string.setting_cache, R.string.setting_cache_sub, "cache"));
         entries.add(main(R.string.setting_backup, R.string.setting_backup_sub, "backup"));
         entries.add(main(R.string.setting_restore, R.string.setting_restore_sub, "restore"));
@@ -145,8 +151,10 @@ public final class SettingSearchIndex {
         entries.add(sub(R.string.danmaku_auto_load, R.string.setting_danmaku, 4));
         entries.add(sub(R.string.danmaku_spider_first, R.string.setting_danmaku, 4));
         // Personal page (5).
+        entries.add(sub(R.string.setting_aggregate_search, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_search_thread, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_following, R.string.setting_personal, 5));
+        entries.add(sub(R.string.setting_following_reminder, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_auto_backup, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_playback_overlay, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_play_back_to_detail, R.string.setting_personal, 5));
@@ -162,6 +170,9 @@ public final class SettingSearchIndex {
         entries.add(sub(R.string.setting_reset_app, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_app_branding, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_touch_optimization, R.string.setting_personal, 5));
+        entries.add(sub(R.string.setting_glass_global, R.string.setting_personal, 5));
+        entries.add(sub(R.string.setting_glass_global_blur, R.string.setting_personal, 5));
+        entries.add(sub(R.string.setting_glass_global_translucency, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_liquid_glass, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_short_drama_collected, R.string.setting_personal, 5));
         entries.add(sub(R.string.setting_glass_blur, R.string.setting_personal, 5));

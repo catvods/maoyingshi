@@ -197,7 +197,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
   late bool _floatingNavigation;
   late bool _glassNavigation;
   late double _navigationOpacity;
-  /// The bottom-nav style this theme declares (one of the seven
+  /// The bottom-nav style this theme declares (one of the
   /// [BottomNavStyle] ids), or null for “不声明”: applying the
   /// theme then leaves the current bar style alone. Picked in the
   /// 组件 section below; saved into the meta header by [_withMeta]
@@ -627,7 +627,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     final String intro = _structureId == 'code'
         ? '当前没有可用的代码源码。选一个模板，以它的源码副本为起点；JSON 定义不变，取消不丢任何东西。'
         : '默认 / 自定义结构是应用的原生首页，没有等价的 RFW 源码。选一个模板把它的源码副本放进源码段；保存代码后结构变为代码结构，自定义拼版定义仍保留。取消不丢任何东西。';
-    return showDialog<String>(
+    // Owned outside the builder: creating the controller in
+    // build leaked one per rebuild and reset the scroll offset
+    // to the initial value whenever the dialog rebuilt.
+    final ScrollController scrollController = ScrollController();
+    final String? picked = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
         final ColorScheme scheme = _editingScheme();
@@ -644,6 +648,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
               width: 328,
               height: listHeight,
               child: ListView.builder(
+                controller: scrollController,
                 itemExtent: itemExtent,
                 itemCount: options.length,
                 itemBuilder: (BuildContext context, int index) {
@@ -689,6 +694,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
         );
       },
     );
+    // Dispose after the dialog's exit animation: the future
+    // completes on pop, while the list is still mounted.
+    unawaited(Future<void>.delayed(
+        const Duration(milliseconds: 400), scrollController.dispose));
+    return picked;
   }
 
   /// The form as code-document parameters, without _collect's
@@ -1213,6 +1223,14 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     final int currentIndex =
         options.indexWhere(((String, String) o) => o.$1 == current);
     const double itemExtent = 60;
+    // Owned outside the builder (see _pickCodeTemplate): a
+    // controller created in build leaked per rebuild and reset
+    // the long bottom-nav/structure lists to the initial offset
+    // on any dialog rebuild.
+    final ScrollController scrollController = ScrollController(
+      initialScrollOffset:
+          currentIndex <= 2 ? 0 : (currentIndex - 2) * itemExtent,
+    );
     final String? picked = await showDialog<String>(
       context: context,
       builder: (BuildContext context) {
@@ -1229,11 +1247,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
               height: listHeight,
               child: ListView.builder(
                 itemExtent: itemExtent,
-                controller: ScrollController(
-                  initialScrollOffset: currentIndex <= 2
-                      ? 0
-                      : (currentIndex - 2) * itemExtent,
-                ),
+                controller: scrollController,
                 itemCount: options.length,
                 itemBuilder: (BuildContext context, int index) {
                   final (String, String) option = options[index];
@@ -1289,6 +1303,8 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
         );
       },
     );
+    unawaited(Future<void>.delayed(
+        const Duration(milliseconds: 400), scrollController.dispose));
     if (picked != null) onPick(picked);
   }
 

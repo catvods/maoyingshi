@@ -524,17 +524,57 @@ public final class ThemeController {
      * 模糊半径取「模糊效果」设置（0-40dp），0 表示不模糊。
      */
     private static void applyGlassWindowBlur(Dialog dialog) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
         android.view.Window window = dialog.getWindow();
         if (window == null) return;
         // Explicitly clear, not just skip: a dialog window re-bound after
         // global glass was toggled off in place must lose its blur too.
         if (!glassEnabled()) {
-            window.setBackgroundBlurRadius(0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                window.setBackgroundBlurRadius(0);
+                window.clearFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            }
             return;
         }
+        float t = glassTranslucency();
+        // Scrim: as translucency rises the page behind is dimmed
+        // harder, so its text cannot ghost through the panel
+        // (overlapped text) while the slider still visibly
+        // changes the result over its whole travel — the panel
+        // tint itself stops at its readability floor. Only raise
+        // an existing dim; dialogs that deliberately cleared
+        // FLAG_DIM_BEHIND (bottom sheets) set their own scrim.
+        android.view.WindowManager.LayoutParams params = window.getAttributes();
+        if ((params.flags
+                & android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) {
+            float dim = 0.30f + 0.30f * t;
+            if (params.dimAmount < dim) {
+                params.dimAmount = dim;
+                window.setAttributes(params);
+            }
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        // Blur radius scales with translucency too (0.4x at 0% to
+        // 1.6x at 100% of the blur setting, floored at 6+26t dp so
+        // behind-text is frosted unreadable even when the blur
+        // setting itself is low): the more see-through the tint,
+        // the harder the backdrop is blurred.
         float density = App.get().getResources().getDisplayMetrics().density;
-        window.setBackgroundBlurRadius((int) (glassBlurDp() * density));
+        float radiusDp = Math.max(glassBlurDp() * (0.4f + 1.2f * t),
+                6f + 26f * t);
+        int radiusPx = Math.round(radiusDp * density);
+        try {
+            window.setBackgroundBlurRadius(radiusPx);
+            window.addFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            android.view.WindowManager.LayoutParams blurParams =
+                    window.getAttributes();
+            blurParams.blurBehindRadius = radiusPx;
+            window.setAttributes(blurParams);
+        } catch (RuntimeException ignored) {
+            // Window blur unavailable on this vendor build: the
+            // tint floor + scrim above still keep text readable.
+        }
     }
 
     /**

@@ -49,7 +49,7 @@ public final class ModuleVerifier {
 
     /** 按 manifest 校验目录内全部文件；null 表示全部通过。 */
     public static String verifyFiles(File dir, ModuleManifest manifest) {
-        if (dir == null || !dir.isDirectory()) return "模块目录缺失";
+        if (dir == null || !dir.isDirectory()) return "组件目录缺失";
         if (manifest == null || manifest.files == null) return "清单无效";
         for (ModuleManifest.ModuleFile file : manifest.files) {
             String error = verifyFile(new File(dir, file.name), file.size, file.sha256);
@@ -60,7 +60,7 @@ public final class ModuleVerifier {
 
     /** 快检（运行时用）：只查存在 + 大小，不算 sha256。 */
     public static String quickCheckFiles(File dir, ModuleManifest manifest) {
-        if (dir == null || !dir.isDirectory()) return "模块目录缺失";
+        if (dir == null || !dir.isDirectory()) return "组件目录缺失";
         if (manifest == null || manifest.files == null) return "清单无效";
         for (ModuleManifest.ModuleFile file : manifest.files) {
             File actual = new File(dir, file.name);

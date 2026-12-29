@@ -36,12 +36,12 @@ public final class ModuleUnavailableException extends ModuleNotInstalledExceptio
 
     /** 状态对应的中文提示（与 ModulePrompt 对话框文案同义）。 */
     public static String message(ModuleDefinition definition, State state) {
-        String name = definition == null ? "模块" : definition.displayName;
+        String name = definition == null ? "组件" : definition.displayName;
         return switch (state) {
-            case DISABLED -> name + " 模块已关闭，请到模块里面打开 " + name + " 开关";
-            case CORRUPT -> name + " 模块已损坏，请到模块里面重新下载 " + name;
-            case OUTDATED -> name + " 模块已过期，请到模块里面重新下载 " + name;
-            default -> name + " 模块未安装，请到模块里面下载 " + name;
+            case DISABLED -> name + " 组件已关闭，请到组件里面打开 " + name + " 开关";
+            case CORRUPT -> name + " 组件已损坏，请到组件里面重新下载 " + name;
+            case OUTDATED -> name + " 组件已过期，请到组件里面重新下载 " + name;
+            default -> name + " 组件未安装，请到组件里面下载 " + name;
         };
     }
 }

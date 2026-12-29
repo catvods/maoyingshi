@@ -173,9 +173,19 @@ public class TypeFilterDialog extends BaseBottomSheetDialog implements TypeAdapt
 
     private void configureWindow(Window window) {
         if (window == null) return;
-        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        // 全局玻璃开时 scrim 随通透度加深（与播放设置弹窗同
+        // 口径），面板 alpha 跟滑杆（filterSheetBackground）
+        // 时海报标题不透出来叠字；关时无 dim 原样。
         WindowManager.LayoutParams params = window.getAttributes();
-        params.dimAmount = 0f;
+        if (Setting.isGlassGlobal()) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            params.dimAmount = 0.18f
+                    + 0.34f * (Setting.getGlassGlobalTranslucency() / 100f);
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            params.dimAmount = 0f;
+        }
         window.setAttributes(params);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         WindowCompat.setDecorFitsSystemWindows(window, true);
@@ -195,7 +205,15 @@ public class TypeFilterDialog extends BaseBottomSheetDialog implements TypeAdapt
         if (window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || getContext() == null) return;
         int radiusDp = 0;
         if (Setting.isLiquidGlass()) radiusDp = Math.max(radiusDp, Setting.getGlassBlur());
-        if (Setting.isGlassGlobal()) radiusDp = Math.max(radiusDp, Setting.getGlassGlobalBlur());
+        if (Setting.isGlassGlobal()) {
+            // 模糊半径随通透度放大（0.4x->1.6x，下限 6+26t dp，
+            // 与 ThemeController 同口径）：面板越透，身后海报字
+            // 糊得越狠，不叠字且滑杆全程可见变化。
+            float t = Setting.getGlassGlobalTranslucency() / 100f;
+            radiusDp = Math.max(radiusDp, Math.round(Math.max(
+                    Setting.getGlassGlobalBlur() * (0.4f + 1.2f * t),
+                    6f + 26f * t)));
+        }
         if (Setting.isLiquidGlass() || Setting.isGlassGlobal()) radiusDp = Math.max(radiusDp, 12);
         float density = getContext().getResources().getDisplayMetrics().density;
         int radiusPx = Math.round(radiusDp * density);

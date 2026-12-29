@@ -56,7 +56,7 @@ class HomeThemeEntry {
   final bool? barFloating;
 
   /// The navigation style preset this theme declares
-  /// (theme-meta key `navigationStyle`, one of the seven
+  /// (theme-meta key `navigationStyle`, one of the
   /// [BottomNavStyle] ids). Null = the theme declares none, and
   /// applying it leaves the current (manual, or classic) style
   /// untouched — see the priority rule in bottom_nav_style.dart.
@@ -747,12 +747,14 @@ HomeThemeEntry _userEntryFromHost(Map<dynamic, dynamic> map) {
   final Color? accent = _metaHex(_metaString(meta, 'accent') ?? '');
   final RegExpMatch? nav = RegExp(r'"navigationOpacity"\s*:\s*([0-9.]+)')
       .firstMatch(meta);
-  // A theme may declare one of the seven navigation styles
+  // A theme may declare any navigation style
   // ("navigationStyle": "liquid" — same header, same wire ids as
   // BottomNavStyle). Unknown values parse to null, so a typo
-  // leaves the bar alone.
+  // leaves the bar alone. The id class must include capitals:
+  // [a-z]+ truncated the camelCase id "dualClassic" （分岛圆钮）
+  // to "dual" （分岛）, silently applying the wrong preset.
   final RegExpMatch? navStyle =
-      RegExp(r'"navigationStyle"\s*:\s*"([a-z]+)"').firstMatch(meta);
+      RegExp(r'"navigationStyle"\s*:\s*"([a-zA-Z]+)"').firstMatch(meta);
   // A meta that turns glass navigation off wants a solid bar: the
   // bar's opacity override is the switch the shell bar honours.
   final bool glassNavOff = meta.contains('"glassNavigation": false') ||

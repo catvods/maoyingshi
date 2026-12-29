@@ -76,8 +76,8 @@ public final class NodeLib {
                 // 再经桥接 dlopen 同一文件取 node::Start。
                 if (!manager.ensureLoaded(ModuleDefinition.NODE)) {
                     Throwable error = manager.getLoadError(ModuleDefinition.NODE.id);
-                    return error == null ? "Node 模块加载失败"
-                            : "Node 模块加载失败: " + error.getMessage();
+                    return error == null ? "Node 组件加载失败"
+                            : "Node 组件加载失败: " + error.getMessage();
                 }
                 return NodeBridge.load(manager.moduleFile(ModuleDefinition.NODE.id, "libnode.so"));
             }

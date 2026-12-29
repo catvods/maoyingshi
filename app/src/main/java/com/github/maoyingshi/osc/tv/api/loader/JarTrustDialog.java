@@ -74,8 +74,9 @@ final class JarTrustDialog {
                     handler.postDelayed(this, UI_RETRY_MS);
                     return;
                 }
+                AlertDialog dialog = null;
                 try {
-                    AlertDialog dialog = build(activity, expectedMd5, actualMd5, value -> {
+                    dialog = build(activity, expectedMd5, actualMd5, value -> {
                         if (!decided.compareAndSet(false, true)) return;
                         result.set(Boolean.TRUE.equals(value) ? Result.APPROVED : Result.DENIED);
                         done.countDown();
@@ -84,13 +85,33 @@ final class JarTrustDialog {
                         dialog.dismiss();
                         return;
                     }
+                    final AlertDialog shown = dialog;
                     dialog.setOnDismissListener(ignored -> {
-                        current.compareAndSet(dialog, null);
+                        current.compareAndSet(shown, null);
+                        // Rotation (or another config change) dismisses
+                        // the dialog without a user decision: re-show
+                        // on the new activity instead of failing the
+                        // load as if the user had cancelled. The
+                        // overall wait timeout still bounds this.
+                        if (!finished.get() && !decided.get()
+                                && activity.isChangingConfigurations()) {
+                            handler.postDelayed(this, UI_RETRY_MS);
+                            return;
+                        }
                         if (!finished.get() && decided.compareAndSet(false, true)) result.set(Result.DENIED);
                         done.countDown();
                     });
                     dialog.show();
                 } catch (RuntimeException unavailable) {
+                    // show() can throw when the activity finishes
+                    // between the check above and showing. Clear
+                    // `current` first: leaving the never-shown
+                    // dialog there made every retry build a new
+                    // dialog, fail the compareAndSet, dismiss it
+                    // and return without reposting — the waiter
+                    // then sat out the full timeout with no prompt
+                    // ever visible.
+                    if (dialog != null) current.compareAndSet(dialog, null);
                     if (!finished.get()) handler.postDelayed(this, UI_RETRY_MS);
                 }
             }
@@ -122,12 +143,20 @@ final class JarTrustDialog {
 
     static AlertDialog build(Activity activity, String expectedMd5, String actualMd5,
                              Consumer<Boolean> onChoice) {
-        return new WebHtvAlertDialogBuilder(activity, R.style.Theme_WebHTV_Dialog)
+        AlertDialog dialog = new WebHtvAlertDialogBuilder(activity, R.style.Theme_WebHTV_Dialog)
                 .setTitle(R.string.jar_md5_mismatch_title)
                 .setMessage(activity.getString(R.string.jar_md5_mismatch_message, expectedMd5, actualMd5))
                 .setNegativeButton(R.string.dialog_cancel, (ignored, which) -> onChoice.accept(Boolean.FALSE))
                 .setPositiveButton(R.string.jar_md5_mismatch_load, (ignored, which) -> onChoice.accept(Boolean.TRUE))
                 .setCancelable(true)
                 .create();
+        // Default focus on 取消, not 加载: on TV the first OK press
+        // after the prompt appears (often aimed at whatever was
+        // loading) must not approve a mismatched JAR by reflex.
+        dialog.setOnShowListener(ignored -> {
+            android.widget.Button cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+            if (cancel != null) cancel.requestFocus();
+        });
+        return dialog;
     }
 }

@@ -275,14 +275,42 @@ public class ControlDialog extends BaseBottomSheetDialog implements ParseAdapter
     private void configureWindow(Dialog dialog) {
         if (dialog == null || dialog.getWindow() == null) return;
         Window window = dialog.getWindow();
-        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND | WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        window.setDimAmount(0f);
-        // 跟随通透度但不叠字：玻璃开时窗口背景模糊，身后详情字糊掉，
-        // 面板 alpha 跟滑杆（地板E8）只透光不透字。API31+，decor 空守卫。
-        if (android.os.Build.VERSION.SDK_INT >= 31 && ThemeController.glassEnabled()
-                && window.getDecorView() != null) {
-            try { window.setBackgroundBlurRadius(Math.round(10 + 30 * ThemeController.glassTranslucency())); }
-            catch (Exception ignored) {}
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        // 播放设置弹窗透明度跟全局通透度滑杆变、同时不叠字：
+        // 面板 alpha 跟滑杆（PlaybackPanelTheme，地板 0xE8），
+        // chip 恒不透明；身后详情文字靠随滑杆加深的 scrim
+        // （dim 0.18->0.52）+ 随滑杆加大的窗口背景模糊
+        // （12->40dp，此前是 10+30t 的 px、密度 3 的机器上
+        // 只有约 3-13dp，详情字仍可辨、透出来叠字）压住。
+        // 玻璃关时保持原样：无 dim、无模糊、面板全不透明。
+        if (ThemeController.glassEnabled()) {
+            float t = ThemeController.glassTranslucency();
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.18f + 0.34f * t);
+            if (android.os.Build.VERSION.SDK_INT >= 31
+                    && window.peekDecorView() != null) {
+                float density = getResources().getDisplayMetrics().density;
+                int radiusPx = Math.round((12f + 28f * t) * density);
+                try {
+                    window.setBackgroundBlurRadius(radiusPx);
+                    window.addFlags(
+                            WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                    WindowManager.LayoutParams params = window.getAttributes();
+                    params.blurBehindRadius = radiusPx;
+                    window.setAttributes(params);
+                } catch (Exception ignored) {}
+            }
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0f);
+            if (android.os.Build.VERSION.SDK_INT >= 31
+                    && window.peekDecorView() != null) {
+                try {
+                    window.setBackgroundBlurRadius(0);
+                    window.clearFlags(
+                            WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                } catch (Exception ignored) {}
+            }
         }
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         WindowCompat.setDecorFitsSystemWindows(window, true);

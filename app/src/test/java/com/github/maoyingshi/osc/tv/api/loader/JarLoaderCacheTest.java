@@ -559,15 +559,12 @@ public class JarLoaderCacheTest {
         assertTrue("Cancelled mismatch must not load", loaded.isEmpty());
         assertEquals("A user prompt should be shown once for the rejected candidate", 1, prompts.get());
 
+        // A denial is not cached: the next parse asks again
+        // instead of staying silently rejected until cleared.
         allow.set(true);
         loader.parseJar("local_mismatch", spec);
-        assertTrue("Rejected decision is remembered until the loader is cleared", loaded.isEmpty());
-        assertEquals("Repeated parse must not prompt again", 1, prompts.get());
-
-        loader.clearNowAndReturnCleanup().run();
-        loader.parseJar("local_mismatch", spec);
         assertEquals("Approved mismatch loads the requested file", List.of(localJar), loaded);
-        assertEquals("A new loader generation asks again", 2, prompts.get());
+        assertEquals("Repeated parse after a denial prompts again", 2, prompts.get());
     }
 
     @Test
@@ -603,15 +600,14 @@ public class JarLoaderCacheTest {
         assertEquals("A prompt should be shown for a downloaded mismatch", 1, prompts.get());
         assertArrayEquals("Cancelled mismatch must preserve the previous cache", oldJar, Files.readAllBytes(cached.toPath()));
 
+        // A denial is not cached, and cancelling the downloaded
+        // mismatch does not immediately re-ask about the cached
+        // mismatch in the same resolve (prompts stays 1 above):
+        // the next parse prompts again and can then approve.
         allow.set(true);
         loader.parseJar("remote_mismatch", spec);
-        assertTrue("Rejected decision is remembered until the loader is cleared", loaded.isEmpty());
-        assertEquals("Repeated parse must not prompt again", 1, prompts.get());
-
-        loader.clearNowAndReturnCleanup().run();
-        loader.parseJar("remote_mismatch", spec);
         assertEquals("Approved mismatch loads the downloaded archive", List.of(cached), loaded);
-        assertEquals("A new loader generation asks again", 2, prompts.get());
+        assertEquals("Repeated parse after a denial prompts again", 2, prompts.get());
         assertArrayEquals("Approved mismatch replaces the old cache with the user-approved bytes",
                 mismatchedJar, Files.readAllBytes(cached.toPath()));
     }

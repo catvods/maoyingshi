@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The bottom-navigation styles: the seven presets of the
+/// The bottom-navigation styles: the presets of the
 /// 「底部导航栏」 settings page (see bottom_nav_style_page.dart).
 /// Every preset is a real geometry/layout variant, not a tint:
 /// each resolves to a [BottomNavStyleSpec] (bar height, icon size,
@@ -32,7 +32,7 @@ enum BottomNavStyle {
   elastic('elastic', '弹线落点', '底部弹线，落点跟随选中'),
   drawer('drawer', '抽屉书签', '彩色书签抽出抬高'),
   flat('flat', '贴底通栏', '贴底无浮起，选中像日历翻页'),
-  dualClassic('dualClassic', '分岛圆钮', '旧分岛改名保留，选中圆钮独立成岛'),
+  dualClassic('dualClassic', '分岛圆钮', '完整栏面，选中圆钮收在栏内'),
   dual('dual', '分岛', '滑到哪里，栏面从哪里断开');
 
   const BottomNavStyle(this.id, this.displayName, this.description);

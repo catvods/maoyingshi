@@ -166,10 +166,23 @@ class _B21LabListViewState extends State<_B21LabListView>
   /// 本地源区是原本地源分组的全部功能；插件区是原实验室包分组
   /// 筛选与包列表（全部/运行环境/工具插件/…）；模块区是后来引进
   /// 的 VodPlus 模块（扩展模块管理 + 模块市场），不是可选模块化
-  /// 组件（MPV/Python 等仍在设置「模块」行）。
+  /// 组件（MPV/Python 等仍在设置「组件」行）。
   int _zone = 0;
   List<B21VpModule> _vpModules = const <B21VpModule>[];
   bool _vpLoaded = false;
+  bool _vpRefreshing = false;
+
+  /// Last _loadVpModules failure, shown in the module zone with
+  /// a retry button instead of masquerading as 「暂无已装模块」.
+  /// The 2s poll keeps retrying in the background and clears it
+  /// on the first success.
+  String? _vpError;
+
+  /// Scroll offsets per zone/group (PageStorageKeys on each
+  /// zone list): switching zones/groups and coming back keeps
+  /// the position instead of jumping to the top. Own bucket so
+  /// retention does not depend on an ancestor PageStorage.
+  final PageStorageBucket _scrollBucket = PageStorageBucket();
   static const List<String> _zoneLabels = <String>['本地源', '插件', '模块'];
   bool _loading = true;
   bool _busy = false;
@@ -254,6 +267,13 @@ class _B21LabListViewState extends State<_B21LabListView>
     // fresh case.
     if (state == AppLifecycleState.resumed && !_loading) {
       _refresh();
+      // Returning from the module market / import picker / a
+      // module's own page (install, enable/disable, uninstall all
+      // happen in native activities that startActivity and return
+      // at once, so _openEntry's await completes before the user
+      // does anything): the installed list must re-read on return,
+      // not only when the zone chip is tapped again.
+      if (_vpLoaded || _zone == 2) _loadVpModules();
     }
   }
 
@@ -275,6 +295,12 @@ class _B21LabListViewState extends State<_B21LabListView>
   Future<void> _refresh() async {
     if (_refreshing) return;
     _refreshing = true;
+    // The 2s poll drives _refresh: keep the module zone's
+    // installed list on the same cadence once it has been shown,
+    // so a market install / import / uninstall done in a native
+    // activity is reflected without leaving and re-entering the
+    // zone. _loadVpModules is cheap (in-memory store records).
+    if (_vpLoaded || _zone == 2) _loadVpModules();
     try {
       final B21LabList list = await _api.getLabList();
       if (!mounted) return;
@@ -293,6 +319,7 @@ class _B21LabListViewState extends State<_B21LabListView>
   Future<void> _reload() async {
     if (_refreshing) return;
     _refreshing = true;
+    if (_vpLoaded || _zone == 2) _loadVpModules();
     try {
       final B21LabList list = await _api.reloadLabList();
       if (!mounted) return;
@@ -396,6 +423,7 @@ class _B21LabListViewState extends State<_B21LabListView>
       _switchGroup(delta);
     } else {
       setState(() => _zone = _zone + delta);
+      if (_zone == 2) _loadVpModules();
     }
   }
 
@@ -1046,6 +1074,12 @@ class _B21LabListViewState extends State<_B21LabListView>
   Future<void> _openEntry(Future<void> Function() action, String label) async {
     try {
       await action();
+      // The native entries (market, .vpm import, module page)
+      // only start an activity, so this await returns before the
+      // user installs / imports / uninstalls anything. Refresh
+      // now (covers instant outcomes) and rely on the resumed
+      // hook + 2s poll in _refresh for the return itself.
+      if (mounted) _loadVpModules();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1082,13 +1116,12 @@ class _B21LabListViewState extends State<_B21LabListView>
         horizontal: 12,
         vertical: 6,
       ),
-      // iOS style: warm-page pure-white grouped card (reference
-      // texture, large radius, no rim); other styles unchanged.
+      // iOS style: large radius, no rim, but no pure-white
+      // card face (user 2026-12-29: 多余白色块去掉） — the same
+      // surfaceContainerLow as every other style.
       color: glassButtonColor(
         context,
-        iosCard && scheme.brightness == Brightness.light
-            ? Colors.white
-            : scheme.surfaceContainerLow,
+        scheme.surfaceContainerLow,
       ),
       elevation: iosCard ? 0 : null,
       shape: iosCard
@@ -1148,13 +1181,25 @@ class _B21LabListViewState extends State<_B21LabListView>
   }
 
   Future<void> _loadVpModules() async {
+    if (_vpRefreshing) return;
+    _vpRefreshing = true;
     try {
       final List<B21VpModule> mods = await _api.getVodPlusModules();
       if (!mounted) return;
-      setState(() { _vpModules = mods; _vpLoaded = true; });
-    } catch (_) {
-      if (mounted) setState(() => _vpLoaded = true);
+      setState(() { _vpModules = mods; _vpLoaded = true; _vpError = null; });
+    } catch (e) {
+      // Keep any list already shown; only the empty state turns
+      // into the failure + retry block (see module zone body).
+      if (mounted) setState(() { _vpLoaded = true; _vpError = e.toString(); });
+    } finally {
+      _vpRefreshing = false;
     }
+  }
+
+  void _retryVpModules() {
+    // Spinner only when there is no list to keep showing.
+    setState(() { _vpError = null; if (_vpModules.isEmpty) _vpLoaded = false; });
+    _loadVpModules();
   }
 
   @override
@@ -1208,6 +1253,8 @@ class _B21LabListViewState extends State<_B21LabListView>
       // Setting.putLocalSourceDialog 除定义外没有任何调用方。
       final Widget sourceBody = _isLocalSourceDialog
           ? ListView(
+              key: const PageStorageKey<String>('lab-zone-0-dialog'),
+              physics: const AlwaysScrollableScrollPhysics(),
               children: <Widget>[
                 ListTile(
                   title: Text(shell?.localSourceLabel ?? ''),
@@ -1223,6 +1270,8 @@ class _B21LabListViewState extends State<_B21LabListView>
           : _localSources.isEmpty
               ? Center(child: Text(shell?.localSourceEmptyText ?? ''))
               : ListView.builder(
+                  key: const PageStorageKey<String>('lab-zone-0-list'),
+                  physics: const AlwaysScrollableScrollPhysics(),
                   itemCount: _localSources.length,
                   itemBuilder: (BuildContext context, int index) {
                     final B21LabSite site = _localSources[index];
@@ -1263,6 +1312,7 @@ class _B21LabListViewState extends State<_B21LabListView>
         WidgetsBinding.instance.addPostFrameCallback((_) => _loadVpModules());
       }
       body = ListView(
+        key: const PageStorageKey<String>('lab-zone-2'),
         physics: const AlwaysScrollableScrollPhysics(),
         children: <Widget>[
           _labCard(
@@ -1285,8 +1335,44 @@ class _B21LabListViewState extends State<_B21LabListView>
               ),
             ]),
           ),
+          if (_vpLoaded && _vpError != null && _vpModules.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Row(children: <Widget>[
+                const Expanded(
+                  child: Text('已装模块刷新失败，显示的是上次结果',
+                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                ),
+                TextButton(onPressed: _retryVpModules, child: const Text('重试')),
+              ]),
+            ),
           if (!_vpLoaded)
             const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+          else if (_vpError != null && _vpModules.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text('已装模块加载失败：$_vpError',
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      side: glassFrameSide(context),
+                      backgroundColor: glassButtonColor(
+                        context,
+                        Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                    onPressed: _retryVpModules,
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
+            )
           else if (_vpModules.isEmpty)
             const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('暂无已装模块，去市场装或导入 .vpm')))
           else
@@ -1301,9 +1387,21 @@ class _B21LabListViewState extends State<_B21LabListView>
                 onTap: () => _openEntry(() => _api.openVodPlusModule(m.id), m.name),
                 trailing: UiStyleSwitch(
                   value: m.enabled,
-                  onChanged: (bool v) {
+                  onChanged: (bool v) async {
                     setState(() => m.enabled = v);
-                    _api.toggleVodPlusModule(m.id, v);
+                    try {
+                      await _api.toggleVodPlusModule(m.id, v);
+                    } catch (_) {
+                      if (mounted) setState(() => m.enabled = !v);
+                    }
+                    // Native enable/disable runs on its own
+                    // thread; re-read so the row shows the stored
+                    // state, not just the optimistic flip.
+                    if (mounted) _loadVpModules();
+                    Future<void>.delayed(
+                      const Duration(milliseconds: 700),
+                      () { if (mounted) _loadVpModules(); },
+                    );
                   },
                 ),
               ),
@@ -1313,6 +1411,8 @@ class _B21LabListViewState extends State<_B21LabListView>
       body = _miniappSites.isEmpty
           ? Center(child: Text(shell?.miniappEmptyText ?? ''))
           : ListView.builder(
+              key: const PageStorageKey<String>('lab-zone-1-miniapp'),
+              physics: const AlwaysScrollableScrollPhysics(),
               itemCount: _miniappSites.length,
               itemBuilder: (BuildContext context, int index) {
                 final B21LabSite site = _miniappSites[index];
@@ -1335,6 +1435,8 @@ class _B21LabListViewState extends State<_B21LabListView>
       body = visible.isEmpty
           ? Center(child: Text(shell?.emptyText ?? ''))
           : ListView.builder(
+              key: PageStorageKey<String>('lab-zone-1-$_currentGroup'),
+              physics: const AlwaysScrollableScrollPhysics(),
               itemCount: visible.length,
               itemBuilder: (BuildContext context, int index) {
                 final B21LabPackage package = visible[index];
@@ -1363,6 +1465,7 @@ class _B21LabListViewState extends State<_B21LabListView>
           SizedBox(
             height: 48,
             child: ListView.builder(
+              key: const PageStorageKey<String>('lab-groups'),
               scrollDirection: Axis.horizontal,
               itemCount: _pluginGroups.length,
               itemBuilder: (BuildContext context, int index) {
@@ -1446,7 +1549,9 @@ class _B21LabListViewState extends State<_B21LabListView>
             ),
           ),
           Expanded(
-            child: RefreshIndicator(
+            child: PageStorage(
+              bucket: _scrollBucket,
+              child: RefreshIndicator(
               backgroundColor: glassRefreshBackgroundColor(context),
               onRefresh: _reload,
               child: Listener(
@@ -1477,6 +1582,7 @@ class _B21LabListViewState extends State<_B21LabListView>
                   },
                   child: body,
                 ),
+              ),
               ),
             ),
           ),

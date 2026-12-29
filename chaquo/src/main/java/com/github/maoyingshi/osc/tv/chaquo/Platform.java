@@ -98,7 +98,7 @@ public class Platform extends Python.Platform {
             }
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
-                    "无法挂载 Python 模块 assets（" + moduleAssets + "），请到模块管理里重新下载 Python", e);
+                    "无法挂载 Python 组件 assets（" + moduleAssets + "），请到组件管理里重新下载 Python", e);
         }
     }
 
@@ -222,7 +222,7 @@ public class Platform extends Python.Platform {
             // 重新下载，不把 UnsatisfiedLinkError 原样抛给用户。
             if (!moduleLibs[3].equals(ElfSoname.read(libpython))) {
                 throw new IllegalStateException(
-                        "Python 模块已损坏（libpython 缺 SONAME），请到 设置 → 模块 重新下载 Python");
+                        "Python 组件已损坏（libpython 缺 SONAME），请到 设置 → 组件 重新下载 Python");
             }
             for (String lib : moduleLibs) {
                 System.load(new File(moduleDir, lib).getAbsolutePath());

@@ -225,7 +225,7 @@ public final class SpiderLoadErrors {
 
     /** 是否可选模块四态指引文案（app 侧 ModuleUnavailable 与 chaquo 侧扩展提示同形）。 */
     static boolean isModuleGuidance(String message) {
-        return message.contains("模块")
+        return (message.contains("组件") || message.contains("模块"))
                 && (message.contains("未安装") || message.contains("已关闭")
                 || message.contains("已损坏") || message.contains("已过期"));
     }

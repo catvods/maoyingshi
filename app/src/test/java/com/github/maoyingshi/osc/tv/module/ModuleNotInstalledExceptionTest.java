@@ -17,7 +17,7 @@ public class ModuleNotInstalledExceptionTest {
     public void messageNamesModuleAndDownloadPath() {
         ModuleNotInstalledException missing = new ModuleNotInstalledException(ModuleDefinition.PYTHON);
         assertTrue(missing.getMessage().contains("Python"));
-        assertTrue(missing.getMessage().contains("设置 → 模块"));
+        assertTrue(missing.getMessage().contains("设置 → 组件"));
         assertSame(ModuleDefinition.PYTHON, missing.getDefinition());
     }
 

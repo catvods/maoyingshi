@@ -212,12 +212,26 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   // highlight): the indicator follows the finger in tab-index
   // units with damped end-overshoot, and release snaps to the
   // nearest tab and switches to it.
-  void _onBarDragStart(DragStartDetails details) {
+  void _onBarDragStart(DragStartDetails details,
+      {int selected = -1, double cellWidth = 0, int itemCount = 0}) {
+    // No visible selection (the route's item is hidden): start
+    // from the cell under the finger instead of the stale pill
+    // position, so the highlight does not jump to (and falsely
+    // light) whatever cell was selected before it was hidden.
+    double start = _pillCurrent;
+    if (selected < 0 && cellWidth > 0 && itemCount > 0) {
+      start = (details.localPosition.dx / cellWidth - 0.5)
+          .clamp(0.0, (itemCount - 1).toDouble())
+          .toDouble();
+    } else if (itemCount > 0) {
+      start = start.clamp(0.0, (itemCount - 1).toDouble()).toDouble();
+    }
     setState(() {
       _dragging = true;
       _dragStartX = details.globalPosition.dx;
-      _dragStartIndex = _pillCurrent;
-      _pillTarget = _pillCurrent;
+      _dragStartIndex = start;
+      _pillCurrent = start;
+      _pillTarget = start;
     });
   }
 
@@ -309,8 +323,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     // circle, so the shared pill/drag/glass body below is
     // skipped entirely.
     if (spec.separateButtons) {
-      return _buildSeparateButtons(
-          items, dark, surface, accent, unselected, barHeight);
+      // Edge-to-edge themes put the row flush with the window
+      // bottom; keep the circles above the gesture inset like
+      // every other preset's content row.
+      return Padding(
+        padding: EdgeInsets.only(bottom: widget.bottomInset),
+        child: _buildSeparateButtons(
+            items, dark, surface, accent, unselected, barHeight),
+      );
     }
     // While dragging (or waiting for a drag-settle to be
     // confirmed) the highlight follows the pill, not the stale
@@ -421,7 +441,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [icon, const SizedBox(width: 4), label],
+                children: [icon, const SizedBox(width: 4), Flexible(child: label)],
               ),
             );
           } else if (showLabel) {
@@ -444,6 +464,39 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           } else {
             content = icon;
           }
+          // 贴底通栏 calendar page face: tinted page with a
+          // binding strip across the top. A strip widget, not a
+          // top-only Border: non-uniform borders cannot combine
+          // with borderRadius (BoxDecoration assertion).
+          Widget flatPage({bool shadow = false}) => Container(
+                decoration: BoxDecoration(
+                  color: refPill,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: shadow
+                      ? [
+                          BoxShadow(
+                              color: Colors.black.withAlpha(45),
+                              blurRadius: 8,
+                              offset: const Offset(0, 3))
+                        ]
+                      : const [],
+                ),
+                child: Stack(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                      child: content,
+                    ),
+                    Positioned(
+                      left: 6,
+                      right: 6,
+                      top: 0,
+                      height: 3,
+                      child: Container(color: glassRef ? refBlue : accent),
+                    ),
+                  ],
+                ),
+              );
           // No per-item pill background (except the inline-expanded
           // pill above): the shared sliding pill overlay below draws
           // the selection background, so taps and bar drags share
@@ -461,7 +514,32 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               child: Center(
                   child: entry.key == hideIndex
                       ? Opacity(opacity: 0, child: content)
-                      : widget.style == BottomNavStyle.flat && selected
+                      : widget.style == BottomNavStyle.flat &&
+                              selected &&
+                              _dragging
+                          // Mid-drag the calendar page follows the
+                          // finger as a plain face; replaying the
+                          // 700ms flip at every cell crossing made
+                          // the label unreadable while sliding.
+                          // On release the flip branch below mounts
+                          // fresh and flips once on the settled tab.
+                          ? LayoutBuilder(
+                              builder: (BuildContext c,
+                                      BoxConstraints cons) =>
+                                  Transform.translate(
+                                // Follow the finger continuously
+                                // between cells, not just jump at
+                                // the halfway switch.
+                                offset: Offset(
+                                    (_pillTarget - entry.key)
+                                            .clamp(-0.5, 0.5)
+                                            .toDouble() *
+                                        cons.maxWidth,
+                                    0),
+                                child: flatPage(),
+                              ),
+                            )
+                          : widget.style == BottomNavStyle.flat && selected
                           // 日历翻页: selected cell flips around its
                           // top edge like a calendar page turning.
                           ? TweenAnimationBuilder<double>(
@@ -488,16 +566,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               // with binding strip on top, so the
                               // flip reads as a page turning, not
                               // just the glyph tilting.
-                              child: Container(
-                                padding: const EdgeInsets.fromLTRB(10, 5, 10, 6),
-                                decoration: BoxDecoration(
-                                  color: refPill,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border(top: BorderSide(color: refBlue, width: 3)),
-                                  boxShadow: [BoxShadow(color: Colors.black.withAlpha(45), blurRadius: 8, offset: const Offset(0, 3))],
-                                ),
-                                child: content,
-                              ),
+                              child: flatPage(shadow: true),
                             )
                           : content),
             ),
@@ -532,7 +601,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             spec.pillMode == BottomNavPillMode.sliding;
         final double pillWidth = m3Indicator
             ? 64.0.clamp(0.0, cellWidth - 8).toDouble()
-            : (cellWidth - 10).clamp(spec.pillMinWidth, spec.pillMaxWidth);
+            : math.min(
+                (cellWidth - 10).clamp(spec.pillMinWidth, spec.pillMaxWidth),
+                math.max(0.0, cellWidth - 4));
         final double pillHeight = m3Indicator ? 32 : spec.pillHeight;
         final int selected = _selectedIndex(items);
         // The shared pill only exists for the sliding styles
@@ -592,22 +663,32 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // follows the finger via effToken) — the same drag input,
         // the same start/update/end/cancel below. 分离按钮 drags
         // in its own builder.
-        if (spec.pillMode == BottomNavPillMode.inlineExpanded &&
+        if ((spec.pillMode == BottomNavPillMode.inlineExpanded ||
+                widget.style == BottomNavStyle.flat) &&
             !_dragging &&
             selected >= 0) {
-          // No pill/underline builder runs for 标签展开 to cache
-          // the position; cache the selection as drag-start.
+          // No pill/underline builder runs for 标签展开 / 贴底通栏
+          // to cache the position; cache the selection as
+          // drag-start (贴底通栏's calendar page follows effToken).
           _pillCurrent = selected.toDouble();
         }
+        // 贴底通栏 drags like 简洁通栏: its selection face follows
+        // effToken (the rounded _pillTarget), so the same drag
+        // input slides it cell to cell and switches on release.
+        // It was missing here, which left flat tap-only.
         final bool draggableSelection =
             spec.pillMode == BottomNavPillMode.sliding ||
                 spec.pillMode == BottomNavPillMode.inlineExpanded ||
-                widget.style == BottomNavStyle.simple;
+                widget.style == BottomNavStyle.simple ||
+                widget.style == BottomNavStyle.flat;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (DragStartDetails details) {
             if (!draggableSelection) return;
-            _onBarDragStart(details);
+            _onBarDragStart(details,
+                selected: selected,
+                cellWidth: cellWidth,
+                itemCount: items.length);
           },
           onHorizontalDragUpdate: (DragUpdateDetails details) {
             if (!draggableSelection) return;
@@ -1145,7 +1226,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final cfg = uiConfig.value;
     final bool useGlass = cfg.glassEnabled || spec.forceGlass;
     final int selected = _selectedIndex(items);
-    final double lift = spec.shape == BottomNavShape.dualClassic ? 40 : 24;
+    // 分岛圆钮's disc lives inside the bar face (user
+    // 2026-12-29), so it needs no protrusion lift at all; the
+    // other shaped presets reserve 24dp above the bar.
+    final double lift = spec.shape == BottomNavShape.dualClassic ? 0 : 24;
     final double totalH = lift + barHeight + widget.bottomInset;
     final double t = cfg.glassTranslucency;
     final double faceAlpha = _safeOpacity(dark
@@ -1185,7 +1269,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 .clamp(0, items.length - 1);
             widget.onLongPress(items[i]);
           },
-          onHorizontalDragStart: _onBarDragStart,
+          onHorizontalDragStart: (DragStartDetails d) => _onBarDragStart(d,
+              selected: selected, cellWidth: cellWidth, itemCount: items.length),
           onHorizontalDragUpdate: (DragUpdateDetails d) =>
               _onBarDragUpdate(d, cellWidth, items.length),
           onHorizontalDragEnd: (_) => _onBarDragEnd(items, selected),
@@ -1202,10 +1287,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               final double cx = (clampedPos + 0.5) * cellWidth;
               final int near = clampedPos.round().clamp(0, items.length - 1);
               final B11NavItem item = items[near];
-              final _NavShapeClipper clipper = _NavShapeClipper(
-                  spec.shape, cx, lift, barHeight + widget.bottomInset, cellWidth);
               final bool showAdornment =
                   selected >= 0 || _dragging || _settleIndex != null;
+              // Hidden selection: neutral outline. The break /
+              // dip / crest must not linger on the stale cell
+              // as a false highlight with no adornment on it.
+              final _NavShapeClipper clipper = _NavShapeClipper(
+                  spec.shape, cx, lift, barHeight + widget.bottomInset,
+                  cellWidth,
+                  active: showAdornment,
+                  squareBottom: widget.edgeToEdge);
               final Widget barFace = ClipPath(
                 clipper: clipper,
                 child: Stack(
@@ -1293,6 +1384,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   Widget _shapedAdornment(BottomNavShape shape, B11NavItem item, double cx,
       double lift, Color sel, Color refPill, bool dark, UiStyle skin,
       double cellWidth, double barWidth) {
+    // Foreground on the accent disc/pill: a pale theme accent
+    // (glass off) would wash a white glyph out.
+    final Color onSel =
+        sel.computeLuminance() > 0.55 ? const Color(0xFF22252B) : Colors.white;
     final Widget glyph = Stack(clipBehavior: Clip.none, children: [
       Icon(
           uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true),
@@ -1300,7 +1395,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           color: shape == BottomNavShape.stack ||
                   shape == BottomNavShape.elastic
               ? sel
-              : Colors.white),
+              : shape == BottomNavShape.stretch && !dark
+                  ? Colors.white
+                  : onSel),
       if (item.badgeCount > 0)
         Positioned(
           right: -6,
@@ -1319,39 +1416,76 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
             fontSize: 11, fontWeight: FontWeight.w600, color: sel));
+    // Left edge for a centred adornment of [width], clamped so
+    // first/last cells keep the whole disc/card (and its ring)
+    // inside the bar instead of shearing it on the bar edge.
+    double clampLeft(double width, [double margin = 2]) =>
+        (cx - width / 2).clamp(margin, math.max(margin, barWidth - width - margin)).toDouble();
+    // Wide horizontal pills （波浪/伸缩）: width adapts to the
+    // cell and to the distance from the bar ends, staying
+    // centred on cx. The old fixed 88/84dp pill was clamped
+    // sideways at first/last cells, which pushed it over the
+    // neighbouring cell's icon and label （首末格遮挡）; in the
+    // middle it overlapped neighbours by ~16dp a side. Now it
+    // reaches at most 8dp into a neighbour cell — over its
+    // empty padding, never over its glyph or label.
+    double pillWidth(double maxWidth) {
+      final double raw = math.min(
+          maxWidth,
+          math.min(cellWidth + 16,
+              math.min(2 * cx - 8, 2 * (barWidth - cx) - 8)));
+      return raw < 40 ? 40 : raw;
+    }
     switch (shape) {
       case BottomNavShape.dualClassic:
         // 分岛圆钮 (old 分岛 renamed/kept): bar stays ONE intact
-        // capsule — no break (that is 分岛). Selected disc is a
-        // detached island floating clear above the bar top with a
-        // visible gap, label inside bar. Distinct from 凸起
-        // (disc half-embedded in the bar edge).
+        // capsule — no break (that is 分岛) — and the selected
+        // disc sits INSIDE the bar face, fully within its top
+        // and bottom edges (user 2026-12-29: 圆圈在底栏里面）,
+        // label below it also inside the bar. Distinct from
+        // 凸起 (disc half-embedded in / protruding from the
+        // bar's top edge) and from 分岛 (bar breaks open).
+        final double discLeft = clampLeft(42, 4);
         return Positioned.fill(
-          child: IgnorePointer(child: Stack(children: [
+          child: IgnorePointer(
+              child: Stack(clipBehavior: Clip.none, children: [
             Positioned(
-              left: (cx - 25).clamp(2.0, barWidth - 52).toDouble(),
-              top: lift - 52,
-              width: 50, height: 50,
+              left: discLeft,
+              top: lift + 2,
+              width: 42, height: 42,
               child: Container(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle, color: sel,
-                  border: Border.all(color: dark ? const Color(0xFF1C1E24) : Colors.white, width: 3),
-                  boxShadow: [BoxShadow(color: sel.withAlpha(120), blurRadius: 16, offset: const Offset(0, 6))],
+                  // No white ring (user 2026-12-29: 多余白色块
+                  // 去掉）; shadow alone separates the disc.
+                  boxShadow: [BoxShadow(color: sel.withAlpha(100), blurRadius: 8, offset: const Offset(0, 2))],
                 ),
                 child: Center(child: glyph),
               ),
             ),
-            Positioned(left: (cx - 30).clamp(0.0, barWidth - 60).toDouble(), top: lift + 40, width: 60, child: Center(child: label)),
+            // Label centred on the (possibly clamped) disc and
+            // kept fully inside the bar: at the last cell （设置）
+            // the blue disc and its label neither slide off the
+            // right edge nor get cropped by the bottom corner.
+            Positioned(
+                left: (discLeft + 21 - 24)
+                    .clamp(2.0, math.max(2.0, barWidth - 50))
+                    .toDouble(),
+                top: lift + 46,
+                width: 48,
+                child: Center(child: label)),
           ])),
         );
       case BottomNavShape.bump:
         // 照图 (options2 #3 中间凸起大圆钮): solid disc half
-        // above the bar top with a white ring, label back inside
+        // above the bar top, label back inside
         // the bar on the same baseline as the other labels.
+        final double bumpLeft = clampLeft(56, 4);
         return Positioned.fill(
-          child: IgnorePointer(child: Stack(children: [
+          child: IgnorePointer(
+              child: Stack(clipBehavior: Clip.none, children: [
             Positioned(
-              left: (cx - 28).clamp(2.0, barWidth - 58).toDouble(),
+              left: bumpLeft,
               top: lift - 28,
               width: 56,
               height: 56,
@@ -1359,9 +1493,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: sel,
-                  border: Border.all(
-                      color: dark ? const Color(0xFF1C1E24) : Colors.white,
-                      width: 3),
+                  // No white ring; shadow separates the disc.
                   boxShadow: [
                     BoxShadow(
                         color: sel.withAlpha(110),
@@ -1373,12 +1505,17 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               ),
             ),
             Positioned(
-                left: (cx - 30).clamp(0.0, barWidth - 60).toDouble(), top: lift + 40, width: 60, child: Center(child: label)),
+                left: (bumpLeft + 28 - 32)
+                    .clamp(2.0, math.max(2.0, barWidth - 66))
+                    .toDouble(),
+                top: lift + 40,
+                width: 64,
+                child: Center(child: label)),
           ])),
         );
       case BottomNavShape.notch:
         return Positioned(
-          left: cx - 24,
+          left: clampLeft(48),
           top: lift + 0,
           width: 48,
           child: IgnorePointer(
@@ -1389,9 +1526,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: sel,
-                  border: Border.all(
-                      color: Colors.white.withAlpha(dark ? 90 : 200),
-                      width: 2),
                   boxShadow: [
                     BoxShadow(
                         color: sel.withAlpha(100),
@@ -1409,10 +1543,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.wave:
         // Wave crest + horizontal pill (icon+label side by side),
         // deliberately unlike bump/notch discs.
+        final double waveWidth = pillWidth(88);
         return Positioned(
-          left: (cx - 44).clamp(4.0, barWidth - 92).toDouble(),
+          left: cx - waveWidth / 2,
           top: lift - 14,
-          width: 88,
+          width: waveWidth,
           child: IgnorePointer(
             child: Container(
               height: 38,
@@ -1423,25 +1558,33 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   colors: [Color.lerp(sel, Colors.white, 0.22)!, sel],
                 ),
                 borderRadius: BorderRadius.circular(19),
-                border: Border.all(
-                    color: Colors.white.withAlpha(dark ? 90 : 200), width: 1.5),
                 boxShadow: [
                   BoxShadow(color: sel.withAlpha(105), blurRadius: 14, offset: const Offset(0, 5)),
                 ],
               ),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                glyph,
-                const SizedBox(width: 5),
-                Text(item.label,
-                    style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white)),
-              ]),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  glyph,
+                  const SizedBox(width: 5),
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: Text(item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: onSel)),
+                  ),
+                ]),
+              ),
             ),
           ),
         );
       case BottomNavShape.stack:
         return Positioned(
-          left: cx - 31,
+          left: clampLeft(62, 4),
           top: lift - 13,
           width: 62,
           child: IgnorePointer(
@@ -1450,9 +1593,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               child: Container(
                 height: 62,
                 decoration: BoxDecoration(
-                  color: dark
-                      ? const Color(0xFF2A2E36)
-                      : Colors.white,
+                  // Grey-blue lens card, not a pure-white block
+                  // (多余白色块去掉）; dark keeps its deep card.
+                  color: dark ? const Color(0xFF2A2E36) : refPill,
                   borderRadius: BorderRadius.circular(17),
                   border: Border.all(
                       color: sel.withAlpha(90), width: 1),
@@ -1471,10 +1614,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         );
       case BottomNavShape.stretch:
+        final double stretchWidth = pillWidth(84);
         return Positioned(
-          left: (cx - 42).clamp(4.0, barWidth - 88).toDouble(),
+          left: cx - stretchWidth / 2,
           top: lift + 9,
-          width: 84,
+          width: stretchWidth,
           child: IgnorePointer(
             child: Container(
               height: 46,
@@ -1483,22 +1627,33 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 borderRadius: BorderRadius.circular(23),
                 boxShadow: [BoxShadow(color: Colors.black.withAlpha(70), blurRadius: 12, offset: const Offset(0, 4))],
               ),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                glyph,
-                const SizedBox(width: 6),
-                Text(item.label, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
-              ]),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  glyph,
+                  const SizedBox(width: 6),
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: Text(item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: dark ? onSel : Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600)),
+                  ),
+                ]),
+              ),
             ),
           ),
         );
       case BottomNavShape.floatYield:
         return Positioned(
-          left: cx - 30, top: lift - 22, width: 60,
+          left: clampLeft(60), top: lift - 22, width: 60,
           child: IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(width: 52, height: 52,
               decoration: BoxDecoration(shape: BoxShape.circle,
                 gradient: LinearGradient(colors: [Color.lerp(sel, Colors.white, 0.35)!, sel]),
-                border: Border.all(color: Colors.white.withAlpha(dark ? 90 : 200), width: 2),
                 boxShadow: [BoxShadow(color: sel.withAlpha(110), blurRadius: 14, offset: const Offset(0, 5))]),
               child: Center(child: glyph)),
             const SizedBox(height: 6), label,
@@ -1509,13 +1664,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // across the bar, pulled up to a point right under the
         // raised selected icon; the label sits below the line,
         // never on it (user 2026-12-28: 线不对).
+        final double elasticLeft = clampLeft(60);
         return Positioned.fill(
-          child: IgnorePointer(child: Stack(children: [
-            Positioned(left: cx - 30, top: lift - 2, width: 60,
+          child: IgnorePointer(
+              child: Stack(clipBehavior: Clip.none, children: [
+            Positioned(left: elasticLeft, top: lift - 2, width: 60,
               child: Center(child: glyph)),
             Positioned(left: 14, right: 14, top: lift + 21, height: 18,
               child: CustomPaint(painter: _ElasticLinePainter(cx - 14, sel))),
-            Positioned(left: cx - 30, top: lift + 42, width: 60,
+            Positioned(left: elasticLeft, top: lift + 42, width: 60,
               child: Center(child: label)),
           ])),
         );
@@ -1526,24 +1683,45 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           const Color(0xFFC4B5E8), const Color(0xFFF2D38A)];
         final Color tab = palette[item.token.codeUnits.fold<int>(0, (int a, int b) => a + b) % palette.length];
         return Positioned(
-          left: cx - 27, top: lift - 14, width: 54,
+          left: clampLeft(54), top: lift - 14, width: 54,
           child: IgnorePointer(child: Container(height: 66,
             decoration: BoxDecoration(color: tab,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
               boxShadow: [BoxShadow(color: Colors.black.withAlpha(60), blurRadius: 10, offset: const Offset(0, 4))]),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true), size: 22, color: const Color(0xFF22252B)),
+              // Own dark glyph (pastel tab), but the badge must
+              // survive selection like every other preset: the
+              // row cell is hidden under the adornment.
+              Stack(clipBehavior: Clip.none, children: [
+                Icon(uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true), size: 22, color: const Color(0xFF22252B)),
+                if (item.badgeCount > 0)
+                  Positioned(
+                    right: -8,
+                    top: -5,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(8)),
+                      child: Text(item.badgeCount > 99 ? '99+' : item.badgeCount.toString(),
+                          style: const TextStyle(fontSize: 9, color: Colors.white)),
+                    ),
+                  ),
+              ]),
               const SizedBox(height: 2),
-              Text(item.label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF22252B))),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: Text(item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF22252B))),
+              ),
             ]))),
         );
       case BottomNavShape.dual:
         return Positioned(
-          left: cx - 24, top: lift - 6, width: 48,
+          left: clampLeft(48), top: lift - 6, width: 48,
           child: IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(width: 48, height: 48,
               decoration: BoxDecoration(shape: BoxShape.circle, color: sel,
-                border: Border.all(color: Colors.white.withAlpha(dark ? 90 : 220), width: 3),
                 boxShadow: [BoxShadow(color: sel.withAlpha(120), blurRadius: 16, offset: const Offset(0, 6))]),
               child: Center(child: glyph)),
             const SizedBox(height: 2), label,
@@ -1594,8 +1772,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double maxW = constraints.maxWidth;
+        // Diameter from the actual visible count (the old /6
+        // overflowed the row when a seventh item was shown and
+        // shrank the circles when items were hidden).
         final double diameter = maxW.isFinite
-            ? ((maxW - 5 * 6) / 6).clamp(40.0, barHeight).toDouble()
+            ? ((maxW - (items.length - 1) * 6) / items.length)
+                .clamp(24.0, barHeight)
+                .toDouble()
             : barHeight;
         final Widget row = Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -1786,7 +1969,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             maxW.isFinite ? (maxW - rowWidth) / 2 : 0.0;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: _onBarDragStart,
+          onHorizontalDragStart: (DragStartDetails details) =>
+              _onBarDragStart(details,
+                  selected: selected,
+                  cellWidth: diameter + 6,
+                  itemCount: items.length),
           onHorizontalDragUpdate: (DragUpdateDetails details) =>
               _onBarDragUpdate(details, diameter + 6, items.length),
           onHorizontalDragEnd: (DragEndDetails details) =>
@@ -2712,19 +2899,29 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
 /// Outline for shaped bottom-nav presets. [cx] is the selected
 /// centre (animated with drag), [top] the bar's top edge.
 class _NavShapeClipper extends CustomClipper<Path> {
-  const _NavShapeClipper(this.shape, this.cx, this.top, this.barH, [this.cellWidth = 0]);
+  const _NavShapeClipper(this.shape, this.cx, this.top, this.barH,
+      [this.cellWidth = 0, this.active = true, this.squareBottom = false]);
   final BottomNavShape shape;
   final double cx;
   final double top;
   final double barH;
   final double cellWidth;
 
+  /// False when no visible item is selected: plain outline, no
+  /// break/dip/crest parked on the stale cell.
+  final bool active;
+
+  /// Edge-to-edge placement: square bottom corners flush with
+  /// the window bottom instead of rounded corners floating
+  /// over the gesture inset.
+  final bool squareBottom;
+
   Path pathFor(Size size) {
     final double w = size.width;
     final double bottom = top + barH;
     const double r = 28;
     final Path p = Path();
-    if (shape == BottomNavShape.dual && cellWidth > 0) {
+    if (active && shape == BottomNavShape.dual && cellWidth > 0) {
       // 分岛 (user 2026-12-28): ONE break in the bar, and the
       // break follows the slide — wherever the finger/selection
       // goes, the bar splits open there into two islands, with
@@ -2733,13 +2930,19 @@ class _NavShapeClipper extends CustomClipper<Path> {
       const double gapHalf = 34;
       void island(double l, double rgt) {
         if (rgt - l < 8) return;
-        p.addRRect(RRect.fromRectAndRadius(
-            Rect.fromLTRB(l, top, rgt, bottom), const Radius.circular(28)));
+        p.addRRect(squareBottom
+            ? RRect.fromRectAndCorners(Rect.fromLTRB(l, top, rgt, bottom),
+                topLeft: const Radius.circular(28),
+                topRight: const Radius.circular(28))
+            : RRect.fromRectAndRadius(
+                Rect.fromLTRB(l, top, rgt, bottom),
+                const Radius.circular(28)));
       }
       island(0, (cx - gapHalf).clamp(0.0, w).toDouble());
       island((cx + gapHalf).clamp(0.0, w).toDouble(), w);
       return p;
-    } else if (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield) {
+    } else if (active &&
+        (shape == BottomNavShape.notch || shape == BottomNavShape.floatYield)) {
       p.moveTo(0, top + r);
       p.quadraticBezierTo(0, top, r, top);
       final double dcx = cx.clamp(46.0, w - 46).toDouble();
@@ -2752,7 +2955,7 @@ class _NavShapeClipper extends CustomClipper<Path> {
       p.cubicTo(dcx + 24, top + 36, dcx + 28, top, dcx + 46, top);
       p.lineTo(w - r, top);
       p.quadraticBezierTo(w, top, w, top + r);
-    } else if (shape == BottomNavShape.wave) {
+    } else if (active && shape == BottomNavShape.wave) {
       // 海浪 (user 2026-12-28): the whole top edge is a sea
       // wave — repeating crests/troughs across the bar, phase
       // locked to the selection so the highest crest rides
@@ -2769,15 +2972,21 @@ class _NavShapeClipper extends CustomClipper<Path> {
         final double edge = math.min(x, w - x);
         final double t = (edge / 44).clamp(0.0, 1.0).toDouble();
         final double ease = t * t * (3 - 2 * t);
-        final double y = top + 9 - swell - 4.5 * math.cos(d * 2 * math.pi / 72);
-        return top + 11 + (y - top - 11) * ease;
+        // Baseline high enough that even a trough (top + 10.5)
+        // stays above the neighbour icons' tops (~top + 11 with
+        // the tallest skin glyph): the row is inside this clip,
+        // so a deeper trough sheared icon tops off.
+        final double y = top + 6 - swell - 4.5 * math.cos(d * 2 * math.pi / 72);
+        return top + 8 + (y - top - 8) * ease;
       }
-      p.moveTo(0, waveY(0) + 16);
-      p.quadraticBezierTo(0, waveY(0), 16, waveY(16));
-      for (double x = 20; x < w - 16; x += 4) {
+      // Wide corner blends: a 16dp quadratic from a tapered
+      // edge read as a sharp spike at first/last selection.
+      p.moveTo(0, waveY(0) + 20);
+      p.quadraticBezierTo(0, waveY(0), 20, waveY(20));
+      for (double x = 22; x < w - 20; x += 2) {
         p.lineTo(x, waveY(x));
       }
-      p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 16);
+      p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 20);
     } else {
       final double rr = shape == BottomNavShape.stack ? 22 : r;
       p.moveTo(0, top + rr);
@@ -2785,10 +2994,15 @@ class _NavShapeClipper extends CustomClipper<Path> {
       p.lineTo(w - rr, top);
       p.quadraticBezierTo(w, top, w, top + rr);
     }
-    p.lineTo(w, bottom - r);
-    p.quadraticBezierTo(w, bottom, w - r, bottom);
-    p.lineTo(r, bottom);
-    p.quadraticBezierTo(0, bottom, 0, bottom - r);
+    if (squareBottom) {
+      p.lineTo(w, bottom);
+      p.lineTo(0, bottom);
+    } else {
+      p.lineTo(w, bottom - r);
+      p.quadraticBezierTo(w, bottom, w - r, bottom);
+      p.lineTo(r, bottom);
+      p.quadraticBezierTo(0, bottom, 0, bottom - r);
+    }
     p.close();
     return p;
   }
@@ -2798,7 +3012,12 @@ class _NavShapeClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_NavShapeClipper old) =>
-      old.shape != shape || old.cx != cx || old.top != top || old.cellWidth != cellWidth;
+      old.shape != shape ||
+      old.cx != cx ||
+      old.top != top ||
+      old.cellWidth != cellWidth ||
+      old.active != active ||
+      old.squareBottom != squareBottom;
 }
 
 class _NavShapeShadowPainter extends CustomPainter {
@@ -2813,7 +3032,10 @@ class _NavShapeShadowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_NavShapeShadowPainter old) =>
-      old.clipper.cx != clipper.cx || old.dark != dark;
+      old.clipper.cx != clipper.cx ||
+      old.clipper.active != clipper.active ||
+      old.clipper.squareBottom != clipper.squareBottom ||
+      old.dark != dark;
 }
 
 class _ElasticLinePainter extends CustomPainter {

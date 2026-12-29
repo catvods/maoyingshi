@@ -785,7 +785,7 @@ ThemeData glassifyTheme(
     // Navigator, uiStylePageBackground, so the page bottom
     // shows that soft base, never the black window or a
     // previous route's text). The alpha argument is
-    // uiGlassAlpha, clamped 0.62–0.9 at load (ui_glass.dart), so
+    // uiGlassAlpha, clamped 0.8–1.0 at load (ui_glass.dart), so
     // even the old 0.88 scaffold floor left 12% of whatever sits
     // behind the route — the black host window, the wallpaper,
     // or the previous route's text — showing through the page
@@ -1315,7 +1315,7 @@ InputDecoration uiStyleSearchDecoration(
   };
   final Color fill = uiGlassAlpha > 0
       ? scheme.surfaceContainerHigh
-          .withAlpha((uiGlassAlpha.clamp(0.68, 0.9) * 255).round())
+          .withAlpha((uiGlassAlpha.clamp(0.8, 1.0) * 255).round())
       : switch (style) {
     UiStyle.ios => dark
         ? const Color(0xFF1C1C1E).withAlpha(210)
@@ -1834,7 +1834,7 @@ class UiStyleIconBadge extends StatelessWidget {
 /// - Material 3: 52×32 scheme track with outline when off, check
 ///   icon inside the thumb when on.
 /// - 原生: the stock Material Switch, untouched.
-class UiStyleSwitch extends StatelessWidget {
+class UiStyleSwitch extends StatefulWidget {
   const UiStyleSwitch({
     super.key,
     required this.value,
@@ -1845,8 +1845,23 @@ class UiStyleSwitch extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
 
   @override
+  State<UiStyleSwitch> createState() => _UiStyleSwitchState();
+}
+
+class _UiStyleSwitchState extends State<UiStyleSwitch> {
+  bool _pressed = false;
+  Offset? _downPosition;
+
+  void _setPressed(bool value) {
+    if (_pressed == value || !mounted) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<UiStyle>(
+    final bool value = widget.value;
+    final ValueChanged<bool>? onChanged = widget.onChanged;
+    final Widget control = ValueListenableBuilder<UiStyle>(
       valueListenable: uiStyle,
       builder: (BuildContext context, UiStyle style, Widget? _) {
         if (style == UiStyle.current) {
@@ -1886,8 +1901,12 @@ class UiStyleSwitch extends StatelessWidget {
             uiGlassAlpha > 0 ? thumbBase.withAlpha(242) : thumbBase;
         final double thumbSize =
             style == UiStyle.material && !value ? 16 : thumb;
-        return GestureDetector(
-          onTap: onChanged == null ? null : () => onChanged!(!value),
+        return Semantics(
+          toggled: value,
+          enabled: onChanged != null,
+          onTap: onChanged == null ? null : () => onChanged(!value),
+          child: GestureDetector(
+          onTap: onChanged == null ? null : () => onChanged(!value),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOut,
@@ -1962,8 +1981,45 @@ class UiStyleSwitch extends StatelessWidget {
               ),
             ),
           ),
+          ),
         );
       },
+    );
+    if (onChanged == null) return control;
+    // Press feedback like the other custom button families
+    // (PressScale in ui_glass.dart, which this file cannot import
+    // without a cycle): a Listener only observes, so the switch's
+    // own tap — and a parent row's tap/long-press — keep working;
+    // a drag past the slop (scroll) cancels the pressed state.
+    // Inside a settings row this composes with the row's own
+    // 0.985 press scale; standalone switches (lab module cards,
+    // local-source dialog row) get feedback they lacked entirely.
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (PointerDownEvent event) {
+        _downPosition = event.position;
+        _setPressed(true);
+      },
+      onPointerMove: (PointerMoveEvent event) {
+        final Offset? down = _downPosition;
+        if (down != null && (event.position - down).distance > 12) {
+          _setPressed(false);
+        }
+      },
+      onPointerUp: (_) {
+        _downPosition = null;
+        _setPressed(false);
+      },
+      onPointerCancel: (_) {
+        _downPosition = null;
+        _setPressed(false);
+      },
+      child: AnimatedScale(
+        scale: _pressed ? 0.92 : 1.0,
+        duration: Duration(milliseconds: _pressed ? 90 : 260),
+        curve: _pressed ? Curves.easeOut : Curves.elasticOut,
+        child: control,
+      ),
     );
   }
 }

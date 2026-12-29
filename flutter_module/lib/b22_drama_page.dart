@@ -650,10 +650,14 @@ class _BackTopButton extends StatelessWidget {
     // Shared floating-chrome treatment: follows the theme scheme
     // and the interface style; 原生 keeps the historical dark
     // poster-placeholder pill with white text.
-    return StyleBackTopPill(
-      onPressed: onPressed,
-      currentBackground: _dramaRefreshBackground,
-      currentForeground: Colors.white,
+    return PressScale(
+      pressedScale: 0.94,
+      borderRadius: BorderRadius.circular(999),
+      child: StyleBackTopPill(
+        onPressed: onPressed,
+        currentBackground: _dramaRefreshBackground,
+        currentForeground: Colors.white,
+      ),
     );
   }
 }

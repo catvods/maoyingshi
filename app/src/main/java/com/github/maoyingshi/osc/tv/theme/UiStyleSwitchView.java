@@ -1,5 +1,6 @@
 package com.github.maoyingshi.osc.tv.theme;
 
+import android.animation.AnimatorInflater;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -17,6 +18,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Switch;
 
 import androidx.annotation.Nullable;
+
+import com.github.maoyingshi.osc.tv.R;
 
 /**
  * 原生页的图形开关，形态与配色逐项对齐 Flutter 侧 {@code UiStyleSwitch}
@@ -73,6 +76,13 @@ public class UiStyleSwitchView extends View {
         // 钮的投影（iOS/鸿蒙）走 shadow layer，小控件用软件层最稳。
         setLayerType(LAYER_TYPE_SOFTWARE, null);
         setFocusable(true);
+        setClickable(true);
+        // Same press feedback as the Material button family
+        // (button_press): scale down while pressed, elastic
+        // rebound on release. It only runs once onTouchEvent /
+        // onKeyDown actually set the pressed state below.
+        setStateListAnimator(AnimatorInflater.loadStateListAnimator(
+                getContext(), R.animator.button_press));
         refreshStyle();
     }
 
@@ -301,12 +311,30 @@ public class UiStyleSwitchView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!isEnabled()) return false;
-        if (event.getAction() == MotionEvent.ACTION_DOWN) return true;
-        if (event.getAction() == MotionEvent.ACTION_UP) {
-            performClick();
-            return true;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                setPressed(true);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                // Sliding off the switch cancels the press, like
+                // every stock control: releasing outside must not
+                // toggle (it used to, wherever the finger lifted).
+                if (event.getX() < 0 || event.getX() > getWidth()
+                        || event.getY() < 0 || event.getY() > getHeight()) {
+                    setPressed(false);
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                boolean wasPressed = isPressed();
+                setPressed(false);
+                if (wasPressed) performClick();
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                setPressed(false);
+                return true;
+            default:
+                return super.onTouchEvent(event);
         }
-        return super.onTouchEvent(event);
     }
 
     @Override
@@ -314,6 +342,7 @@ public class UiStyleSwitchView extends View {
         if (isEnabled() && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
                 || keyCode == KeyEvent.KEYCODE_ENTER
                 || keyCode == KeyEvent.KEYCODE_SPACE)) {
+            if (event.getRepeatCount() == 0) setPressed(true);
             return true;
         }
         return super.onKeyDown(keyCode, event);
@@ -324,6 +353,7 @@ public class UiStyleSwitchView extends View {
         if (isEnabled() && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
                 || keyCode == KeyEvent.KEYCODE_ENTER
                 || keyCode == KeyEvent.KEYCODE_SPACE)) {
+            setPressed(false);
             performClick();
             return true;
         }
@@ -346,6 +376,7 @@ public class UiStyleSwitchView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        setPressed(false);
         if (animator != null) animator.cancel();
         super.onDetachedFromWindow();
     }

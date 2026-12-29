@@ -16,7 +16,7 @@ public class ModuleNotInstalledException extends RuntimeException {
     private final ModuleDefinition definition;
 
     public ModuleNotInstalledException(ModuleDefinition definition) {
-        super(definition.displayName + " 模块未安装，请到 设置 → 模块 下载 " + definition.displayName);
+        super(definition.displayName + " 组件未安装，请到 设置 → 组件 下载 " + definition.displayName);
         this.definition = definition;
     }
 

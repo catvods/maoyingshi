@@ -317,6 +317,10 @@
     </style>
 
     <style name="Widget.WebHTV.PlayerControl" parent="Widget.Material3.Button.TextButton">
+        <!-- Same press feedback as the other WebHTV button styles;
+             this one parents the stock TextButton directly, so it
+             missed the stateListAnimator they carry. -->
+        <item name="android:stateListAnimator">@animator/button_press</item>
         <item name="android:textColor">@color/webhtv_color_player_control</item>
         <item name="iconTint">@color/webhtv_color_player_control</item>
     </style>

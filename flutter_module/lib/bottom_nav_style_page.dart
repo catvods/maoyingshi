@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'bottom_nav_style.dart';
@@ -7,7 +9,7 @@ import 'ui_glass.dart';
 import 'ui_style.dart';
 import 'widgets/settings_row.dart';
 
-/// 底部导航栏 settings page: the seven presets of the reference
+/// 底部导航栏 settings page: the presets of the reference
 /// screenshot (快速套用 grid, one card per preset with a small
 /// preview + name + one-line description), the
 /// 「整套外观一步切换；导航项目、配色和我的预设不受影响。」 footnote,
@@ -264,10 +266,18 @@ const List<String> _previewTokens = <String>[
 ];
 
 
-/// A schematic mini bar for one preset: the preset's own geometry
-/// (capsule / full-width strip / separate buttons / split with a
-/// search circle) with the six real items as 12dp icons, the first
-/// one selected.
+/// A schematic mini bar for one preset, drawn in the preset's
+/// own silhouette so the cards are distinguishable at a glance:
+/// 分岛 breaks open around the disc, 分岛圆钮 keeps one intact
+/// capsule with the disc inside the bar face, 波浪 has a sea-
+/// wave top edge, 凹口 sinks its disc into a dip, 凸起 raises
+/// it half out of the top edge, 弹线 pulls a string up to the
+/// icon, 抽屉抽出 a coloured bookmark, 伸缩 widens into a
+/// pill, 浮岛 floats its disc clear above a shallow dip,
+/// 层叠抽出 a card over offset under-cards, 悬浮窄岛 is a
+/// narrowed capsule, 贴底通栏 sits flush with a calendar page.
+/// The selected cell is the middle one so shaped presets show
+/// their break/dip/crest with neighbours on both sides.
 class _StylePreview extends StatelessWidget {
   const _StylePreview({required this.style, required this.dark});
 
@@ -298,270 +308,722 @@ class _StylePreview extends StatelessWidget {
         };
         final Color iconColor = scheme.onSurfaceVariant;
         final Color rim = scheme.outlineVariant;
-        Widget miniIcon(String token, {bool selected = false}) {
-          final Widget glyph = Icon(
-            uiStyleTabIcon(token, ui, selected: selected),
-            size: 12,
-            color: selected ? scheme.onSecondaryContainer : iconColor,
-          );
-          if (!selected) return glyph;
-          return Container(
-            width: 18,
-            height: 18,
-            decoration: BoxDecoration(
-              color: scheme.secondaryContainer,
-              shape: BoxShape.circle,
-            ),
-            child: glyph,
-          );
-        }
+        const List<String> labels = <String>[
+          '首页', '直播', '短剧', '追更', '实验室', '设置',
+        ];
+        const int sel = 2;
+        // No backing plate: the mini bar sits directly on the
+        // card face. The old surfaceContainerLow rectangle read
+        // as a spare pale/white block inside every preview card
+        // (user 2026-12-29: 多余白色块去掉）.
+        return Container(
+          height: 64,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final double w = constraints.maxWidth;
+              final double cell = w / _previewTokens.length;
+              final double cx = (sel + 0.5) * cell;
 
-        Widget capsule({required double height, required Widget child}) {
-          return Container(
-            height: height,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: style == BottomNavStyle.liquid
-                  ? barSurface.withAlpha(200)
-                  : barSurface,
-              borderRadius: BorderRadius.circular(height / 2),
-              border: Border.all(color: rim, width: 1),
-            ),
-            child: child,
-          );
-        }
+              Widget glyph(int i,
+                  {bool selected = false, double size = 12, Color? color}) {
+                return Icon(
+                  uiStyleTabIcon(_previewTokens[i], ui, selected: selected),
+                  size: size,
+                  color: color ??
+                      (selected ? scheme.onSecondaryContainer : iconColor),
+                );
+              }
 
-        Widget iconRow({bool selectedOnlyLabel = false}) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              for (int i = 0; i < _previewTokens.length; i++)
-                if (selectedOnlyLabel && i == 0)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 2,
-                    ),
+              // One row of cell icons over [left, left+width];
+              // [hide] leaves the selected cell empty for its
+              // adornment, [selectedIndex] draws the selection
+              // circle in place (capsule presets).
+              Widget rowIcons({
+                required double top,
+                required double height,
+                double left = 0,
+                double? width,
+                int? hide,
+                int? selectedIndex,
+              }) {
+                return Positioned(
+                  left: left,
+                  top: top,
+                  width: width ?? w,
+                  height: height,
+                  child: Row(
+                    children: [
+                      for (int i = 0; i < _previewTokens.length; i++)
+                        Expanded(
+                          child: i == hide
+                              ? const SizedBox.shrink()
+                              : Center(
+                                  child: i == selectedIndex
+                                      ? Container(
+                                          width: 18,
+                                          height: 18,
+                                          decoration: BoxDecoration(
+                                            color: scheme.secondaryContainer,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: glyph(i, selected: true),
+                                        )
+                                      : glyph(i),
+                                ),
+                        ),
+                    ],
+                  ),
+                );
+              }
+
+              Widget face({
+                double left = 0,
+                required double top,
+                double? width,
+                required double height,
+                double radius = 15,
+                Color? color,
+              }) {
+                return Positioned(
+                  left: left,
+                  top: top,
+                  width: width ?? w,
+                  height: height,
+                  child: Container(
                     decoration: BoxDecoration(
-                      color: scheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(9),
+                      color: color ?? barSurface,
+                      borderRadius: BorderRadius.circular(radius),
+                      border: Border.all(color: rim, width: 1),
+                    ),
+                  ),
+                );
+              }
+
+              Widget disc({
+                required double centreX,
+                required double top,
+                required double diameter,
+              }) {
+                return Positioned(
+                  left: centreX - diameter / 2,
+                  top: top,
+                  width: diameter,
+                  height: diameter,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
+                      // No surface-white ring around the disc
+                      // (多余白色块）; the shadow separates it.
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withAlpha(90),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Center(
+                      child: glyph(sel,
+                          selected: true, size: 13, color: scheme.onPrimary),
+                    ),
+                  ),
+                );
+              }
+
+              Widget selLabel({
+                required double top,
+                Color? color,
+                double fontSize = 7,
+              }) {
+                const double labelWidth = 44;
+                return Positioned(
+                  left: (cx - labelWidth / 2)
+                      .clamp(0.0, math.max(0.0, w - labelWidth))
+                      .toDouble(),
+                  top: top,
+                  width: labelWidth,
+                  child: Text(
+                    labels[sel],
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w600,
+                      color: color ?? accent,
+                    ),
+                  ),
+                );
+              }
+
+              Widget widePill({
+                required double top,
+                required double width,
+                required double height,
+                required Color color,
+                Color textColor = Colors.white,
+              }) {
+                return Positioned(
+                  left: cx - width / 2,
+                  top: top,
+                  width: width,
+                  height: height,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: color,
+                      borderRadius: BorderRadius.circular(height / 2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withAlpha(45),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
-                          uiStyleTabIcon(_previewTokens[i], ui,
-                              selected: true),
-                          size: 12,
-                          color: scheme.onSecondaryContainer,
-                        ),
-                        const SizedBox(width: 2),
+                        glyph(sel, selected: true, size: 11, color: textColor),
+                        const SizedBox(width: 3),
                         Text(
-                          '首页',
+                          labels[sel],
                           style: TextStyle(
                             fontSize: 8,
-                            fontWeight: FontWeight.bold,
-                            color: scheme.onSecondaryContainer,
+                            fontWeight: FontWeight.w600,
+                            color: textColor,
                           ),
                         ),
                       ],
                     ),
-                  )
-                else
-                  miniIcon(_previewTokens[i], selected: i == 0),
-            ],
-          );
-        }
+                  ),
+                );
+              }
 
-        final Widget bar;
-        switch (style) {
-          case BottomNavStyle.separate:
-            // 正圆: same true-circle rule as the real bar — diameter
-            // from the preview width (six circles + 3dp gaps).
-            bar = LayoutBuilder(
-              builder: (BuildContext context, BoxConstraints constraints) {
-                final double maxW = constraints.maxWidth;
-                final double diameter = maxW.isFinite
-                    ? ((maxW - 5 * 3) / 6).clamp(16.0, 30.0).toDouble()
-                    : 30.0;
-                return Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (int i = 0; i < _previewTokens.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 3),
-                      Container(
-                        width: diameter,
-                        height: diameter,
+              final List<Widget> children;
+              switch (style) {
+                case BottomNavStyle.classic:
+                case BottomNavStyle.liquid:
+                  children = [
+                    face(
+                      top: 17,
+                      height: 30,
+                      color: style == BottomNavStyle.liquid
+                          ? barSurface.withAlpha(190)
+                          : barSurface,
+                    ),
+                    rowIcons(top: 17, height: 30, selectedIndex: sel),
+                  ];
+                case BottomNavStyle.simple:
+                  children = [
+                    face(top: 17, height: 30, radius: 0),
+                    rowIcons(top: 17, height: 30, selectedIndex: sel),
+                    Positioned(
+                      left: cx - 5,
+                      top: 42,
+                      width: 10,
+                      height: 2,
+                      child: Container(color: accent),
+                    ),
+                  ];
+                case BottomNavStyle.compact:
+                  children = [
+                    face(top: 20, height: 24, radius: 12),
+                    rowIcons(top: 20, height: 24, selectedIndex: sel),
+                  ];
+                case BottomNavStyle.labels:
+                  children = [
+                    face(top: 17, height: 30),
+                    rowIcons(top: 17, height: 30, hide: sel),
+                    Positioned(
+                      left: cx - 21,
+                      top: 22,
+                      width: 42,
+                      height: 20,
+                      child: Container(
                         decoration: BoxDecoration(
-                          color: i == 0
-                              ? scheme.secondaryContainer
-                              : barSurface,
+                          color: scheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            glyph(sel, selected: true, size: 11),
+                            const SizedBox(width: 3),
+                            Text(
+                              labels[sel],
+                              style: TextStyle(
+                                fontSize: 8,
+                                fontWeight: FontWeight.bold,
+                                color: scheme.onSecondaryContainer,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.separate:
+                  final double diameter =
+                      math.min(30.0, (w - 5 * 3) / 6);
+                  children = [
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: (64 - diameter) / 2,
+                      height: diameter,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (int i = 0;
+                              i < _previewTokens.length;
+                              i++) ...[
+                            if (i > 0) const SizedBox(width: 3),
+                            Container(
+                              width: diameter,
+                              height: diameter,
+                              decoration: BoxDecoration(
+                                color: i == sel
+                                    ? scheme.secondaryContainer
+                                    : barSurface,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: rim, width: 1),
+                              ),
+                              child: Center(
+                                  child: glyph(i, selected: i == sel)),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.split:
+                  children = [
+                    face(top: 17, width: w - 34, height: 30),
+                    rowIcons(
+                        top: 17, height: 30, width: w - 34, selectedIndex: sel),
+                    Positioned(
+                      right: 0,
+                      top: 19,
+                      width: 26,
+                      height: 26,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: barSurface,
                           shape: BoxShape.circle,
                           border: Border.all(color: rim, width: 1),
                         ),
-                        child: Center(
-                          child: miniIcon(_previewTokens[i],
-                              selected: i == 0),
+                        child: Icon(
+                          uiStyleTabIcon('search', ui, selected: true),
+                          size: 12,
+                          color: accent,
                         ),
                       ),
-                    ],
-                  ],
-                );
-              },
-            );
-          case BottomNavStyle.split:
-            bar = Row(
-              children: [
-                Expanded(
-                  child: capsule(
-                    height: 30,
-                    child: iconRow(),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Container(
-                  width: 26,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    color: barSurface,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: rim, width: 1),
-                  ),
-                  child: Icon(
-                    uiStyleTabIcon('search', ui, selected: true),
-                    size: 12,
-                    color: accent,
-                  ),
-                ),
-              ],
-            );
-          case BottomNavStyle.simple:
-            bar = Container(
-              height: 30,
-              decoration: BoxDecoration(
-                color: barSurface,
-                border: Border.all(color: rim, width: 1),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  for (int i = 0; i < _previewTokens.length; i++)
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        miniIcon(_previewTokens[i], selected: i == 0),
-                        if (i == 0)
-                          Container(
-                            margin: const EdgeInsets.only(top: 1),
-                            width: 10,
-                            height: 2,
-                            color: accent,
-                          ),
-                      ],
                     ),
-                ],
-              ),
-            );
-          case BottomNavStyle.labels:
-            bar = capsule(height: 30, child: iconRow(selectedOnlyLabel: true));
-          case BottomNavStyle.compact:
-            bar = capsule(height: 24, child: iconRow());
-          case BottomNavStyle.island:
-            bar = FractionallySizedBox(
-                widthFactor: 0.8,
-                child: capsule(height: 26, child: iconRow()));
-          case BottomNavStyle.bump:
-          case BottomNavStyle.notch:
-          case BottomNavStyle.wave:
-          case BottomNavStyle.stack:
-          case BottomNavStyle.stretch:
-          case BottomNavStyle.floatYield:
-          case BottomNavStyle.elastic:
-          case BottomNavStyle.drawer:
-          case BottomNavStyle.flat:
-            bar = Container(height: 30, decoration: BoxDecoration(color: barSurface, border: Border.all(color: rim, width: 1)), child: iconRow());
-          case BottomNavStyle.dual:
-            bar = Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
-              Row(children: [Expanded(flex: 1, child: capsule(height: 30, child: const SizedBox.shrink())), const SizedBox(width: 30), Expanded(flex: 3, child: capsule(height: 30, child: iconRow()))]),
-              Positioned(left: 18, top: -10, child: Container(width: 26, height: 26, decoration: BoxDecoration(color: accent, shape: BoxShape.circle, border: Border.all(color: rim, width: 1)), child: Icon(uiStyleTabIcon(_previewTokens[0], ui, selected: true), size: 13, color: Colors.white))),
-            ]);
-          case BottomNavStyle.dualClassic:
-            bar = Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                if (style == BottomNavStyle.stack)
-                  Transform.rotate(
-                    angle: -0.03,
-                    child: Container(
-                      height: 30,
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      decoration: BoxDecoration(
-                        color: barSurface.withAlpha(160),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: rim, width: 1),
+                  ];
+                case BottomNavStyle.island:
+                  // 悬浮窄岛: narrowed capsule, icons only.
+                  children = [
+                    face(left: w * 0.1, top: 19, width: w * 0.8, height: 26, radius: 13),
+                    rowIcons(
+                        left: w * 0.1,
+                        top: 19,
+                        width: w * 0.8,
+                        height: 26,
+                        selectedIndex: sel),
+                  ];
+                case BottomNavStyle.bump:
+                  // 凸起: disc half out of the top edge.
+                  children = [
+                    face(top: 30, height: 30),
+                    rowIcons(top: 30, height: 30, hide: sel),
+                    disc(centreX: cx, top: 15, diameter: 30),
+                    selLabel(top: 48),
+                  ];
+                case BottomNavStyle.notch:
+                  // 凹口: deep dip in the top edge, disc sunk in it.
+                  children = [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewBarPainter(
+                          barTop: 26,
+                          barHeight: 34,
+                          cx: cx,
+                          fill: barSurface,
+                          rim: rim,
+                          dipDepth: 18,
+                        ),
                       ),
                     ),
-                  ),
-                capsule(height: 30, child: iconRow()),
-                Positioned(
-                  left: 10,
-                  top: -20,
-                  child: Container(
-                    width: style == BottomNavStyle.wave
-                        ? 34
-                        : style == BottomNavStyle.stack
-                            ? 30
-                            : 26,
-                    height: style == BottomNavStyle.wave
-                        ? 22
-                        : style == BottomNavStyle.stack
-                            ? 30
-                            : 26,
-                    decoration: BoxDecoration(
-                      color: style == BottomNavStyle.stack
-                          ? scheme.surface
-                          : accent,
-                      shape: style == BottomNavStyle.stack ||
-                              style == BottomNavStyle.wave
-                          ? BoxShape.rectangle
-                          : BoxShape.circle,
-                      borderRadius: style == BottomNavStyle.stack
-                          ? BorderRadius.circular(9)
-                          : style == BottomNavStyle.wave
-                              ? BorderRadius.circular(11)
-                              : null,
-                      border: Border.all(color: rim, width: 1),
+                    rowIcons(top: 26, height: 34, hide: sel),
+                    disc(centreX: cx, top: 27, diameter: 24),
+                    selLabel(top: 53),
+                  ];
+                case BottomNavStyle.wave:
+                  // 波浪: sea-wave top edge, wide pill on the crest.
+                  children = [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewBarPainter(
+                          barTop: 32,
+                          barHeight: 28,
+                          cx: cx,
+                          fill: barSurface,
+                          rim: rim,
+                          wave: true,
+                        ),
+                      ),
                     ),
-                    child: Icon(
-                      uiStyleTabIcon(_previewTokens[0], ui,
-                          selected: true),
-                      size: 13,
-                      color: style == BottomNavStyle.stack
+                    rowIcons(top: 32, height: 28, hide: sel),
+                    widePill(top: 12, width: 42, height: 20, color: accent, textColor: scheme.onPrimary),
+                  ];
+                case BottomNavStyle.stack:
+                  // 层叠: offset under-cards, selected card抽出.
+                  children = [
+                    Positioned(
+                      left: 8,
+                      top: 34,
+                      width: w - 16,
+                      height: 26,
+                      child: Transform.rotate(
+                        angle: -0.02,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: barSurface.withAlpha(150),
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(color: rim, width: 1),
+                          ),
+                        ),
+                      ),
+                    ),
+                    face(top: 30, height: 30, radius: 13),
+                    rowIcons(top: 30, height: 30, hide: sel),
+                    Positioned(
+                      left: cx - 15,
+                      top: 12,
+                      width: 30,
+                      height: 37,
+                      child: Transform.rotate(
+                        angle: -0.035,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            // Tinted card, not a pure-white block.
+                            color: scheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                                color: accent.withAlpha(110), width: 1),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withAlpha(50),
+                                blurRadius: 7,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              glyph(sel, selected: true, size: 13, color: accent),
+                              Text(
+                                labels[sel],
+                                style: TextStyle(
+                                  fontSize: 7,
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.stretch:
+                  // 伸缩: selected cell widened into a dark pill
+                  // inside the bar.
+                  children = [
+                    face(top: 28, height: 32, radius: 16),
+                    rowIcons(top: 28, height: 32, hide: sel),
+                    widePill(
+                      top: 32,
+                      width: 40,
+                      height: 24,
+                      color: scheme.brightness == Brightness.dark
                           ? accent
+                          : const Color(0xFF14161A),
+                      textColor: scheme.brightness == Brightness.dark
+                          ? scheme.onPrimary
                           : Colors.white,
                     ),
-                  ),
-                ),
-              ],
-            );
-          case BottomNavStyle.classic:
-          case BottomNavStyle.liquid:
-            bar = capsule(height: 30, child: iconRow());
-        }
-        return Container(
-          height: 64,
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
+                  ];
+                case BottomNavStyle.floatYield:
+                  // 浮岛让位: disc floats clear above a shallow dip.
+                  children = [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewBarPainter(
+                          barTop: 30,
+                          barHeight: 30,
+                          cx: cx,
+                          fill: barSurface,
+                          rim: rim,
+                          dipDepth: 10,
+                        ),
+                      ),
+                    ),
+                    rowIcons(top: 30, height: 30, hide: sel),
+                    disc(centreX: cx, top: 2, diameter: 26),
+                    selLabel(top: 47),
+                  ];
+                case BottomNavStyle.elastic:
+                  // 弹线: string across the bar pulled up to the
+                  // raised icon, label below the line.
+                  children = [
+                    face(top: 30, height: 30),
+                    rowIcons(top: 30, height: 30, hide: sel),
+                    Positioned(
+                      left: cx - 7,
+                      top: 13,
+                      width: 14,
+                      height: 14,
+                      child: glyph(sel, selected: true, size: 14, color: accent),
+                    ),
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewElasticPainter(cx: cx, color: accent),
+                      ),
+                    ),
+                    selLabel(top: 50),
+                  ];
+                case BottomNavStyle.drawer:
+                  // 抽屉: coloured bookmark tab抽出 above the bar.
+                  children = [
+                    face(top: 30, height: 30),
+                    rowIcons(top: 30, height: 30, hide: sel),
+                    Positioned(
+                      left: cx - 14,
+                      top: 11,
+                      width: 28,
+                      height: 41,
+                      child: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF9CC4F2),
+                          borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(9)),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            glyph(sel,
+                                selected: true,
+                                size: 12,
+                                color: const Color(0xFF22252B)),
+                            Text(
+                              labels[sel],
+                              style: const TextStyle(
+                                fontSize: 7,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF22252B),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.flat:
+                  // 贴底通栏: flush square strip, selected cell a
+                  // calendar page with a binding strip on top.
+                  children = [
+                    face(top: 26, height: 38, radius: 0),
+                    rowIcons(top: 26, height: 38, hide: sel),
+                    Positioned(
+                      left: cx - 16,
+                      top: 28,
+                      width: 32,
+                      height: 32,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: scheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              left: 3,
+                              right: 3,
+                              top: 0,
+                              height: 3,
+                              child: Container(color: accent),
+                            ),
+                            Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  glyph(sel, selected: true, size: 12),
+                                  Text(
+                                    labels[sel],
+                                    style: TextStyle(
+                                      fontSize: 7,
+                                      fontWeight: FontWeight.w600,
+                                      color: scheme.onSecondaryContainer,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.dual:
+                  // 分岛: the bar breaks open at the selected
+                  // cell into two islands, disc in the gap.
+                  children = [
+                    face(top: 30, width: cx - 15, height: 30),
+                    face(left: cx + 15, top: 30, width: w - cx - 15, height: 30),
+                    rowIcons(top: 30, height: 30, hide: sel),
+                    disc(centreX: cx, top: 15, diameter: 30),
+                    selLabel(top: 48),
+                  ];
+                case BottomNavStyle.dualClassic:
+                  // 分岛圆钮: ONE intact capsule (no break), disc
+                  // inside the bar face with its label below it,
+                  // also inside — nothing floats out of the bar.
+                  children = [
+                    face(top: 25, height: 36, radius: 18),
+                    rowIcons(top: 25, height: 36, hide: sel),
+                    disc(centreX: cx, top: 27, diameter: 22),
+                    selLabel(top: 51, fontSize: 6.5),
+                  ];
+              }
+              return Stack(clipBehavior: Clip.none, children: children);
+            },
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Center(child: bar),
         );
       },
     );
   }
+}
+
+/// Mini bar outline for the shaped previews: a rounded bar
+/// whose top edge either dips concavely at [cx] （凹口 deep,
+/// 浮岛 shallow) or runs as a sea wave with its crest at [cx]
+/// （波浪）, tapered calm at both ends.
+class _PreviewBarPainter extends CustomPainter {
+  const _PreviewBarPainter({
+    required this.barTop,
+    required this.barHeight,
+    required this.cx,
+    required this.fill,
+    required this.rim,
+    this.dipDepth = 0,
+    this.wave = false,
+  });
+
+  final double barTop;
+  final double barHeight;
+  final double cx;
+  final Color fill;
+  final Color rim;
+  final double dipDepth;
+  final bool wave;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final double bottom = barTop + barHeight;
+    const double r = 14;
+    final Path p = Path();
+    if (wave) {
+      double waveY(double x) {
+        final double d = x - cx;
+        final double edge = math.min(x, w - x);
+        final double t = (edge / 26).clamp(0.0, 1.0).toDouble();
+        final double ease = t * t * (3 - 2 * t);
+        final double y = barTop + 3 -
+            3.5 * math.exp(-(d * d) / (2 * 30 * 30)) -
+            2.5 * math.cos(d * 2 * math.pi / 44);
+        return barTop + 5 + (y - barTop - 5) * ease;
+      }
+
+      p.moveTo(0, waveY(0) + 12);
+      p.quadraticBezierTo(0, waveY(0), 12, waveY(12));
+      for (double x = 14; x < w - 12; x += 2) {
+        p.lineTo(x, waveY(x));
+      }
+      p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 12);
+    } else {
+      final double dcx = cx.clamp(26.0, w - 26).toDouble();
+      p.moveTo(0, barTop + r);
+      p.quadraticBezierTo(0, barTop, r, barTop);
+      p.lineTo(dcx - 20, barTop);
+      p.cubicTo(dcx - 12, barTop, dcx - 10, barTop + dipDepth, dcx,
+          barTop + dipDepth);
+      p.cubicTo(dcx + 10, barTop + dipDepth, dcx + 12, barTop, dcx + 20,
+          barTop);
+      p.lineTo(w - r, barTop);
+      p.quadraticBezierTo(w, barTop, w, barTop + r);
+    }
+    p.lineTo(w, bottom - r);
+    p.quadraticBezierTo(w, bottom, w - r, bottom);
+    p.lineTo(r, bottom);
+    p.quadraticBezierTo(0, bottom, 0, bottom - r);
+    p.close();
+    canvas.drawPath(p, Paint()..color = fill);
+    canvas.drawPath(
+      p,
+      Paint()
+        ..color = rim
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PreviewBarPainter old) =>
+      old.barTop != barTop ||
+      old.barHeight != barHeight ||
+      old.cx != cx ||
+      old.fill != fill ||
+      old.rim != rim ||
+      old.dipDepth != dipDepth ||
+      old.wave != wave;
+}
+
+/// 弹线 preview: string pinned at both ends, apex under the
+/// raised selected icon.
+class _PreviewElasticPainter extends CustomPainter {
+  const _PreviewElasticPainter({required this.cx, required this.color});
+
+  final double cx;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const double base = 47;
+    const double apex = 31;
+    final Path p = Path()
+      ..moveTo(8, base)
+      ..quadraticBezierTo(cx * 0.55, base - 2, cx, apex)
+      ..quadraticBezierTo(
+          cx + (size.width - cx) * 0.45, base - 2, size.width - 8, base);
+    canvas.drawPath(
+      p,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(Offset(cx, apex), 2.5, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_PreviewElasticPainter old) =>
+      old.cx != cx || old.color != color;
 }
 
 /// The current-style summary row: «preset · 浅色/深色 · n 项» +

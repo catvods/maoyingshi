@@ -74,18 +74,18 @@ public final class ModuleManifest {
      * @return null 表示通过，否则为中文原因（直接展示给用户）。
      */
     public String validate(String expectedModuleId, String abi, int appVersionCode) {
-        if (module == null || module.isEmpty()) return "清单缺少模块名";
+        if (module == null || module.isEmpty()) return "清单缺少组件名";
         if (expectedModuleId != null && !expectedModuleId.equals(module)) {
-            return "清单模块名不符（" + module + "）";
+            return "清单组件名不符（" + module + "）";
         }
-        if (ModuleDefinition.byId(module) == null) return "未知模块：" + module;
+        if (ModuleDefinition.byId(module) == null) return "未知组件：" + module;
         if (abi == null || abi.isEmpty()) return "清单缺少 ABI";
-        if (!abi.equals(this.abi)) return "模块 ABI 不符（" + this.abi + "，本机 " + abi + "）";
+        if (!abi.equals(this.abi)) return "组件 ABI 不符（" + this.abi + "，本机 " + abi + "）";
         if (appVersionCodeMin <= 0 || appVersionCodeMax < appVersionCodeMin) {
             return "清单版本范围无效";
         }
         if (appVersionCode < appVersionCodeMin || appVersionCode > appVersionCodeMax) {
-            return "模块仅适用于 App 版本 " + appVersionCodeMin + "–" + appVersionCodeMax
+            return "组件仅适用于 App 版本 " + appVersionCodeMin + "–" + appVersionCodeMax
                     + "，当前为 " + appVersionCode + "，请更新 App 后重试";
         }
         if (files == null || files.isEmpty()) return "清单文件列表为空";

@@ -791,6 +791,18 @@ ThemeData glassifyTheme(
     );
   }
 
+  // [alpha] is the panel alpha (1 - 0.70t); recover t and
+  // derive every category from its full-translucency target
+  // (GlassParams): chrome 0.35, row 0.42, chip 0.50,
+  // selected 0.55 at t=1, all opaque at t=0. No fixed floor.
+  final double t =
+      ((1 - alpha) / (1 - GlassParams.panelFullAlpha)).clamp(0.0, 1.0);
+  final double panelAlpha = alpha;
+  final double chromeAlpha = GlassParams.alphaAt(GlassParams.chromeFullAlpha, t);
+  final double rowAlpha = GlassParams.alphaAt(GlassParams.rowFullAlpha, t);
+  final double chipAlpha = GlassParams.alphaAt(GlassParams.chipFullAlpha, t);
+  final double selectedAlpha =
+      GlassParams.alphaAt(GlassParams.selectedFullAlpha, t);
   ButtonStyle glassButton(Color face, Color onFace, ShapeBorder? shape) {
     return ButtonStyle(
       backgroundColor: WidgetStateProperty.resolveWith((states) {
@@ -818,18 +830,6 @@ ThemeData glassifyTheme(
     );
   }
 
-  // [alpha] is the panel alpha (1 - 0.70t); recover t and
-  // derive every category from its full-translucency target
-  // (GlassParams): chrome 0.35, row 0.42, chip 0.50,
-  // selected 0.55 at t=1, all opaque at t=0. No fixed floor.
-  final double t =
-      ((1 - alpha) / (1 - GlassParams.panelFullAlpha)).clamp(0.0, 1.0);
-  final double panelAlpha = alpha;
-  final double chromeAlpha = GlassParams.alphaAt(GlassParams.chromeFullAlpha, t);
-  final double rowAlpha = GlassParams.alphaAt(GlassParams.rowFullAlpha, t);
-  final double chipAlpha = GlassParams.alphaAt(GlassParams.chipFullAlpha, t);
-  final double selectedAlpha =
-      GlassParams.alphaAt(GlassParams.selectedFullAlpha, t);
   return base.copyWith(
     // Page face: opaque, deliberately — except a base theme
     // whose scaffold is fully transparent on purpose (iOS:

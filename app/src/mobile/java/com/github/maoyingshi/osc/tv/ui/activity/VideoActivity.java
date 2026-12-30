@@ -2386,6 +2386,12 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mBinding.control.parse.setItemAnimator(null);
         mBinding.control.parse.addItemDecoration(new SpaceItemDecoration(8));
         mBinding.control.parse.setAdapter(mParseAdapter = new ParseAdapter(this, ViewType.DARK));
+        syncDirectDetailPanelTokens();
+        // 首帧就按三态解析上色：scrim 默认是深色 drawable，
+        // 不先刷一遍浅色详情会先闪一块黑底白字。
+        applyContextWallScrimTheme();
+        applyFusionNativeTextColors();
+        applyTmdbPlaybackControlColors();
     }
 
     private void installEpisodeLongPressFallback() {
@@ -3942,7 +3948,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         view.setText(Sniffer.buildClickable(resId > 0 ? getString(resId, text) : text, this::clickableSpan), TextView.BufferType.SPANNABLE);
         view.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         if (view == mBinding.content) setContentVisible();
-        boolean detailLight = isRuntimeFusionMode() && isFusionLightTheme();
+        boolean detailLight = currentVideoDetailLight();
         view.setLinkTextColor(detailLight ? currentVideoThemeColors(detailLight).accent() : Color.WHITE);
         CustomMovement.bind(view);
     }
@@ -5252,6 +5258,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             mEpisodeAdapter.setNativeGridExpanded(episodeGridMode() && !episodeQuadMode() && !useTmdbCard && isOriginalEnhancedEpisodeFallback());
             updateEpisodeFallbackStillUrl();
             mBinding.episode.setAdapter(mEpisodeAdapter);
+            syncDirectDetailPanelTokens();
             scrollToPosition(mBinding.episode, position);
         } else {
             android.util.Log.d("VideoActivity", "Normal mode, calling setEpisodeItems");
@@ -7515,7 +7522,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         mContextWallUrl = wall;
         resetContextWallAlpha();
         if (isGone(mBinding.contextWall)) {
-            mBinding.contextWall.setBackgroundColor(0xFF000000);
+            // 加载底色跟详情解析亮/暗走，不再写死黑（浅色下先闪一块黑）。
+            mBinding.contextWall.setBackgroundColor(enhancedBackdropBaseColor());
             mBinding.contextWall.setVisibility(View.VISIBLE);
         }
         ImgUtil.load(this, wall, new CustomTarget<>() {
@@ -10533,7 +10541,10 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
                     withAlpha(surface, 0xFF),
                     withAlpha(surfaceContainer, light ? 0xAF : 0xA6),
                     surfaceContainerHigh,
-                    light ? surfaceContainer : withAlpha(surfaceContainerHigh, 0x33),
+                    // 浅色 chip alpha 地板 0xB3（与 TmdbDetailActivity 同口径）：
+                    // token alpha 随玻璃通透度可低到面板档，压海报会透字。
+                    light ? withAlpha(surfaceContainer, Math.max(0xB3, surfaceContainer >>> 24))
+                            : withAlpha(surfaceContainerHigh, 0x33),
                     withAlpha(tokens.colorSuccessContainer(), light ? 0xFF : 0x66),
                     withAlpha(tokens.colorOutline(), light ? 0x33 : 0x26),
                     withAlpha(tokens.colorOutline(), light ? 0x66 : 0x4D),
@@ -10558,11 +10569,28 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     private boolean lastAppliedVideoLight;
 
     /**
-     * 详情页自己的亮/暗模式：融合模式跟亮暗切换按钮（Setting 1/2），其余模式
-     * 跟页头（TmdbHeaderView）的亮暗。播放器设置弹层也读这个值。
+     * 详情页自己的亮/暗模式：所有模式统一走三态解析
+     * （0=跟随全局 / 1=深 / 2=浅），不再按融合/原生增强/backdrop
+     * 分叉，更不恒深。播放器设置弹层也读这个值。
      */
     private boolean currentVideoDetailLight() {
-        return isRuntimeFusionMode() ? isFusionLightTheme() : isTmdbPlaybackLightTheme();
+        return isFusionLightTheme();
+    }
+
+    /**
+     * 直放详情的选集/线路/分组 chip 传详情 token：此前只有播放器
+     * 选集面板（弹窗）传，详情页内嵌列表 panelTokens 为 null，
+     * chip 回落 XML 全局色，详情显式浅/深与全局不一致时成对关系就断了。
+     */
+    private void syncDirectDetailPanelTokens() {
+        boolean light = currentVideoDetailLight();
+        ThemeTokens tokens = detailThemeTokens(light);
+        if (mFlagAdapter != null) {
+            mFlagAdapter.setTmdbLight(light);
+            mFlagAdapter.setPanelTokens(tokens);
+        }
+        if (mEpisodeAdapter != null) mEpisodeAdapter.setPanelTokens(tokens);
+        if (mEpisodeGroupAdapter != null) mEpisodeGroupAdapter.setPanelTokens(tokens);
     }
 
     /** Resolves the active global theme's tokens for the given detail light/dark mode. */
@@ -10712,7 +10740,9 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             if (mTmdbHeaderView != null) mTmdbHeaderView.refreshTheme();
         }
         applyContextWallScrimTheme();
+        syncDirectDetailPanelTokens();
         applyFusionNativeTextColors();
+        applyTmdbPlaybackControlColors();
         noteVideoThemeApplied();
     }
 
@@ -10745,8 +10775,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
             scrimParams.addRule(RelativeLayout.ALIGN_PARENT_START);
             scrimParams.addRule(RelativeLayout.ALIGN_PARENT_END);
             mBinding.videoContextScrim.setLayoutParams(scrimParams);
-            mBinding.videoContextScrim.setBackgroundResource(R.drawable.shape_video_context_scrim);
             mBinding.videoContextScrim.setVisibility(View.VISIBLE);
+            applyContextWallScrimTheme();
         }
     }
 
@@ -10828,7 +10858,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mBinding.nativeContentContainer != null) mBinding.nativeContentContainer.setBackgroundColor(Color.TRANSPARENT);
         applyContextWallScrimTheme();
         syncFusionHeaderTheme();
-        if (mFlagAdapter != null) mFlagAdapter.setTmdbLight(isTmdbPlaybackLightTheme());
+        syncDirectDetailPanelTokens();
         applyFusionNativeTextColors();
         styleTmdbSourceInFlagTitle();
         applyTmdbPlaybackControlColors();
@@ -10837,28 +10867,33 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void applyContextWallScrimTheme() {
         if (mBinding.videoContextScrim == null) return;
-        if (mTmdbFallbackToNative) {
-            // 回退到原生详情：浅色下用浅色遮罩（海报淡出但仍可见，约 45% 透出）配深色字，
-            // 深色下沿用深色遮罩配白字；都跟当前页面的亮/暗走。
-            mBinding.videoContextScrim.setBackgroundResource(currentVideoDetailLight()
-                    ? R.drawable.shape_video_context_scrim_light_wall
-                    : R.drawable.shape_video_context_scrim);
-            mBinding.videoContextScrim.setVisibility(View.VISIBLE);
-            return;
+        // 全模式生效（融合/原生增强/直放回退都走这里）：浅色用
+        // surface 0xCC 淡化海报配深字，深色保持原深色遮罩配白字。
+        if (currentVideoDetailLight()) {
+            mBinding.videoContextScrim.setBackgroundColor(
+                    withAlpha(detailThemeTokens(true).colorSurface(), 0xCC));
+        } else {
+            mBinding.videoContextScrim.setBackgroundResource(R.drawable.shape_video_context_scrim);
         }
-        boolean light = isRuntimeFusionMode() && isFusionLightTheme();
-        mBinding.videoContextScrim.setBackgroundResource(light ? R.drawable.shape_video_context_scrim_light : R.drawable.shape_video_context_scrim);
+        if (mTmdbFallbackToNative) mBinding.videoContextScrim.setVisibility(View.VISIBLE);
     }
 
     private void applyFusionNativeTextColors() {
-        if ((!isRuntimeFusionMode() && !mTmdbFallbackToNative) || mBinding.nativeContentContainer == null) return;
-        // 回退到原生详情时文字亮/暗跟当前页面走（浅色下深色字），不能像以前那样在回退态恒取深色白字。
+        if (mBinding.nativeContentContainer == null) return;
+        // 放行到全模式：原生增强/直放/回退的原生文字也按三态解析成对取色，
+        // 不再只有融合与回退态才染、其余模式留 XML 白字压浅底。
         boolean light = currentVideoDetailLight();
         tintFusionNativeTextTree(mBinding.nativeContentContainer, light, currentVideoThemeColors(light));
     }
 
     private void tintFusionNativeTextTree(View view, boolean light, ThemeColors colors) {
         if (view instanceof RecyclerView) return;
+        // 已有专属主题的子树不重复染：页头（TmdbHeaderView）、操作区
+        // 玻璃（applyDetailActionGlass）、线路/选集标题栏
+        // （applyTmdbPlaybackControlColors）、音频舞台（固定深面白字）。
+        int id = view.getId();
+        if (id == R.id.tmdbHeaderRoot || id == R.id.actionRow || id == R.id.audioStage
+                || id == R.id.flagTitleBar || id == R.id.episodeTitleBar) return;
         if (view instanceof TextView textView) {
             textView.setTextColor(colors.primary());
             textView.setLinkTextColor(colors.accent());
@@ -10870,10 +10905,11 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private void applyTmdbPlaybackControlColors() {
-        if (mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
-        boolean light = !shouldUseTmdbBackdropSurface() && isTmdbPlaybackLightTheme();
+        // 不再 backdrop 恒白：标题栏/图标按三态解析成对取色；
+        // 只有全屏播放器浮层（压视频）保持白字。
+        boolean light = currentVideoDetailLight();
         ThemeColors colors = currentVideoThemeColors(light);
-        int color = shouldUseTmdbBackdropSurface() ? Color.WHITE : tmdbPlaybackControlColor(light);
+        int color = tmdbPlaybackControlColor(light);
         if (mFlagAdapter != null) mFlagAdapter.setTmdbLight(light);
         tintFusionPlaybackTextTree(mBinding.flagTitleBar, color, light, colors);
         tintFusionPlaybackTextTree(mBinding.episodeTitleBar, color, light, colors);
@@ -10883,12 +10919,13 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         if (mBinding.episodeFileName != null) tintFusionPlaybackIcon(mBinding.episodeFileName, color);
         tintFusionPlaybackIcon(mBinding.episodeViewMode, color);
         tintFusionPlaybackIcon(mBinding.more, color);
+        if (mTmdbHeaderView == null || mTmdbHeaderView.getHeaderRoot() == null) return;
         boolean playerOverlay = isFullscreen() || mBinding.control.action.getRoot().getParent() == mBinding.control.bottom;
         tintFusionPlaybackTextTree(mBinding.control.action.getRoot(), playerOverlay ? Color.WHITE : color, !playerOverlay && light, colors);
     }
 
     private boolean isTmdbPlaybackLightTheme() {
-        return mTmdbHeaderView == null ? isFusionLightTheme() : mTmdbHeaderView.isCurrentDetailLightTheme();
+        return currentVideoDetailLight();
     }
 
     private int tmdbPlaybackControlColor(boolean light) {
@@ -10939,7 +10976,8 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
     }
 
     private int getFusionDetailThemeMode() {
-        return Setting.getTmdbDetailTheme() == 1 ? 1 : 2;
+        // 三态原样传给页头：0=跟随全局，不能压成浅色。
+        return Setting.getTmdbDetailTheme();
     }
 
     private void syncFusionHeaderTheme() {
@@ -10999,7 +11037,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         applyNativeFallbackWallpaperSurface();
         // fork 的回退字色跟当前页亮/暗成对（浅色壁纸深字、深色壁纸白字），
         // 不照上游恒白；线路胶囊的亮/暗同步走同一判定。
-        if (mFlagAdapter != null) mFlagAdapter.setTmdbLight(currentVideoDetailLight());
+        syncDirectDetailPanelTokens();
         applyFusionNativeTextColors();
     }
 

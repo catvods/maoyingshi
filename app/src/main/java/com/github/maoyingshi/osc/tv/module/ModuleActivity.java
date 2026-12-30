@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.maoyingshi.osc.tv.App;
+import com.github.maoyingshi.osc.tv.chaquo.Loader;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.databinding.ActivityModuleBinding;
 import com.github.maoyingshi.osc.tv.databinding.ItemModuleBinding;
@@ -188,7 +189,8 @@ public class ModuleActivity extends AppCompatActivity {
             // 总包下载时进度记在 "all" 键上，各行都显示同一进度。
             if (state == null) state = downloadState.snapshot("all");
             rows.add(new Row(row.definition(), row.status(), row.manifest(),
-                    row.sizeBytes(), state, row.enabled()));
+                    row.sizeBytes(), state, row.enabled(),
+                    !downloadState.isEmpty()));
         }
         adapter.setRows(rows);
     }
@@ -233,9 +235,12 @@ public class ModuleActivity extends AppCompatActivity {
         final long downloadTotal;
         final ModuleProgress.Stage downloadStage;
         final boolean enabled;
+        /** 有下载/导入在跑：开关禁用，行操作由各入口忙碌守卫拦。 */
+        final boolean busy;
 
         Row(ModuleDefinition definition, ModuleStatus status, ModuleManifest manifest,
-            long sizeBytes, ModuleDownloadState.State state, boolean enabled) {
+            long sizeBytes, ModuleDownloadState.State state, boolean enabled,
+            boolean busy) {
             this.definition = definition;
             this.status = status;
             this.manifest = manifest;
@@ -245,6 +250,7 @@ public class ModuleActivity extends AppCompatActivity {
             this.downloadTotal = state == null ? 0L : state.total;
             this.downloadStage = state == null ? null : state.stage;
             this.enabled = enabled;
+            this.busy = busy;
         }
     }
 
@@ -328,7 +334,12 @@ public class ModuleActivity extends AppCompatActivity {
             }
             baseRows = updated;
         }
-        if (!enabled) afterModuleDisabledOrDeleted(definition);
+        if (!enabled) {
+            afterModuleDisabledOrDeleted(definition);
+        } else {
+            // 重新开启算修复：重置提示记忆，之后再关/再坏重新提示。
+            ModulePrompt.onModuleRepaired(definition.id);
+        }
         refreshFull();
     }
 
@@ -340,6 +351,15 @@ public class ModuleActivity extends AppCompatActivity {
             return;
         }
         afterModuleChanged(definition.id);
+        if (ModuleDefinition.PYTHON.id.equals(definition.id)
+                && pythonStartedInProcess()) {
+            // Python 已在本进程启动（解释器无法卸载/重启）：
+            // 关/删后新取源立即回提示态，但已打开的源可能仍在
+            // 跑，如实提示重启后完全生效，不假装已彻底停掉。
+            Notify.show("Python 已在本进程启动，关/删后新打开的 Python 源"
+                    + "立即回到提示态；重启应用后完全生效");
+            return;
+        }
         boolean nativeLoaded = !definition.loadOrder.isEmpty()
                 && modules.wasLoadedInProcess(definition.id);
         boolean fontsRegistered = ModuleDefinition.FONTS.id.equals(definition.id)
@@ -353,10 +373,21 @@ public class ModuleActivity extends AppCompatActivity {
     }
 
     private void confirmDelete(ModuleDefinition definition) {
+        // 下载/导入忙碌时不给删：删与装同一组件并发会互相踩
+        // 目录（deleteModule 已取 per-module 锁串行，这里先在
+        // UI 层明确拦下，不让用户点了没反应地排队）。
+        if (!downloadState.isEmpty()) {
+            Notify.show(R.string.module_busy);
+            return;
+        }
         new WebHtvAlertDialogBuilder(this)
                 .setMessage(getString(R.string.module_delete) + " " + definition.displayName + "?")
-                .setPositiveButton(R.string.module_delete, (dialog, which) ->
-                        Task.execute(() -> {
+                .setPositiveButton(R.string.module_delete, (dialog, which) -> {
+                    if (!downloadState.isEmpty()) {
+                        Notify.show(R.string.module_busy);
+                        return;
+                    }
+                    Task.execute(() -> {
                             // 递归删整棵目录（合并 Python 上千文件）不在主线程做。
                             if (modules.deleteModule(definition.id)) {
                                 App.post(() -> {
@@ -364,7 +395,8 @@ public class ModuleActivity extends AppCompatActivity {
                                     refreshFull();
                                 });
                             }
-                        }))
+                    });
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
@@ -386,7 +418,10 @@ public class ModuleActivity extends AppCompatActivity {
         final long totalBytes = modules.totalDownloadSizeBytes();
         confirmMobile(totalBytes, () -> Task.execute(() -> {
             ModuleProgress.CancellationToken token = new ModuleProgress.CancellationToken();
-            registerDownload("all", token);
+            if (!registerDownload("all", token)) {
+                App.post(() -> Notify.show(R.string.module_busy));
+                return;
+            }
             modules.downloadAndInstallAll(token, new ModuleManager.DownloadCallback() {
                 @Override
                 public void onProgress(long done, long total) {
@@ -425,7 +460,10 @@ public class ModuleActivity extends AppCompatActivity {
     private void startOnlineDownloadInternal(ModuleDefinition definition) {
         Task.execute(() -> {
             ModuleProgress.CancellationToken token = new ModuleProgress.CancellationToken();
-            registerDownload(definition.id, token);
+            if (!registerDownload(definition.id, token)) {
+                App.post(() -> Notify.show(R.string.module_busy));
+                return;
+            }
             modules.downloadAndInstall(definition, token, new ModuleManager.DownloadCallback() {
                 @Override
                 public void onProgress(long done, long total) {
@@ -460,9 +498,11 @@ public class ModuleActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void registerDownload(String key, ModuleProgress.CancellationToken token) {
-        downloadState.register(key, token);
-        App.post(this::refresh);
+    /** 原子登记忙碌态（下载/导入共用）：已有任务在跑返回 false。 */
+    private boolean registerDownload(String key, ModuleProgress.CancellationToken token) {
+        boolean registered = downloadState.tryRegister(key, token);
+        if (registered) App.post(this::refresh);
+        return registered;
     }
 
     private void unregisterDownload(String key) {
@@ -501,11 +541,24 @@ public class ModuleActivity extends AppCompatActivity {
             return;
         }
         int ok = 0;
+        boolean pythonInstalled = false;
         List<String> failures = new ArrayList<>();
+        List<String> skippedNotes = new ArrayList<>();
         for (ModuleInstaller.InstallResult result : results) {
+            if (result.skipped) {
+                // 跳过不计数、不算失败：总包里的旧扩展分包静默
+                // 跳过；单独导入时下方凭说明明确提示，不报成功。
+                if (result.note != null && !result.note.isEmpty()) {
+                    skippedNotes.add(result.note);
+                }
+                continue;
+            }
             if (result.success) {
                 ok++;
                 afterModuleChanged(result.moduleId);
+                if (ModuleDefinition.PYTHON.id.equals(result.moduleId)) {
+                    pythonInstalled = true;
+                }
             } else {
                 // 每个失败都点名带原因：总包/本地导入部分失败时
                 // 此前只要有一个成功就只弹「安装成功」，失败的
@@ -519,18 +572,36 @@ public class ModuleActivity extends AppCompatActivity {
             }
         }
         if (failures.isEmpty() && ok > 0) {
-            Notify.show(getString(R.string.module_install_success));
+            if (pythonInstalled && pythonStartedInProcess()) {
+                // Python 已在本进程启动：新装组件的原生库/扩展
+                // 无法热替换进已启动解释器，如实提示重启后完全
+                // 生效，不只报「安装成功」让用户以为立即全好。
+                Notify.show("Python 组件已安装；Python 已在本进程启动，"
+                        + "重启应用后完全生效");
+            } else {
+                Notify.show(getString(R.string.module_install_success));
+            }
         } else {
             StringBuilder message = new StringBuilder();
             if (ok > 0) {
                 message.append("已成功安装 ").append(ok).append(" 个组件。\n\n");
             }
-            if (failures.isEmpty()) {
+            if (failures.isEmpty() && !skippedNotes.isEmpty()) {
+                // 单独导入旧扩展包等全跳过情形：明确说明已并入
+                // 请下 Python 组件，绝不报安装成功。
+                for (String note : skippedNotes) {
+                    if (message.length() > 0) message.append("\n");
+                    message.append(note);
+                }
+            } else if (failures.isEmpty()) {
                 message.append("没有组件被安装（安装包为空或不含组件）。");
             } else {
                 message.append(failures.size()).append(" 个组件安装失败：");
                 for (String failure : failures) {
                     message.append("\n· ").append(failure);
+                }
+                for (String note : skippedNotes) {
+                    message.append("\n· ").append(note);
                 }
             }
             if (!isFinishing() && !isDestroyed()) {
@@ -548,6 +619,11 @@ public class ModuleActivity extends AppCompatActivity {
     // ---------- 本地导入 ----------
 
     private void startLocalImport() {
+        // 下载/导入忙碌时拦再导入（菜单与行内入口共用此守卫）。
+        if (!downloadState.isEmpty()) {
+            Notify.show(R.string.module_busy);
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -555,6 +631,15 @@ public class ModuleActivity extends AppCompatActivity {
     }
 
     private void importArchive(Uri uri) {
+        // 导入登记忙碌态：选包期间下载可能已开始，这里原子登记，
+        // 登记不上明确报忙不并发装；登记后下载/删除/再导入都
+        // 被 downloadState 守卫拦下，结束必注销（见各出口）。
+        ModuleProgress.CancellationToken token =
+                new ModuleProgress.CancellationToken();
+        if (!registerDownload("import", token)) {
+            Notify.show(R.string.module_busy);
+            return;
+        }
         Notify.show(R.string.module_importing);
         Task.execute(() -> {
             File cache = new File(getCacheDir(), "module_" + System.currentTimeMillis() + ".zip");
@@ -566,15 +651,45 @@ public class ModuleActivity extends AppCompatActivity {
                 while ((length = in.read(buffer)) != -1) out.write(buffer, 0, length);
             } catch (Exception e) {
                 cache.delete();
+                unregisterDownload("import");
                 String message = e.getMessage() == null
                         ? e.getClass().getSimpleName() : e.getMessage();
-                App.post(() -> Notify.show(getString(R.string.module_install_failed, message)));
+                App.post(() -> {
+                    Notify.show(getString(R.string.module_install_failed, message));
+                    refresh();
+                });
                 return;
             }
-            List<ModuleInstaller.InstallResult> results = modules.installZip(cache);
+            List<ModuleInstaller.InstallResult> results;
+            try {
+                results = modules.installZip(cache);
+            } catch (RuntimeException e) {
+                // 安装抛运行时异常也要注销忙碌态，否则导入登记
+                // 残留、此后下载/删除/导入全被误拦。
+                cache.delete();
+                unregisterDownload("import");
+                String message = e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage();
+                App.post(() -> {
+                    Notify.show(getString(R.string.module_install_failed, message));
+                    refresh();
+                });
+                return;
+            }
             cache.delete();
+            unregisterDownload("import");
             App.post(() -> onDownloadFinished(results, null));
         });
+    }
+
+    /**
+     * Python 是否已在本进程启动：PyLoader/字幕运行时启动后经
+     * markLoadedInProcess 标记；经其他 Loader 入口（如 JsLoader）
+     * 启动的由 chaquo 侧进程标志兜底，两边任一为真即已启动。
+     */
+    private boolean pythonStartedInProcess() {
+        return modules.wasLoadedInProcess(ModuleDefinition.PYTHON.id)
+                || Loader.isPythonStartedInProcess();
     }
 
     /** LUT 模块装/关/删后清预设缓存，否则列表不更新（见 LutStore.clearCache）。 */
@@ -653,7 +768,7 @@ public class ModuleActivity extends AppCompatActivity {
             holder.binding.enableSwitch.setOnCheckedChangeListener(null);
             holder.binding.enableSwitch.setChecked(row.enabled && !notInstalled);
             holder.binding.enableSwitch.setEnabled(
-                    row.downloadingPercent == null && !notInstalled);
+                    row.downloadingPercent == null && !row.busy && !notInstalled);
             holder.binding.enableSwitch.setOnCheckedChangeListener(
                     (button, checked) -> onToggleEnabled(row.definition, checked));
             holder.binding.getRoot().setOnClickListener(v -> onRowClick(row));

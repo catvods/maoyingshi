@@ -17,6 +17,8 @@ import com.github.maoyingshi.osc.tv.bean.TmdbEpisode;
 import com.github.maoyingshi.osc.tv.databinding.AdapterTmdbEpisodeBinding;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.theme.ThemeController;
+import com.github.maoyingshi.osc.tv.theme.ThemeSeed;
+import com.github.maoyingshi.osc.tv.theme.ThemeTokens;
 import com.github.maoyingshi.osc.tv.ui.helper.EpisodeCardImagePolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeGridPolicy;
 import com.github.maoyingshi.osc.tv.ui.helper.TmdbEpisodeMatcher;
@@ -257,7 +259,11 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         String errorImageUrl = !TextUtils.isEmpty(stillUrl) && allowFallback && !suppressSharedFallback ? fallbackStillUrl : "";
         boolean hasImage = !TextUtils.isEmpty(imageUrl);
         boolean showVisual = hasImage;
-        boolean darkSurface = showVisual || !light || isNativeEnhanced();
+        // 占位面成对：有图白字压剧照/渐变；无图按详情亮/暗——
+        // 浅色 surfaceContainerHigh + 深字，深色 141A20 + 白字。
+        // 原生增强不再恒深（此前浅色详情里整排深卡）。
+        boolean darkSurface = showVisual || !light;
+        applyPlaceholderSurface(holder);
 
         applyCardSize(holder, position, compact, pageHasTmdbEpisodeData);
         holder.binding.textPanel.setGravity(showVisual ? Gravity.NO_GRAVITY : Gravity.CENTER_VERTICAL);
@@ -316,8 +322,9 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         // 集号叠加在剧照左上角，date/fileSize 徽标下移一档避让。
         String episodeBadge = EpisodeCardImagePolicy.episodeBadge(episode, tmdbEpisode, position);
         holder.binding.episodeBadge.setText(episodeBadge);
+        // 集号牌无图也显示；黑渐变 scrim 无图已在下方隐藏。
         holder.binding.episodeBadge.setVisibility(
-                showVisual && !episodeBadge.isEmpty() ? View.VISIBLE : View.GONE);
+                !episodeBadge.isEmpty() ? View.VISIBLE : View.GONE);
         shiftBadge(holder.binding.date, 40);
         applyBadgeStyle(holder.binding.episodeBadge, darkSurface);
         applyBadgeStyle(holder.binding.date, darkSurface);
@@ -595,6 +602,31 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         holder.binding.fileSize.setSelected(active);
     }
 
+    /** 无图/加载中占位面：浅色详情 surfaceContainerHigh（alpha 地板 0xB3），深色 141A20。 */
+    private int placeholderColor() {
+        if (!light) return 0xFF141A20;
+        int surfaceContainerHigh = detailTokens().colorSurfaceContainerHigh();
+        int alpha = Math.max(0xB3, surfaceContainerHigh >>> 24);
+        return (surfaceContainerHigh & 0x00FFFFFF) | (alpha << 24);
+    }
+
+    private void applyPlaceholderSurface(ViewHolder holder) {
+        int placeholder = placeholderColor();
+        // 卡面：原生增强在 applyNativeEnhancedCardFocus 里设占位色；
+        // 非原生增强由 TmdbCardFocusHelper 按浅/深设卡底。这里只设
+        // 剧照加载底，避免加载中露全局 attr 的白板/黑板。
+        holder.binding.still.setBackgroundColor(placeholder);
+    }
+
+    private ThemeTokens detailTokens() {
+        int themeColor = Setting.getThemeColor();
+        ThemeSeed seed = themeColor == -1 ? ThemeSeed.NONE
+                : (themeColor == 0 ? ThemeSeed.WALLPAPER : ThemeSeed.EXPLICIT);
+        int explicit = themeColor == 0 ? 0 : themeColor;
+        return ThemeController.tokensForDetail(ThemeController.activeProfile(), seed,
+                explicit, Setting.getWallColor(), !light);
+    }
+
     private void applyCardFocus(ViewHolder holder, boolean activated) {
         setMarquee(holder, activated, holder.binding.getRoot().hasFocus());
         if (isNativeEnhanced()) {
@@ -630,7 +662,7 @@ public class TmdbEpisodeAdapter extends RecyclerView.Adapter<TmdbEpisodeAdapter.
         holder.binding.getRoot().setActivated(false);
         holder.binding.getRoot().setChecked(false);
         holder.binding.getRoot().setForeground(null);
-        holder.binding.getRoot().setCardBackgroundColor(0xFF141A20);
+        holder.binding.getRoot().setCardBackgroundColor(placeholderColor());
         holder.binding.getRoot().setStrokeColor(focused ? focusStroke : activated ? activeStrokeColor : 0x00000000);
         holder.binding.getRoot().setStrokeWidth(focused ? focusWidth : ResUtil.dp2px(activated ? ACTIVE_STROKE_DP : 0));
         holder.binding.getRoot().setCardElevation(ResUtil.dp2px(focused ? FOCUS_ELEVATION_DP : 0));

@@ -88,12 +88,32 @@ public final class ModuleManager {
         // 不搬文件内容），完好的不用重下；迁移不了的按四态带
         // 原因引导只重下这一个合并包。换位残留孤儿恢复后台做。
         try {
+            // 目标缺失的换位备份同步改名恢复（只是 rename，构造
+            // 时做完）：进程在换位窗口被杀后立即重开时，异步恢复
+            // 还没跑、60 秒活窗口又会跳过新备份，状态判定虽认
+            // 备份为已安装、文件却不在目标目录，加载必失败。
+            recoverMissingTargetsSync();
+        } catch (Throwable ignored) {
+            // 恢复失败不阻塞：异步扫描与状态判定兜底。
+        }
+        try {
             migrateLegacyPythonExt();
         } catch (Throwable ignored) {
             // 迁移失败不阻塞：状态判定会给出带原因的重下引导。
         }
+        try {
+            cleanupLegacyPythonExtOnce();
+        } catch (Throwable ignored) {
+            // 清理失败下次启动再试（完成标记未置时）。
+        }
         Thread thread = new Thread(() -> {
             try {
+                recoverOrphanBackups();
+                // 61 秒后同进程再扫一遍：启动时不足 60 秒的残留
+                // 被活窗口跳过，此前要等下次启动才回收，应用长
+                // 时间不重启就一直占盘/挡恢复。61 秒后它们已过
+                // 窗口，本进程内即可回收/恢复。
+                Thread.sleep(61_000L);
                 recoverOrphanBackups();
             } catch (Throwable ignored) {
                 // 恢复失败下次启动再试，不影响任何功能。
@@ -101,6 +121,71 @@ public final class ModuleManager {
         }, "module-orphan-recovery");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /**
+     * 构造时同步恢复：.old-<id>-* 备份在而目标目录缺失时改名回
+     * 目标（同 id 多份备份取最新一份）。退役的旧扩展目录
+     * （.old-python_ext-merged-*）与未知 id 永不恢复。只是改名，
+     * 不递归删，构造时同步做不卡启动；其余残留清理走异步扫描。
+     */
+    private void recoverMissingTargetsSync() {
+        File root = modulesRoot();
+        File[] entries = root.listFiles();
+        if (entries == null) return;
+        Map<String, File> newestBackup = new HashMap<>();
+        for (File entry : entries) {
+            String name = entry.getName();
+            if (!entry.isDirectory() || !name.startsWith(".old-")
+                    || ModuleInstaller.isMergedRetiredDirName(name)) {
+                continue;
+            }
+            String rest = name.substring(".old-".length());
+            int dash = rest.lastIndexOf('-');
+            String moduleId = dash > 0 ? rest.substring(0, dash) : rest;
+            if (ModuleDefinition.byId(moduleId) == null) continue;
+            File previous = newestBackup.get(moduleId);
+            if (previous == null
+                    || entry.lastModified() > previous.lastModified()) {
+                newestBackup.put(moduleId, entry);
+            }
+        }
+        for (Map.Entry<String, File> item : newestBackup.entrySet()) {
+            File target = moduleDir(item.getKey());
+            if (!target.exists() && item.getValue().renameTo(target)) {
+                target.setLastModified(System.currentTimeMillis());
+            }
+        }
+    }
+
+    /**
+     * 旧 Python 扩展残留一次性清理：旧下载 zip（.downloads 里
+     * module-python_ext-*.zip，合并后永不再用）与旧开关键
+     * module_enabled_python_ext。完成标记置位后不再扫；旧扩展
+     * 目录本身由迁移/安装退役处理，不在这里递归删。
+     */
+    private void cleanupLegacyPythonExtOnce() {
+        SharedPreferences prefs = modulePrefs();
+        if (prefs.getBoolean("legacy_python_ext_cleanup_v1", false)) return;
+        File downloads = new File(modulesRoot(), DOWNLOADS_DIR);
+        File[] files = downloads.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.isFile() && isLegacyExtDownloadZipName(file.getName())) {
+                    file.delete();
+                }
+            }
+        }
+        prefs.edit()
+                .remove("module_enabled_" + ModuleDefinition.PYTHON_EXT.id)
+                .putBoolean("legacy_python_ext_cleanup_v1", true)
+                .apply();
+    }
+
+    /** 旧扩展下载 zip 名（含 tag 前缀的落盘名也认）。 */
+    static boolean isLegacyExtDownloadZipName(String name) {
+        return name != null && name.contains("module-python_ext-")
+                && name.endsWith(".zip");
     }
 
     /**
@@ -113,12 +198,19 @@ public final class ModuleManager {
         File[] entries = root.listFiles();
         if (entries == null) return;
         for (File entry : entries) {
+            String name = entry.getName();
+            // 旧扩展退役目录无条件删：它不是换位备份、永不恢复，
+            // 不套 60 秒活窗口（套了要等下次启动才删，白占盘）。
+            if (ModuleInstaller.isMergedRetiredDirName(name)) {
+                ModuleInstaller.deleteRecursive(entry);
+                continue;
+            }
             // 只处理 60 秒前的残留：另一个进程正在安装时 .ready/.old
-            // 是活的换位中间态，不能当孤儿清掉/改回。
+            // 是活的换位中间态，不能当孤儿清掉/改回。换位时已触摸
+            // mtime（ModuleInstaller），活中间态必在窗口内。
             if (System.currentTimeMillis() - entry.lastModified() < 60_000L) {
                 continue;
             }
-            String name = entry.getName();
             if (name.startsWith(".ready-")) {
                 ModuleInstaller.deleteRecursive(entry);
             } else if (name.startsWith(".old-")) {
@@ -174,19 +266,33 @@ public final class ModuleManager {
         File pythonPackages = new File(pythonDir, "site-packages");
         if (pythonManifest == null || extManifest == null
                 || pythonManifest.files == null || extManifest.files == null
-                || !extPackages.isDirectory() || pythonPackages.exists()
                 || pythonManifest.abi == null
                 || !pythonManifest.abi.equals(extManifest.abi)
                 || pythonManifest.appVersionCodeMin != extManifest.appVersionCodeMin
                 || pythonManifest.appVersionCodeMax != extManifest.appVersionCodeMax) {
             return;
         }
-        if (!extPackages.renameTo(pythonPackages)) return;
+        // 迁移续做判定：上次迁移在「site-packages 已改名并入、
+        // 清单还没合并」时被杀/失败，pythonPackages 已存在而旧
+        // 扩展目录里已无 site-packages。此前见 pythonPackages
+        // 存在就放弃，合并组件永久缺清单项判损坏、只能重下；
+        // 现识别这一中间态续做清单合并。两边都有 site-packages
+        // 时不硬凑（不知哪棵可信），除非 python 侧只是空壳。
+        if (extPackages.isDirectory() && pythonPackages.exists()
+                && isEmptyDir(pythonPackages)) {
+            ModuleInstaller.deleteRecursive(pythonPackages);
+        }
+        boolean needMove = extPackages.isDirectory() && !pythonPackages.exists();
+        boolean alreadyMoved = !extPackages.exists() && pythonPackages.isDirectory();
+        if (!needMove && !alreadyMoved) return;
+        if (needMove && !extPackages.renameTo(pythonPackages)) return;
         try {
             List<ModuleManifest.ModuleFile> merged =
                     new ArrayList<>(pythonManifest.files);
             Set<String> seen = new HashSet<>();
-            for (ModuleManifest.ModuleFile file : merged) seen.add(file.name);
+            for (ModuleManifest.ModuleFile file : merged) {
+                if (file != null && file.name != null) seen.add(file.name);
+            }
             for (ModuleManifest.ModuleFile file : extManifest.files) {
                 if (file != null && file.name != null && seen.add(file.name)) {
                     merged.add(file);
@@ -194,7 +300,11 @@ public final class ModuleManager {
             }
             pythonManifest.files = merged;
             File manifestFile = new File(pythonDir, MANIFEST_NAME);
-            File tmp = new File(pythonDir, MANIFEST_NAME + ".tmp");
+            // tmp 唯一名：固定 .tmp 名在上次迁移中断留残留、或
+            // 两进程同时迁移时会互相覆盖/改名到半截内容。唯一名
+            // 各写各的，改名就位仍是原子替换；成功后顺手清旧残留。
+            File tmp = new File(pythonDir, MANIFEST_NAME + ".tmp-"
+                    + System.nanoTime() + "-" + Thread.currentThread().getId());
             java.nio.file.Files.write(tmp.toPath(),
                     new Gson().toJson(pythonManifest)
                             .getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -202,23 +312,27 @@ public final class ModuleManager {
                 tmp.delete();
                 throw new IOException("manifest rename failed");
             }
+            File[] leftovers = pythonDir.listFiles((dir, name) ->
+                    name.startsWith(MANIFEST_NAME + ".tmp"));
+            if (leftovers != null) {
+                for (File leftover : leftovers) leftover.delete();
+            }
         } catch (Exception e) {
-            // 回滚：site-packages 改回旧扩展目录，两边都不破坏。
-            pythonPackages.renameTo(extPackages);
+            // 回滚：本次刚改名并入的 site-packages 改回旧扩展
+            // 目录，两边都不破坏；续做态（上次已并入）不回滚，
+            // 留中间态下次启动继续续做，不把已并入的树搬回去
+            // 又搬回来。跨进程文件锁暂缓（见交接说明），唯一
+            // tmp 名先防清单互踩。
+            if (needMove) pythonPackages.renameTo(extPackages);
             return;
         }
         retireLegacyExtDir(extDir);
     }
 
-    /** 旧扩展目录改名为换位备份名，孤儿恢复线程稍后删除（不在
-     *  主线程递归删上千文件）。 */
+    /** 旧扩展目录改名为退役名，孤儿恢复无条件删除（不在主线程
+     *  递归删上千文件）；与安装成功后退役共用同一实现。 */
     private void retireLegacyExtDir(File extDir) {
-        File retired = new File(modulesRoot(),
-                ".old-" + ModuleDefinition.PYTHON_EXT.id + "-merged-"
-                        + System.currentTimeMillis());
-        if (!extDir.renameTo(retired)) {
-            // 改名失败就留着：不影响合并组件判定，下次启动再试。
-        }
+        ModuleInstaller.retireLegacyExtDir(modulesRoot());
     }
 
     /**
@@ -611,21 +725,57 @@ public final class ModuleManager {
 
     // ---------- 安装 / 删除 ----------
 
-    /** 安装一个已下载/已导入的 zip（分包或总包），返回每个模块的结果。 */
+    /** 安装一个已下载/已导入的 zip（分包或总包），返回每个模块的结果。
+     *  合并 Python 装成功后旧扩展目录已在安装器内立即退役；
+     *  装好的组件重置提示记忆（shownOnce/去重），之后再坏重新提示。 */
     public List<ModuleInstaller.InstallResult> installZip(File zipFile) {
-        return ModuleInstaller.installZip(zipFile, modulesRoot(), abi(), appVersionCode());
+        List<ModuleInstaller.InstallResult> results = ModuleInstaller.installZip(
+                zipFile, modulesRoot(), abi(), appVersionCode());
+        boolean pythonInstalled = false;
+        for (ModuleInstaller.InstallResult result : results) {
+            if (result.success && result.moduleId != null) {
+                ModulePrompt.onModuleRepaired(result.moduleId);
+                if (ModuleDefinition.PYTHON.id.equals(result.moduleId)) {
+                    pythonInstalled = true;
+                }
+            }
+        }
+        if (pythonInstalled) {
+            // 退役的旧扩展目录后台立即删（上千文件不挡安装完成
+            // 回调）：孤儿恢复的无条件删除是兜底，不必等下次启动。
+            Thread cleanup = new Thread(() -> {
+                File[] entries = modulesRoot().listFiles();
+                if (entries == null) return;
+                for (File entry : entries) {
+                    if (ModuleInstaller.isMergedRetiredDirName(entry.getName())) {
+                        ModuleInstaller.deleteRecursive(entry);
+                    }
+                }
+            }, "module-legacy-ext-cleanup");
+            cleanup.setDaemon(true);
+            cleanup.start();
+        }
+        return results;
     }
 
-    /** 删除模块（目录整体删；已加载的 .so 在进程内无法卸载，下次启动即不再加载）。 */
+    /**
+     * 删除模块（目录整体删；已加载的 .so 在进程内无法卸载，下次
+     * 启动即不再加载）。取与安装同一把 per-module 锁：删除与
+     * 同组件安装/导入并发时串行，不会删到一半新目录就位又被
+     * 递归删掉，也不会在换位窗口把备份当目标删。不同组件互不
+     * 阻塞。跨进程文件锁暂缓（见交接说明）。
+     */
     public boolean deleteModule(String moduleId) {
-        synchronized (this) {
-            loaded.remove(moduleId);
-            loadErrors.remove(moduleId);
+        synchronized (ModuleInstaller.lockFor(moduleId)) {
+            synchronized (this) {
+                loaded.remove(moduleId);
+                loadErrors.remove(moduleId);
+            }
+            File dir = moduleDir(moduleId);
+            if (!dir.exists()) return true;
+            ModuleInstaller.deleteRecursive(dir);
+            return !dir.exists();
         }
-        File dir = moduleDir(moduleId);
-        if (!dir.exists()) return true;
-        ModuleInstaller.deleteRecursive(dir);
-        return !dir.exists();
     }
 
     // ---------- 在线下载 ----------

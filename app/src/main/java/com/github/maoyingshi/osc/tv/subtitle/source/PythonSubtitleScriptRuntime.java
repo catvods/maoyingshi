@@ -22,7 +22,12 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
     /** Python 是可选模块：不可用时按状态明确提示（可点击直达模块页）。 */
     private static Loader createLoader() {
         requirePython();
-        return new Loader();
+        Loader loader = new Loader();
+        // Python 已在本进程启动标记（同 PyLoader）：组件页
+        // 装/删/关 Python 时提示重启后完全生效。
+        ModuleManager.getInstance(App.get())
+                .markLoadedInProcess(ModuleDefinition.PYTHON.id);
+        return loader;
     }
 
     /** 每次使用重新把关：运行中关/删 Python 后字幕脚本立即回到提示态。 */

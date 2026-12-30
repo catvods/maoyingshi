@@ -175,11 +175,12 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         boolean hasStill = !TextUtils.isEmpty(imageUrl);
         binding.imageFrame.setVisibility(hasStill ? View.VISIBLE : View.GONE);
         binding.textPanel.setGravity(hasStill ? Gravity.NO_GRAVITY : Gravity.CENTER_VERTICAL);
-        // 集号叠加在剧照左上角；meta/fileSize 徽标整体下移一档避让。
+        applyCardPlaceholder(hasStill);
+        // 集号牌无图也显示（占位面上同样要能认集）；meta/fileSize 下移避让。
         int position = getBindingAdapterPosition();
         String badge = EpisodeCardImagePolicy.episodeBadge(item, episode, position);
         binding.episodeBadge.setText(badge);
-        binding.episodeBadge.setVisibility(hasStill && !badge.isEmpty() ? View.VISIBLE : View.GONE);
+        binding.episodeBadge.setVisibility(!badge.isEmpty() ? View.VISIBLE : View.GONE);
         shiftBadge(binding.meta, 40);
         if (!hasStill) {
             Glide.with(binding.still.getContext()).clear(binding.still);
@@ -207,6 +208,52 @@ public class EpisodeGridHolder extends BaseEpisodeHolder {
         binding.meta.setText(meta);
         bindFileSize(quadMode ? "" : EpisodeAdapter.getCardFileSize(item, cardTitle), showMeta);
         setCardMarquee(true);
+    }
+
+    /**
+     * 大卡占位面成对取色，治「白板」：无图/加载中时卡面与标题字必须同档——
+     * 浅色 surfaceContainerHigh + 深字，深色 0xFF141A20 + 白字。
+     * 此前卡面走全局 attr（浅色近白）、标题恒白，无图时白字压白板；
+     * 加载中同样。明暗由 panelTokens（详情 token）判，null 时回落
+     * 播放面板 token（全局）。有图时标题仍白字压黑渐变 overlay；
+     * 无图隐藏黑渐变，不在占位面上留一块黑。
+     */
+    private void applyCardPlaceholder(boolean hasStill) {
+        ThemeTokens tokens = panelTokens != null ? panelTokens
+                : PlaybackPanelTheme.tokens(binding.getRoot().getContext());
+        boolean light = isLightTokens(tokens);
+        int placeholder = light
+                ? withAlphaFloor(tokens.colorSurfaceContainerHigh(), 0xB3)
+                : 0xFF141A20;
+        binding.card.setCardBackgroundColor(placeholder);
+        binding.still.setBackgroundColor(placeholder);
+        binding.episodeOverlay.setVisibility(hasStill ? View.VISIBLE : View.GONE);
+        if (hasStill) {
+            binding.cardTitle.setTextColor(0xFFFFFFFF);
+            binding.overview.setTextColor(0xE6FFFFFF);
+        } else if (light) {
+            binding.cardTitle.setTextColor(tokens.colorOnSurface());
+            binding.overview.setTextColor(withAlpha(tokens.colorOnSurface(), 0xB3));
+        } else {
+            binding.cardTitle.setTextColor(0xFFFFFFFF);
+            binding.overview.setTextColor(0xE6FFFFFF);
+        }
+    }
+
+    private static boolean isLightTokens(ThemeTokens tokens) {
+        int surface = tokens.colorSurface();
+        int luminance = (int) (0.299 * ((surface >> 16) & 0xFF)
+                + 0.587 * ((surface >> 8) & 0xFF)
+                + 0.114 * (surface & 0xFF));
+        return luminance >= 128;
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    private static int withAlphaFloor(int color, int floor) {
+        return withAlpha(color, Math.max(floor, color >>> 24));
     }
 
     private void shiftBadge(View badge, int topMarginDp) {

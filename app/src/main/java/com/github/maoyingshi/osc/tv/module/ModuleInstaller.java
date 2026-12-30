@@ -35,18 +35,33 @@ public final class ModuleInstaller {
     private static final String MANIFEST_NAME = "manifest.json";
     private static final String TOTAL_MANIFEST_NAME = "total-manifest.json";
 
-    /** 单个模块的安装结果。 */
+    /** 单个模块的安装结果：成功 / 失败 / 跳过三态。 */
     public static final class InstallResult {
         /** 模块 id；zip 本身读不了时为 null。 */
         public final String moduleId;
         public final boolean success;
         /** 成功时为 null；失败时为中文原因。 */
         public final String error;
+        /**
+         * 跳过（既非成功也非失败）：旧版 Python 扩展分包内容已并入
+         * 合并 Python 组件，总包里跳过不计数、不报错；单独导入时
+         * 调用方凭 {@link #note} 明确提示，不报「安装成功」。
+         */
+        public final boolean skipped;
+        /** 跳过时的中文说明；其余情况为 null。 */
+        public final String note;
 
         InstallResult(String moduleId, boolean success, String error) {
+            this(moduleId, success, error, false, null);
+        }
+
+        private InstallResult(String moduleId, boolean success, String error,
+                              boolean skipped, String note) {
             this.moduleId = moduleId;
             this.success = success;
             this.error = error;
+            this.skipped = skipped;
+            this.note = note;
         }
 
         public static InstallResult ok(String moduleId) {
@@ -55,6 +70,10 @@ public final class ModuleInstaller {
 
         public static InstallResult fail(String moduleId, String error) {
             return new InstallResult(moduleId, false, error);
+        }
+
+        public static InstallResult skipped(String moduleId, String note) {
+            return new InstallResult(moduleId, false, null, true, note);
         }
     }
 
@@ -82,6 +101,12 @@ public final class ModuleInstaller {
             INSTALL_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
 
     private ModuleInstaller() {
+    }
+
+    /** 同组件串行锁（安装与删除共用，见 ModuleManager.deleteModule）。 */
+    static Object lockFor(String moduleId) {
+        return INSTALL_LOCKS.computeIfAbsent(
+                moduleId == null ? "" : moduleId, k -> new Object());
     }
 
     /**
@@ -172,8 +197,7 @@ public final class ModuleInstaller {
         if (peek == null || peek.module == null) {
             return InstallResult.fail(null, "清单为空或无效");
         }
-        Object lock = INSTALL_LOCKS.computeIfAbsent(peek.module, k -> new Object());
-        synchronized (lock) {
+        synchronized (lockFor(peek.module)) {
             return installSingleZipLocked(zip, modulesRoot, abi, appVersionCode);
         }
     }
@@ -189,10 +213,14 @@ public final class ModuleInstaller {
         if (manifest == null) return InstallResult.fail(null, "清单为空或无效");
         String moduleId = manifest.module;
         // 旧 Python 扩展分包（总包或单独导入）：内容已并入新版合并
-        // Python 组件，跳过不落盘、不报错；合并包在同一总包里另行
-        // 安装，单独导入旧扩展包也不会生成已删除的组件行。
+        // Python 组件，跳过不落盘。结果是 skipped 三态而非成功：
+        // 总包里不计数、不报错（合并包另行安装）；单独导入时组件页
+        // 凭 note 明确提示改下 Python 组件，不报「安装成功」误导
+        // 用户以为扩展已装好，也不会生成已删除的组件行。
         if (ModuleDefinition.PYTHON_EXT.id.equals(moduleId)) {
-            return InstallResult.ok(moduleId);
+            return InstallResult.skipped(moduleId,
+                    "旧版 Python 扩展包已并入 Python 组件，无需单独安装；"
+                            + "请下载 Python 组件（只需下载一次）");
         }
         String error = manifest.validate(null, abi, appVersionCode);
         if (error != null) return InstallResult.fail(moduleId, error);
@@ -243,6 +271,11 @@ public final class ModuleInstaller {
                 // 真失败就复制一份到 modulesRoot 下再换位。
                 copyDir(staging, ready);
             }
+            // 换位触摸 mtime：rename 保留目录旧 mtime（可能数月前），
+            // 孤儿恢复的 60 秒活窗口判定会把正在换位的 .ready/.old
+            // 当陈旧残留清掉/改回。改名前后都触摸到当前时刻，活
+            // 中间态在窗口内受保护，进程真被杀后 61 秒再扫才回收。
+            ready.setLastModified(System.currentTimeMillis());
             File backup = new File(modulesRoot, ".old-" + moduleId
                     + "-" + System.nanoTime());
             boolean hadOld = target.exists();
@@ -250,13 +283,25 @@ public final class ModuleInstaller {
                 deleteRecursive(ready);
                 return InstallResult.fail(moduleId, "安装失败：无法替换现有组件目录");
             }
+            if (hadOld) backup.setLastModified(System.currentTimeMillis());
             if (!ready.renameTo(target)) {
                 // 新目录就位失败：恢复旧目录，不留空缺/半截。
-                if (hadOld) backup.renameTo(target);
+                if (hadOld) {
+                    backup.renameTo(target);
+                    target.setLastModified(System.currentTimeMillis());
+                }
                 deleteRecursive(ready);
                 return InstallResult.fail(moduleId, "安装失败：无法写入组件目录");
             }
+            target.setLastModified(System.currentTimeMillis());
             if (hadOld) deleteRecursive(backup);
+            // 合并 Python 装成功后立即退役旧扩展目录（改名待删，
+            // 不等下次启动迁移才处理）：旧目录留着会占数十 MB 且
+            // 容易被误判为仍需单独组件。改名失败不影响安装结果，
+            // 下次启动迁移还会再试。
+            if (ModuleDefinition.PYTHON.id.equals(moduleId)) {
+                retireLegacyExtDir(modulesRoot);
+            }
             return InstallResult.ok(moduleId);
         } catch (IOException e) {
             return InstallResult.fail(moduleId, "安装失败：" + message(e));
@@ -303,6 +348,29 @@ public final class ModuleInstaller {
                 "install-" + System.nanoTime());
         staging.mkdirs();
         return staging;
+    }
+
+    /**
+     * 旧 Python 扩展目录改名为退役名（.old-python_ext-merged-*），
+     * 孤儿恢复无条件删除（不套 60 秒活窗口：它不是换位备份，
+     * 永不恢复）。目录不存在或改名失败静默返回，下次再试。
+     */
+    static void retireLegacyExtDir(File modulesRoot) {
+        if (modulesRoot == null) return;
+        File extDir = new File(modulesRoot, ModuleDefinition.PYTHON_EXT.id);
+        if (!extDir.isDirectory()) return;
+        File retired = new File(modulesRoot,
+                ".old-" + ModuleDefinition.PYTHON_EXT.id + "-merged-"
+                        + System.currentTimeMillis() + "-" + System.nanoTime());
+        if (extDir.renameTo(retired)) {
+            retired.setLastModified(System.currentTimeMillis());
+        }
+    }
+
+    /** 是否旧扩展退役目录名（孤儿恢复无条件删、永不改名恢复）。 */
+    static boolean isMergedRetiredDirName(String name) {
+        return name != null && name.startsWith(
+                ".old-" + ModuleDefinition.PYTHON_EXT.id + "-merged-");
     }
 
     static void deleteRecursive(File file) {

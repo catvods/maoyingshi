@@ -59,6 +59,13 @@ public class ModuleManagerAbiTest {
         assertFalse(ModuleManager.hasStaleSoname(
                 List.of(ModuleInstaller.InstallResult.ok("mpv"))));
 
+        // 跳过三态不算成功也不算旧包失败。
+        ModuleInstaller.InstallResult skipped =
+                ModuleInstaller.InstallResult.skipped("python_ext", "已并入");
+        assertFalse(skipped.success);
+        assertTrue(skipped.skipped);
+        assertFalse(ModuleManager.hasStaleSoname(List.of(skipped)));
+
         List<ModuleInstaller.InstallResult> merged = ModuleManager.replaceResult(
                 results, ModuleInstaller.InstallResult.ok("python"));
         assertEquals(3, merged.size());
@@ -66,5 +73,36 @@ public class ModuleManagerAbiTest {
         assertTrue(merged.get(1).success);
         assertFalse(merged.get(2).success);
         assertTrue(merged.get(2).error.contains("SONAME"));
+    }
+
+    @Test
+    public void legacyExtCleanupNames() {
+        assertTrue(ModuleManager.isLegacyExtDownloadZipName(
+                "2026.12.30-module-python_ext-arm64-v8a-560.zip"));
+        assertFalse(ModuleManager.isLegacyExtDownloadZipName(
+                "2026.12.30-module-python-arm64-v8a-560.zip"));
+        assertFalse(ModuleManager.isLegacyExtDownloadZipName(null));
+        assertTrue(ModuleInstaller.isMergedRetiredDirName(
+                ".old-python_ext-merged-123-456"));
+        assertFalse(ModuleInstaller.isMergedRetiredDirName(
+                ".old-python-123456"));
+        assertFalse(ModuleInstaller.isMergedRetiredDirName(null));
+    }
+
+    @Test
+    public void downloadStateTryRegisterIsAtomicBusyGuard() {
+        ModuleDownloadState state = ModuleDownloadState.get();
+        ModuleProgress.CancellationToken token =
+                new ModuleProgress.CancellationToken();
+        assertTrue(state.tryRegister("import-test", token));
+        try {
+            // 已有导入在跑：下载/再导入登记不上。
+            assertFalse(state.tryRegister("python",
+                    new ModuleProgress.CancellationToken()));
+            assertFalse(state.isEmpty());
+        } finally {
+            state.unregister("import-test");
+        }
+        assertTrue(state.isEmpty());
     }
 }

@@ -440,6 +440,41 @@ public class TmdbEpisodeAdapterTest {
                         && !nativeFocusBody.contains("setSelected(activated)"));
     }
 
+    @Test
+    public void episodeLargeCardPlaceholderPairsWithResolvedLightDark() throws Exception {
+        String adapter = tmdbEpisodeAdapterSource();
+        Path holderPath = findMobileJavaPath().resolve(Path.of("com", "github", "maoyingshi", "osc", "tv", "ui", "holder", "EpisodeGridHolder.java"));
+        String holder = new String(Files.readAllBytes(holderPath), StandardCharsets.UTF_8);
+        Path layoutPath = findMobileResPath().resolve(Path.of("layout", "adapter_episode_grid.xml"));
+        String layout = new String(Files.readAllBytes(layoutPath), StandardCharsets.UTF_8);
+
+        // TMDB 大卡：有图白字压剧照；无图占位面按详情亮/暗成对，原生增强不再恒深。
+        assertTrue("no-still placeholder must pair with the resolved detail light/dark, not force native-enhanced dark",
+                adapter.contains("boolean darkSurface = showVisual || !light;")
+                        && !adapter.contains("boolean darkSurface = showVisual || !light || isNativeEnhanced();")
+                        && adapter.contains("applyPlaceholderSurface(holder);"));
+        assertTrue("light placeholder is surfaceContainerHigh with a 0xB3 alpha floor, dark stays 141A20",
+                adapter.contains("if (!light) return 0xFF141A20;")
+                        && adapter.contains("int alpha = Math.max(0xB3, surfaceContainerHigh >>> 24);")
+                        && adapter.contains("holder.binding.still.setBackgroundColor(placeholder);")
+                        && adapter.contains("holder.binding.getRoot().setCardBackgroundColor(placeholderColor());"));
+        assertTrue("episode badge must stay visible on the placeholder surface without a still",
+                adapter.contains("!episodeBadge.isEmpty() ? View.VISIBLE : View.GONE")
+                        && holder.contains("!badge.isEmpty() ? View.VISIBLE : View.GONE"));
+
+        // 直放/播放面板大卡：占位面与标题字同档，无图隐藏黑渐变 overlay。
+        assertTrue("grid holder placeholder must pair card surface and title colour by token lightness",
+                holder.contains("private void applyCardPlaceholder(boolean hasStill)")
+                        && holder.contains("? withAlphaFloor(tokens.colorSurfaceContainerHigh(), 0xB3)")
+                        && holder.contains(": 0xFF141A20;")
+                        && holder.contains("binding.card.setCardBackgroundColor(placeholder);")
+                        && holder.contains("binding.still.setBackgroundColor(placeholder);")
+                        && holder.contains("binding.cardTitle.setTextColor(tokens.colorOnSurface());"));
+        assertTrue("black gradient overlay must hide without a still instead of leaving a black block on the placeholder",
+                layout.contains("@+id/episodeOverlay")
+                        && holder.contains("binding.episodeOverlay.setVisibility(hasStill ? View.VISIBLE : View.GONE);"));
+    }
+
     private static String tmdbEpisodeAdapterSource() throws Exception {
         Path sourcePath = findMainJavaPath().resolve(Path.of("com", "github", "maoyingshi", "osc", "tv", "ui", "adapter", "TmdbEpisodeAdapter.java"));
         return new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
@@ -449,6 +484,18 @@ public class TmdbEpisodeAdapterTest {
         Path moduleRelative = Path.of("src", "main", "java");
         if (Files.exists(moduleRelative)) return moduleRelative;
         return Path.of("app", "src", "main", "java");
+    }
+
+    private static Path findMobileJavaPath() {
+        Path moduleRelative = Path.of("src", "mobile", "java");
+        if (Files.exists(moduleRelative)) return moduleRelative;
+        return Path.of("app", "src", "mobile", "java");
+    }
+
+    private static Path findMobileResPath() {
+        Path moduleRelative = Path.of("src", "mobile", "res");
+        if (Files.exists(moduleRelative)) return moduleRelative;
+        return Path.of("app", "src", "mobile", "res");
     }
 
     private static Path findMainResPath() {

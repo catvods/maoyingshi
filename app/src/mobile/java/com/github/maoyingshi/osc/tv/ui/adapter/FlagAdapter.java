@@ -37,9 +37,15 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
         void onItemClick(Flag item);
     }
 
-    /** 播放器选集面板的主题 token；null（详情页）保持 XML 原样。 */
+    /**
+     * 主题 token：播放器选集面板与直放详情内嵌线路都传。
+     * 传了就按 token 成对取色（详情显式浅/深与全局不一致也成立）；
+     * null 时回落 TMDB selector 浅/深两档。
+     */
     public void setPanelTokens(ThemeTokens panelTokens) {
+        if (java.util.Objects.equals(this.panelTokens, panelTokens)) return;
         this.panelTokens = panelTokens;
+        if (getItemCount() > 0) notifyItemRangeChanged(0, getItemCount());
     }
 
     public void setTmdbStyle(boolean tmdbStyle) {
@@ -135,10 +141,11 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
     }
 
     private void applyTmdbTheme(TextView text) {
-        if (!tmdbStyle) {
+        if (panelTokens != null) {
             PlaybackPanelTheme.applyChip(text, panelTokens);
             return;
         }
+        if (!tmdbStyle) return;
         text.setBackgroundResource(tmdbLight ? R.drawable.selector_tmdb_flag_item : R.drawable.selector_tmdb_flag_item_dark);
         text.setTextColor(ContextCompat.getColorStateList(text.getContext(), tmdbLight ? R.color.selector_tmdb_flag_text : R.color.selector_tmdb_flag_text_dark));
     }

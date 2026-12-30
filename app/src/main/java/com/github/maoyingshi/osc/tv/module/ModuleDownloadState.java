@@ -53,6 +53,19 @@ public final class ModuleDownloadState {
         tokens.put(key, token);
     }
 
+    /**
+     * 原子登记忙碌态：已有下载/导入在跑时返回 false 不登记。
+     * 此前调用方先 isEmpty 检查、进后台线程才 register，两步
+     * 之间第二个下载/导入/删除能插进来并发装删同一组件；
+     * 本地导入此前甚至不登记，导入中能再点下载/删除/再导入。
+     */
+    public synchronized boolean tryRegister(String key,
+                                            ModuleProgress.CancellationToken token) {
+        if (!downloading.isEmpty()) return false;
+        register(key, token);
+        return true;
+    }
+
     public synchronized void unregister(String key) {
         downloading.remove(key);
         tokens.remove(key);

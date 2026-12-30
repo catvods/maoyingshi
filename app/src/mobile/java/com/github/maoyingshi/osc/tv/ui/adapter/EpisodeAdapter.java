@@ -196,9 +196,14 @@ public class EpisodeAdapter extends RecyclerView.Adapter<BaseEpisodeHolder> {
         if (titleReadyListener != null) titleReadyListener.onTitleReady();
     }
 
-    /** 播放器选集面板的主题 token；null（详情页）保持 XML 原样。 */
+    /**
+     * 主题 token：播放器选集面板与直放详情内嵌选集都传，
+     * 大卡占位面与文本 chip 都按它成对取色；主题切换时刷新已绑行。
+     */
     public void setPanelTokens(ThemeTokens panelTokens) {
+        if (java.util.Objects.equals(this.panelTokens, panelTokens)) return;
         this.panelTokens = panelTokens;
+        if (getItemCount() > 0) notifyItemRangeChanged(0, getItemCount());
     }
 
     public void setUseTmdbCard(boolean useTmdbCard) {

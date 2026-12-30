@@ -30,9 +30,11 @@ public class EpisodeGroupAdapter extends RecyclerView.Adapter<EpisodeGroupAdapte
         void onItemClick(Group item);
     }
 
-    /** 播放器选集面板的主题 token；null（详情页）保持 XML 原样。 */
+    /** 主题 token：选集面板与直放详情分组都传，切换时刷新已绑行。 */
     public void setPanelTokens(ThemeTokens panelTokens) {
+        if (java.util.Objects.equals(this.panelTokens, panelTokens)) return;
         this.panelTokens = panelTokens;
+        if (getItemCount() > 0) notifyItemRangeChanged(0, getItemCount());
     }
 
     public void addAll(List<Group> items) {

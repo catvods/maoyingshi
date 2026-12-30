@@ -10,11 +10,16 @@ import static org.junit.Assert.assertTrue;
 public class TmdbCinemaThemeTest {
 
     @Test
-    public void resolveLight_usesOnlyLightAndDarkThemeModes() {
+    public void resolveLight_followsGlobalUnlessExplicitDarkOrLight() {
+        // 三态：0=跟随全局外观，1=显式深，2=显式浅；未知值按跟随。
         assertTrue(TmdbCinemaTheme.resolveLight(0, false));
-        assertTrue(TmdbCinemaTheme.resolveLight(0, true));
+        assertFalse(TmdbCinemaTheme.resolveLight(0, true));
         assertFalse(TmdbCinemaTheme.resolveLight(1, false));
+        assertFalse(TmdbCinemaTheme.resolveLight(1, true));
+        assertTrue(TmdbCinemaTheme.resolveLight(2, false));
         assertTrue(TmdbCinemaTheme.resolveLight(2, true));
+        assertTrue(TmdbCinemaTheme.resolveLight(9, false));
+        assertFalse(TmdbCinemaTheme.resolveLight(9, true));
     }
 
     @Test

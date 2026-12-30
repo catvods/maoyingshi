@@ -116,15 +116,47 @@ public class ModuleInstallerTest {
 
     @Test
     public void installSkipsLegacyPythonExtPackage() throws Exception {
-        // 旧扩展分包内容已并入合并 Python：跳过不落盘、不报错、
-        // 不复活已删除的组件目录。
+        // 旧扩展分包内容已并入合并 Python：跳过不落盘、不复活
+        // 已删除的组件目录；结果是 skipped 三态而非成功，单独
+        // 导入凭 note 明确提示改下 Python 组件，不报安装成功。
         File zip = moduleZip("python_ext", "arm64-v8a", 560, 560,
                 Map.of("site-packages/chaquopy/lib/libopenblas.so",
                         elfWithSoname("libopenblas.so")));
         List<ModuleInstaller.InstallResult> results =
                 ModuleInstaller.installZip(zip, modulesRoot, "arm64-v8a", 560);
-        assertTrue(results.get(0).success);
+        assertFalse(results.get(0).success);
+        assertTrue(results.get(0).skipped);
+        assertTrue(results.get(0).note.contains("已并入 Python 组件"));
+        assertTrue(results.get(0).note.contains("请下载 Python 组件"));
         assertFalse(new File(modulesRoot, "python_ext").exists());
+    }
+
+    @Test
+    public void totalBundleSkipsLegacyExtAndRetiresOldExtDir() throws Exception {
+        // 总包含合并 Python + 旧扩展分包：Python 装成功、扩展
+        // 跳过不计数；已装旧扩展目录在 Python 装成功后立即退役
+        // 改名（.old-python_ext-merged-*），不等下次启动迁移。
+        File extDir = new File(modulesRoot, "python_ext/site-packages");
+        assertTrue(extDir.mkdirs());
+        Files.write(new File(extDir, "old.py").toPath(),
+                "x".getBytes(StandardCharsets.UTF_8));
+        File pythonInner = moduleZip("python", "arm64-v8a", 560, 560,
+                mergedPythonFiles(true));
+        File extInner = moduleZip("python_ext", "arm64-v8a", 560, 560,
+                Map.of("site-packages/chaquopy/lib/libopenblas.so",
+                        elfWithSoname("libopenblas.so")));
+        File total = totalZip(List.of(
+                new InnerSpec("python", pythonInner),
+                new InnerSpec("python_ext", extInner)));
+        List<ModuleInstaller.InstallResult> results =
+                ModuleInstaller.installZip(total, modulesRoot, "arm64-v8a", 560);
+        assertTrue(find(results, "python").success);
+        assertTrue(find(results, "python_ext").skipped);
+        assertFalse(find(results, "python_ext").success);
+        assertFalse(new File(modulesRoot, "python_ext").exists());
+        File[] retired = modulesRoot.listFiles((dir, name) ->
+                ModuleInstaller.isMergedRetiredDirName(name));
+        assertTrue(retired != null && retired.length == 1);
     }
 
     /** 合并 Python 关键文件全集（libpython SONAME 可开关模拟旧包）。 */

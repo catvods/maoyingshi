@@ -26,6 +26,14 @@ public class Loader {
      */
     private static volatile java.util.function.Function<String, String> scriptFetcher;
 
+    /** CPython 已在本进程启动（经任何 Loader 入口）：组件页
+     *  装/删/关 Python 时凭此提示重启后完全生效。 */
+    private static volatile boolean pythonStartedInProcess;
+
+    public static boolean isPythonStartedInProcess() {
+        return pythonStartedInProcess || Python.isStarted();
+    }
+
     public static void setScriptFetcher(java.util.function.Function<String, String> fetcher) {
         scriptFetcher = fetcher;
     }
@@ -66,13 +74,17 @@ public class Loader {
      * Losing the race is harmless either way: the loser re-checks under the lock and returns.
      */
     private static synchronized void startPythonOnce() {
-        if (Python.isStarted()) return;
+        if (Python.isStarted()) {
+            pythonStartedInProcess = true;
+            return;
+        }
         try {
             Python.start(Platform.create());
         } catch (IllegalStateException alreadyStarted) {
             // Another thread won between the check and the call; the runtime is up either way.
             if (!Python.isStarted()) throw alreadyStarted;
         }
+        pythonStartedInProcess = true;
     }
 
     public Spider spider(String api) {

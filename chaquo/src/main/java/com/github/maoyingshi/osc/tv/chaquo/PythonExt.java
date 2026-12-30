@@ -160,10 +160,11 @@ final class PythonExt {
         }
         File manifestFile = new File(dir, "manifest.json");
         if (!manifestFile.isFile()) {
-            // 空残留目录（删除中断/旧清理留下的空壳）不是损坏。
-            String[] children = dir.list();
-            return children == null || children.length == 0
-                    ? State.NOT_INSTALLED : State.CORRUPT;
+            // 空残留目录（删除中断/旧清理留下的空壳）不是损坏：
+            // 递归判空（只剩空子目录树也算空），与 app 侧
+            // ModuleManager.isEmptyDir 同口径；此前只看顶层，
+            // 嵌套空壳会被误判 CORRUPT 弹重下。
+            return isEmptyDir(dir) ? State.NOT_INSTALLED : State.CORRUPT;
         }
         try {
             String json = new String(Files.readAllBytes(manifestFile.toPath()),
@@ -203,6 +204,15 @@ final class PythonExt {
             // 旧包四件预载库可能缺 DT_SONAME（与 python/dovi 同族）：
             // 文件齐全、大小也对，但预载后依赖方按名字找不到。判损坏
             // 走重新下载，新包打包时已补 SONAME（app/build.gradle）。
+            // libpython 本体 SONAME 同样要查（与 app 侧
+            // ModuleVerifier.sonameError 同口径）：此前 chaquo 侧
+            // 只查扩展四件，旧包 libpython 缺 SONAME 时这里判
+            // AVAILABLE、Platform 启动才抛，import 提示与状态
+            // 判定不一致。
+            if (!"libpython3.10.so".equals(
+                    ElfSoname.read(new File(dir, "libpython3.10.so")))) {
+                return State.CORRUPT;
+            }
             File sitePackages = new File(dir, "site-packages");
             for (String lib : NATIVE_LIBS) {
                 String soname = ElfSoname.read(new File(sitePackages, lib));
@@ -212,6 +222,18 @@ final class PythonExt {
             return State.CORRUPT;
         }
         return isEnabled() ? State.AVAILABLE : State.DISABLED;
+    }
+
+    /** 目录递归判空：无任何文件（空子目录不算内容）才算空残留。 */
+    private static boolean isEmptyDir(File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
+        File[] children = dir.listFiles();
+        if (children == null) return false;
+        for (File child : children) {
+            if (child.isFile()) return false;
+            if (!isEmptyDir(child)) return false;
+        }
+        return true;
     }
 
     /** 与 app 侧 ModuleManifest.isValidSha256 同规则。 */
@@ -277,10 +299,23 @@ final class PythonExt {
         }
         String dir = sitePackages.getAbsolutePath();
         if (loaded && dir.equals(mountedDir)) return;
+        // 验目录才置 loaded：site-packages 与预载四件任一缺失时
+        // 不挂 sys.path、不置 loaded。此前缺文件也照样 insert 并
+        // 置 loaded=true，之后装好组件因 loaded 短路永不重挂，
+        // import 一直失败到重启。
+        if (!sitePackages.isDirectory()) {
+            unmount();
+            return;
+        }
+        for (String lib : NATIVE_LIBS) {
+            if (!new File(sitePackages, lib).isFile()) {
+                unmount();
+                return;
+            }
+        }
         try {
             for (String lib : NATIVE_LIBS) {
-                File file = new File(sitePackages, lib);
-                if (file.isFile()) System.load(file.getAbsolutePath());
+                System.load(new File(sitePackages, lib).getAbsolutePath());
             }
             PyObject path = Python.getInstance().getModule("sys").get("path");
             boolean present = false;
@@ -322,20 +357,30 @@ final class PythonExt {
      * 加载/调用源失败且原因是扩展包缺失时，按状态返回给用户看的明确
      * 提示（懒 import 在 home/category/player 等方法里同样走这里，
      * 不裸抛 ImportError）；其余情况返回 null（原样抛原错误）。
-     * 模块判定可用但原生扩展 DLL 加载失败，说明安装内容已损坏，
-     * 按已损坏提示重新下载；可用状态下单纯子模块名不存在可能是源
-     * 本身写错，不误报模块问题。
+     *
+     * <p>状态判定只查关键文件：非关键文件（site-packages 里上千
+     * 文件之一）缺失/截断时判定是 AVAILABLE，import 却失败。
+     * 此时全量大小扫描清单确证：扫到缺失/大小不符才转 CORRUPT
+     * 并带文件名（文案含「确证损坏：<文件>」，app 侧弹窗凭此
+     * 不被关键文件复检抑制）；全量扫过无恙则不转——源本身写错
+     * import 名、原生库环境问题等原样抛原错误，不误报组件损坏
+     * 叫用户白重下。此前 DLL load failed 无条件转 CORRUPT、
+     * No module named 无条件不报，两种都可能误判。
      */
     static IllegalStateException missingModuleError(Throwable error) {
         if (error == null) return null;
         String message = String.valueOf(error.getMessage());
         if (!MISSING_EXT.matcher(message).find()) return null;
         State state = state();
-        if (state == State.AVAILABLE && message.contains("DLL load failed")) {
-            state = State.CORRUPT;
+        if (state == State.AVAILABLE) {
+            String confirmed = fullSizeScanError();
+            if (confirmed == null) return null;
+            return new IllegalStateException(
+                    "该 Python 源需要 Python 组件，Python 组件已损坏"
+                            + "（确证损坏：" + confirmed + "），"
+                            + "请到组件里面重新下载 Python", error);
         }
         return switch (state) {
-            case AVAILABLE -> null;
             case DISABLED -> new IllegalStateException(
                     "该 Python 源需要 Python 组件，Python 组件已关闭，"
                             + "请到组件里面打开 Python 开关", error);
@@ -349,5 +394,41 @@ final class PythonExt {
                     "该 Python 源需要 Python 组件，Python 组件未安装，"
                             + "请到组件里面下载 Python", error);
         };
+    }
+
+    /**
+     * 全量大小扫描：逐清单文件查存在+大小，首个不符带文件名
+     * 返回（如 {@code site-packages/numpy/__init__.py：文件缺失}），
+     * 全过或清单读不出返回 null（读不出时 state() 已判 CORRUPT，
+     * 走不到确证分支）。只在 import 失败时跑，不进状态判定热路。
+     */
+    private static String fullSizeScanError() {
+        File dir = moduleDir();
+        if (dir == null || !dir.isDirectory()) return null;
+        try {
+            String json = new String(Files.readAllBytes(
+                    new File(dir, "manifest.json").toPath()),
+                    StandardCharsets.UTF_8);
+            JSONArray files = new JSONObject(json).optJSONArray("files");
+            if (files == null) return null;
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject file = files.optJSONObject(i);
+                if (file == null) continue;
+                String name = file.optString("name");
+                long size = file.optLong("size", -1);
+                if (name.isEmpty() || name.contains("..")
+                        || name.startsWith("/") || name.contains("\\")) {
+                    continue;
+                }
+                File actual = new File(dir, name);
+                if (!actual.isFile()) return name + "：文件缺失";
+                if (size >= 0 && actual.length() != size) {
+                    return name + "：文件大小不符";
+                }
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+        return null;
     }
 }

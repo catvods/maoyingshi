@@ -293,4 +293,48 @@ public class BufferingStallWatchdogTest {
         watchdog.observe(1_000 + TIMEOUT - 1, 31_000, 45_000);
         assertFalse(watchdog.shouldTimeout(1_000 + TIMEOUT, 31_000, 45_000, false));
     }
+
+    @Test
+    public void startupStallRecoversInStagesAheadOfThePrepareTimer() {
+        long startup = BufferingStallWatchdog.STARTUP_STALL_TIMEOUT_MS;
+        long startupLoading = BufferingStallWatchdog.STARTUP_LOADING_STALL_TIMEOUT_MS;
+        // Both staged ceilings land well inside the 60 s prepare window they replace.
+        assertTrue(startup < startupLoading);
+        assertTrue(startupLoading < LOADING_TIMEOUT);
+
+        BufferingStallWatchdog watchdog = new BufferingStallWatchdog();
+        watchdog.arm(0, 0, 0);
+        // Loader stopped and nothing buffered: renderer/output side, recover early.
+        assertFalse(watchdog.shouldTimeout(startup - 1, 0, 0, false, true));
+        assertTrue(watchdog.shouldTimeout(startup, 0, 0, false, true));
+        // Still loading gets the longer staged ceiling, not the rebuffer one.
+        assertFalse(watchdog.shouldTimeout(startup, 0, 0, true, true));
+        assertFalse(watchdog.shouldTimeout(startupLoading - 1, 0, 0, true, true));
+        assertTrue(watchdog.shouldTimeout(startupLoading, 0, 0, true, true));
+        // The same samples outside startup keep the ordinary rebuffer ceilings.
+        assertFalse(watchdog.shouldTimeout(startup, 0, 0, false, false));
+        assertFalse(watchdog.shouldTimeout(startupLoading, 0, 0, true, false));
+    }
+
+    @Test
+    public void slowButProgressingStartupIsNeverCutOff() {
+        BufferingStallWatchdog watchdog = new BufferingStallWatchdog();
+        watchdog.arm(0, 0, 0);
+        // Buffered end grows a little every few seconds for over a minute: slow
+        // source, not a stall, so neither staged ceiling may fire.
+        long buffered = 0;
+        for (long now = 5_000; now <= 75_000; now += 5_000) {
+            buffered += 1_000;
+            watchdog.observe(now, 0, buffered);
+            assertFalse(watchdog.shouldTimeout(now, 0, buffered, true, true));
+            assertFalse(watchdog.shouldTimeout(now, 0, buffered, false, true));
+        }
+        // Growth stops: the staged ceiling runs from the last progress, not arm.
+        assertFalse(watchdog.shouldTimeout(
+                75_000 + BufferingStallWatchdog.STARTUP_LOADING_STALL_TIMEOUT_MS - 1,
+                0, buffered, true, true));
+        assertTrue(watchdog.shouldTimeout(
+                75_000 + BufferingStallWatchdog.STARTUP_LOADING_STALL_TIMEOUT_MS,
+                0, buffered, true, true));
+    }
 }

@@ -40,26 +40,30 @@ public class SettingDetailModeTest {
     }
 
     @Test
-    public void detailTheme_migratesUnknownAndLegacyAutoToLight() {
-        assertEquals(2, Setting.clampTmdbDetailTheme(-1));
-        assertEquals(2, Setting.clampTmdbDetailTheme(0));
+    public void detailTheme_clampsUnknownToFollowGlobal() {
+        assertEquals(0, Setting.clampTmdbDetailTheme(-1));
+        assertEquals(0, Setting.clampTmdbDetailTheme(0));
         assertEquals(1, Setting.clampTmdbDetailTheme(1));
         assertEquals(2, Setting.clampTmdbDetailTheme(2));
-        assertEquals(2, Setting.clampTmdbDetailTheme(3));
+        assertEquals(0, Setting.clampTmdbDetailTheme(3));
     }
 
     @Test
-    public void detailTheme_cyclesOnlyBetweenLightAndDark() {
-        assertEquals(1, Setting.nextTmdbDetailTheme(0));
-        assertEquals(2, Setting.nextTmdbDetailTheme(1));
-        assertEquals(1, Setting.nextTmdbDetailTheme(2));
-        assertEquals(1, Setting.nextTmdbDetailTheme(9));
+    public void detailTheme_toggleInvertsResolvedAndWritesExplicit() {
+        // 跟随态按全局解析后取反：全局浅 -> 写显式深，全局深 -> 写显式浅。
+        assertEquals(1, Setting.nextTmdbDetailTheme(0, false));
+        assertEquals(2, Setting.nextTmdbDetailTheme(0, true));
+        assertEquals(2, Setting.nextTmdbDetailTheme(1, false));
+        assertEquals(2, Setting.nextTmdbDetailTheme(1, true));
+        assertEquals(1, Setting.nextTmdbDetailTheme(2, false));
+        assertEquals(1, Setting.nextTmdbDetailTheme(2, true));
+        assertEquals(1, Setting.nextTmdbDetailTheme(9, false));
     }
 
     @Test
-    public void detailTheme_resolvesLegacyAutoAsLightRegardlessOfSystemMode() {
+    public void detailTheme_followResolvesWithGlobalAppearance() {
         assertTrue(Setting.resolveTmdbDetailLightTheme(0, false));
-        assertTrue(Setting.resolveTmdbDetailLightTheme(0, true));
+        assertFalse(Setting.resolveTmdbDetailLightTheme(0, true));
         assertFalse(Setting.resolveTmdbDetailLightTheme(1, false));
         assertFalse(Setting.resolveTmdbDetailLightTheme(1, true));
         assertTrue(Setting.resolveTmdbDetailLightTheme(2, false));

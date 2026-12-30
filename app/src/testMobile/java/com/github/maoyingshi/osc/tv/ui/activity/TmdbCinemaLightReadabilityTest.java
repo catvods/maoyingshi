@@ -32,7 +32,7 @@ public class TmdbCinemaLightReadabilityTest {
     private static final String ACTIVITY =
             "app/src/main/java/com/github/maoyingshi/osc/tv/ui/activity/TmdbDetailActivity.java";
 
-    /** 中间层色调：浅色剧幕的白色幕布。 */
+    /** 中间层色调代表值：浅色剧幕底色取主题 surface（colors.background），以近白面估算。 */
     private static final int LIGHT_LAYER_RGB = 0xF4F7FA;
 
     /** 文字区域下面最不利的剧照底色：饱和亮红，是这类剧集最常见的画面。 */
@@ -52,36 +52,36 @@ public class TmdbCinemaLightReadabilityTest {
     }
 
     /**
-     * 从 {@code cinemaLightBackdropShade()} 里取出文字区域实际叠加的两层 alpha：
+     * 从 {@code cinemaLightBackdropShade(ThemeColors)} 里取出文字区域实际叠加的两层 alpha：
      * 水平渐变最左端（正文所在的左侧）与垂直渐变最上端（文字块起始处，白度最低）。
      *
-     * <p>取非紧凑分支（数组里的第二个字面量组），与电视横屏一致。
+     * <p>取非紧凑分支（{@code shade(base, ...)} 的第二组 alpha），与电视横屏一致；
+     * 底色 {@code base = colors.background} 跟主题 surface 走。
      */
     private static int[] shippedTextRegionAlphas() throws Exception {
-        String body = methodBody(readActivity(), "private Drawable cinemaLightBackdropShade()");
+        String body = methodBody(readActivity(), "private Drawable cinemaLightBackdropShade(ThemeColors colors)");
+        assertTrue("light cinema shade base must follow the theme surface",
+                body.contains("int base = colors.background;"));
 
-        int horizontal = firstAlphaOfSecondArray(body, "Orientation.LEFT_RIGHT");
-        int vertical = firstAlphaOfSecondArray(body, "Orientation.TOP_BOTTOM");
+        int horizontal = firstAlphaOfNonCompactShade(body, "Orientation.LEFT_RIGHT");
+        int vertical = firstAlphaOfNonCompactShade(body, "Orientation.TOP_BOTTOM");
         return new int[]{horizontal, vertical};
     }
 
-    /** 找到 orientation 标记后的 int[] 字面量组，返回第二组（非紧凑布局）的首个 alpha。 */
-    private static int firstAlphaOfSecondArray(String body, String orientation) {
+    /** 找到 orientation 标记后的 shade(base, ...) 组，返回第二组（非紧凑布局）的首个 alpha。 */
+    private static int firstAlphaOfNonCompactShade(String body, String orientation) {
         int at = body.indexOf(orientation);
         assertTrue("middle layer must keep a " + orientation + " gradient", at > 0);
         String tail = body.substring(at);
-        int open = tail.indexOf("new int[]{");
-        assertTrue("gradient must be built from an int[] literal", open > 0);
-        String literal = tail.substring(open);
-        Matcher groups = Pattern.compile("new int\\[]\\{(.*?)\\}", Pattern.DOTALL).matcher(literal);
+        Matcher groups = Pattern.compile("shade\\(base, ([^)]*)\\)").matcher(tail);
 
         List<String> arrays = new ArrayList<>();
         while (groups.find()) arrays.add(groups.group(1));
-        assertTrue("gradient must have a compact and a non-compact array", arrays.size() >= 2);
+        assertTrue("gradient must have a compact and a non-compact shade group", arrays.size() >= 2);
 
-        Matcher colors = Pattern.compile("0x([0-9A-Fa-f]{2})[0-9A-Fa-f]{6}").matcher(arrays.get(1));
-        assertTrue("non-compact gradient array must contain ARGB colours", colors.find());
-        return Integer.parseInt(colors.group(1), 16);
+        Matcher alphas = Pattern.compile("0x([0-9A-Fa-f]{1,2})").matcher(arrays.get(1));
+        assertTrue("non-compact shade group must contain alpha stops", alphas.find());
+        return Integer.parseInt(alphas.group(1), 16);
     }
 
     private static int composite(int base, int layerRgb, int alpha) {
@@ -126,10 +126,10 @@ public class TmdbCinemaLightReadabilityTest {
     @Test
     public void lightCinemaKeepsAWhiteMiddleLayerInsteadOfAFullyTransparentOne() throws Exception {
         String source = readActivity();
-        String shade = methodBody(source, "private Drawable cinemaBackdropShade()");
+        String shade = methodBody(source, "private Drawable cinemaBackdropShade(ThemeColors colors)");
 
         assertTrue("浅色剧幕必须继续走白色中间层，不能退回全透明",
-                shade.contains("if (lightTheme) return cinemaLightBackdropShade();"));
+                shade.contains("if (lightTheme) return cinemaLightBackdropShade(colors);"));
         assertTrue("白色中间层不得退化成透明 drawable",
                 !shade.contains("return TmdbDetailLayoutUtils.colorDrawable(Color.TRANSPARENT);"));
 
@@ -167,8 +167,11 @@ public class TmdbCinemaLightReadabilityTest {
     }
 
     @Test
-    public void lightCinemaTextColourIsThePalettePrimaryNotForcedWhite() {
-        // 浅色剧幕的正文色必须是调色板的深色；强制白字只在深色剧幕（暗幕）上成立。
+    public void lightCinemaTextColourIsThePalettePrimaryNotForcedWhite() throws Exception {
+        // 生产调色板按解析亮/暗从主题 token 构建（fromTokens），不再钉死固定浅色板；
+        // 固定板仍作数值代表：浅色 primary 深色、深色 primary 白色，强制白字只在深色成立。
+        assertTrue("cinema palette must be built from resolved light/dark theme tokens",
+                readActivity().contains("TmdbCinemaTheme.fromTokens(tokens, lightTheme)"));
         int lightPrimary = TmdbCinemaTheme.palette(true).primary();
         int darkPrimary = TmdbCinemaTheme.palette(false).primary();
 

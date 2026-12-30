@@ -13,7 +13,6 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.appcompat.widget.LinearLayoutCompat;
-import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
@@ -171,7 +170,7 @@ public class TmdbHeaderView {
     private ImageView backdropView;
     private java.util.List<String> backdropPhotos = new java.util.ArrayList<>();
     private int currentBackdropIndex = 0;
-    private int detailThemeModeOverride;
+    private int detailThemeModeOverride = -1;
     private boolean backdropSurfaceMode;
     private android.os.Handler backdropHandler;
     private Runnable backdropRunnable;
@@ -202,7 +201,8 @@ public class TmdbHeaderView {
     }
 
     public void setDetailThemeMode(int detailThemeMode) {
-        int normalized = detailThemeMode == 1 ? 1 : 2;
+        // 三态原样保留：0=跟随全局，不能再把 0 压成浅色。
+        int normalized = detailThemeMode == 1 || detailThemeMode == 2 ? detailThemeMode : 0;
         detailThemeModeOverride = normalized;
         applyTheme();
         renderMetadataContent();
@@ -214,9 +214,9 @@ public class TmdbHeaderView {
     }
 
     public boolean isCurrentDetailLightTheme() {
-        if (backdropSurfaceMode) return false;
-        if (contentOnly) return false;
-        return isLightDetailChrome();
+        // 拆强制深：backdrop 全屏海报 / contentOnly 也不再恒深，
+        // 一律按三态解析（跟随全局 / 显式深 / 显式浅）。
+        return resolveLightTheme();
     }
 
     /**
@@ -259,10 +259,7 @@ public class TmdbHeaderView {
     }
 
     public int getFusionSectionTitleColor() {
-        if (backdropSurfaceMode) return COLOR_FUSION_BACKDROP_TEXT;
-        if (contentOnly) return COLOR_FUSION_BACKDROP_TEXT;
-        boolean light = Setting.isFusionDetailPage() ? resolveLightTheme() : isCurrentDetailLightTheme();
-        return headerColorsFor(light).primary();
+        return headerColorsFor(resolveLightTheme()).primary();
     }
 
     /**
@@ -274,9 +271,7 @@ public class TmdbHeaderView {
 
     public static int getThemeBackgroundColor() {
         boolean systemNight = (App.get().getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        boolean light = Setting.isTmdbCinemaStyle()
-                ? Setting.resolveTmdbDetailLightTheme(Setting.getTmdbDetailTheme(), systemNight)
-                : !Setting.isTmdbNativeStyle();
+        boolean light = Setting.resolveTmdbDetailLightTheme(Setting.getTmdbDetailTheme(), systemNight);
         if (Setting.isTmdbCinemaStyle()) {
             return TmdbCinemaTheme.fromTokens(detailThemeTokens(light), light).background();
         }
@@ -935,7 +930,7 @@ public class TmdbHeaderView {
 
     private void addFusionChip(FlexboxLayout container, String text) {
         if (container == null || TextUtils.isEmpty(text)) return;
-        boolean dark = Setting.isFusionDetailPage() ? isDarkDetailTheme() : Setting.isTmdbCinemaStyle() || Setting.isTmdbNativeStyle();
+        boolean dark = isDarkDetailTheme();
         com.google.android.material.textview.MaterialTextView chip = new com.google.android.material.textview.MaterialTextView(activity);
         chip.setText(text.trim());
         chip.setTextColor(dark ? 0xE6FFFFFF : 0xFF12202D);
@@ -1178,12 +1173,12 @@ public class TmdbHeaderView {
      */
     private com.google.android.material.textview.MaterialTextView createRatingChip(String platform, String value, String color) {
         boolean fusion = Setting.isFusionDetailPage();
-        boolean lightChrome = isLightDetailChrome() || (fusion && !isDarkDetailTheme());
-        boolean lightSurface = !backdropSurfaceMode && lightChrome;
+        boolean lightChrome = resolveLightTheme();
+        boolean lightSurface = lightChrome;
         com.google.android.material.textview.MaterialTextView chip = new com.google.android.material.textview.MaterialTextView(activity);
         chip.setText(platform + " ★ " + value);
         chip.setTag(color);
-        chip.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT : resolveRatingChipTextColor(color, lightSurface));
+        chip.setTextColor(resolveRatingChipTextColor(color, lightSurface));
         chip.setTextSize(12);
         chip.setTypeface(null, android.graphics.Typeface.BOLD);
         chip.setSingleLine(true);
@@ -1623,14 +1618,13 @@ public class TmdbHeaderView {
         params.setMarginEnd(12);
         chip.setLayoutParams(params);
         boolean fusion = Setting.isFusionDetailPage();
-        boolean lightChrome = isLightDetailChrome() || (fusion && !isDarkDetailTheme());
-        boolean lightSurface = !backdropSurfaceMode && lightChrome;
+        boolean lightChrome = resolveLightTheme();
+        boolean lightSurface = lightChrome;
         styleSourceRatingChip(chip, fusion, lightChrome, lightSurface);
         chip.setOnFocusChangeListener((view, focused) -> {
             if (focused) applyUnifiedRatingChipFocus(view);
             else styleSourceRatingChip((ViewGroup) view, Setting.isFusionDetailPage(),
-                    isLightDetailChrome() || (Setting.isFusionDetailPage() && !isDarkDetailTheme()),
-                    !backdropSurfaceMode && (isLightDetailChrome() || (Setting.isFusionDetailPage() && !isDarkDetailTheme())));
+                    resolveLightTheme(), resolveLightTheme());
         });
         return chip;
     }
@@ -1642,7 +1636,9 @@ public class TmdbHeaderView {
     private void applyUnifiedRatingChipFocus(View chip) {
         if (!(chip instanceof ViewGroup group)) return;
         android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-        background.setColor(backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_BG : 0x26FFFFFF);
+        boolean light = resolveLightTheme();
+        background.setColor(light ? 0xDDEAF0F5
+                : backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_BG : 0x26FFFFFF);
         background.setCornerRadius(ResUtil.dp2px(6));
         background.setStroke(ResUtil.dp2px(3), activity.getColor(R.color.tv_item_focus_ring));
         group.setBackground(background);
@@ -1651,8 +1647,8 @@ public class TmdbHeaderView {
     private void styleRatingChipContainer(ViewGroup container) {
         if (container == null) return;
         boolean fusion = Setting.isFusionDetailPage();
-        boolean lightChrome = isLightDetailChrome() || (fusion && !isDarkDetailTheme());
-        boolean lightSurface = !backdropSurfaceMode && lightChrome;
+        boolean lightChrome = resolveLightTheme();
+        boolean lightSurface = lightChrome;
         for (int i = 0; i < container.getChildCount(); i++) {
             View child = container.getChildAt(i);
             if (child instanceof TextView textView) styleRatingChip(textView, fusion, lightChrome, lightSurface);
@@ -1662,31 +1658,31 @@ public class TmdbHeaderView {
 
     private void styleRatingChip(TextView chip, boolean fusion, boolean lightChrome, boolean lightSurface) {
         String color = chip.getTag() instanceof String ? (String) chip.getTag() : "#21D07A";
-        chip.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT : resolveRatingChipTextColor(color, lightSurface));
+        chip.setTextColor(resolveRatingChipTextColor(color, lightSurface));
         android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-        background.setColor(backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_BG : fusion ? (lightSurface ? 0xDDEAF0F5 : 0xB314171C) : lightSurface ? 0xD9FFFFFF : 0x30FFFFFF);
+        background.setColor(fusion ? (lightSurface ? 0xDDEAF0F5 : 0xB314171C) : lightSurface ? 0xD9FFFFFF : 0x30FFFFFF);
         background.setCornerRadius(ResUtil.dp2px(6));
-        background.setStroke(ResUtil.dp2px(1), backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_STROKE : lightSurface ? 0x33424B57 : 0x33FFFFFF);
+        background.setStroke(ResUtil.dp2px(1), lightSurface ? 0x33424B57 : 0x33FFFFFF);
         chip.setBackground(background);
-        if (backdropSurfaceMode || fusion && !lightChrome) applyFusionTextShadow(chip);
+        if (fusion && !lightChrome) applyFusionTextShadow(chip);
         else clearTextShadow(chip);
     }
 
     private void styleSourceRatingChip(ViewGroup chip, boolean fusion, boolean lightChrome, boolean lightSurface) {
         android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-        background.setColor(backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_BG : fusion ? (lightSurface ? 0xDDEAF0F5 : 0xB314171C) : lightSurface ? 0xD9FFFFFF : 0x26FFFFFF);
+        background.setColor(fusion ? (lightSurface ? 0xDDEAF0F5 : 0xB314171C) : lightSurface ? 0xD9FFFFFF : 0x26FFFFFF);
         background.setCornerRadius(ResUtil.dp2px(6));
-        background.setStroke(ResUtil.dp2px(1), backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_STROKE : lightSurface ? 0x33424B57 : 0x33FFFFFF);
+        background.setStroke(ResUtil.dp2px(1), lightSurface ? 0x33424B57 : 0x33FFFFFF);
         chip.setBackground(background);
         for (int i = 0; i < chip.getChildCount(); i++) {
             View child = chip.getChildAt(i);
             if (!(child instanceof TextView textView)) continue;
             if (textView.getTag() instanceof String color) {
-                textView.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT : resolveRatingChipTextColor(color, lightSurface));
+                textView.setTextColor(resolveRatingChipTextColor(color, lightSurface));
             } else {
-                textView.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT : lightSurface ? 0xCC12202D : 0xFF9AA7B4);
+                textView.setTextColor(lightSurface ? 0xCC12202D : 0xFF9AA7B4);
             }
-            if (backdropSurfaceMode || fusion && !lightChrome) applyFusionTextShadow(textView);
+            if (fusion && !lightChrome) applyFusionTextShadow(textView);
             else clearTextShadow(textView);
         }
     }
@@ -1694,11 +1690,13 @@ public class TmdbHeaderView {
     private void applyTheme() {
         if (headerRoot == null) return;
         if (contentOnly) {
-            setCinemaRows(false, false, false);
+            boolean light = resolveLightTheme();
+            setCinemaRows(false, false, light);
             headerRoot.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-            setTextColor(R.id.tmdbCastLabel, COLOR_FUSION_BACKDROP_TEXT);
-            setTextColor(R.id.tmdbCrewLabel, COLOR_FUSION_BACKDROP_TEXT);
-            setTextColor(R.id.tmdbPhotosLabel, COLOR_FUSION_BACKDROP_TEXT);
+            int labelColor = headerColorsFor(light).primary();
+            setTextColor(R.id.tmdbCastLabel, labelColor);
+            setTextColor(R.id.tmdbCrewLabel, labelColor);
+            setTextColor(R.id.tmdbPhotosLabel, labelColor);
             clearBackdropTextShadows();
             return;
         }
@@ -1708,7 +1706,9 @@ public class TmdbHeaderView {
             return;
         }
         boolean cinema = style == Setting.DETAIL_STYLE_CINEMA;
-        boolean light = cinema ? resolveLightTheme() : style == Setting.DETAIL_STYLE_PROFILE;
+        // 拆强制深/强制浅：原生、资料、影院样式都按三态解析亮/暗，
+        // 样式只决定版式与调色板来源，不再决定明暗。
+        boolean light = resolveLightTheme();
         setCinemaRows(cinema, cinema, light);
         HeaderColors colors = headerColorsFor(light);
         int background = cinema ? TmdbCinemaTheme.fromTokens(detailThemeTokens(light), light).background() : colors.background();
@@ -1717,8 +1717,11 @@ public class TmdbHeaderView {
         int watermark = colors.muted();
         headerRoot.setBackgroundColor(background);
         setTextColor(R.id.tmdbOverview, secondary);
-        setTextColor(R.id.tmdbMeta, secondary);
-        setTextColor(R.id.tmdbGenres, colors.muted());
+        // 原生 hero 的标题/meta 压在 backdrop 图 + 黑渐变上，恒白字成对；
+        // backdrop 全屏模式下 hero 已隐藏，下方 applyBackdropSurfaceTextColors
+        // 会把它们刷回解析亮/暗的 primary。简介在 hero 之下，走 secondary。
+        setTextColor(R.id.tmdbMeta, backdropSurfaceMode ? secondary : 0xE6FFFFFF);
+        setTextColor(R.id.tmdbGenres, backdropSurfaceMode ? colors.muted() : 0xCCFFFFFF);
         setTextColor(R.id.tmdbCastLabel, primary);
         setTextColor(R.id.tmdbCrewLabel, primary);
         setTextColor(R.id.tmdbPhotosLabel, primary);
@@ -1739,6 +1742,9 @@ public class TmdbHeaderView {
         styleRatingChipContainer(headerRoot.findViewById(R.id.tmdbRatingsContainer));
         styleRatingChipContainer(headerRoot.findViewById(R.id.tmdbOmdbRatings));
         tintActions(style);
+        // backdrop 全屏海报模式下刷新主题不能把字刷回深色档：
+        // applyTheme 之后再按解析亮/暗补一遍 backdrop 文字色。
+        if (backdropSurfaceMode) applyBackdropSurfaceTextColors();
     }
 
     private void applyFusionTheme(int style) {
@@ -1750,7 +1756,7 @@ public class TmdbHeaderView {
         moveActionsForFusion();
 
         boolean cinema = style == Setting.DETAIL_STYLE_CINEMA;
-        boolean light = cinema ? resolveLightTheme() : !isDarkDetailTheme();
+        boolean light = resolveLightTheme();
         boolean dark = !light;
         HeaderColors colors = headerColorsFor(light);
         int panel = colors.panel();
@@ -1826,7 +1832,7 @@ public class TmdbHeaderView {
     }
 
     private int currentDetailThemeMode() {
-        return detailThemeModeOverride == 1 || detailThemeModeOverride == 2 ? detailThemeModeOverride : Setting.getTmdbDetailTheme();
+        return detailThemeModeOverride >= 0 ? detailThemeModeOverride : Setting.getTmdbDetailTheme();
     }
 
     private void setCinemaRows(boolean peopleCinema, boolean recommendationCinema, boolean light) {
@@ -1988,7 +1994,7 @@ public class TmdbHeaderView {
     private void styleFusionExternalLinks(boolean dark) {
         ViewGroup container = headerRoot.findViewById(R.id.tmdbExternalLinks);
         if (container == null) return;
-        boolean surfaceDark = true;
+        boolean surfaceDark = dark;
         styleFusionExternalLinksPanel(container, surfaceDark);
         for (int i = 0; i < container.getChildCount(); i++) {
             View child = container.getChildAt(i);
@@ -2035,7 +2041,7 @@ public class TmdbHeaderView {
     }
 
     private void styleFusionLinkIcon(ImageView imageView) {
-        styleFusionLinkIcon(imageView, true);
+        styleFusionLinkIcon(imageView, isDarkDetailTheme());
     }
 
     private void styleFusionLinkIcon(ImageView imageView, boolean dark) {
@@ -2072,7 +2078,8 @@ public class TmdbHeaderView {
     }
 
     private void styleFusionBackdropText(TextView view, int color) {
-        styleFusionBackdropText(view, color, true);
+        // 阴影跟解析亮/暗走：深色黑影、浅色白影，不再恒黑影。
+        styleFusionBackdropText(view, color, isDarkDetailTheme());
     }
 
     private void styleFusionBackdropText(TextView view, int color, boolean shadow) {
@@ -2137,9 +2144,7 @@ public class TmdbHeaderView {
     }
 
     private boolean isLightDetailChrome() {
-        int style = Setting.getTmdbDetailStyle();
-        if (style == Setting.DETAIL_STYLE_CINEMA) return resolveLightTheme();
-        return style == Setting.DETAIL_STYLE_PROFILE && !Setting.isFusionDetailPage();
+        return resolveLightTheme();
     }
 
     private void setTopMargin(int id, int topDp) {
@@ -2199,45 +2204,25 @@ public class TmdbHeaderView {
         MaterialButton button = headerRoot.findViewById(id);
         if (button == null) return;
         button.setAlpha(1f);
-        if (backdropSurfaceMode) {
-            button.setTextColor(COLOR_FUSION_BACKDROP_TEXT);
-            button.setStrokeColor(ColorStateList.valueOf(COLOR_BACKDROP_SURFACE_CONTROL_STROKE));
-            button.setBackgroundTintList(ColorStateList.valueOf(COLOR_BACKDROP_SURFACE_CONTROL_BG));
-            return;
-        }
-        if (Setting.isFusionDetailPage()) {
-            boolean dark = style == Setting.DETAIL_STYLE_CINEMA;
-            HeaderColors colors = headerColorsFor(!dark);
-            button.setTextColor(colors.primary());
-            button.setStrokeColor(ColorStateList.valueOf(withAlpha(colors.outline(), dark ? 0x66 : 0x55)));
-            button.setBackgroundTintList(ColorStateList.valueOf(withAlpha(colors.surfaceContainer(), dark ? 0xB3 : 0xCC)));
-            return;
-        }
-        if (style == Setting.DETAIL_STYLE_NATIVE) {
-            button.setTextColor(ContextCompat.getColor(activity, R.color.tmdb_action_button_text));
-            button.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.tmdb_action_button_stroke)));
-            button.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.tmdb_action_button_bg)));
-            return;
-        }
-        boolean cinema = style == Setting.DETAIL_STYLE_CINEMA;
-        if (cinema && resolveLightTheme()) {
-            TmdbCinemaTheme.Palette palette = TmdbCinemaTheme.fromTokens(detailThemeTokens(true), true);
+        // 明暗只认三态解析：backdrop / 融合 / 原生样式都不再恒深或恒浅，
+        // style 只剩影院调色板这一版式差异。深色 backdrop 保持原控制色。
+        boolean light = resolveLightTheme();
+        if (style == Setting.DETAIL_STYLE_CINEMA && !backdropSurfaceMode && !Setting.isFusionDetailPage()) {
+            TmdbCinemaTheme.Palette palette = TmdbCinemaTheme.fromTokens(detailThemeTokens(light), light);
             button.setTextColor(palette.primary());
             button.setStrokeColor(ColorStateList.valueOf(palette.lineStrong()));
             button.setBackgroundTintList(ColorStateList.valueOf(palette.card()));
             return;
         }
-        if (cinema) {
-            TmdbCinemaTheme.Palette palette = TmdbCinemaTheme.fromTokens(detailThemeTokens(false), false);
-            button.setTextColor(palette.primary());
-            button.setStrokeColor(ColorStateList.valueOf(palette.lineStrong()));
-            button.setBackgroundTintList(ColorStateList.valueOf(palette.card()));
-            return;
-        }
-        HeaderColors colors = headerColorsFor(true);
-        button.setTextColor(colors.primary());
-        button.setStrokeColor(ColorStateList.valueOf(withAlpha(colors.outline(), 0x66)));
-        button.setBackgroundTintList(ColorStateList.valueOf(withAlpha(colors.surfaceContainer(), 0xD9)));
+        HeaderColors colors = headerColorsFor(light);
+        boolean darkBackdrop = backdropSurfaceMode && !light;
+        button.setTextColor(darkBackdrop ? COLOR_FUSION_BACKDROP_TEXT : colors.primary());
+        button.setStrokeColor(ColorStateList.valueOf(darkBackdrop
+                ? COLOR_BACKDROP_SURFACE_CONTROL_STROKE
+                : withAlpha(colors.outline(), light ? 0x55 : 0x66)));
+        button.setBackgroundTintList(ColorStateList.valueOf(darkBackdrop
+                ? COLOR_BACKDROP_SURFACE_CONTROL_BG
+                : withAlpha(colors.surfaceContainer(), light ? 0xCC : 0xB3)));
     }
 
     /**
@@ -2438,8 +2423,10 @@ public class TmdbHeaderView {
             return;
         }
         view.setText("★ " + rating);
-        if (Setting.isFusionDetailPage()) styleFusionBackdropText(view, COLOR_FUSION_LINK_RATING);
-        else view.setTextColor(0xFFFFC107);
+        if (Setting.isFusionDetailPage()) {
+            boolean light = resolveLightTheme();
+            styleFusionBackdropText(view, light ? 0xFF8A5A00 : COLOR_FUSION_LINK_RATING, !light);
+        } else view.setTextColor(resolveLightTheme() ? 0xFF8A5A00 : 0xFFFFC107);
         view.setVisibility(View.VISIBLE);
     }
 
@@ -2449,7 +2436,7 @@ public class TmdbHeaderView {
     private com.google.android.material.textview.MaterialTextView addExternalLink(ViewGroup container, String name, String url, String rating) {
         // 创建链接项布局
         boolean fusion = Setting.isFusionDetailPage();
-        boolean lightChrome = isLightDetailChrome() || (fusion && !isDarkDetailTheme());
+        boolean lightChrome = resolveLightTheme();
         androidx.appcompat.widget.LinearLayoutCompat linkItem = new androidx.appcompat.widget.LinearLayoutCompat(activity);
         linkItem.setOrientation(androidx.appcompat.widget.LinearLayoutCompat.HORIZONTAL);
         linkItem.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -2648,43 +2635,39 @@ public class TmdbHeaderView {
     }
 
     private void applyBackdropSurfaceTextColors() {
+        // 全屏海报面不再恒深：标签/外链/评分 chip/操作按钮/播放控件
+        // 全部按三态解析成对取色（浅色深字浅面、深色保持原样）。
+        boolean light = resolveLightTheme();
+        boolean dark = !light;
+        HeaderColors colors = headerColorsFor(light);
         headerRoot.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         tintBackdropSurfaceTextTree(headerRoot);
-        styleFusionBackdropLabels(true);
-        styleFusionAiReason(true);
-        styleFusionExternalLinks(true);
+        styleFusionBackdropLabels(dark);
+        styleFusionAiReason(dark);
+        styleFusionExternalLinks(dark);
         styleBackdropSurfaceRatingChips();
-        tintActions(Setting.DETAIL_STYLE_CINEMA);
-        styleTmdbPlaybackControls(COLOR_FUSION_BACKDROP_TEXT);
+        tintActions(Setting.getTmdbDetailStyle());
+        styleTmdbPlaybackControls(dark ? COLOR_FUSION_BACKDROP_TEXT : colors.primary());
         TextView powered = findPoweredBy();
-        if (powered != null) styleFusionBackdropText(powered, COLOR_FUSION_BACKDROP_WATERMARK);
+        if (powered != null) {
+            styleFusionBackdropText(powered,
+                    dark ? COLOR_FUSION_BACKDROP_WATERMARK : withAlpha(colors.primary(), 0x99), dark);
+        }
     }
 
     private void styleBackdropSurfaceRatingChips() {
-        styleBackdropSurfaceRatingChipContainer(headerRoot.findViewById(R.id.tmdbRatingsContainer));
-        styleBackdropSurfaceRatingChipContainer(headerRoot.findViewById(R.id.tmdbOmdbRatings));
-    }
-
-    private void styleBackdropSurfaceRatingChipContainer(ViewGroup container) {
-        if (container == null) return;
-        for (int i = 0; i < container.getChildCount(); i++) styleBackdropSurfaceRatingChip(container.getChildAt(i));
-    }
-
-    private void styleBackdropSurfaceRatingChip(View chip) {
-        if (chip == null) return;
-        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
-        background.setColor(COLOR_BACKDROP_SURFACE_CONTROL_BG);
-        background.setCornerRadius(ResUtil.dp2px(6));
-        background.setStroke(ResUtil.dp2px(1), COLOR_BACKDROP_SURFACE_CONTROL_STROKE);
-        chip.setBackground(background);
-        tintBackdropSurfaceTextTree(chip);
+        styleRatingChipContainer(headerRoot.findViewById(R.id.tmdbRatingsContainer));
+        styleRatingChipContainer(headerRoot.findViewById(R.id.tmdbOmdbRatings));
     }
 
     private void tintBackdropSurfaceTextTree(View view) {
         if (view == null || view instanceof RecyclerView) return;
         if (view instanceof TextView textView && !(view instanceof MaterialButton)) {
-            styleFusionBackdropText(textView, COLOR_FUSION_BACKDROP_TEXT);
-            textView.setLinkTextColor(android.graphics.Color.WHITE);
+            boolean light = resolveLightTheme();
+            HeaderColors colors = headerColorsFor(light);
+            styleFusionBackdropText(textView,
+                    light ? colors.primary() : COLOR_FUSION_BACKDROP_TEXT, !light);
+            textView.setLinkTextColor(light ? colors.accent() : android.graphics.Color.WHITE);
         }
         if (!(view instanceof ViewGroup group)) return;
         for (int i = 0; i < group.getChildCount(); i++) tintBackdropSurfaceTextTree(group.getChildAt(i));

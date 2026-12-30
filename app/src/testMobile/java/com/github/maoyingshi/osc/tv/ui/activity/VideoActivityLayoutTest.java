@@ -3131,7 +3131,7 @@ public class VideoActivityLayoutTest {
         assertTrue("direct TMDB playback must persist the selected detail theme in its intent",
                 source.contains("EXTRA_TMDB_DETAIL_THEME") && source.contains("intent.putExtra(EXTRA_TMDB_DETAIL_THEME, Setting.getTmdbDetailTheme())"));
         assertTrue("Fusion playback theme resolution must follow the current detail theme preference",
-                source.contains("return Setting.getTmdbDetailTheme() == 1 ? 1 : 2;"));
+                source.contains("return Setting.getTmdbDetailTheme();"));
         assertTrue("TMDB header view must receive the playback theme override before it draws the source panel",
                 source.contains("mTmdbHeaderView.setDetailThemeMode(getFusionDetailThemeMode())"));
     }
@@ -3155,13 +3155,13 @@ public class VideoActivityLayoutTest {
     }
 
     @Test
-    public void tmdbDetailThemeDefaultsToDarkWhenPreferenceIsAbsent() throws Exception {
+    public void tmdbDetailThemeDefaultsToFollowGlobalWhenPreferenceIsAbsent() throws Exception {
         Path sourcePath = findMainJavaPath().resolve(Path.of("com", "github", "maoyingshi", "osc", "tv", "setting", "Setting.java"));
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         String getter = methodBody(source, "public static int getTmdbDetailTheme()", "public static void putTmdbDetailTheme(int theme)");
 
-        assertTrue("TMDB detail theme must default to dark when no preference has been saved",
-                getter.contains("Prefers.getInt(\"tmdb_detail_theme\", 1)"));
+        assertTrue("TMDB detail theme must default to follow-global when no preference has been saved",
+                getter.contains("Prefers.getInt(\"tmdb_detail_theme\", TMDB_DETAIL_THEME_FOLLOW)"));
     }
 
     @Test
@@ -3253,11 +3253,13 @@ public class VideoActivityLayoutTest {
                 source.indexOf("if (!isRuntimeFusionMode()) return;", method) < 0);
         assertTrue("TMDB playback controls must not force non-fusion cinema pages into the light palette",
                 source.indexOf("if (!isRuntimeFusionMode()) return true;", method) < 0);
-        assertTrue("TMDB playback labels and icons must use the header's current detail theme",
-                source.indexOf("mTmdbHeaderView.isCurrentDetailLightTheme()", method) > method);
-        assertTrue("dynamic backdrop playback labels must force white text instead of profile dark text",
-                methodBody.contains("boolean light = !shouldUseTmdbBackdropSurface() && isTmdbPlaybackLightTheme()")
-                        && methodBody.contains("int color = shouldUseTmdbBackdropSurface() ? Color.WHITE : tmdbPlaybackControlColor(light)"));
+        assertTrue("TMDB playback labels and icons must use the three-state resolved detail theme",
+                methodBody.contains("boolean light = currentVideoDetailLight();")
+                        && source.contains("return Setting.resolveTmdbDetailLightTheme(getFusionDetailThemeMode(), isSystemNight());")
+                        && source.contains("return Setting.getTmdbDetailTheme();"));
+        assertTrue("dynamic backdrop playback labels must pair with the resolved light/dark surface, not force white",
+                methodBody.contains("int color = tmdbPlaybackControlColor(light);")
+                        && !methodBody.contains("shouldUseTmdbBackdropSurface() ? Color.WHITE"));
         assertTrue("TMDB playback labels and icons must match the header section title color",
                 source.indexOf("mTmdbHeaderView.getFusionSectionTitleColor()", method) > method);
         assertTrue("TMDB flag chips must use the same resolved playback theme as the moved labels",
@@ -3394,8 +3396,10 @@ public class VideoActivityLayoutTest {
                 source.indexOf("mBinding.getRoot().setBackgroundColor(Color.TRANSPARENT);", surface) > surface);
         assertTrue("unmatched TMDB fallback must clear the old TMDB scroll background",
                 source.indexOf("mBinding.scroll.setBackgroundColor(Color.TRANSPARENT);", surface) > surface);
-        assertTrue("unmatched TMDB fallback must keep a readable dark scrim over the app wallpaper",
-                source.indexOf("mBinding.videoContextScrim.setBackgroundResource(R.drawable.shape_video_context_scrim);", scrim) > scrim
+        assertTrue("unmatched TMDB fallback scrim must pair with the resolved theme: light 0xCC surface, dark scrim drawable",
+                source.indexOf("if (currentVideoDetailLight())", scrim) > scrim
+                        && source.indexOf("withAlpha(detailThemeTokens(true).colorSurface(), 0xCC)", scrim) > scrim
+                        && source.indexOf("mBinding.videoContextScrim.setBackgroundResource(R.drawable.shape_video_context_scrim);", scrim) > scrim
                         && source.indexOf("mBinding.videoContextScrim.setVisibility(View.VISIBLE);", scrim) > scrim);
         // 回退必须排在 backdrop surface 判定之前：原生增强下 TMDB 未匹配时，
         // 若先命中 backdrop surface 就会拿到不透明底色，App 壁纸再也透不出来。
@@ -3449,25 +3453,30 @@ public class VideoActivityLayoutTest {
                         && source.indexOf("posterCard.setVisibility(View.GONE);", method) > method);
         assertTrue("title text must align after the poster card is removed",
                 source.indexOf("textParams.setMarginStart(0);", method) > method);
-        assertTrue("dynamic backdrop surface must force header text to white with shadow",
+        assertTrue("dynamic backdrop surface header text must pair with the three-state resolved theme",
                 source.indexOf("backdropSurfaceMode = true;", method) > method
                         && source.indexOf("applyBackdropSurfaceTextColors();", method) > method
                         && source.indexOf("private void applyBackdropSurfaceTextColors()") > method
-                        && source.indexOf("styleFusionBackdropText(textView, COLOR_FUSION_BACKDROP_TEXT)", method) > method);
+                        && source.contains("boolean light = resolveLightTheme();")
+                        && source.contains("light ? colors.primary() : COLOR_FUSION_BACKDROP_TEXT"));
         assertTrue("dynamic backdrop surface must not recolor action button text on light pills",
                 source.indexOf("!(view instanceof MaterialButton)", method) > method);
-        assertTrue("dynamic backdrop surface must style rating chips and action buttons as dark translucent glass",
+        assertTrue("only a dark backdrop styles action buttons as dark translucent glass; light keeps resolved colours",
                 source.contains("COLOR_BACKDROP_SURFACE_CONTROL_BG = 0x6610141A")
                         && source.contains("styleBackdropSurfaceRatingChips();")
-                        && source.contains("tintActions(Setting.DETAIL_STYLE_CINEMA);")
-                        && source.contains("if (backdropSurfaceMode) {")
-                        && source.contains("button.setTextColor(COLOR_FUSION_BACKDROP_TEXT);"));
-        assertTrue("rating chips created after backdrop mode starts must keep white text instead of source colors",
-                source.contains("chip.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT")
-                        && source.contains("textView.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT"));
-        assertTrue("dynamic backdrop surface must be reported as a dark readable surface",
-                source.contains("if (backdropSurfaceMode) return false;")
-                        && source.contains("if (backdropSurfaceMode) return COLOR_FUSION_BACKDROP_TEXT;"));
+                        && source.contains("tintActions(Setting.getTmdbDetailStyle());")
+                        && source.contains("boolean darkBackdrop = backdropSurfaceMode && !light;")
+                        && source.contains("button.setTextColor(darkBackdrop ? COLOR_FUSION_BACKDROP_TEXT : colors.primary());")
+                        && source.contains("withAlpha(colors.surfaceContainer(), light ? 0xCC : 0xB3)"));
+        assertTrue("rating chips created after backdrop mode starts must pair text with the resolved surface",
+                source.contains("chip.setTextColor(resolveRatingChipTextColor(color, lightSurface));")
+                        && source.contains("boolean lightSurface = lightChrome;")
+                        && !source.contains("chip.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT"));
+        assertTrue("dynamic backdrop surface must report the resolved theme, not a forced dark surface",
+                source.contains("return Setting.resolveTmdbDetailLightTheme(currentDetailThemeMode(), isSystemNight());")
+                        && source.contains("return headerColorsFor(resolveLightTheme()).primary();")
+                        && !source.contains("if (backdropSurfaceMode) return false;")
+                        && !source.contains("if (backdropSurfaceMode) return COLOR_FUSION_BACKDROP_TEXT;"));
     }
 
     @Test

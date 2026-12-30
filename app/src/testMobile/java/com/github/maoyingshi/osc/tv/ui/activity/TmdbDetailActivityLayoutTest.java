@@ -1151,17 +1151,19 @@ public class TmdbDetailActivityLayoutTest {
                 body.contains("return lightTheme ? 1f : 0.5f;"));
         assertTrue("Cinema dark detail must retain its historical backdrop opacity",
                 body.contains("return lightTheme ? 1f : 0.9f;"));
-        int cinemaShade = source.indexOf("private Drawable cinemaBackdropShade()");
+        int cinemaShade = source.indexOf("private Drawable cinemaBackdropShade(ThemeColors colors)");
         int cinemaShadeEnd = source.indexOf("\n    }", cinemaShade);
         String cinemaShadeBody = source.substring(cinemaShade, cinemaShadeEnd);
         assertTrue("Light cinema must keep its white middle layer between artwork and content, like the dark black one",
-                cinemaShadeBody.contains("if (lightTheme) return cinemaLightBackdropShade();"));
-        int lightShade = source.indexOf("private Drawable cinemaLightBackdropShade()");
+                cinemaShadeBody.contains("if (lightTheme) return cinemaLightBackdropShade(colors);"));
+        int lightShade = source.indexOf("private Drawable cinemaLightBackdropShade(ThemeColors colors)");
         assertTrue("Light cinema white middle layer must exist", lightShade > 0);
         int lightShadeEnd = source.indexOf("\n    }", lightShade);
         String lightShadeBody = source.substring(lightShade, lightShadeEnd);
-        assertTrue("Light cinema middle layer must be a white scrim over the artwork",
-                lightShadeBody.contains("0xB8F4F7FA") && lightShadeBody.contains("0x99F4F7FA"));
+        assertTrue("Light cinema middle layer must be a theme-surface scrim over the artwork (compact 0xB8 / wide 0x99 lead alpha)",
+                lightShadeBody.contains("int base = colors.background;")
+                        && lightShadeBody.contains("shade(base, 0xB8, 0x99, 0x55, 0x24, 0x70)")
+                        && lightShadeBody.contains("shade(base, 0x99, 0x80, 0x40, 0x1A, 0x55)"));
         assertTrue("Light cinema middle layer must not be a fully transparent drawable",
                 !cinemaShadeBody.contains("return TmdbDetailLayoutUtils.colorDrawable(Color.TRANSPARENT);"));
         assertTrue("Light cinema copy must not resurrect the feathered plate hack now that a real middle layer exists",

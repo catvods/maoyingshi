@@ -162,6 +162,14 @@ final class AutoLoadControl implements LoadControl {
                 thresholdMs);
         boolean targetSizeReady = delegate.isTargetBufferSizeReached(
                 parameters.playerId);
+        // Memory degradation can stop loading outright (see
+        // AutoTargetLoadControl.shouldContinueLoading): whatever is buffered then is all
+        // there will ever be until pressure lifts, so a release rule that still waits for
+        // the adaptive threshold or the full target size dead-waits on bytes that are no
+        // longer arriving. The delegate threshold is the floor in that state.
+        ExoMemoryPressurePolicy.Decision memory =
+                delegate.currentMemoryDecision(parameters.playerId);
+        boolean memoryDegraded = memory != null && memory.degraded();
         if (mode.mode().controlledTimePriority()) {
             int controlledThresholdMs = controlledTimeThresholdMs(thresholdMs);
             boolean controlledReady = reachedAdaptiveThreshold(
@@ -173,13 +181,18 @@ final class AutoLoadControl implements LoadControl {
                     controlledReady,
                     delegate.canContinueControlledRescue(parameters.playerId),
                     targetSizeReady,
-                    adaptiveReady);
+                    adaptiveReady,
+                    parameters.rebuffering,
+                    delegateReady,
+                    memoryDegraded);
         }
         return shouldStartDynamicPlayback(
                 parameters.rebuffering,
                 mode.appProxyVodFallback(),
                 targetSizeReady,
-                adaptiveReady);
+                adaptiveReady,
+                delegateReady,
+                memoryDegraded);
     }
 
     @Override
@@ -216,8 +229,27 @@ final class AutoLoadControl implements LoadControl {
             boolean rescueCanContinue,
             boolean targetSizeReady,
             boolean adaptiveReady) {
+        return shouldStartControlledPlayback(
+                controlledReady, rescueCanContinue, targetSizeReady, adaptiveReady,
+                false, false, false);
+    }
+
+    static boolean shouldStartControlledPlayback(
+            boolean controlledReady,
+            boolean rescueCanContinue,
+            boolean targetSizeReady,
+            boolean adaptiveReady,
+            boolean rebuffering,
+            boolean delegateReady,
+            boolean memoryDegraded) {
+        // While the rescue can still load, its (<=3 s) time threshold is the release:
+        // buffered duration is exactly what a single-track rescue cannot trust the
+        // delegate's size/time mix on. Once it cannot continue, fall through to the
+        // dynamic rule, delegate floor included, instead of dead-waiting.
         if (rescueCanContinue) return controlledReady;
-        return shouldStartDynamicPlayback(targetSizeReady, adaptiveReady);
+        return shouldStartDynamicPlayback(
+                rebuffering, false, targetSizeReady, adaptiveReady,
+                delegateReady, memoryDegraded);
     }
 
     static boolean shouldStartDynamicPlayback(
@@ -231,7 +263,37 @@ final class AutoLoadControl implements LoadControl {
             boolean appProxyVodFallback,
             boolean targetSizeReady,
             boolean adaptiveReady) {
-        if (rebuffering && appProxyVodFallback) return adaptiveReady;
+        return shouldStartDynamicPlayback(
+                rebuffering, appProxyVodFallback, targetSizeReady, adaptiveReady,
+                false, false);
+    }
+
+    /**
+     * Release rule for a session-backed episode.
+     *
+     * <p>Startup (and seek recovery) must never wait longer than the configured
+     * delegate threshold: {@code delegateReady} is DefaultLoadControl's own
+     * buffer-for-playback verdict, so the adaptive threshold and the target size may
+     * only release <em>earlier</em>, never later. Without this floor a stream whose
+     * buffered duration stops growing (unknown duration, a segment that parses late)
+     * waits for the full target size — tens of MiB at a slow link's rate — even though
+     * seconds of media are already in hand.
+     *
+     * <p>Rebuffering keeps the adaptive threshold as its protection, with one escape:
+     * when memory degradation has stopped loading, the buffered amount is final until
+     * pressure lifts, so meeting the delegate's rebuffer threshold releases instead of
+     * dead-waiting for growth that cannot happen.
+     */
+    static boolean shouldStartDynamicPlayback(
+            boolean rebuffering,
+            boolean appProxyVodFallback,
+            boolean targetSizeReady,
+            boolean adaptiveReady,
+            boolean delegateReady,
+            boolean memoryDegraded) {
+        if (!rebuffering) return delegateReady || targetSizeReady || adaptiveReady;
+        if (memoryDegraded && delegateReady) return true;
+        if (appProxyVodFallback) return adaptiveReady;
         return shouldStartDynamicPlayback(targetSizeReady, adaptiveReady);
     }
 

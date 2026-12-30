@@ -1697,8 +1697,13 @@ public class Setting {
         return getTmdbDetailStyle() == DETAIL_STYLE_NATIVE;
     }
 
+    /** 详情亮/暗三态：0=跟随全局外观（新默认），1=显式深色，2=显式浅色。 */
+    public static final int TMDB_DETAIL_THEME_FOLLOW = 0;
+    public static final int TMDB_DETAIL_THEME_DARK = 1;
+    public static final int TMDB_DETAIL_THEME_LIGHT = 2;
+
     public static int getTmdbDetailTheme() {
-        return clampTmdbDetailTheme(Prefers.getInt("tmdb_detail_theme", 1));
+        return clampTmdbDetailTheme(Prefers.getInt("tmdb_detail_theme", TMDB_DETAIL_THEME_FOLLOW));
     }
 
     public static void putTmdbDetailTheme(int theme) {
@@ -1753,17 +1758,25 @@ public class Setting {
         Prefers.put("tmdb_episode_show_scraped_name", showScraped);
     }
 
-    public static int nextTmdbDetailTheme(int theme) {
-        return clampTmdbDetailTheme(theme) == 2 ? 1 : 2;
+    /**
+     * 切换按钮：按当前已解析的亮/暗取反，写显式值（1/2）。
+     * 跟随态（0）下先按全局外观解析再取反，点一次必然翻面，
+     * 不会因为 0 被当成某一档而点了没反应；翻面后不再跟随全局。
+     */
+    public static int nextTmdbDetailTheme(int theme, boolean systemNight) {
+        return resolveTmdbDetailLightTheme(theme, systemNight)
+                ? TMDB_DETAIL_THEME_DARK : TMDB_DETAIL_THEME_LIGHT;
     }
 
     public static boolean resolveTmdbDetailLightTheme(int theme, boolean systemNight) {
         int value = clampTmdbDetailTheme(theme);
-        return value != 1;
+        return value == TMDB_DETAIL_THEME_LIGHT
+                || (value == TMDB_DETAIL_THEME_FOLLOW && !systemNight);
     }
 
     static int clampTmdbDetailTheme(int theme) {
-        return theme == 1 ? 1 : 2;
+        return theme == TMDB_DETAIL_THEME_DARK || theme == TMDB_DETAIL_THEME_LIGHT
+                ? theme : TMDB_DETAIL_THEME_FOLLOW;
     }
 
     public static boolean isHomeHistory() {

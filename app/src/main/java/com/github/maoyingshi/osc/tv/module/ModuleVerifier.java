@@ -54,6 +54,7 @@ public final class ModuleVerifier {
         if (dir == null || !dir.isDirectory()) return "组件目录缺失";
         if (manifest == null || manifest.files == null) return "清单无效";
         for (ModuleManifest.ModuleFile file : manifest.files) {
+            if (file == null || file.name == null) return "清单文件项无效";
             String error = verifyFile(new File(dir, file.name), file.size, file.sha256);
             if (error != null) return file.name + "：" + error;
         }
@@ -65,11 +66,24 @@ public final class ModuleVerifier {
         if (dir == null || !dir.isDirectory()) return "组件目录缺失";
         if (manifest == null || manifest.files == null) return "清单无效";
         for (ModuleManifest.ModuleFile file : manifest.files) {
+            if (file == null || file.name == null) return "清单文件项无效";
             File actual = new File(dir, file.name);
             if (!actual.isFile()) return file.name + "：文件缺失";
             if (actual.length() != file.size) return file.name + "：文件大小不符";
         }
         return null;
+    }
+
+    /**
+     * 全量大小扫描（import 失败确证损坏用）：逐清单文件查存在+大小，
+     * 首个不符带文件名返回；全过返回 null。平时状态判定只查关键
+     * 文件（上千文件全量 stat 太慢），只有 import 已失败、需要
+     * 确证是不是非关键文件缺失/截断时才跑这一遍——确证了才转
+     * CORRUPT 并带文件名，扫过无恙就不误报组件损坏（源本身写错
+     * import 名等原样抛原错误）。chaquo 侧 PythonExt 同口径实现。
+     */
+    public static String fullSizeScanError(File dir, ModuleManifest manifest) {
+        return quickCheckFiles(dir, manifest);
     }
 
     /**
@@ -81,7 +95,8 @@ public final class ModuleVerifier {
     public static String quickCheckKeyFiles(ModuleDefinition definition, File dir,
                                               ModuleManifest manifest) {
         if (dir == null || !dir.isDirectory()) return "组件目录缺失";
-        if (manifest == null || manifest.files == null) return "清单无效";
+        if (definition == null || definition.files == null
+                || manifest == null || manifest.files == null) return "清单无效";
         java.util.Map<String, Long> sizes = new java.util.HashMap<>();
         for (ModuleManifest.ModuleFile file : manifest.files) {
             if (file != null && file.name != null) sizes.put(file.name, file.size);
@@ -107,6 +122,12 @@ public final class ModuleVerifier {
         // 只对合并 Python 强制：其余组件清单即权威文件表，定义表
         // 只是下载大小/预载参考，不拿来拒收真实包。
         if (!ModuleDefinition.PYTHON.id.equals(definition.id)) return null;
+        // null 守卫：清单 files 缺失（旧包/损坏清单）此前遍历 NPE，
+        // 状态判定在主线程崩或被吞成无原因；按缺关键文件报重下。
+        if (manifest.files == null || definition.files == null) {
+            return "清单文件列表缺失（旧版分离组件包，"
+                    + "请重新下载新版合并 Python 组件，只需下载一次）";
+        }
         java.util.Set<String> names = new java.util.HashSet<>();
         for (ModuleManifest.ModuleFile entry : manifest.files) {
             if (entry != null && entry.name != null) names.add(entry.name);

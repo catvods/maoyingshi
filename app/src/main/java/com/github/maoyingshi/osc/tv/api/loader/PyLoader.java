@@ -39,7 +39,12 @@ public class PyLoader {
     /** Python 是可选模块：不可用时按状态明确提示（可点击直达模块页），不静默失败。 */
     private static Loader createLoader() {
         requirePython();
-        return new Loader();
+        Loader loader = new Loader();
+        // Python 已在本进程启动标记：组件页装/删/关 Python 时
+        // 凭此提示重启后完全生效（解释器无法热卸载/热替换）。
+        ModuleManager.getInstance(App.get())
+                .markLoadedInProcess(ModuleDefinition.PYTHON.id);
+        return loader;
     }
 
     /**

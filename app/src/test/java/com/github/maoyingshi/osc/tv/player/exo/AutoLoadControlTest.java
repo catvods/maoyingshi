@@ -119,6 +119,58 @@ public class AutoLoadControlTest {
     }
 
     @Test
+    public void startupReleasesOnDelegateThresholdWithoutWaitingForTargetBytes() {
+        // Buffered duration stopped growing below the adaptive threshold and far
+        // below the target size: the configured delegate threshold still releases.
+        assertTrue(AutoLoadControl.shouldStartDynamicPlayback(
+                false, false, false, false, true, false));
+        assertTrue(AutoLoadControl.shouldStartDynamicPlayback(
+                false, true, false, false, true, false));
+        // Nothing ready at all still waits.
+        assertFalse(AutoLoadControl.shouldStartDynamicPlayback(
+                false, false, false, false, false, false));
+        // Adaptive/target may still release earlier than the delegate.
+        assertTrue(AutoLoadControl.shouldStartDynamicPlayback(
+                false, false, true, false, false, false));
+        assertTrue(AutoLoadControl.shouldStartDynamicPlayback(
+                false, false, false, true, false, false));
+    }
+
+    @Test
+    public void rebufferKeepsAdaptiveProtectionUnlessMemoryStoppedLoading() {
+        // Delegate alone does not cut a rebuffer short while loading can continue.
+        assertFalse(AutoLoadControl.shouldStartDynamicPlayback(
+                true, false, false, false, true, false));
+        assertFalse(AutoLoadControl.shouldStartDynamicPlayback(
+                true, true, true, false, true, false));
+        // Memory degradation stopped loading: what is buffered is final, so meeting
+        // the delegate rebuffer threshold releases instead of dead-waiting.
+        assertTrue(AutoLoadControl.shouldStartDynamicPlayback(
+                true, false, false, false, true, true));
+        assertTrue(AutoLoadControl.shouldStartDynamicPlayback(
+                true, true, false, false, true, true));
+        // Degraded but below even the delegate threshold: still not playable.
+        assertFalse(AutoLoadControl.shouldStartDynamicPlayback(
+                true, false, false, false, false, true));
+    }
+
+    @Test
+    public void controlledRescueFallsBackToDelegateFloorWhenItCannotContinue() {
+        // Rescue still loading: only its own time threshold releases.
+        assertFalse(AutoLoadControl.shouldStartControlledPlayback(
+                false, true, false, false, false, true, false));
+        assertTrue(AutoLoadControl.shouldStartControlledPlayback(
+                true, true, false, false, false, false, false));
+        // Rescue cannot continue (e.g. memory): startup delegate floor applies.
+        assertTrue(AutoLoadControl.shouldStartControlledPlayback(
+                false, false, false, false, false, true, false));
+        assertFalse(AutoLoadControl.shouldStartControlledPlayback(
+                false, false, false, false, true, true, false));
+        assertTrue(AutoLoadControl.shouldStartControlledPlayback(
+                false, false, false, false, true, true, true));
+    }
+
+    @Test
     public void proxyVodKeepsStartupFastAndOnlyUsesLongRecoveryAtProtectionFloor() {
         assertEquals(1_500, AutoLoadControl.effectiveDynamicThresholdMs(
                 1_500,

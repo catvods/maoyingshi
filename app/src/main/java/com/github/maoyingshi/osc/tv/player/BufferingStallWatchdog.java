@@ -35,6 +35,25 @@ public final class BufferingStallWatchdog {
     public static final long LOADING_STALL_TIMEOUT_MS = 60_000L;
 
     /**
+     * Startup ceilings, used while a network VOD prepare is still pending. That prepare
+     * gets a 60 s timer of its own, and the stall watchdog used to stay silent for the
+     * whole of it — so a source that delivered a manifest and then nothing sat for the
+     * full minute before any recovery ran. These ceilings are shorter, but they are
+     * still <em>no-progress</em> ceilings: any growth of the position or the buffered
+     * end re-arms the clock in {@link #observe}, so a slow source that is still
+     * delivering is never cut off by them, only one that has stopped delivering.
+     *
+     * <p>Not loading means the loader has already stopped (load-control target or
+     * memory degradation) or the extractor is starved; with the delegate release floor
+     * in place, still being in BUFFERING then points at the renderer/output side, which
+     * waiting does not fix. Loading keeps a longer ceiling for the segment that has to
+     * arrive whole before it parses (HLS) or the tail fetch above, but 30 s without a
+     * single new sample is a hung or hopelessly slow fetch, not a slow start.
+     */
+    public static final long STARTUP_STALL_TIMEOUT_MS = 12_000L;
+    public static final long STARTUP_LOADING_STALL_TIMEOUT_MS = 30_000L;
+
+    /**
      * A regression smaller than this counts as jitter and is ignored; anything larger is
      * treated as a seek or flush and re-arms the baseline. Well below the smallest useful
      * seek step so a real jump is never mistaken for jitter.
@@ -157,6 +176,18 @@ public final class BufferingStallWatchdog {
 
     public boolean shouldTimeout(
             long nowMs, long positionMs, long bufferedPositionMs, boolean loading) {
+        return shouldTimeout(nowMs, positionMs, bufferedPositionMs, loading, false);
+    }
+
+    /**
+     * @param startup true while the first prepare of a network VOD item is pending;
+     *                selects the staged startup ceilings instead of the rebuffer ones.
+     *                The criterion is unchanged — no growth of position or buffered
+     *                end — so a slow-but-progressing start is spared either way.
+     */
+    public boolean shouldTimeout(
+            long nowMs, long positionMs, long bufferedPositionMs, boolean loading,
+            boolean startup) {
         if (!armed) return false;
         // The ceiling bounds a regression cycle that keeps re-anchoring the progress clock, but it
         // must not kill a session that is genuinely advancing: a large file on a slow link can
@@ -167,9 +198,12 @@ public final class BufferingStallWatchdog {
                 < SEGMENT_PROGRESS_MARGIN_MS) {
             return true;
         }
+        long ceilingMs = startup
+                ? (loading ? STARTUP_LOADING_STALL_TIMEOUT_MS : STARTUP_STALL_TIMEOUT_MS)
+                : (loading ? LOADING_STALL_TIMEOUT_MS : STALL_TIMEOUT_MS);
         return positionMs <= lastPositionMs
                 && bufferedPositionMs <= lastBufferedPositionMs
-                && nowMs - lastProgressAtMs >= (loading ? LOADING_STALL_TIMEOUT_MS : STALL_TIMEOUT_MS);
+                && nowMs - lastProgressAtMs >= ceilingMs;
     }
 
     /**

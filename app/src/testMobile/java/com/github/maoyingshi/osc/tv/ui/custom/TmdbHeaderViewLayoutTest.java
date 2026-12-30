@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class TmdbHeaderViewLayoutTest {
@@ -66,35 +67,51 @@ public class TmdbHeaderViewLayoutTest {
         assertTrue("Non-fusion playback control styling must tint moved labels and icons",
                 source.contains("private void styleTmdbPlaybackControls(int textColor)")
                         && source.contains("tintTree(controls, textColor);"));
-        assertTrue("Playback controls must follow the actual detail chrome, not only the dark/light theme value",
-                source.contains("return isLightDetailChrome();"));
-        assertTrue("Non-fusion translucent profile playback titles should match the profile section title color",
-                source.contains("return isCurrentDetailLightTheme() ? 0xFF15222B : COLOR_FUSION_BACKDROP_TEXT;"));
+        assertTrue("Playback controls must follow the three-state resolver (follow-global / explicit dark / explicit light)",
+                source.contains("return Setting.resolveTmdbDetailLightTheme(currentDetailThemeMode(), isSystemNight());")
+                        && source.contains("public boolean isCurrentDetailLightTheme()")
+                        && source.indexOf("return resolveLightTheme();",
+                                source.indexOf("public boolean isCurrentDetailLightTheme()"))
+                                > source.indexOf("public boolean isCurrentDetailLightTheme()"));
+        assertTrue("Section title colour must come from the resolved light/dark header palette, not a fixed dark ink",
+                source.contains("return headerColorsFor(resolveLightTheme()).primary();"));
+        assertFalse("Backdrop/fullscreen poster mode must no longer force the dark surface",
+                source.contains("if (backdropSurfaceMode) return false;")
+                        || source.contains("0xFF15222B"));
     }
 
     @Test
-    public void cinemaLightPlaybackActionsUseReadableLightPalette() throws Exception {
+    public void cinemaPlaybackActionsFollowResolvedLightDarkPalette() throws Exception {
         Path sourcePath = findMainJavaPath().resolve(Path.of("com", "github", "maoyingshi", "osc", "tv", "ui", "custom", "TmdbHeaderView.java"));
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         int tintMethod = source.indexOf("private void tintAction(int id, int style)");
-        int lightCinemaBranch = source.indexOf("if (cinema && resolveLightTheme())", tintMethod);
+        int cinemaBranch = source.indexOf(
+                "if (style == Setting.DETAIL_STYLE_CINEMA && !backdropSurfaceMode && !Setting.isFusionDetailPage())",
+                tintMethod);
 
         assertTrue(sourcePath + " is missing tintAction", tintMethod >= 0);
-        assertTrue("Light cinema playback actions need their own high-contrast branch", lightCinemaBranch > tintMethod);
-        assertTrue("Light cinema playback actions should use the cinema light palette",
-                source.indexOf("TmdbCinemaTheme.palette(true)", lightCinemaBranch) > lightCinemaBranch);
-        assertTrue("Light cinema playback actions should use dark text",
-                source.indexOf("button.setTextColor(palette.primary());", lightCinemaBranch) > lightCinemaBranch);
-        assertTrue("Light cinema playback actions need a visible border on light backgrounds",
-                source.indexOf("button.setStrokeColor(ColorStateList.valueOf(palette.lineStrong()));", lightCinemaBranch) > lightCinemaBranch);
-        assertTrue("Light cinema playback actions need a solid readable surface",
-                source.indexOf("button.setBackgroundTintList(ColorStateList.valueOf(palette.card()));", lightCinemaBranch) > lightCinemaBranch);
+        assertTrue("Cinema playback actions keep their palette branch in both resolved modes", cinemaBranch > tintMethod);
+        assertTrue("Cinema palette must be built from the resolved light/dark tokens, not a fixed light palette",
+                source.indexOf("boolean light = resolveLightTheme();", tintMethod) > tintMethod
+                        && source.indexOf("TmdbCinemaTheme.fromTokens(detailThemeTokens(light), light)", cinemaBranch) > cinemaBranch);
+        assertFalse("Header actions must not pin the fixed light/dark cinema palettes",
+                source.contains("TmdbCinemaTheme.palette("));
+        assertTrue("Cinema playback actions should use the palette primary text colour",
+                source.indexOf("button.setTextColor(palette.primary());", cinemaBranch) > cinemaBranch);
+        assertTrue("Cinema playback actions need a visible border from the palette",
+                source.indexOf("button.setStrokeColor(ColorStateList.valueOf(palette.lineStrong()));", cinemaBranch) > cinemaBranch);
+        assertTrue("Cinema playback actions need a solid readable surface",
+                source.indexOf("button.setBackgroundTintList(ColorStateList.valueOf(palette.card()));", cinemaBranch) > cinemaBranch);
+        assertTrue("Only a dark backdrop keeps the dark glass control colours; light uses a 0xCC surface",
+                source.indexOf("boolean darkBackdrop = backdropSurfaceMode && !light;", tintMethod) > tintMethod
+                        && source.indexOf("button.setTextColor(darkBackdrop ? COLOR_FUSION_BACKDROP_TEXT : colors.primary());", tintMethod) > tintMethod
+                        && source.indexOf("withAlpha(colors.surfaceContainer(), light ? 0xCC : 0xB3)", tintMethod) > tintMethod);
         assertTrue("Playback action buttons should not inherit a translucent state",
                 source.indexOf("button.setAlpha(1f);", tintMethod) > tintMethod);
     }
 
     @Test
-    public void ratingChipsUseReadableLightAndBackdropSurfaces() throws Exception {
+    public void ratingChipsUseResolvedLightAndDarkBackdropSurfaces() throws Exception {
         Path sourcePath = findMainJavaPath().resolve(Path.of("com", "github", "maoyingshi", "osc", "tv", "ui", "custom", "TmdbHeaderView.java"));
         String source = new String(Files.readAllBytes(sourcePath), StandardCharsets.UTF_8);
         int applyTheme = source.indexOf("private void applyTheme()");
@@ -112,14 +129,20 @@ public class TmdbHeaderViewLayoutTest {
                 source.indexOf("chip.setTag(color);", createRating) > createRating
                         && source.indexOf("valueView.setTag(color);", createSource) > createSource);
         assertTrue("light rating chip surfaces must use darkened brand colors instead of yellow/green on white",
-                source.indexOf("boolean lightSurface = !backdropSurfaceMode && lightChrome;", style) > style
+                source.indexOf("boolean lightChrome = resolveLightTheme();", style) > style
+                        && source.indexOf("boolean lightSurface = lightChrome;", style) > style
                         && source.indexOf("resolveRatingChipTextColor(color, lightSurface)", style) > style
                         && source.indexOf("return 0xFF0F7A4A;", resolve) > resolve
                         && source.indexOf("return 0xFF8A5A00;", resolve) > resolve
                         && source.indexOf("return 0xFFB42318;", resolve) > resolve);
-        assertTrue("backdrop rating chip surfaces must remain dark glass with white text",
-                source.indexOf("backdropSurfaceMode ? COLOR_BACKDROP_SURFACE_CONTROL_BG", style) > style
-                        && source.indexOf("backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT", style) > style);
+        assertTrue("backdrop rating chips must restyle through the same resolved light/dark container path",
+                source.contains("private void styleBackdropSurfaceRatingChips()")
+                        && source.indexOf("styleRatingChipContainer(headerRoot.findViewById(R.id.tmdbRatingsContainer));",
+                                source.indexOf("private void styleBackdropSurfaceRatingChips()"))
+                                > source.indexOf("private void styleBackdropSurfaceRatingChips()"));
+        assertFalse("backdrop rating chips must not force white text on a light resolved surface",
+                source.contains("chip.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT")
+                        || source.contains("textView.setTextColor(backdropSurfaceMode ? COLOR_FUSION_BACKDROP_TEXT"));
     }
 
     private static Path findMainJavaPath() {

@@ -2186,7 +2186,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     }
 
     private void cycleThemeMode() {
-        detailThemeMode = Setting.nextTmdbDetailTheme(detailThemeMode);
+        // 按已解析亮/暗取反写显式值：跟随态下点一次也必然翻面。
+        detailThemeMode = Setting.nextTmdbDetailTheme(detailThemeMode, isSystemNight());
         Setting.putTmdbDetailTheme(detailThemeMode);
         applyDetailTheme();
         refreshDetailThemeDynamicViews();
@@ -12462,6 +12463,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
     private void refreshDetailThemeIfChanged() {
         if (binding == null) return;
         ThemeController.applyFromPreferences(this);
+        // 播放页的亮/暗切换写的是同一偏好，回栈后先重读再解析，
+        // 否则本页字段还是旧值、跟随/显式都判错。
+        detailThemeMode = Setting.getTmdbDetailTheme();
         boolean freshLight = resolveLightTheme();
         ThemeColors fresh = currentThemeColors(freshLight);
         if (freshLight != lightTheme || !fresh.equals(lastAppliedThemeColors)) {
@@ -15195,7 +15199,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
      * <ul>
      * <li>background — surface; panel — surfaceContainer at the page's own
      * alpha (0xAF light / 0xA6 dark); control — surfaceContainerHigh;
-     * chip — surfaceContainer (light) / surfaceContainerHigh at 0x33 (dark);
+     * chip — surfaceContainer with a 0xB3 alpha floor (light) /
+     * surfaceContainerHigh at 0x33 (dark);
      * chipActive — successContainer (opaque light / 0x66 dark), the same
      * "selected" green the fixed palette used, now theme-derived;
      * line/lineStrong — outline at 0x33/0x66 (light) and 0x26/0x4D (dark).</li>
@@ -15205,7 +15210,8 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
      * <li>accent/play — primary (the play button is the page's primary
      * action, so it uses the primary fill, not the player ring colour);
      * onPlay — onPrimary, the resolver-recomputed pairing for the fill.</li>
-     * <li>backdropShade — surface at 0x18 (dark) / transparent (light).</li>
+     * <li>backdropShade — surface at 0x18 (dark) / 0xA6 (light, non-cinema
+     * poster wash; cinema uses its gradient shade instead).</li>
      * </ul>
      *
      * <p>Panel translucency is the page's own: the old fixed alphas are kept
@@ -15227,7 +15233,11 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                     withAlpha(surface, 0xFF),
                     withAlpha(surfaceContainer, light ? 0xAF : 0xA6),
                     surfaceContainerHigh,
-                    light ? surfaceContainer : withAlpha(surfaceContainerHigh, 0x33),
+                    // 浅色 chip 压在淡化海报上：token alpha 随玻璃通透度可低到
+                    // 面板档（拉满约 0.30），字会透出海报；地板 0xB3 保可读，
+                    // token 本身更不透明时不压低。深色保持原样。
+                    light ? withAlpha(surfaceContainer, Math.max(0xB3, surfaceContainer >>> 24))
+                            : withAlpha(surfaceContainerHigh, 0x33),
                     withAlpha(tokens.colorSuccessContainer(), light ? 0xFF : 0x66),
                     withAlpha(tokens.colorOutline(), light ? 0x33 : 0x26),
                     withAlpha(tokens.colorOutline(), light ? 0x66 : 0x4D),
@@ -15238,7 +15248,9 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                     tokens.colorPrimary(),
                     tokens.colorPrimary(),
                     tokens.colorOnPrimary(),
-                    withAlpha(surface, light ? 0x00 : 0x18)
+                    // 非影院浅色：surface 0xA6 淡化海报（影院走渐变 shade，
+                    // 不读此字段）；深色保持 0x18 现状。
+                    withAlpha(surface, light ? 0xA6 : 0x18)
             );
         }
     }

@@ -227,6 +227,12 @@ public class PlayerManager implements ParseCallback {
     private static final long MPV_FRAME_TIMING_LOG_INTERVAL_MS = 5000L;
     private static final long DISK_RANGE_GAP_TOLERANCE_MS = 2000L;
     private static final long BUFFERING_STALL_POLL_INTERVAL_MS = 1000L;
+    // Post-first-frame/READY window in which a frozen position is checked against the
+    // offload-stall evidence, instead of waiting for a startup timeout that the first
+    // frame itself cancels.
+    private static final long OFFLOAD_STARTUP_CHECK_WINDOW_MS = 15_000L;
+    private static final long OFFLOAD_STARTUP_FROZEN_MS = 4_000L;
+    private static final long OFFLOAD_STARTUP_MOVE_TOLERANCE_MS = 250L;
     private static final long LUT_PREVIEW_FRAME_INTERVAL_MS = 16L;
     private static final float[] SPEED_PRESETS = new float[]{0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 5f};
     private static final DecimalFormat SPEED_FORMAT = new DecimalFormat("0.##x");
@@ -241,6 +247,10 @@ public class PlayerManager implements ParseCallback {
     private final Runnable playbackTelemetryRunnable;
     private final BufferingStallWatchdog bufferingStallWatchdog =
             new BufferingStallWatchdog();
+    private final Runnable offloadStartupCheckRunnable = this::checkOffloadStartupStall;
+    private long offloadStartupBaselinePositionMs;
+    private long offloadStartupLastMoveAtMs;
+    private long offloadStartupDeadlineMs;
     private final com.github.maoyingshi.osc.tv.player.mpv.MpvVideoOutputRecovery mpvVideoOutputRecovery =
             new com.github.maoyingshi.osc.tv.player.mpv.MpvVideoOutputRecovery();
     private final Runnable mpvVideoOutputRunnable = () -> {
@@ -537,6 +547,7 @@ public class PlayerManager implements ParseCallback {
         player.removeListener(listener);
         App.removeCallbacks(runnable);
         cancelBufferingStallWatchdog();
+        cancelOffloadStartupCheck();
         App.removeCallbacks(networkProtectionRunnable);
         App.removeCallbacks(playbackTelemetryRunnable);
         App.removeCallbacks(mpvVideoOutputRunnable);
@@ -3002,6 +3013,7 @@ public class PlayerManager implements ParseCallback {
 
     public void stop() {
         cancelSwitchStartup();
+        cancelOffloadStartupCheck();
         cancelTemporarySpeed("stop");
         timeshift.clear();
         stopSubtitlePlayback();
@@ -3101,6 +3113,7 @@ public class PlayerManager implements ParseCallback {
         cancelSwitchStartup();
         App.removeCallbacks(runnable);
         cancelBufferingStallWatchdog();
+        cancelOffloadStartupCheck();
         boolean activePlayback = player != null
                 && player.getPlaybackState() == Player.STATE_READY
                 && player.getPlayWhenReady();
@@ -10612,6 +10625,7 @@ public void resetTrack(int type) {
             if (state == Player.STATE_READY) {
                 rememberDuration();
                 cancelBufferingStallWatchdog();
+                armOffloadStartupCheck();
                 completeMpvDirectFirstFrame(state);
                 manualPlayerSwitchPending = false;
                 long nowReady = SystemClock.elapsedRealtime();
@@ -10758,6 +10772,9 @@ public void resetTrack(int type) {
             // Do not let the generic startup timer turn that valid playback into
             // a false connection-timeout error.
             if (isExo()) App.removeCallbacks(runnable);
+            // The prepare timer just went away; a position frozen by a stalled
+            // offload output from here on is this check's job, not a timeout's.
+            if (isExo()) armOffloadStartupCheck();
             playbackTrace.mark(PlaybackTrace.Stage.FIRST_FRAME,
                     "source=" + (isMpv() ? "mpv-vo-submitted" : "media3") + " player=" + playerType);
             if (isMpv()) {
@@ -10898,6 +10915,69 @@ public void resetTrack(int type) {
         App.removeCallbacks(bufferingStallRunnable);
     }
 
+    /**
+     * Arms the early offload-stall check at the two moments startup is proven to have
+     * reached the output side: READY and the first rendered frame. Both also cancel
+     * the timers that used to be the only path to PCM recovery (READY disarms the
+     * stall watchdog, the first frame cancels the prepare timer), so an offload
+     * output that accepted payload and never consumed it froze the position with
+     * nothing left to notice. The check itself is evidence-gated inside the engine:
+     * a frozen position only <em>asks</em>, and recovery runs solely when the probe
+     * saw accepted payload, refused writes and a playback head still at zero.
+     */
+    private void armOffloadStartupCheck() {
+        if (player == null || spec == null
+                || !(engine instanceof ExoPlayerEngine)) return;
+        long now = SystemClock.elapsedRealtime();
+        offloadStartupBaselinePositionMs = Math.max(0, player.getCurrentPosition());
+        offloadStartupLastMoveAtMs = now;
+        offloadStartupDeadlineMs = now + OFFLOAD_STARTUP_CHECK_WINDOW_MS;
+        App.removeCallbacks(offloadStartupCheckRunnable);
+        App.post(offloadStartupCheckRunnable, BUFFERING_STALL_POLL_INTERVAL_MS);
+    }
+
+    private void cancelOffloadStartupCheck() {
+        App.removeCallbacks(offloadStartupCheckRunnable);
+    }
+
+    private void checkOffloadStartupStall() {
+        if (player == null || spec == null
+                || !(engine instanceof ExoPlayerEngine exo)) return;
+        int state = player.getPlaybackState();
+        if (state == Player.STATE_IDLE || state == Player.STATE_ENDED) return;
+        long now = SystemClock.elapsedRealtime();
+        long position = Math.max(0, player.getCurrentPosition());
+        if (!player.getPlayWhenReady()) {
+            // Paused time is not a stall; keep the window open for the resume.
+            offloadStartupBaselinePositionMs = position;
+            offloadStartupLastMoveAtMs = now;
+            offloadStartupDeadlineMs = now + OFFLOAD_STARTUP_CHECK_WINDOW_MS;
+            App.post(offloadStartupCheckRunnable, BUFFERING_STALL_POLL_INTERVAL_MS);
+            return;
+        }
+        if (Math.abs(position - offloadStartupBaselinePositionMs)
+                > OFFLOAD_STARTUP_MOVE_TOLERANCE_MS) {
+            offloadStartupBaselinePositionMs = position;
+            offloadStartupLastMoveAtMs = now;
+        } else if (now - offloadStartupLastMoveAtMs >= OFFLOAD_STARTUP_FROZEN_MS
+                && PlayerSetting.getFailureFallback() != PlayerSetting.FALLBACK_DISABLED
+                && exo.recoverStalledOffloadOutputWithPcm()) {
+            PlaybackTrace.log("buffering-stall", playbackTrace.current(),
+                    "action=offload-startup-pcm frozenMs=%d position=%d state=%d",
+                    now - offloadStartupLastMoveAtMs, position, state);
+            // The engine restarts the item internally, bypassing setMediaItem, so
+            // re-arm the startup guard that path would otherwise have armed, exactly
+            // as the playback-timeout path does. The restarted attempt re-arms this
+            // check on its own READY/first frame.
+            App.removeCallbacks(runnable);
+            App.post(runnable, Constant.TIMEOUT_PLAY);
+            return;
+        }
+        if (now < offloadStartupDeadlineMs) {
+            App.post(offloadStartupCheckRunnable, BUFFERING_STALL_POLL_INTERVAL_MS);
+        }
+    }
+
     private long nativeBufferedPosition() {
         return player == null ? 0 : Math.max(0, player.getBufferedPosition());
     }
@@ -10922,8 +11002,13 @@ public void resetTrack(int type) {
         long position = Math.max(0, player.getCurrentPosition());
         long buffered = nativeBufferedPosition();
         bufferingStallWatchdog.observe(now, position, buffered);
-        // The prepare timer owns a VOD startup. Keep the ordinary stall rules for rebuffering.
-        if (!vodStartupPending && bufferingStallWatchdog.shouldTimeout(now, position, buffered, player.isLoading())) {
+        // A VOD startup used to suppress this watchdog for the whole 60 s prepare
+        // window, so a source that stopped delivering sat untouched until that timer
+        // fired. The startup ceilings are no-progress ceilings instead: growth of the
+        // position or buffered end re-arms the clock, so a slow start is spared and
+        // only a stopped one recovers early, in stages ahead of the prepare timer.
+        if (bufferingStallWatchdog.shouldTimeout(
+                now, position, buffered, player.isLoading(), vodStartupPending)) {
             onBufferingStall(position, buffered);
             return;
         }

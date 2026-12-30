@@ -98,6 +98,8 @@ class _B11HomePageState extends State<B11HomePage>
   /// tab switch rebuilds this page without changing the epoch, and the
   /// banner must not reset to page 0).
   int _homeLoadEpoch = 0;
+  bool _switchingSite = false;
+  static final Map<String, B11TabVideos> _preloadedGrid = {};
 
   /// errorToast already shown for the current snapshot (shown once).
   String _shownToast = '';
@@ -309,6 +311,31 @@ class _B11HomePageState extends State<B11HomePage>
       // process dies, so wallpaper changes never showed up.
       if (screen.wallpaperPath.isNotEmpty) {
         await FileImage(File(screen.wallpaperPath)).evict();
+      }
+      // 原子切换：站源变了时先预载新站横幅+首屏网格，齐了再整页
+      // 一起换；预载期间保留旧页并显示进度，不闪空态、不半新半旧。
+      // 有 host 缓存时预载秒回，整页秒显。
+      if (_screen != null &&
+          screen.siteName != _screen!.siteName &&
+          screen.tabs.isNotEmpty &&
+          !screen.isHkHome &&
+          !screen.isWebHome) {
+        if (mounted) setState(() => _switchingSite = true);
+        try {
+          await B12BannerWidget.preload();
+          final B11HomeTab firstTab = screen.tabs.first;
+          final B11TabVideos videos = await _b11Api.getTabVideos(
+              firstTab.typeId, firstTab.typeJson, 1);
+          if (videos.errorMessage.isEmpty) {
+            _preloadedGrid[
+                    '${screen.siteName}|${firstTab.typeId}|${firstTab.typeJson}'] =
+                videos;
+          }
+        } catch (_) {
+          // 预载失败走正常加载，失败保留旧页逻辑兜底。
+        }
+        if (!mounted) return;
+        setState(() => _switchingSite = false);
       }
       setState(() {
         _screen = screen;
@@ -806,7 +833,16 @@ class _B11HomePageState extends State<B11HomePage>
         backgroundColor: screen == null ? null : Colors.transparent,
         body: screen == null
             ? SafeArea(child: _buildLoadingOrError())
-            : _fineScaled(context, _buildHomeStack(screen)),
+            : Stack(children: [
+                _fineScaled(context, _buildHomeStack(screen)),
+                if (_switchingSite)
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: LinearProgressIndicator(minHeight: 2),
+                  ),
+              ]),
       ),
     );
   }
@@ -1523,6 +1559,7 @@ class _B11HomePageState extends State<B11HomePage>
       // Stock radius.
     }
     return _TabVideoGrid(
+      siteName: screen.siteName,
       tab: tab,
       epoch: _homeLoadEpoch,
       filterEpoch: _filterEpoch,
@@ -1679,6 +1716,7 @@ class _WallpaperBackground extends StatelessWidget {
 /// controller — the same position the user scrolls.
 class _TabVideoGrid extends StatefulWidget {
   const _TabVideoGrid({
+    required this.siteName,
     required this.tab,
     required this.epoch,
     required this.filterEpoch,
@@ -1690,6 +1728,7 @@ class _TabVideoGrid extends StatefulWidget {
     this.cardRadius = 8,
   });
 
+  final String siteName;
   final B11HomeTab tab;
 
   /// Shell load generation from the parent page; a change means the
@@ -1753,11 +1792,30 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
   /// the in-flight load settles.
   bool _pendingReload = false;
 
+  bool _applyPreloaded() {
+    final B11TabVideos? preloaded = _B11HomePageState._preloadedGrid.remove(
+        '${widget.siteName}|${widget.tab.typeId}|${widget.tab.typeJson}');
+    if (preloaded == null) return false;
+    _videos = preloaded;
+    _siteKey = preloaded.siteKey;
+    _styleType = preloaded.styleType;
+    _columnCount = preloaded.columnCount;
+    final double ratio =
+        WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
+    _imageWidthDp = ratio > 0 ? preloaded.cardImageWidthPx / ratio : 0;
+    _imageHeightDp = ratio > 0 ? preloaded.cardImageHeightPx / ratio : 0;
+    _nextPage = preloaded.nextPage;
+    _hasMore = preloaded.hasMore;
+    _pageError = false;
+    _items = preloaded.items;
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onScroll);
-    _loadPage(1);
+    if (!_applyPreloaded()) _loadPage(1);
   }
 
   @override
@@ -1771,7 +1829,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
         oldWidget.tab.typeJson != widget.tab.typeJson ||
         oldWidget.epoch != widget.epoch ||
         oldWidget.filterEpoch != widget.filterEpoch) {
-      _loadPage(1);
+      if (!_applyPreloaded()) _loadPage(1);
     }
   }
 

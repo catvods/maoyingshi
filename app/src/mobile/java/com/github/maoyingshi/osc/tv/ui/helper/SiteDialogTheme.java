@@ -44,9 +44,11 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         boolean glass = ThemeController.glassEnabled();
         // Panel category: alpha 0.30 at translucency 100%
         // (true translucency), opaque at 0% / glass off.
+        // 站源面板文字密集，alpha 地板 0.85 防底下首页文字透上来叠字；
+        // 只此面板，不改全局通透度语义。
         int surface = withAlpha(tokens.colorSurfaceContainer(), glass
-                ? ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
-                        ThemeController.glassTranslucency())
+                ? Math.max(0xD9, ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
+                        ThemeController.glassTranslucency()))
                 : 0xFF);
         int primary = tokens.colorPrimary();
         // Selected face: solid primary off glass (paired onPrimary text);

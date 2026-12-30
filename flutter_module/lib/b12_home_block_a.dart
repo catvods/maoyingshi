@@ -88,6 +88,19 @@ double _rowCardRadius(CustomHomeDefinition? custom) =>
 class B12BannerWidget extends StatefulWidget {
   const B12BannerWidget({super.key, required this.epoch});
 
+  /// 原子切换预载：切站时先把新站横幅拉好暂存，整页切换后
+  /// 横幅直接消费暂存，不再横幅先换、网格后到半新半旧。
+  static List<B12BannerItem>? _pendingItems;
+
+  static Future<void> preload() async {
+    try {
+      final B12BannerScreen screen = await B12HostApi().getBanner();
+      _pendingItems = screen.items;
+    } catch (_) {
+      _pendingItems = null;
+    }
+  }
+
   /// B11 shell load generation; reload when it changes.
   final int epoch;
 
@@ -139,6 +152,20 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
   }
 
   Future<void> _loadBanner() async {
+    final List<B12BannerItem>? pending = B12BannerWidget._pendingItems;
+    if (pending != null) {
+      B12BannerWidget._pendingItems = null;
+      if (!mounted) return;
+      setState(() {
+        _items = pending;
+        _page = 0;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _controller.hasClients) _controller.jumpToPage(0);
+      });
+      _restartAutoPlay();
+      return;
+    }
     try {
       final B12BannerScreen screen = await _api.getBanner();
       if (!mounted) return;

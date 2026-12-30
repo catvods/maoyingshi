@@ -13,8 +13,11 @@ import static org.junit.Assert.assertTrue;
 public class ModuleDefinitionTest {
 
     @Test
-    public void allElevenModulesDefined() {
-        assertEquals(11, ModuleDefinition.ALL.size());
+    public void allTenModulesDefined() {
+        // Python 运行时与扩展已合并成一个组件，旧 python_ext 不在表内。
+        assertEquals(10, ModuleDefinition.ALL.size());
+        assertNull(ModuleDefinition.byId("python_ext"));
+        assertNotNull(ModuleDefinition.byId("python"));
         Set<String> ids = new HashSet<>();
         for (ModuleDefinition definition : ModuleDefinition.ALL) {
             assertTrue("duplicate id: " + definition.id, ids.add(definition.id));
@@ -75,23 +78,24 @@ public class ModuleDefinitionTest {
     }
 
     @Test
-    public void pythonExtPreloadsNativeDeps() {
-        assertEquals("python_ext", ModuleDefinition.PYTHON_EXT.id);
-        assertEquals("module-python_ext-arm64-v8a-560.zip",
-                ModuleDefinition.PYTHON_EXT.zipName("arm64-v8a", 560));
-        assertEquals(4, ModuleDefinition.PYTHON_EXT.loadOrder.size());
-        assertTrue(ModuleDefinition.PYTHON_EXT.loadOrder.get(3).endsWith("libopenblas.so"));
+    public void pythonMergedKeyFilesIncludeExtPreloads() {
+        // 合并组件关键文件表含扩展预载四件，旧运行时分包因此被拒收。
+        assertTrue(ModuleDefinition.PYTHON.files.contains(
+                "site-packages/chaquopy/lib/libopenblas.so"));
+        assertTrue(ModuleDefinition.PYTHON.files.contains(
+                "site-packages/chaquopy/lib/libgfortran.so.3"));
+        assertEquals(14, ModuleDefinition.PYTHON.files.size());
     }
 
     @Test
     public void downloadSizesAreRealReleaseZipBytes() {
         // 2026.12.23-6 release asset 实测（560）：旧 approxSizeBytes 是解压口径，
         // 模块页虚报 52%–109%（如 Python 23MB vs zip 实际 15.1MB）。
-        assertEquals(15_122_278L, ModuleDefinition.PYTHON.downloadSizeBytes("arm64-v8a"));
-        assertEquals(14_243_046L, ModuleDefinition.PYTHON.downloadSizeBytes("armeabi-v7a"));
+        // 合并包兜底大小为旧运行时包与旧扩展包实测之和。
+        assertEquals(27_398_650L, ModuleDefinition.PYTHON.downloadSizeBytes("arm64-v8a"));
+        assertEquals(26_076_889L, ModuleDefinition.PYTHON.downloadSizeBytes("armeabi-v7a"));
         assertEquals(18_144_000L, ModuleDefinition.NODE.downloadSizeBytes("arm64-v8a"));
         assertEquals(17_872_786L, ModuleDefinition.NODE.downloadSizeBytes("armeabi-v7a"));
-        assertEquals(12_276_372L, ModuleDefinition.PYTHON_EXT.downloadSizeBytes("arm64-v8a"));
         assertEquals(21_282_473L, ModuleDefinition.MPV.downloadSizeBytes("arm64-v8a"));
         assertEquals(23_687_983L, ModuleDefinition.FONTS.downloadSizeBytes("arm64-v8a"));
         for (ModuleDefinition definition : ModuleDefinition.ALL) {

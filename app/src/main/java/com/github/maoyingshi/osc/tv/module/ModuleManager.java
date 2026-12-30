@@ -83,10 +83,15 @@ public final class ModuleManager {
 
     private ModuleManager(Context appContext) {
         this.appContext = appContext;
-        // Python 运行时 2026-12-30 晚用户改定重新拆回可选组件：
-        // 不再清理 modules/python 旧目录——完好的直接复用（不用
-        // 重下），真损坏的按四态带原因引导重下。只做安装换位
-        // 残留的孤儿恢复，后台执行不阻塞构造。
+        // Python 2026-12-30 晚用户改定：运行时与扩展合并成一个
+        // 可选组件。旧分离目录先同步迁移（只是改名 + 合并清单，
+        // 不搬文件内容），完好的不用重下；迁移不了的按四态带
+        // 原因引导只重下这一个合并包。换位残留孤儿恢复后台做。
+        try {
+            migrateLegacyPythonExt();
+        } catch (Throwable ignored) {
+            // 迁移失败不阻塞：状态判定会给出带原因的重下引导。
+        }
         Thread thread = new Thread(() -> {
             try {
                 recoverOrphanBackups();
@@ -120,12 +125,99 @@ public final class ModuleManager {
                 String rest = name.substring(".old-".length());
                 int dash = rest.lastIndexOf('-');
                 String moduleId = dash > 0 ? rest.substring(0, dash) : rest;
+                // 已删除组件（如旧 python_ext）的退役目录只删不恢复，
+                // 不能改名回 modules/ 把旧行复活。
+                if (ModuleDefinition.byId(moduleId) == null) {
+                    ModuleInstaller.deleteRecursive(entry);
+                    continue;
+                }
                 File target = moduleDir(moduleId);
                 if (!target.exists() && entry.renameTo(target)) {
                     continue;
                 }
+                // 目标已就位但没有清单（半截新目录）、备份完好时，
+                // 恢复备份而不是把完好副本删掉。
+                if (target.exists()
+                        && !new File(target, "manifest.json").isFile()
+                        && new File(entry, "manifest.json").isFile()) {
+                    ModuleInstaller.deleteRecursive(target);
+                    if (entry.renameTo(target)) continue;
+                }
                 ModuleInstaller.deleteRecursive(entry);
             }
+        }
+    }
+
+    /**
+     * 旧分离组件迁移（2026-12-30 晚合并）：手机里同时有完好的旧
+     * Python 运行时目录与旧 Python 扩展目录时，把扩展的
+     * site-packages 整棵改名并入 Python 目录、合并两份清单，
+     * 直接变成合并组件，不用重下。只有其中一个、或任一清单
+     * 不可信时不硬凑：旧扩展目录留着不理（不报损坏、不连弹），
+     * 状态判定按合并口径给出带原因的「只重下这一个合并包」引导；
+     * 合并包装好后旧扩展目录改名待孤儿恢复清理。
+     * 只做改名与清单读写，不搬文件内容，构造时同步执行。
+     */
+    private void migrateLegacyPythonExt() {
+        File extDir = moduleDir(ModuleDefinition.PYTHON_EXT.id);
+        if (!extDir.isDirectory()) return;
+        ModuleManifest pythonManifest = installedManifest(ModuleDefinition.PYTHON.id);
+        if (pythonManifest != null
+                && ModuleVerifier.keyFilesError(ModuleDefinition.PYTHON, pythonManifest) == null) {
+            // 已是合并组件：旧扩展目录是残留，改名交给孤儿恢复删。
+            retireLegacyExtDir(extDir);
+            return;
+        }
+        ModuleManifest extManifest = installedManifest(ModuleDefinition.PYTHON_EXT.id);
+        File pythonDir = moduleDir(ModuleDefinition.PYTHON.id);
+        File extPackages = new File(extDir, "site-packages");
+        File pythonPackages = new File(pythonDir, "site-packages");
+        if (pythonManifest == null || extManifest == null
+                || pythonManifest.files == null || extManifest.files == null
+                || !extPackages.isDirectory() || pythonPackages.exists()
+                || pythonManifest.abi == null
+                || !pythonManifest.abi.equals(extManifest.abi)
+                || pythonManifest.appVersionCodeMin != extManifest.appVersionCodeMin
+                || pythonManifest.appVersionCodeMax != extManifest.appVersionCodeMax) {
+            return;
+        }
+        if (!extPackages.renameTo(pythonPackages)) return;
+        try {
+            List<ModuleManifest.ModuleFile> merged =
+                    new ArrayList<>(pythonManifest.files);
+            Set<String> seen = new HashSet<>();
+            for (ModuleManifest.ModuleFile file : merged) seen.add(file.name);
+            for (ModuleManifest.ModuleFile file : extManifest.files) {
+                if (file != null && file.name != null && seen.add(file.name)) {
+                    merged.add(file);
+                }
+            }
+            pythonManifest.files = merged;
+            File manifestFile = new File(pythonDir, MANIFEST_NAME);
+            File tmp = new File(pythonDir, MANIFEST_NAME + ".tmp");
+            java.nio.file.Files.write(tmp.toPath(),
+                    new Gson().toJson(pythonManifest)
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (!tmp.renameTo(manifestFile)) {
+                tmp.delete();
+                throw new IOException("manifest rename failed");
+            }
+        } catch (Exception e) {
+            // 回滚：site-packages 改回旧扩展目录，两边都不破坏。
+            pythonPackages.renameTo(extPackages);
+            return;
+        }
+        retireLegacyExtDir(extDir);
+    }
+
+    /** 旧扩展目录改名为换位备份名，孤儿恢复线程稍后删除（不在
+     *  主线程递归删上千文件）。 */
+    private void retireLegacyExtDir(File extDir) {
+        File retired = new File(modulesRoot(),
+                ".old-" + ModuleDefinition.PYTHON_EXT.id + "-merged-"
+                        + System.currentTimeMillis());
+        if (!extDir.renameTo(retired)) {
+            // 改名失败就留着：不影响合并组件判定，下次启动再试。
         }
     }
 
@@ -164,7 +256,7 @@ public final class ModuleManager {
     /**
      * 当前进程/安装包 ABI，不是设备 ABI：arm64 设备装 32 位包时进程是
      * armeabi-v7a，模块 .so 必须与进程同 ABI 才能 System.load。旧实现取
-     * Build.SUPPORTED_ABIS[0]（设备首选），32 位包会把 11 个模块全下成
+     * Build.SUPPORTED_ABIS[0]（设备首选），32 位包会把 10 个模块全下成
      * arm64 包，且 manifest 校验拿同一个错误 ABI 比对、照样通过，直到加载
      * 才失败。优先 APK flavor（打包时定的 abiFilters），其次
      * nativeLibraryDir 的 lib 子目录，再按进程位数过滤设备 ABI 列表。
@@ -309,9 +401,17 @@ public final class ModuleManager {
         }
         String error = manifest.validate(moduleId, abi(), appVersionCode());
         if (error != null) return ModuleStatus.CORRUPT;
-        String quick = ModuleVerifier.quickCheckFiles(moduleDir(moduleId), manifest);
+        ModuleDefinition definition = ModuleDefinition.byId(moduleId);
+        if (definition != null
+                && ModuleVerifier.keyFilesError(definition, manifest) != null) {
+            return ModuleStatus.CORRUPT;
+        }
+        String quick = manifest.files != null && manifest.files.size() > 64
+                && definition != null
+                ? ModuleVerifier.quickCheckKeyFiles(definition, moduleDir(moduleId), manifest)
+                : ModuleVerifier.quickCheckFiles(moduleDir(moduleId), manifest);
         if (quick != null) return ModuleStatus.CORRUPT;
-        // 旧 Python/DOVI/Python 扩展包关键库缺 DT_SONAME：文件齐全、
+        // 旧 Python/DOVI 包关键库缺 DT_SONAME：文件齐全、
         // 大小校验也过，但预载后依赖方按名字找不到它，.py 源播放时
         // 才报 dlopen failed / 网络失败。判损坏走重新下载；安装路径
         // 用同一检查拒收旧包（ModuleVerifier.sonameError）。
@@ -348,12 +448,19 @@ public final class ModuleManager {
         }
         String error = manifest.validate(moduleId, abi(), appVersionCode());
         if (error != null) return error;
-        // 本方法会被弹窗在主线程调用：python_ext 清单上千文件不做
-        // 全量 stat，只查 SONAME 四件；小模块照常快检。
-        if (manifest.files == null || manifest.files.size() <= 64) {
-            String quick = ModuleVerifier.quickCheckFiles(moduleDir(moduleId), manifest);
-            if (quick != null) return quick;
+        ModuleDefinition definition = ModuleDefinition.byId(moduleId);
+        if (definition != null) {
+            String keyError = ModuleVerifier.keyFilesError(definition, manifest);
+            if (keyError != null) return keyError;
         }
+        // 本方法会被弹窗在主线程调用：合并 Python 清单上千文件只查
+        // 关键文件（与 getStatus 同口径），不再整段跳过返回 null——
+        // 那正是「已损坏」弹窗没有原因行的来源之一。
+        String quick = manifest.files != null && manifest.files.size() > 64
+                && definition != null
+                ? ModuleVerifier.quickCheckKeyFiles(definition, moduleDir(moduleId), manifest)
+                : ModuleVerifier.quickCheckFiles(moduleDir(moduleId), manifest);
+        if (quick != null) return quick;
         return ModuleVerifier.sonameError(moduleId, moduleDir(moduleId));
     }
 
@@ -401,8 +508,9 @@ public final class ModuleManager {
      * 模块启用开关（默认开），存在 SharedPreferences，键 {@code module_enabled_<id>}。
      * 关 = 当作未安装处理（内核选择、设置入口不再把它当可用项），文件保留在磁盘上，
      * 再打开不用重新下载，直接恢复可用。未知 id 一律当作启用，不拦旧逻辑。
-     * fork 注：开关覆盖模块页列出的全部 11 个模块（mpv、vlc、sherpa、dovi、
-     * ijk、lut、thunder、fonts、python、python_ext、node）。
+     * fork 注：开关覆盖模块页列出的全部 10 个模块（mpv、vlc、sherpa、dovi、
+     * ijk、lut、thunder、fonts、python、node）；旧 python_ext 开关键
+     * 不再对应任何组件，备份恢复带回来也不会复活已删除的行。
      */
     public boolean isEnabled(String moduleId) {
         if (ModuleDefinition.byId(moduleId) == null) return true;
@@ -460,7 +568,7 @@ public final class ModuleManager {
         // 进行的播放/任务不受影响，下次进入按新状态走。此前只查开关就查
         // loaded 缓存，删模块/文件损坏后仍返回 true 继续用。
         // 本方法消费方都是原生库模块（文件数 ≤10），quickCheck 成本可忽略；
-        // python_ext 上千文件不走这里（chaquo 侧 PythonExt 自行判定）。
+        // 合并 Python 上千文件不走这里全量加载（预载由 chaquo 侧处理）。
         if (unavailableState(definition) != null) return false;
         synchronized (this) {
             if (loaded.contains(definition.id)) return true;
@@ -550,7 +658,7 @@ public final class ModuleManager {
                 + definition.zipName(abi(), appVersionCode());
     }
 
-    /** 总包的下载地址（一次下全 11 个模块）。 */
+    /** 总包的下载地址（一次下全 10 个模块）。 */
     public String totalBundleUrl(String tag) {
         return "https://github.com/" + REPO + "/releases/download/" + tag + "/"
                 + ModuleDefinition.totalBundleName(abi(), appVersionCode());
@@ -570,14 +678,14 @@ public final class ModuleManager {
         }
         File downloads = new File(modulesRoot(), DOWNLOADS_DIR);
         downloads.mkdirs();
-        File target = new File(downloads, definition.zipName(abi(), appVersionCode()));
+        File target = new File(downloads, tag + "-" + definition.zipName(abi(), appVersionCode()));
         // 上次这个 tag 的分包已被拒收为缺 SONAME 旧包（镜像缓存喂
         // 回同名旧包）：这次直接绕镜像直连，不再先下一次旧包白费
         // 一倍流量。直连装好后清除记忆。
         boolean directFirst = staleDirectRemembered(definition.id, tag);
         String error = directFirst
                 ? ModuleDownloader.downloadWithFallback(
-                        zipUrl(definition, tag) + "?repair=" + tag, null, target,
+                        zipUrl(definition, tag) + "?repair=" + tag + "-" + System.nanoTime(), null, target,
                         listenerFor(callback), cancel, null)
                 : ModuleDownloader.download(zipUrl(definition, tag), target,
                         listenerFor(callback), cancel);
@@ -602,7 +710,7 @@ public final class ModuleManager {
                 rememberStaleDirect(definition.id, tag, true);
             }
             String retryError = ModuleDownloader.downloadWithFallback(
-                    zipUrl(definition, tag) + "?repair=" + tag, null, target,
+                    zipUrl(definition, tag) + "?repair=" + tag + "-" + System.nanoTime(), null, target,
                     listenerFor(callback), cancel, null);
             if (retryError == null) {
                 results = installZip(target);
@@ -618,6 +726,21 @@ public final class ModuleManager {
             }
         } else if (directFirst && hasStaleSoname(results)) {
             results = annotateStaleDirect(results);
+        }
+        // 装成功但状态仍损坏时不能报成功：组件页会说「安装成功」
+        // 刷新后又显示损坏。转成带具体原因的失败结果。
+        if (!installUsable(definition, results)) {
+            String reason = statusReason(definition.id);
+            List<ModuleInstaller.InstallResult> fixed = new ArrayList<>();
+            for (ModuleInstaller.InstallResult result : results) {
+                if (definition.id.equals(result.moduleId) && result.success) {
+                    fixed.add(ModuleInstaller.InstallResult.fail(definition.id,
+                            "安装后状态仍不可用" + (reason != null ? "（原因：" + reason + "）" : "")));
+                } else {
+                    fixed.add(result);
+                }
+            }
+            results = fixed;
         }
         callback.onFinished(results, null);
     }
@@ -721,7 +844,7 @@ public final class ModuleManager {
         return "stale_direct_" + moduleId + "_" + (tag == null ? "" : tag);
     }
 
-    /** 下载并安装总包（一次装全 11 个模块；某个分包失败不影响其他分包）。 */
+    /** 下载并安装总包（一次装全 10 个模块；某个分包失败不影响其他分包）。 */
     public void downloadAndInstallAll(ModuleProgress.CancellationToken cancel,
                                       DownloadCallback callback) {
         String tag = releaseTag();
@@ -732,7 +855,7 @@ public final class ModuleManager {
         File downloads = new File(modulesRoot(), DOWNLOADS_DIR);
         downloads.mkdirs();
         File target = new File(downloads,
-                ModuleDefinition.totalBundleName(abi(), appVersionCode()));
+                tag + "-" + ModuleDefinition.totalBundleName(abi(), appVersionCode()));
         String error = ModuleDownloader.download(totalBundleUrl(tag), target,
                 listenerFor(callback), cancel);
         if (error != null) {
@@ -760,9 +883,9 @@ public final class ModuleManager {
             if (cancel != null && cancel.isCancelled()) break;
             rememberStaleDirect(definition.id, tag, true);
             File single = new File(downloads,
-                    definition.zipName(abi(), appVersionCode()));
+                    tag + "-" + definition.zipName(abi(), appVersionCode()));
             String retryError = ModuleDownloader.downloadWithFallback(
-                    zipUrl(definition, tag) + "?repair=" + tag, null, single,
+                    zipUrl(definition, tag) + "?repair=" + tag + "-" + System.nanoTime(), null, single,
                     listenerFor(callback), cancel, null);
             if (retryError != null) {
                 results = replaceResult(results, ModuleInstaller.InstallResult.fail(

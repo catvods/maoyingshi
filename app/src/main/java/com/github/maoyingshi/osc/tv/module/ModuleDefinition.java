@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 十一个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
+ * 十个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
  * 该文档尚未落盘，见 P6 瘦身报告 ~/workspace/slim40/REPORT.md）。
  *
  * <p>体积为 release 分包 zip 的实际字节数（2026.12.23-6，versionCode 560，
@@ -101,21 +101,29 @@ public final class ModuleDefinition {
             Collections.emptyList());
 
     /**
-     * Python 运行时（Chaquopy 3.10，上游 2026-12-20 拆为可选模块）：9 个原生库 +
-     * 内层 chaquopy-assets.zip（条目为 assets/chaquopy/**，运行时由
-     * Platform.addAssetPath 挂载；含 chaquo/requirements.txt 基础 pip 包，
-     * numpy 等扩展仍在 PYTHON_EXT 分开）。文件清单与 app/build.gradle 的
-     * moduleFiles["python"] 逐项对应；Python 版本变化时 libpython3.10.so
-     * 文件名随之变，两处同步改。基础包不再内置 Chaquopy 运行时，
-     * 未装时 .py 源明确提示下载本模块。
+     * Python 合并组件（2026-12-30 晚用户改定：运行时与扩展合并成一个
+     * 可选组件，省得下两次）：Chaquopy 3.10 运行时 9 个原生库 + 内层
+     * chaquopy-assets.zip（条目为 assets/chaquopy/**，运行时由
+     * Platform.addAssetPath 挂载）+ 整棵 site-packages/ 扩展树
+     * （numpy/cryptography/cffi/pywasm 等，清单以 zip 内 manifest.json
+     * 为准）。{@link #files} 列运行时文件与需预载的扩展原生依赖四件
+     * （关键文件表：安装/状态判定交叉校验清单必须含这些，旧版只有
+     * 运行时的分包因此会被明确拒收/判需重下，不会装成半成品）。
+     * 大小为旧运行时包与旧扩展包实测之和（合并包实际大小以 release
+     * asset 查询覆盖）。未装时普通 .py 源与需扩展的源都只提示下载
+     * 这一个组件，不再有第二步。
      */
     public static final ModuleDefinition PYTHON = new ModuleDefinition(
             "python", "Python",
-            15_122_278L, 14_243_046L,
+            27_398_650L, 26_076_889L,
             Arrays.asList("libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
                     "libpython3.10.so", "libchaquopy_java.so",
                     "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
-                    "libpython3.so", "chaquopy-assets.zip"),
+                    "libpython3.so", "chaquopy-assets.zip",
+                    "site-packages/chaquopy/lib/libgfortran.so.3",
+                    "site-packages/chaquopy/lib/libc++_shared.so",
+                    "site-packages/chaquopy/lib/libffi.so",
+                    "site-packages/chaquopy/lib/libopenblas.so"),
             // DT_NEEDED 顺序（上游 readelf 核对）：ssl_python 需 crypto_python，
             // chaquopy_java 与 python3 需 python3.10，三个 *_chaquopy stub 需各自 *_python。
             Arrays.asList("libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
@@ -124,7 +132,13 @@ public final class ModuleDefinition {
                     "libpython3.so"));
 
     /**
-     * Python 扩展（资产包 + 原生依赖库）：上游 2026-12-20 新增的
+     * 旧 Python 扩展定义（legacy，仅供识别旧总包/旧分包与迁移）：
+     * 2026-12-30 晚已并入 PYTHON 合并组件，不再进 {@link #ALL}、
+     * 组件页不列、不可单独下载；旧 python_ext 分包导入走
+     * ModuleInstaller 跳过（内容已在合并包里），已装旧目录由
+     * ModuleManager 迁移合并或清理，旧开关键不再生效。
+     *
+     * <p>原说明：Python 扩展（资产包 + 原生依赖库）：上游 2026-12-20 新增的
      * numpy / cryptography / cffi / pywasm 等（约 +11MB/ABI），用户定拆模块，
      * Chaquopy 运行时与基础 pip 包在 PYTHON 模块（chaquo/requirements.txt），
      * 扩展清单见 chaquo/requirements-ext.txt。模块 zip 内是整棵
@@ -163,7 +177,7 @@ public final class ModuleDefinition {
             Arrays.asList("libc++_shared.so", "libnode.so"));
 
     public static final List<ModuleDefinition> ALL = Collections.unmodifiableList(
-            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON, PYTHON_EXT, NODE));
+            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON, NODE));
 
     /** 模块 id：zip 文件名与私有目录名都用它（module-&lt;id&gt;-&lt;abi&gt;-&lt;versionCode&gt;.zip）。 */
     public final String id;

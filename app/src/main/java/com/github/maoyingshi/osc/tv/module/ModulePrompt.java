@@ -27,6 +27,8 @@ public final class ModulePrompt {
     private static final long DEDUP_WINDOW_MS = 60_000L;
     private static String lastPromptKey;
     private static long lastPromptAt;
+    /** 正在显示的组件提示（组件 id）：同一组件弹窗没关时不再叠框。 */
+    private static String showingModuleId;
     /** 播放降级提示已弹/待弹的「模块:状态」键，进程内只弹一次。 */
     private static final java.util.Set<String> shownOnceKeys = new java.util.HashSet<>();
 
@@ -73,7 +75,7 @@ public final class ModulePrompt {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()
                 || error == null || error.definition == null) return;
         // 直接用异常携带的状态，不在主线程重跑 getStatus
-        // （python_ext 清单上千文件，quickCheck 会卡 UI）。
+        // （show 内会复检当前状态，关键文件口径不卡 UI）。
         show(activity, error.definition, error.state, null);
     }
 
@@ -126,8 +128,7 @@ public final class ModulePrompt {
      * 播放实际降级（如杜比视界回落 HDR10 基础层）时，若模块是判损坏
      * （旧包关键库缺 SONAME 等）则弹「去重新下载」提示，进程内一次。
      * 只认 CORRUPT：未安装/已关闭是用户选择，不在播放面 nag；过期同理
-     * 由模块页/入口提示。判定在主线程做——只用于文件数少的模块
-     * （杜比 2 件），python_ext 上千文件不要走这里。
+     * 由模块页/入口提示。判定在主线程做（关键文件口径）。
      */
     public static void showCorruptOnPlaybackDegrade(ModuleDefinition definition) {
         if (definition == null) return;
@@ -150,8 +151,8 @@ public final class ModulePrompt {
     }
 
     /**
-     * chaquo 侧 Python 扩展缺失提示（状态编码在文案里）转可点击对话框
-     * 直达模块页 Python 扩展行；不重跑 python_ext 上千文件的 quickCheck。
+     * chaquo 侧 Python 组件缺失提示（状态编码在文案里）转可点击对话框
+     * 直达组件页 Python 行（合并组件只有一个入口）。
      * 源 init/懒 import 失败时调用，文案不含扩展状态则不弹。
      */
     public static void showPythonExtIfNeeded(Throwable error) {
@@ -168,7 +169,8 @@ public final class ModulePrompt {
     public static ModuleUnavailableException pythonExtError(Throwable error) {
         for (Throwable current = error; current != null; current = current.getCause()) {
             String message = current.getMessage();
-            if (message != null && message.contains("Python 扩展")) {
+            if (message != null && (message.contains("Python 组件")
+                        || message.contains("Python 扩展"))) {
                 ModuleUnavailableException.State state =
                         message.contains("已关闭") ? ModuleUnavailableException.State.DISABLED
                         : message.contains("已损坏") ? ModuleUnavailableException.State.CORRUPT
@@ -176,7 +178,7 @@ public final class ModulePrompt {
                         : message.contains("未安装") ? ModuleUnavailableException.State.NOT_INSTALLED
                         : null;
                 if (state != null) {
-                    return new ModuleUnavailableException(ModuleDefinition.PYTHON_EXT, state);
+                    return new ModuleUnavailableException(ModuleDefinition.PYTHON, state);
                 }
             }
             if (current.getCause() == current) break;
@@ -185,30 +187,13 @@ public final class ModulePrompt {
     }
 
     /**
-     * 当前真实状态（null=可用）：python_ext 上千文件不在主线程全量
-     * stat，只查 SONAME 四件+清单（与下方 others 判定同口径）；
-     * 其余模块走 unavailableState 全判定。
+     * 当前真实状态（null=可用）：合并 Python 的状态判定只查关键
+     * 文件（ModuleVerifier.quickCheckKeyFiles），主线程调用安全，
+     * 与其余组件同一口径，不再单独走一套。
      */
     private static ModuleUnavailableException.State currentState(
             Activity activity, ModuleDefinition definition) {
-        ModuleManager manager = ModuleManager.getInstance(activity);
-        if (ModuleDefinition.PYTHON_EXT.id.equals(definition.id)) {
-            if (manager.installedManifest(definition.id) == null) {
-                // 与 ModuleManager.getStatus 同口径：空残留目录不是损坏。
-                java.io.File dir = manager.moduleDir(definition.id);
-                boolean hasFiles = dir.isDirectory()
-                        && dir.list() != null && dir.list().length > 0;
-                return hasFiles
-                        ? ModuleUnavailableException.State.CORRUPT
-                        : ModuleUnavailableException.State.NOT_INSTALLED;
-            }
-            if (manager.statusReason(definition.id) != null) {
-                return ModuleUnavailableException.State.CORRUPT;
-            }
-            return manager.isEnabled(definition.id)
-                    ? null : ModuleUnavailableException.State.DISABLED;
-        }
-        return manager.unavailableState(definition);
+        return ModuleManager.getInstance(activity).unavailableState(definition);
     }
 
     private static void show(Activity activity, ModuleDefinition definition,
@@ -223,6 +208,13 @@ public final class ModulePrompt {
             return;
         }
         state = current;
+        synchronized (ModulePrompt.class) {
+            if (definition.id.equals(showingModuleId)) {
+                if (onCancel != null) onCancel.run();
+                return;
+            }
+            showingModuleId = definition.id;
+        }
         int messageRes = switch (state) {
             case DISABLED -> R.string.module_disabled_prompt;
             case CORRUPT -> R.string.module_corrupt_prompt;
@@ -252,24 +244,17 @@ public final class ModulePrompt {
             // 双旧包（如 Python 与杜比同时缺 SONAME）一次说清：
             // 只报当前这个，用户修完一个又被下一个拦下，以为没修
             // 好。列出其余同样损坏/过期的组件，组件页里逐个重下
-            // 或下载全部一次修完。判定只查小文件模块的状态快检，
-            // python_ext 上千文件不在主线程全量 stat——它只查
-            // SONAME 四件（statusReason 同口径），这里用
-            // unavailableState 会走 quickCheck，故跳过它、单独用
-            // statusReason 判损坏。
+            // 或下载全部一次修完。合并 Python 只查关键文件，
+            // 主线程全判定安全。
             java.util.List<String> others = new java.util.ArrayList<>();
             ModuleManager manager = ModuleManager.getInstance(activity);
             for (ModuleDefinition other : ModuleDefinition.ALL) {
                 if (other.id.equals(definition.id)) continue;
                 ModuleUnavailableException.State otherState =
-                        ModuleDefinition.PYTHON_EXT.id.equals(other.id)
-                                ? null : manager.unavailableState(other);
-                boolean bad = ModuleDefinition.PYTHON_EXT.id.equals(other.id)
-                        ? manager.statusReason(other.id) != null
-                                && manager.installedManifest(other.id) != null
-                        : otherState == ModuleUnavailableException.State.CORRUPT
-                                || otherState
-                                == ModuleUnavailableException.State.OUTDATED;
+                        manager.unavailableState(other);
+                boolean bad = otherState == ModuleUnavailableException.State.CORRUPT
+                        || otherState
+                        == ModuleUnavailableException.State.OUTDATED;
                 if (bad) others.add(other.displayName);
             }
             if (!others.isEmpty()) {
@@ -288,6 +273,13 @@ public final class ModulePrompt {
                         })
                 .setOnCancelListener(dialog -> {
                     if (onCancel != null) onCancel.run();
+                })
+                .setOnDismissListener(dialog -> {
+                    synchronized (ModulePrompt.class) {
+                        if (definition.id.equals(showingModuleId)) {
+                            showingModuleId = null;
+                        }
+                    }
                 })
                 .show();
     }

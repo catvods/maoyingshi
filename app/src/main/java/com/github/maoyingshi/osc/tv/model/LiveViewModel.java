@@ -123,7 +123,7 @@ public class LiveViewModel extends ViewModel {
         if (error instanceof ExtractException) return error.getMessage();
         ModuleNotInstalledException missing = ModuleNotInstalledException.find(error);
         if (missing != null) return missing.getMessage();
-        // Python 扩展懒 import 缺失（直播 liveContent 等方法里
+        // Python 扩展库懒 import 缺失（直播 liveContent 等方法里
         // 才 import numpy 等）：chaquo 转的是带四态文案的 IllegalStateException，
         // 此前不在放行名单里被吞成空白。识别后浮提示并弹直达模块页对话框。
         ModuleUnavailableException ext =

@@ -39,7 +39,7 @@ public class Loader {
 
     public Loader() {
         startPythonOnce();
-        // Python 扩展模块（numpy 等）已安装时预载原生库 + 挂 sys.path；
+        // Python 合并组件已安装时预载原生库 + 挂 sys.path；
         // 未安装什么都不做，普通 Python 源照常（见 PythonExt）。
         PythonExt.ensureLoaded();
         try {
@@ -180,7 +180,7 @@ public class Loader {
     }
 
     public Spider initSnapshot(byte[] script, String site, String extend, java.util.function.Consumer<Spider> beforeInit) {
-        // 隔离预载进程走这里：与 spider() 同样先挂 Python 扩展（真实模块目录，
+        // 隔离预载进程走这里：与 spider() 同样先挂扩展库（真实组件目录，
         // 见 PythonExt.realContext），否则需 numpy 等的源预载必失败。
         PythonExt.ensureLoaded();
         String name = "worker_" + java.util.UUID.randomUUID().toString().replace("-", "") + ".py";

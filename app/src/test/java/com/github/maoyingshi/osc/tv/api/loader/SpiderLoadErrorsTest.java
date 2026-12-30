@@ -54,7 +54,7 @@ public class SpiderLoadErrorsTest {
     public void describeKeepsModuleGuidanceAndTruncates() {
         RuntimeException root = new RuntimeException("No module named 'numpy'");
         IllegalStateException guidance = new IllegalStateException(
-                "该 Python 源需要「Python 扩展」组件，Python 扩展 组件已关闭，请到组件里面打开 Python 扩展 开关",
+                "该 Python 源需要 Python 组件，Python 组件已关闭，请到组件里面打开 Python 开关",
                 root);
         String described = SpiderLoadErrors.describe(
                 new RuntimeException("init failed", guidance));

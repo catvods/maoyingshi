@@ -19,40 +19,46 @@ import java.nio.file.Files;
 import java.util.regex.Pattern;
 
 /**
- * Python 扩展模块（PYTHON_EXT，id {@code python_ext}）的运行时接入。
- *
- * <p>上游新增的 numpy / cryptography / cffi / pywasm 等约 +11MB/ABI，
- * 用户定拆模块：Chaquopy 基础运行时在 PYTHON 模块，扩展 wheel 由 CI 从
- * wheelhouse 取出打成模块 zip（整棵 {@code site-packages/} 树，清单见
- * chaquo/requirements-ext.txt）。本类在 app 模块之外（chaquo 不能反向依赖
- * app 的 ModuleManager），按同一约定定位模块目录：
- * {@code getDir("modules")/python_ext}，启用开关同键
- * {@code module_enabled_python_ext}（默认开）。
+ * Python 合并组件里扩展部分（numpy/cryptography/cffi/pywasm 等）的
+ * 运行时接入。2026-12-30 晚用户改定：运行时与扩展合并成一个可选
+ * 组件（id {@code python}），本类按同一约定定位合并组件目录
+ * {@code getDir("modules")/python} 里的 {@code site-packages/} 树，
+ * 启用开关同键 {@code module_enabled_python}（默认开）；旧
+ * python_ext 目录/开关键不再读取（迁移在 app 侧 ModuleManager）。
+ * chaquo 不能反向依赖 app 的 ModuleManager，故独立判定状态，
+ * 口径与 app 侧一致：关键文件（运行时 libpython/assets + 扩展
+ * 预载四件）存在+大小+SONAME，清单上千文件不全量 stat。
  *
  * <p>隔离预载进程：Init.context() 是 OriginStorageContext，getDir 与
- * SharedPreferences 都被重定向到租约目录——此前直接拿它找模块，两模块
- * 都装好时预载进程也找不到扩展（且开关恒读默认开）。现与 Platform 同法
- * 解开 ContextWrapper 取真实 base，模块目录与开关都读真实安装处。
+ * SharedPreferences 都被重定向到租约目录，现与 Platform 同法解开
+ * ContextWrapper 取真实 base，模块目录与开关都读真实安装处。
  *
- * <p>接入方式：先 {@code System.load} 预载原生依赖库（numpy 扩展 .so 的
- * DT_NEEDED 含 libopenblas/libc++_shared，openblas 需 libgfortran.so.3，
- * cffi 的 _cffi_backend 需 libffi；与 ModuleDefinition.PYTHON_EXT.loadOrder
- * 同序，改一处改另一处），再把 site-packages 插到 sys.path 头部。
- * 未安装/已关/损坏/过期时什么都不挂：普通 Python 源照常，需要扩展的源在
- * 加载失败时由 {@link #missingModuleError(Throwable)} 按状态转明确提示。
- * 四件预载库被 numpy/cffi/openblas 按 DT_NEEDED 名字找，旧包若缺
- * DT_SONAME（打包时未补），预载后按名字匹配不上、import 静默失败，
- * 故 {@link #state()} 把任一预载库无 SONAME 判 CORRUPT 引导重新下载
- * （只要求 SONAME 非空，不要求等于文件名：已有 SONAME 原样保留，
- * 如 libffi 的 SONAME 可能带版本号；site-packages 扩展 .so 按路径
- * import，不查）。
- * 运行中关/删扩展：下一次 {@link #ensureLoaded()} 摘掉 sys.path 并清
- * loaded 标志，新 import 立即回到提示态（已 import 进 sys.modules 的包
- * 无法卸载，重启进程才彻底消失——状态提示与此一致，不假装已关还能新装）。
+ * <p>接入方式：先 {@code System.load} 预载原生依赖库（numpy 扩展
+ * .so 的 DT_NEEDED 含 libopenblas/libc++_shared，openblas 需
+ * libgfortran.so.3，cffi 的 _cffi_backend 需 libffi），再把
+ * site-packages 插到 sys.path 头部。未安装/已关/损坏/过期时什么
+ * 都不挂；需要扩展的源在加载失败时由
+ * {@link #missingModuleError(Throwable)} 按状态转明确提示，提示
+ * 只指向这一个 Python 组件，不再有「再去下扩展」的第二步。
+ * 预载库缺 DT_SONAME 判 CORRUPT 引导重新下载（只要求非空）。
+ * 运行中关/删组件：下一次 {@link #ensureLoaded()} 摘掉 sys.path
+ * 并清 loaded 标志，新 import 立即回到提示态（已 import 进
+ * sys.modules 的包无法卸载，重启进程才彻底消失）。
  */
 final class PythonExt {
 
-    private static final String MODULE_ID = "python_ext";
+    private static final String MODULE_ID = "python";
+    /** 合并组件关键文件（与 app 侧 ModuleDefinition.PYTHON.files 同表）。 */
+    private static final String[] KEY_FILES = {
+            "libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
+            "libpython3.10.so", "libchaquopy_java.so",
+            "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
+            "libpython3.so", "chaquopy-assets.zip",
+            "site-packages/chaquopy/lib/libgfortran.so.3",
+            "site-packages/chaquopy/lib/libc++_shared.so",
+            "site-packages/chaquopy/lib/libffi.so",
+            "site-packages/chaquopy/lib/libopenblas.so",
+    };
     private static final String[] NATIVE_LIBS = {
             "chaquopy/lib/libgfortran.so.3",
             "chaquopy/lib/libc++_shared.so",
@@ -69,7 +75,12 @@ final class PythonExt {
                     + "|_multiarray_umath|_umath_linalg|_pocketfft_internal|_rust)"
                     + "(\\.|\\s|:|$)");
 
-    /** 扩展当前状态，与 app 侧 ModuleUnavailableException.State 同义。 */
+    private static boolean isKeyFile(String name) {
+        for (String key : KEY_FILES) if (key.equals(name)) return true;
+        return false;
+    }
+
+    /** 组件当前状态，与 app 侧 ModuleUnavailableException.State 同义。 */
     enum State {
         AVAILABLE,
         NOT_INSTALLED,
@@ -122,12 +133,12 @@ final class PythonExt {
     }
 
     /**
-     * 扩展状态判定：与 app 侧 ModuleManager.getStatus/unavailableState
+     * 组件状态判定：与 app 侧 ModuleManager.getStatus/unavailableState
      * 逐项一致（chaquo 不能反向依赖 app）——目录不存在=未安装；manifest
      * 缺失/解析失败/模块名或 ABI 不符/版本范围无效/文件清单不合法/任一
-     * 清单文件缺失或大小不符=已损坏；版本超出范围=已过期；完好被关
-     * =已关闭。损坏/过期优先于开关。全量快检存在+大小（不算 sha256，
-     * 与 app 侧同口径），调用方都在工作线程。
+     * 关键文件缺失或大小不符=已损坏；版本超出范围=已过期；完好被关
+     * =已关闭。损坏/过期优先于开关。关键文件快检（不算 sha256，
+     * 与 app 侧同口径）。
      */
     static State state() {
         File dir = moduleDir();
@@ -167,6 +178,10 @@ final class PythonExt {
             if (!processAbi().equals(manifest.optString("abi"))) return State.CORRUPT;
             JSONArray files = manifest.optJSONArray("files");
             if (files == null || files.length() == 0) return State.CORRUPT;
+            // 关键文件口径（与 app 侧 quickCheckKeyFiles 一致）：清单
+            // 上千文件只 stat 运行时与预载关键件；清单缺关键件（如旧
+            // 版只有运行时的分包）判损坏，引导重下合并组件。
+            java.util.Map<String, Long> keySizes = new java.util.HashMap<>();
             for (int i = 0; i < files.length(); i++) {
                 JSONObject file = files.optJSONObject(i);
                 if (file == null) return State.CORRUPT;
@@ -177,7 +192,12 @@ final class PythonExt {
                         || name.contains("\\") || size < 0 || !isValidSha256(sha256)) {
                     return State.CORRUPT;
                 }
-                File actual = new File(dir, name);
+                if (isKeyFile(name)) keySizes.put(name, size);
+            }
+            for (String key : KEY_FILES) {
+                Long size = keySizes.get(key);
+                if (size == null) return State.CORRUPT;
+                File actual = new File(dir, key);
                 if (!actual.isFile() || actual.length() != size) return State.CORRUPT;
             }
             // 旧包四件预载库可能缺 DT_SONAME（与 python/dovi 同族）：
@@ -206,8 +226,8 @@ final class PythonExt {
 
     /**
      * 当前进程/安装包 ABI（与 app 侧 ModuleManager.abi 同口径）：arm64 设备
-     * 装 32 位包时进程是 armeabi-v7a，扩展模块也按此下载；拿设备首选 ABI
-     * 比对会把正确下载的 32 位扩展恒判 CORRUPT。chaquo 不能依赖 app 的
+     * 装 32 位包时进程是 armeabi-v7a，组件也按此下载；拿设备首选 ABI
+     * 比对会把正确下载的 32 位组件恒判 CORRUPT。chaquo 不能依赖 app 的
      * ModuleManager，这里按 nativeLibraryDir + 进程位数独立判定。
      */
     private static String processAbi() {
@@ -275,11 +295,11 @@ final class PythonExt {
             loaded = true;
         } catch (Throwable error) {
             // 预载失败不拦普通 Python 源；需要扩展的源会在 import 时拿到明确提示。
-            SpiderDebug.log("python-ext", error);
+            SpiderDebug.log("python", error);
         }
     }
 
-    /** 关/删扩展后摘掉 sys.path：新 import 回到提示态，不表面关了还能新加载。 */
+    /** 关/删组件后摘掉 sys.path：新 import 回到提示态，不表面关了还能新加载。 */
     private static void unmount() {
         if (!loaded) return;
         loaded = false;
@@ -294,7 +314,7 @@ final class PythonExt {
             }
             for (PyObject entry : stale) path.callAttr("remove", entry);
         } catch (Throwable error) {
-            SpiderDebug.log("python-ext", error);
+            SpiderDebug.log("python", error);
         }
     }
 
@@ -317,17 +337,17 @@ final class PythonExt {
         return switch (state) {
             case AVAILABLE -> null;
             case DISABLED -> new IllegalStateException(
-                    "该 Python 源需要「Python 扩展」组件，Python 扩展 组件已关闭，"
-                            + "请到组件里面打开 Python 扩展 开关", error);
+                    "该 Python 源需要 Python 组件，Python 组件已关闭，"
+                            + "请到组件里面打开 Python 开关", error);
             case CORRUPT -> new IllegalStateException(
-                    "该 Python 源需要「Python 扩展」组件，Python 扩展 组件已损坏，"
-                            + "请到组件里面重新下载 Python 扩展", error);
+                    "该 Python 源需要 Python 组件，Python 组件已损坏，"
+                            + "请到组件里面重新下载 Python", error);
             case OUTDATED -> new IllegalStateException(
-                    "该 Python 源需要「Python 扩展」组件，Python 扩展 组件已过期，"
-                            + "请到组件里面重新下载 Python 扩展", error);
+                    "该 Python 源需要 Python 组件，Python 组件已过期，"
+                            + "请到组件里面重新下载 Python", error);
             default -> new IllegalStateException(
-                    "该 Python 源需要「Python 扩展」组件，Python 扩展 组件未安装，"
-                            + "请到组件里面下载 Python 扩展", error);
+                    "该 Python 源需要 Python 组件，Python 组件未安装，"
+                            + "请到组件里面下载 Python", error);
         };
     }
 }

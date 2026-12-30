@@ -64,9 +64,14 @@ public final class ElfSoname {
         } catch (Exception e) {
             return null;
         }
-        synchronized (CACHE_META) {
-            CACHE_META.put(key, meta);
-            CACHE_VALUE.put(key, soname);
+        // 只缓存确证的非空 SONAME：解析返回 null 分不清「确认无
+        // SONAME」与「文件正写一半/截断」，缓存 null 会把瞬时状态
+        // 毒化成长期误判缺 SONAME；null 每次重读，成本可忽略。
+        if (soname != null && !soname.isEmpty()) {
+            synchronized (CACHE_META) {
+                CACHE_META.put(key, meta);
+                CACHE_VALUE.put(key, soname);
+            }
         }
         return soname;
     }

@@ -152,14 +152,15 @@ android {
         checkReleaseBuilds = !fastRelease
     }
 
-    // 模块化（单元⑤）：11 个模块的 .so/资产不再打进 APK，随模块 zip 分发。
+    // 模块化（单元⑤）：10 个模块的 .so/资产不再打进 APK，随模块 zip 分发。
     // 只排除下列文件（×2 ABI）：其余 .so（libexo_ass.so、FFmpeg、Node 等）留在基础包。
     // Python（上游 2026-12-20 拆为可选模块）：9 个 Chaquopy 原生库同样排除，
-    // assets/chaquopy/ 整目录由下面的 ignoreAssetsPatterns 排除；numpy 等扩展
-    // 仍在 python_ext 模块分开（fork 先行拆分，保留）。
+    // assets/chaquopy/ 整目录由下面的 ignoreAssetsPatterns 排除。
     // 2026-12-30 下午曾因「已损坏→重下卡 0 速」循环把 Python 装回基础包，
-    // 当晚用户查清卡 0 速是源坏了、明确改定重新拆开——当前决定是拆分，
-    // 上游同步时不要把 packaging 排除当误改回退；损坏误判的防复发在
+    // 当晚用户查清卡 0 速是源坏了、明确改定重新拆开，并定运行时与
+    // numpy 等扩展合并成一个 Python 组件（省得下两次）——当前决定是
+    // 合并单组件拆分，上游同步时不要把 packaging 排除当误改回退、
+    // 不要把扩展再拆回单独组件；损坏误判的防复发在
     // ModuleManager/ModuleInstaller/ElfSoname（原子换位、弹窗复检带原因、
     // SONAME 缓存不毒化、空残留目录不判损坏、安装窗口不判损坏）。
     // 安全依据（2026-11-26 对 b8-c0-40 的 mobile 两个 APK 内全部 .so 做 DT_NEEDED 全量核查）：
@@ -344,10 +345,10 @@ dependencies {
 }
 
 // ---- 模块打包（单元⑤）----
-// 把 11 个模块的 .so/资产移出 APK 后，按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
-// 再加一个总包 modules-all-<abi>-<versionCode>.zip（11 个分包 + total-manifest.json）。
+// 把 10 个模块的 .so/资产移出 APK 后，按 ABI 打成 module-<id>-<abi>-<versionCode>.zip，
+// 再加一个总包 modules-all-<abi>-<versionCode>.zip（10 个分包 + total-manifest.json）。
 // 分包 zip 根目录：manifest.json + 模块文件（平铺，文件名与 ModuleDefinition.files 一致）；
-// 总包根目录：11 个分包 zip + total-manifest.json（{modules:[{file,module,size,sha256}]}，
+// 总包根目录：10 个分包 zip + total-manifest.json（{modules:[{file,module,size,sha256}]}，
 // 总包本身不重复放 .so，只做分包的容器；校验以总清单内各分包 sha256 为准）。
 // 确定性：ZipOutputStream 写固定时间戳（1980-01-01）+ 固定条目顺序（manifest 在首位，
 // 其余按 ModuleDefinition.files / 模块表顺序）；manifest 内容不含时间戳。
@@ -359,7 +360,7 @@ dependencies {
 
 def moduleAbis = ["arm64-v8a": "arm64_v8a", "armeabi-v7a": "armeabi_v7a"]
 
-def moduleOrder = ["mpv", "vlc", "sherpa", "dovi", "ijk", "lut", "thunder", "fonts", "python", "python_ext", "node"]
+def moduleOrder = ["mpv", "vlc", "sherpa", "dovi", "ijk", "lut", "thunder", "fonts", "python", "node"]
 
 def moduleUpstreamVersions = [
         mpv    : mpvSourceRevisions,
@@ -370,8 +371,7 @@ def moduleUpstreamVersions = [
         lut    : "lut_presets",
         thunder: "xunlei-sdk",
         fonts  : "NotoSerifSC + LXGWWenKaiLite",
-        python : "chaquopy 17.2.0 / python 3.10",
-        python_ext: "numpy 1.26.2 + cryptography 50.0.2 + pywasm 1.0.8",
+        python : "chaquopy 17.2.0 / python 3.10 + numpy 1.26.2 + cryptography 50.0.2 + pywasm 1.0.8",
         node   : "nodejs-mobile v18.20.4",
 ]
 
@@ -395,9 +395,9 @@ def moduleFiles = [
                  "libpython3.10.so", "libchaquopy_java.so",
                  "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
                  "libpython3.so", "chaquopy-assets.zip"],
-        // python_ext 是整棵 site-packages 树，文件清单由 stagePythonExt 动态生成，
-        // 这里只占位（与 ModuleDefinition.PYTHON_EXT.files 的预载库清单对应）。
-        python_ext: [],
+        // python 合并组件：上表是运行时文件，site-packages 整棵扩展树
+        // 由 stagePythonExt 动态生成并在打包时拼到 python 分包里
+        // （关键文件表见 ModuleDefinition.PYTHON.files）。
         // Node 运行时：libnode.so 打包时从 nodejs-mobile 官方包抽取（见 stageNodeLib），
         // libc++_shared.so 与 MPV 模块同一份（mpv-libs）。
         node  : ["libc++_shared.so", "libnode.so"],
@@ -584,11 +584,11 @@ def stagePythonExt = { String abi, File stageRoot ->
 // 缺失的用 patchelf 给收割副本补 SONAME=文件名并校验；已有 SONAME 的一律不动
 //（MPV 的 libmv*/libmw* 命名空间分离靠原 SONAME，改名会破 DT_NEEDED 链）。
 // patchelf 固定版本+哈希下载，本机 PATH 有则直接用；补完校验不对 loud 失败不发坏包。
-// 例外：python_ext 的 site-packages 扩展 .so 由 import 按路径加载、不按名字找，
+// 例外：python 合并包 site-packages 扩展 .so 由 import 按路径加载、不按名字找，
 // 不做检查，避免批量改写上千文件（上游无此模块，此为 fork 适配）；但其四件
 // 预载原生依赖（libgfortran.so.3/libc++_shared/libffi/libopenblas）是被
 // numpy/cffi/openblas 按 DT_NEEDED 名字找的，与 libpython/libdovi 同理，
-// 必须纳入检查（只这四件，清单与 ModuleDefinition.PYTHON_EXT.files /
+// 必须纳入检查（只这四件，清单与 ModuleDefinition.PYTHON.files /
 // chaquo PythonExt.NATIVE_LIBS 同步）。
 def ensurePatchelf = { File buildDir ->
     // 进程输出一律 waitForProcessOutput 读全再判（见 runPatchelf 处注释：
@@ -1019,7 +1019,7 @@ def packageModulesAction = { String abi, String flavor ->
 
     def subZips = []
     moduleOrder.each { moduleId ->
-        def names = moduleId == "python_ext" ? pythonExtNames : moduleFiles[moduleId]
+        def names = moduleId == "python" ? moduleFiles[moduleId] + pythonExtNames : moduleFiles[moduleId]
         def moduleStage = new File(stageRoot, moduleId)
         moduleStage.mkdirs()
         def fileInfos = []
@@ -1047,10 +1047,10 @@ def packageModulesAction = { String abi, String flavor ->
                     source = new File(aarStage, "thunder/${name}")
                     break
                 case "python":
-                    source = name == "chaquopy-assets.zip" ? pythonAssetsZip : pythonNativeLibs[name]
-                    break
-                case "python_ext":
-                    source = new File(stageRoot, ".python_ext_src/${name}")
+                    source = name == "chaquopy-assets.zip" ? pythonAssetsZip
+                            : name.startsWith("site-packages/")
+                            ? new File(stageRoot, ".python_ext_src/${name}")
+                            : pythonNativeLibs[name]
                     break
                 case "node":
                     source = name == "libnode.so" ? nodeLibFile
@@ -1071,8 +1071,9 @@ def packageModulesAction = { String abi, String flavor ->
             target.parentFile.mkdirs()
             java.nio.file.Files.copy(source.toPath(), target.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            // 全部模块 .so 做 SONAME 检查（python_ext 只查四件预载原生依赖，
-            // site-packages 扩展 .so 除外，见 ensurePatchelf 上方注释；注意
+            // 全部模块 .so 做 SONAME 检查（python 合并包里 site-packages
+            // 只查四件预载原生依赖、扩展 .so 除外，运行时 .so 全查，
+            // 见 ensurePatchelf 上方注释；注意
             // libgfortran.so.3 不以 .so 结尾，必须按清单匹配不能靠后缀）：
             // 确认缺失的打包副本补 SONAME=文件名，已有 SONAME 不动，
             // 读失败 loud 中止；manifest 哈希按补后算。
@@ -1082,7 +1083,7 @@ def packageModulesAction = { String abi, String flavor ->
                     "site-packages/chaquopy/lib/libffi.so",
                     "site-packages/chaquopy/lib/libopenblas.so",
             ]
-            boolean checkSoname = moduleId == "python_ext"
+            boolean checkSoname = name.startsWith("site-packages/")
                     ? pythonExtPreloadLibs.contains(name)
                     : name.endsWith(".so")
             if (checkSoname) {
@@ -1114,7 +1115,7 @@ def packageModulesAction = { String abi, String flavor ->
         logger.lifecycle("模块分包：${zipFile} (${zipFile.length()} 字节)")
     }
 
-    // 总包：11 个分包 + total-manifest.json（只列分包，不重复放 .so）。
+    // 总包：10 个分包 + total-manifest.json（只列分包，不重复放 .so）。
     def totalManifest = [modules: subZips]
     def totalJson = new groovy.json.JsonBuilder(totalManifest).toPrettyString()
     def totalStage = new File(stageRoot, "all")
@@ -1132,7 +1133,7 @@ moduleAbis.each { abi, flavor ->
     def flavorCap = flavor == "arm64_v8a" ? "Arm64_v8a" : "Armeabi_v7a"
     tasks.register("packageModules${flavorCap}") {
         group = "build"
-        description = "打包 ${abi} 的 11 个模块分包 + 总包（app/build/outputs/modules/${abi}/）"
+        description = "打包 ${abi} 的 10 个模块分包 + 总包（app/build/outputs/modules/${abi}/）"
         // DV 的渲染器 .so 由 CMake 编出。CI 实测任务名是 buildCMakeRelWithDebInfo[arm64-v8a]
         //（按 CMake 构建类型 + ABI 命名，不含 variant 名）。只依赖 release 的 CMake 任务：
         // 旧的 startsWith("buildCMake") 还会匹配到 buildCMakeDebug，白白多编一次。

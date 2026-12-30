@@ -188,13 +188,20 @@ public final class ModuleInstaller {
         }
         if (manifest == null) return InstallResult.fail(null, "清单为空或无效");
         String moduleId = manifest.module;
-        // Python 运行时 2026-12-30 晚用户改定重新拆回可选组件：
-        // python 分包走正常校验安装（缺 SONAME 的旧包在下方被拒收），
-        // 不再 no-op 跳过。
+        // 旧 Python 扩展分包（总包或单独导入）：内容已并入新版合并
+        // Python 组件，跳过不落盘、不报错；合并包在同一总包里另行
+        // 安装，单独导入旧扩展包也不会生成已删除的组件行。
+        if (ModuleDefinition.PYTHON_EXT.id.equals(moduleId)) {
+            return InstallResult.ok(moduleId);
+        }
         String error = manifest.validate(null, abi, appVersionCode);
         if (error != null) return InstallResult.fail(moduleId, error);
         ModuleDefinition definition = ModuleDefinition.byId(moduleId);
         if (definition == null) return InstallResult.fail(moduleId, "未知组件：" + moduleId);
+        // 清单必须含定义的关键文件：旧版只有运行时的 Python 分包
+        // 在这里被明确拒收（保留已装合并组件），不装成半成品。
+        String keyError = ModuleVerifier.keyFilesError(definition, manifest);
+        if (keyError != null) return InstallResult.fail(moduleId, keyError);
 
         File staging = stagingDir(modulesRoot);
         try {
@@ -222,7 +229,7 @@ public final class ModuleInstaller {
             }
             // 多余文件不拒绝（向前兼容），但只安装清单列出的文件：其余条目不解压。
             // 原子换位（2026-12-30）：此前先 deleteRecursive 旧目录再 rename，
-            // python_ext 上千文件删除要数秒，期间并发状态判定（取源把关/
+            // 合并 Python 上千文件删除要数秒，期间并发状态判定（取源把关/
             // 代理/预载/组件页刷新）看到缺文件即判 CORRUPT 弹窗，进程在
             // 窗口内被杀更留下半截目录永久损坏。现旧目录先整体改名备份、
             // 新目录改名就位、成功后才删备份；任一步失败恢复旧目录，

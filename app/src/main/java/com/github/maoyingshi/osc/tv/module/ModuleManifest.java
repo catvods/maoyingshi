@@ -89,7 +89,16 @@ public final class ModuleManifest {
                     + "，当前为 " + appVersionCode + "，请更新 App 后重试";
         }
         if (files == null || files.isEmpty()) return "清单文件列表为空";
+        java.util.Set<String> seen = new java.util.HashSet<>();
         for (ModuleFile file : files) {
+            // manifest.json 不能作为文件项（安装时会覆盖真清单），
+            // 重复文件项会让大小/哈希校验口径含糊，一律拒收。
+            if (file != null && "manifest.json".equals(file.name)) {
+                return "清单文件项不合法：manifest.json";
+            }
+            if (file != null && file.name != null && !seen.add(file.name)) {
+                return "清单文件项重复：" + file.name;
+            }
             if (file == null || file.name == null || file.name.isEmpty()) return "清单文件项无效";
             if (file.name.contains("..") || file.name.startsWith("/") || file.name.contains("\\")) {
                 return "清单文件名不合法：" + file.name;

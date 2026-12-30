@@ -68,15 +68,15 @@ public class ModuleInstallerTest {
 
     @Test
     public void installRejectsPythonPackageWithoutSonameAndKeepsOld() throws Exception {
-        // Python 2026-12-30 晚重新拆回可选组件：旧包 libpython3.10.so
-        // 缺 SONAME 时文件与 sha256 都对，此前能装成功、装完却被判
-        // 损坏，点重新下载无限循环。安装时必须拒收且不覆盖已装模块。
+        // Python 合并组件：旧包 libpython3.10.so 缺 SONAME 时文件与
+        // sha256 都对，此前能装成功、装完却被判损坏，点重新下载
+        // 无限循环。安装时必须拒收且不覆盖已装模块。
         File good = moduleZip("python", "arm64-v8a", 560, 560,
-                Map.of("libpython3.10.so", elfWithSoname("libpython3.10.so")));
+                mergedPythonFiles(true));
         assertTrue(ModuleInstaller.installZip(good, modulesRoot, "arm64-v8a", 560)
                 .get(0).success);
         File stale = moduleZip("python", "arm64-v8a", 560, 560,
-                Map.of("libpython3.10.so", elfWithSoname(null)));
+                mergedPythonFiles(false));
         List<ModuleInstaller.InstallResult> results =
                 ModuleInstaller.installZip(stale, modulesRoot, "arm64-v8a", 560);
         assertFalse(results.get(0).success);
@@ -88,11 +88,60 @@ public class ModuleInstallerTest {
     @Test
     public void installAcceptsPythonPackageWithSoname() throws Exception {
         File zip = moduleZip("python", "arm64-v8a", 560, 560,
-                Map.of("libpython3.10.so", elfWithSoname("libpython3.10.so")));
+                mergedPythonFiles(true));
         List<ModuleInstaller.InstallResult> results =
                 ModuleInstaller.installZip(zip, modulesRoot, "arm64-v8a", 560);
         assertTrue(results.get(0).success);
         assertTrue(new File(modulesRoot, "python/libpython3.10.so").isFile());
+    }
+
+    @Test
+    public void installRejectsLegacyRuntimeOnlyPythonPackage() throws Exception {
+        // 旧版只有运行时的 Python 分包不能装成半成品：明确拒收并
+        // 引导只重下合并包，已装合并组件不被覆盖。
+        File good = moduleZip("python", "arm64-v8a", 560, 560,
+                mergedPythonFiles(true));
+        assertTrue(ModuleInstaller.installZip(good, modulesRoot, "arm64-v8a", 560)
+                .get(0).success);
+        Map<String, byte[]> runtimeOnly = new LinkedHashMap<>(mergedPythonFiles(true));
+        runtimeOnly.keySet().removeIf(name -> name.startsWith("site-packages/"));
+        File legacy = moduleZip("python", "arm64-v8a", 560, 560, runtimeOnly);
+        List<ModuleInstaller.InstallResult> results =
+                ModuleInstaller.installZip(legacy, modulesRoot, "arm64-v8a", 560);
+        assertFalse(results.get(0).success);
+        assertTrue(results.get(0).error.contains("合并 Python"));
+        assertTrue(new File(modulesRoot,
+                "python/site-packages/chaquopy/lib/libopenblas.so").isFile());
+    }
+
+    @Test
+    public void installSkipsLegacyPythonExtPackage() throws Exception {
+        // 旧扩展分包内容已并入合并 Python：跳过不落盘、不报错、
+        // 不复活已删除的组件目录。
+        File zip = moduleZip("python_ext", "arm64-v8a", 560, 560,
+                Map.of("site-packages/chaquopy/lib/libopenblas.so",
+                        elfWithSoname("libopenblas.so")));
+        List<ModuleInstaller.InstallResult> results =
+                ModuleInstaller.installZip(zip, modulesRoot, "arm64-v8a", 560);
+        assertTrue(results.get(0).success);
+        assertFalse(new File(modulesRoot, "python_ext").exists());
+    }
+
+    /** 合并 Python 关键文件全集（libpython SONAME 可开关模拟旧包）。 */
+    private static Map<String, byte[]> mergedPythonFiles(boolean libpythonSoname) {
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        for (String name : ModuleDefinition.PYTHON.files) {
+            if ("chaquopy-assets.zip".equals(name)) {
+                files.put(name, "assets".getBytes(StandardCharsets.UTF_8));
+            } else if ("libpython3.10.so".equals(name)) {
+                files.put(name, elfWithSoname(
+                        libpythonSoname ? "libpython3.10.so" : null));
+            } else {
+                String leaf = name.substring(name.lastIndexOf('/') + 1);
+                files.put(name, elfWithSoname(leaf));
+            }
+        }
+        return files;
     }
 
     @Test

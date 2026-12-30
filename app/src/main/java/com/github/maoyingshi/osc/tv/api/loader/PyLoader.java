@@ -152,7 +152,7 @@ public class PyLoader {
             // that explains an all-empty site. Keep the unconditional channel too, as
             // the sibling JsLoader does for its own init failure.
             e.printStackTrace();
-            // 需要 Python 扩展而扩展不可用：按扩展的实际状态弹可点击提示直达模块页。
+            // 需要扩展库而 Python 组件不可用：按组件实际状态弹可点击提示直达组件页。
             ModulePrompt.showPythonExtIfNeeded(e);
             // 登记失败原因：内容入口拿到 SpiderNull 时抛明错，空态显示原因
             // 而不是与源返回空无区别的「暂时没有内容」。

@@ -73,8 +73,60 @@ public final class ModuleVerifier {
     }
 
     /**
+     * 大清单（合并 Python 上千文件）快检：只查定义关键文件的存在 +
+     * 大小。安装时已逐文件验过 sha256，运行时每次取源全量 stat
+     * 上千文件既慢、又曾让 statusReason 在主线程跳过快检返回 null，
+     * 造成「已损坏」弹窗没有原因行；关键文件口径两边一致。
+     */
+    public static String quickCheckKeyFiles(ModuleDefinition definition, File dir,
+                                              ModuleManifest manifest) {
+        if (dir == null || !dir.isDirectory()) return "组件目录缺失";
+        if (manifest == null || manifest.files == null) return "清单无效";
+        java.util.Map<String, Long> sizes = new java.util.HashMap<>();
+        for (ModuleManifest.ModuleFile file : manifest.files) {
+            if (file != null && file.name != null) sizes.put(file.name, file.size);
+        }
+        for (String required : definition.files) {
+            Long expected = sizes.get(required);
+            if (expected == null) continue; // 缺项由 keyFilesError 报
+            File actual = new File(dir, required);
+            if (!actual.isFile()) return required + "：文件缺失";
+            if (actual.length() != expected) return required + "：文件大小不符";
+        }
+        return null;
+    }
+
+    /**
+     * 清单与定义关键文件表交叉校验：清单漏掉定义要求的关键文件时，
+     * 文件快检再全过也会在运行时才失败（旧版只有运行时的 Python
+     * 分包就是这样装成半成品）。返回 null 表示通过，否则为中文原因；
+     * 安装时据此拒收、状态判定据此判损坏并给出可读原因。
+     */
+    public static String keyFilesError(ModuleDefinition definition, ModuleManifest manifest) {
+        if (definition == null || manifest == null) return null;
+        // 只对合并 Python 强制：其余组件清单即权威文件表，定义表
+        // 只是下载大小/预载参考，不拿来拒收真实包。
+        if (!ModuleDefinition.PYTHON.id.equals(definition.id)) return null;
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (ModuleManifest.ModuleFile entry : manifest.files) {
+            if (entry != null && entry.name != null) names.add(entry.name);
+        }
+        for (String required : definition.files) {
+            if (!names.contains(required)) {
+                if (ModuleDefinition.PYTHON.id.equals(definition.id)
+                        && required.startsWith("site-packages/")) {
+                    return "清单缺少 " + required + "（旧版分离组件包，"
+                            + "请重新下载新版合并 Python 组件，只需下载一次）";
+                }
+                return "清单缺少关键文件 " + required;
+            }
+        }
+        return null;
+    }
+
+    /**
      * SONAME 检查（与 ModuleManager.getStatus 同口径，安装时与运行时共用）：
-     * 旧 Python/DOVI/Python 扩展包的关键库没有 DT_SONAME，文件齐全、sha256
+     * 旧 Python（含扩展预载库）/DOVI 包的关键库没有 DT_SONAME，文件齐全、sha256
      * 也对，但预载后依赖方按 DT_NEEDED 名字找不到它，.py 源播放时才报
      * dlopen failed / 网络失败。返回 null 表示通过，否则为中文原因。
      * 安装路径用它在替换已装模块之前拒收旧包，避免镜像缓存喂回旧包时
@@ -83,9 +135,17 @@ public final class ModuleVerifier {
     public static String sonameError(String moduleId, File dir) {
         if (moduleId == null || dir == null) return null;
         if (ModuleDefinition.PYTHON.id.equals(moduleId)) {
+            // 合并组件：运行时 libpython + 扩展预载四件都要有 SONAME。
             String soname = ElfSoname.read(new File(dir, "libpython3.10.so"));
             if (!"libpython3.10.so".equals(soname)) {
                 return "libpython3.10.so 缺 SONAME（旧版组件包）";
+            }
+            for (String name : ModuleDefinition.PYTHON.files) {
+                if (!name.startsWith("site-packages/")) continue;
+                String extSoname = ElfSoname.read(new File(dir, name));
+                if (extSoname == null || extSoname.isEmpty()) {
+                    return name + " 缺 SONAME（旧版组件包）";
+                }
             }
         } else if (ModuleDefinition.DOVI.id.equals(moduleId)) {
             String soname = ElfSoname.read(new File(dir, "libdovi_android.so"));

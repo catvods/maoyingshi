@@ -72,7 +72,7 @@ public class ModuleActivity extends AppCompatActivity {
     private ModuleAdapter adapter;
 
     /**
-     * 全量判定缓存（状态/清单/占用/开关）：getStatus 对 python_ext 要快检
+     * 全量判定缓存（状态/清单/占用/开关）：getStatus 对合并 Python 查关键文件
      * 上千文件、installedSizeBytes 递归整棵目录，此前 refresh() 在主线程
      * 全量跑、下载进度回调还反复触发，进页与下载中都卡。现判定移后台线程
      * 填缓存，UI 先渲染（空列表/旧缓存），进度刷新只拼缓存行不重判定。
@@ -172,7 +172,7 @@ public class ModuleActivity extends AppCompatActivity {
         return -1;
     }
 
-    /** 页面实际列出的模块：全部 11 个（含 VLC、Python、Python 扩展与 Node）。 */
+    /** 页面实际列出的模块：全部 10 个（含 VLC、Python 合并组件与 Node）。 */
     private static List<ModuleDefinition> visibleDefinitions() {
         return new ArrayList<>(ModuleDefinition.ALL);
     }
@@ -309,7 +309,7 @@ public class ModuleActivity extends AppCompatActivity {
     /**
      * 启用开关：只改开关本身，不删文件、不动下载逻辑。关掉的内核下次播放由现有回落路径
      * 回到 EXO（PlayerSetting.isPlayerAvailable），再打开直接恢复可用，不用重新下载。
-     * Python/Python 扩展关掉后当前进程立即回到提示态：PyLoader 每次取源重新把关，
+     * Python 关掉后当前进程立即回到提示态：PyLoader 每次取源重新把关，
      * PythonExt 下次加载源时摘掉 sys.path，不用重启 App。
      * 关掉时立即停能停的（实时字幕识别器、LUT 预设缓存）；已载入的原生库
      * 无法卸载、正在播放的不打断，入口把关保证下次进入按新状态走，并如实提示。
@@ -357,7 +357,7 @@ public class ModuleActivity extends AppCompatActivity {
                 .setMessage(getString(R.string.module_delete) + " " + definition.displayName + "?")
                 .setPositiveButton(R.string.module_delete, (dialog, which) ->
                         Task.execute(() -> {
-                            // 递归删整棵目录（python_ext 上千文件）不在主线程做。
+                            // 递归删整棵目录（合并 Python 上千文件）不在主线程做。
                             if (modules.deleteModule(definition.id)) {
                                 App.post(() -> {
                                     afterModuleDisabledOrDeleted(definition);

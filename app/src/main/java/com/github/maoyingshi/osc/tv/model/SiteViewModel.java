@@ -252,7 +252,7 @@ public class SiteViewModel extends ViewModel {
             return com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors
                     .userText(missing.getMessage());
         }
-        // Python 扩展懒 import 缺失（点播 playerContent/searchContent 等方法里
+        // Python 扩展库懒 import 缺失（点播 playerContent/searchContent 等方法里
         // 才 import numpy 等）：chaquo 转的是带四态文案的 IllegalStateException，
         // 此前不在放行名单里被吞成空白。识别后浮提示并弹直达模块页对话框。
         ModuleUnavailableException ext =

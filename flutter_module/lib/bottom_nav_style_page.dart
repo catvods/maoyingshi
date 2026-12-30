@@ -7,7 +7,6 @@ import 'home_theme.dart';
 import 'pigeon/b11_home_messages.g.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
-import 'widgets/settings_row.dart';
 
 /// 底部导航栏 settings page: the presets of the reference
 /// screenshot (快速套用 grid, one card per preset with a small
@@ -54,6 +53,12 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
   B11HomeScreen? _screen;
 
   bool _expanded = false;
+
+  /// Folded preset groups the user has opened (by group name).
+  /// Empty on entry: only the four pinned presets show, every
+  /// other preset sits inside its folded group until the group
+  /// name is tapped (user 2026-12-30).
+  final Set<String> _expandedGroups = <String>{};
 
   @override
   void initState() {
@@ -110,35 +115,36 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Presets grouped by family （分组， user
-                // 2026-12-30): 33 cards in one flat grid meant
-                // scrolling past everything to find a shape.
-                // Every preset appears in exactly one group
-                // (see _presetGroups).
+                // Entry shows only the four pinned presets
+                // （经典磨砂/液态玻璃/简洁通栏/分离按钮， user
+                // 2026-12-30); every other preset lives in its
+                // family group, folded behind the group name.
+                // Tapping a group name expands it to pick from.
+                // A group holding the current preset says so on
+                // its header, so a folded selection is findable
+                // without opening every group.
+                _presetGrid(_pinnedPresets, dark, effective),
                 for (final (String, List<BottomNavStyle>) group
                     in _presetGroups) ...[
-                  SettingsGroupHeader(title: group.$1),
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 1.05,
-                    ),
-                    itemCount: group.$2.length,
-                    itemBuilder: (BuildContext context, int index) {
-                      final BottomNavStyle style = group.$2[index];
-                      return _PresetCard(
-                        style: style,
-                        dark: dark,
-                        selected: style == effective,
-                        onTap: () =>
-                            bottomNavStyleController.pickManual(style),
-                      );
-                    },
+                  _GroupHeader(
+                    title: group.$1,
+                    count: group.$2.length,
+                    expanded: _expandedGroups.contains(group.$1),
+                    current:
+                        group.$2.contains(effective) ? effective : null,
+                    onTap: () => setState(() {
+                      if (!_expandedGroups.remove(group.$1)) {
+                        _expandedGroups.add(group.$1);
+                      }
+                    }),
+                  ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOut,
+                    alignment: Alignment.topCenter,
+                    child: _expandedGroups.contains(group.$1)
+                        ? _presetGrid(group.$2, dark, effective)
+                        : const SizedBox.shrink(),
                   ),
                 ],
                 Padding(
@@ -180,22 +186,58 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
       },
     );
   }
+
+  Widget _presetGrid(
+    List<BottomNavStyle> styles,
+    bool dark,
+    BottomNavStyle effective,
+  ) {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate:
+          const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 1.05,
+      ),
+      itemCount: styles.length,
+      itemBuilder: (BuildContext context, int index) {
+        final BottomNavStyle style = styles[index];
+        return _PresetCard(
+          style: style,
+          dark: dark,
+          selected: style == effective,
+          onTap: () =>
+              bottomNavStyleController.pickManual(style),
+        );
+      },
+    );
+  }
 }
 
-/// Preset families for the picker grid, in display order.
-/// Every [BottomNavStyle] appears exactly once; a new preset
-/// must be added to a group here or it will not show.
+/// The four presets shown on entry, above the folded groups
+/// (user 2026-12-30, numbered 1-4 on their screenshot).
+const List<BottomNavStyle> _pinnedPresets = <BottomNavStyle>[
+  BottomNavStyle.classic,
+  BottomNavStyle.liquid,
+  BottomNavStyle.simple,
+  BottomNavStyle.separate,
+];
+
+/// Preset families for the picker grid, in display order,
+/// folded behind their group name. Every [BottomNavStyle]
+/// appears exactly once across [_pinnedPresets] and these
+/// groups; a new preset must be added to a group here or it
+/// will not show.
 const List<(String, List<BottomNavStyle>)> _presetGroups =
     <(String, List<BottomNavStyle>)>[
   (
     '经典常用',
     <BottomNavStyle>[
-      BottomNavStyle.classic,
-      BottomNavStyle.liquid,
-      BottomNavStyle.simple,
       BottomNavStyle.compact,
       BottomNavStyle.labels,
-      BottomNavStyle.separate,
       BottomNavStyle.split,
       BottomNavStyle.flat,
     ],
@@ -246,6 +288,97 @@ const List<(String, List<BottomNavStyle>)> _presetGroups =
     ],
   ),
 ];
+
+/// A folded group's header row: group name, preset count, the
+/// current preset when it lives in this group, and a chevron.
+/// Tapping expands/collapses the group's grid.
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({
+    required this.title,
+    required this.count,
+    required this.expanded,
+    required this.current,
+    required this.onTap,
+  });
+
+  final String title;
+  final int count;
+  final bool expanded;
+
+  /// The effective preset when it is inside this group.
+  final BottomNavStyle? current;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 8),
+      child: GlassSurface(
+        borderRadius: BorderRadius.circular(16),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 14,
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: scheme.onSurface,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '$count 种',
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 13,
+                    ),
+                  ),
+                  const Spacer(),
+                  if (current != null) ...[
+                    Icon(
+                      Icons.check_circle,
+                      size: 16,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '当前 · ${current!.displayName}',
+                      style: TextStyle(
+                        color: scheme.primary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  AnimatedRotation(
+                    turns: expanded ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 220),
+                    child: Icon(
+                      Icons.expand_more,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// One preset card: mini preview + name + one-line description.
 /// The selected card carries an accent border and a check.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -10,9 +11,10 @@ import 'package:material_ui/material_ui.dart';
 /// verbatim so later batches share it; the C2 history page keeps its own
 /// inline copy (frozen, never refactored before joint acceptance).
 ///
-/// Known gaps (same as C2): no disk cache (Image.network is memory-only),
-/// `data:` URLs show the placeholder, and image load success/failure
-/// does not update TmdbProxy.RouteSelector health signals.
+/// Loading shows the titled placeholder (never a blank colour block);
+/// a load that makes no completion in ~10s is evicted and retried
+/// once per URL before falling back / placeholder. No disk cache
+/// (Image.network is memory-only); `data:` URLs show the placeholder.
 class PicImage extends StatefulWidget {
   const PicImage({
     super.key,
@@ -42,7 +44,101 @@ class PicImage extends StatefulWidget {
 }
 
 class _PicImageState extends State<PicImage> {
+  /// Browser UA sent when neither the pic directives nor the extra
+  /// headers carry one: many poster CDNs 403 the Dart default UA.
+  static const String _defaultUserAgent =
+      'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+
   bool _triedFallback = false;
+  bool _failed = false;
+  bool _loaded = false;
+  bool _everLoaded = false;
+  bool _retryScheduled = false;
+  int _retries = 0;
+  int _attempt = 0;
+  Timer? _timeoutTimer;
+
+  String get _rawUrl =>
+      _triedFallback ? widget.fallbackPicUrl : widget.picUrl;
+
+  String get _url {
+    final String url = _rawUrl.trim();
+    if (url.startsWith('//')) return 'https:$url';
+    return url;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _armTimeout();
+  }
+
+  @override
+  void didUpdateWidget(PicImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.picUrl != widget.picUrl ||
+        oldWidget.fallbackPicUrl != widget.fallbackPicUrl ||
+        oldWidget.picReferer != widget.picReferer ||
+        oldWidget.picCookie != widget.picCookie ||
+        oldWidget.picUserAgent != widget.picUserAgent ||
+        oldWidget.picExtraHeadersJson != widget.picExtraHeadersJson) {
+      // Recycled card, new poster: reset every attempt state so the
+      // previous item's failure/fallback never sticks to this one.
+      _triedFallback = false;
+      _failed = false;
+      _loaded = false;
+      _retryScheduled = false;
+      _retries = 0;
+      _attempt++;
+      _armTimeout();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timeoutTimer?.cancel();
+    super.dispose();
+  }
+
+  /// ~10s without completion: evict and retry once, then fall back
+  /// to the fallback URL / titled placeholder.
+  void _armTimeout() {
+    _timeoutTimer?.cancel();
+    if (_url.isEmpty || _url.startsWith('data:')) return;
+    _timeoutTimer = Timer(const Duration(seconds: 10), () {
+      if (!mounted || _loaded || _failed) return;
+      _retryOrGiveUp();
+    });
+  }
+
+  void _retryOrGiveUp() {
+    if (_retryScheduled || !mounted) return;
+    _retryScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _retryScheduled = false;
+      if (!mounted || _loaded || _failed) return;
+      if (_retries < 1) {
+        _retries++;
+        unawaited(NetworkImage(_url, headers: _headers()).evict());
+        setState(() {
+          _attempt++;
+          _loaded = false;
+        });
+        _armTimeout();
+      } else if (!_triedFallback && widget.fallbackPicUrl.isNotEmpty) {
+        setState(() {
+          _triedFallback = true;
+          _retries = 0;
+          _attempt++;
+          _loaded = false;
+        });
+        _armTimeout();
+      } else {
+        setState(() => _failed = true);
+      }
+    });
+  }
 
   Map<String, String> _headers() {
     final Map<String, String> headers = <String, String>{};
@@ -63,6 +159,9 @@ class _PicImageState extends State<PicImage> {
     if (widget.picUserAgent.isNotEmpty) {
       headers['User-Agent'] = widget.picUserAgent;
     }
+    final bool hasUserAgent = headers.keys
+        .any((String key) => key.toLowerCase() == 'user-agent');
+    if (!hasUserAgent) headers['User-Agent'] = _defaultUserAgent;
     return headers;
   }
 
@@ -75,35 +174,64 @@ class _PicImageState extends State<PicImage> {
       child: Text(
         widget.placeholderText,
         style: const TextStyle(color: Colors.white, fontSize: 32),
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final String url = _triedFallback ? widget.fallbackPicUrl : widget.picUrl;
-    if (url.isEmpty) return _placeholder();
-    // Loading backdrop is the placeholder color (saturated, like
-    // the failure placeholder), never the light surface container:
-    // white banner/card titles over a near-white loading card were
-    // invisible in light mode.
+    final String url = _url;
+    if (url.isEmpty || url.startsWith('data:') || _failed) {
+      return _placeholder();
+    }
+    // Loading backdrop is the titled placeholder (saturated, like
+    // the failure placeholder), never a blank colour block or the
+    // light surface container.
     return Container(
       color: Color(widget.placeholderColor),
-      child: Image.network(
-        url,
-        headers: _headers(),
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: widget.height,
-        errorBuilder: (context, error, stackTrace) {
-          if (!_triedFallback && widget.fallbackPicUrl.isNotEmpty) {
-            // setState during build is not allowed; retry with the
-            // fallback URL on the next frame.
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) setState(() => _triedFallback = true);
-            });
-          }
-          return _placeholder();
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final double ratio = MediaQuery.devicePixelRatioOf(context);
+          final double displayWidth = constraints.maxWidth.isFinite &&
+                  constraints.maxWidth > 0
+              ? constraints.maxWidth
+              : widget.height * 2;
+          final int cacheWidth =
+              (displayWidth * ratio).round().clamp(120, 1080);
+          return Image.network(
+            url,
+            key: ValueKey<String>('$url#$_attempt'),
+            headers: _headers(),
+            fit: BoxFit.cover,
+            width: double.infinity,
+            height: widget.height,
+            cacheWidth: cacheWidth,
+            gaplessPlayback: true,
+            loadingBuilder: (BuildContext context, Widget child,
+                ImageChunkEvent? loadingProgress) {
+              if (loadingProgress == null) return child;
+              // A recycled card keeps its previous poster on screen
+              // (gapless) instead of flashing the placeholder.
+              return _everLoaded ? child : _placeholder();
+            },
+            frameBuilder: (BuildContext context, Widget child,
+                int? frame, bool wasSynchronouslyLoaded) {
+              if (frame == null) {
+                return _everLoaded ? child : _placeholder();
+              }
+              _loaded = true;
+              _everLoaded = true;
+              _timeoutTimer?.cancel();
+              return child;
+            },
+            errorBuilder: (context, error, stackTrace) {
+              _retryOrGiveUp();
+              return _placeholder();
+            },
+          );
         },
       ),
     );

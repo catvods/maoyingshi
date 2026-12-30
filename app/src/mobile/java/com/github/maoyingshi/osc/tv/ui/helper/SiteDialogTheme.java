@@ -44,12 +44,14 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         boolean glass = ThemeController.glassEnabled();
         // Panel category: alpha 0.30 at translucency 100%
         // (true translucency), opaque at 0% / glass off.
-        // 站源面板文字密集，alpha 地板 0.85 防底下首页文字透上来叠字；
-        // 只此面板，不改全局通透度语义。
+        // 站源面板文字密集，alpha 地板 0xF0 防底下首页文字透上来叠字；
+        // 只此面板，不改全局通透度语义。内层 face 按此实际面板
+        // alpha 求解（见 faceOnPanel），不再按公式 0.30 误算。
         int surface = withAlpha(tokens.colorSurfaceContainer(), glass
-                ? Math.max(0xD9, ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
+                ? Math.max(0xF0, ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
                         ThemeController.glassTranslucency()))
                 : 0xFF);
+        float panelAlpha = ((surface >>> 24) & 0xFF) / 255f;
         int primary = tokens.colorPrimary();
         // Selected face: solid primary off glass (paired onPrimary text);
         // glass face is the translucent primaryContainer with its paired
@@ -58,11 +60,11 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         int selectedFg = glass ? tokens.colorOnPrimaryContainer() : tokens.colorOnPrimary();
         return new SiteDialogTheme(surface, tokens.colorOnSurface(), tokens.colorOnSurfaceVariant(),
                 ColorStateList.valueOf(primary),
-                states(faceOnPanel(selectedBg, ThemeTokens.SELECTED_FULL_ALPHA, glass),
+                states(faceOnPanel(selectedBg, ThemeTokens.SELECTED_FULL_ALPHA, glass, panelAlpha, 0.55f),
                         faceOnPanel(tokens.colorPrimaryContainer(),
-                                ThemeTokens.SELECTED_FULL_ALPHA, glass),
+                                ThemeTokens.SELECTED_FULL_ALPHA, glass, panelAlpha, 0.55f),
                         faceOnPanel(tokens.colorSurface(),
-                                ThemeTokens.CHIP_FULL_ALPHA, glass)),
+                                ThemeTokens.CHIP_FULL_ALPHA, glass, panelAlpha, 0.40f)),
                 states(selectedFg, tokens.colorOnPrimaryContainer(), tokens.colorOnSurface()),
                 glass
                         ? states(ThemeTokens.GLASS_OUTLINE, primary, ThemeTokens.GLASS_OUTLINE)
@@ -75,17 +77,26 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
     }
 
     /**
-     * Face stacked on the panel, solved so the composite lands
-     * on its category target (chip 0.50 / selected 0.55 at
-     * translucency 100%); glass off keeps the colour as-is.
+     * Face stacked on the panel, solved against the panel's
+     * ACTUAL alpha (floored at 0xF0, far above the 0.30 formula
+     * value): solving against the formula made the selected face
+     * wash out on the near-opaque panel. When the panel already
+     * exceeds the composite target the solved inner alpha is 0,
+     * so a minimum draw alpha keeps selected/search/icon faces
+     * visible; glass off keeps the colour as-is.
      */
-    private static int faceOnPanel(int color, float fullAlpha, boolean glass) {
+    private static int faceOnPanel(int color, float fullAlpha, boolean glass,
+                                   float panelAlpha, float minAlpha) {
         if (!glass) return color;
         float t = ThemeController.glassTranslucency();
         float composite = ThemeTokens.alphaAt(fullAlpha, t);
-        float panel = ThemeTokens.alphaAt(ThemeTokens.PANEL_FULL_ALPHA, t);
-        return withAlpha(color,
-                Math.round(255f * ThemeTokens.innerAlpha(composite, panel)));
+        float solved = ThemeTokens.innerAlpha(composite, panelAlpha);
+        float alpha = Math.max(solved, Math.min(1f, minAlpha));
+        return withAlpha(color, Math.round(255f * alpha));
+    }
+
+    private float panelAlpha() {
+        return ((surface >>> 24) & 0xFF) / 255f;
     }
 
     private static ColorStateList states(int selected, int active, int normal) {
@@ -180,7 +191,7 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
         }
         GradientDrawable disc = new GradientDrawable();
         disc.setShape(GradientDrawable.OVAL);
-        emboss(disc, faceOnPanel(surface, ThemeTokens.CHIP_FULL_ALPHA, glass));
+        emboss(disc, faceOnPanel(surface, ThemeTokens.CHIP_FULL_ALPHA, glass, panelAlpha(), 0.40f));
         disc.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         image.setBackground(disc);
         image.setElevation(ResUtil.dp2px(3));
@@ -240,7 +251,7 @@ public record SiteDialogTheme(int surface, int onSurface, int onSurfaceVariant,
                     background == null ? NO_BACKGROUND : background});
         }
         GradientDrawable capsule = new GradientDrawable();
-        emboss(capsule, faceOnPanel(surface, ThemeTokens.ROW_FULL_ALPHA, glass));
+        emboss(capsule, faceOnPanel(surface, ThemeTokens.ROW_FULL_ALPHA, glass, panelAlpha(), 0.45f));
         capsule.setCornerRadius(ResUtil.dp2px(28));
         capsule.setStroke(ResUtil.dp2px(1), ThemeTokens.GLASS_OUTLINE);
         edit.setBackground(capsule);

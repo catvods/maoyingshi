@@ -82,8 +82,17 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class B12HostApiImpl implements B12Messages.B12HostApi {
 
-    /** Banner load watchdog: every @async method must complete on all paths. */
+    /** AI recommend watchdog: every @async method must complete on all paths. */
     private static final long LOAD_TIMEOUT_MS = 35_000L;
+
+    /** Banner wait cap: ~6s, then an empty banner — never drag the page. */
+    private static final long BANNER_TIMEOUT_MS = 6_000L;
+
+    /** Last accepted home banner list, for openBannerItem after a
+     *  category result has overwritten the shared LiveData value. */
+    private static List<Vod> lastBannerVods;
+    private static String lastBannerKey = "";
+    private static B12Messages.B12BannerScreen lastBannerScreen;
 
     /** Native continue row cap (VodFragment.refreshContinue). */
     private static final int CONTINUE_MAX_ITEMS = 10;
@@ -126,11 +135,22 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
         // The B11 shell already loaded (or is loading) this value: take
         // it now when present instead of waiting for the next post.
         Result current = viewModel.getResult().getValue();
-        if (current != null) {
+        if (isHomeResult(current)) {
             bannerLoading = false;
             result.success(buildBanner(current));
             return;
         }
+        // Shell served from cache posts no home result: serve this
+        // site's last banner at once instead of waiting out the cap.
+        if (lastBannerScreen != null && bannerKey().equals(lastBannerKey)) {
+            bannerLoading = false;
+            result.success(lastBannerScreen);
+            return;
+        }
+        // Current value is a category result (types empty, list is the
+        // grid's page) or nothing yet: wait for the next home result,
+        // bounded by BANNER_TIMEOUT_MS, instead of showing the
+        // category list as the banner.
         boolean[] completed = new boolean[1];
         AtomicReference<Observer<Result>> observerRef = new AtomicReference<>();
         Runnable timeout = () -> {
@@ -141,9 +161,12 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
             if (observer != null) viewModel.getResult().removeObserver(observer);
             result.success(emptyBanner());
         };
-        handler.postDelayed(timeout, LOAD_TIMEOUT_MS);
+        handler.postDelayed(timeout, BANNER_TIMEOUT_MS);
         Observer<Result> observer = loaded -> {
             if (loaded == null || completed[0]) return;
+            // Category results share this LiveData: not banner data,
+            // keep waiting for the home result (timeout bounds it).
+            if (!isHomeResult(loaded) && loaded.getMsg().isEmpty()) return;
             completed[0] = true;
             bannerLoading = false;
             handler.removeCallbacks(timeout);
@@ -160,16 +183,37 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
                 .build();
     }
 
+    /** Home results carry types; category results do not. An error
+     *  result (msg set) also completes the banner, as an empty one. */
+    private static boolean isHomeResult(Result result) {
+        return result != null && result.getTypes() != null
+                && !result.getTypes().isEmpty();
+    }
+
+    private static String bannerKey() {
+        Site home = VodConfig.get().getHome();
+        String configUrl = VodConfig.get().getConfig() == null
+                ? "" : text(VodConfig.get().getConfig().getUrl());
+        return configUrl + "|" + (home == null ? "" : text(home.getKey()));
+    }
+
     /** Builds the banner snapshot from one home Result (error results carry an empty list). */
     private static B12Messages.B12BannerScreen buildBanner(Result loaded) {
         List<B12Messages.B12BannerItem> items = new ArrayList<>();
-        if (loaded != null && loaded.getList() != null) {
+        if (isHomeResult(loaded) && loaded.getList() != null) {
+            lastBannerVods = new ArrayList<>(loaded.getList());
             int index = 0;
             for (Vod vod : loaded.getList()) {
                 items.add(toBannerItem(vod, index++));
             }
         }
-        return new B12Messages.B12BannerScreen.Builder().setItems(items).build();
+        B12Messages.B12BannerScreen screen =
+                new B12Messages.B12BannerScreen.Builder().setItems(items).build();
+        if (isHomeResult(loaded)) {
+            lastBannerKey = bannerKey();
+            lastBannerScreen = screen;
+        }
+        return screen;
     }
 
     /** Flattens one banner Vod the way BannerAdapter binds it. Null-safe: Pigeon fields are non-null. */
@@ -203,10 +247,14 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
         if (index == null) return;
         SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
         Result current = viewModel.getResult().getValue();
-        if (current == null || current.getList() == null) return;
+        // The shared value may since have been overwritten by a
+        // category result; the accepted banner list is the truth.
+        List<Vod> bannerVods = isHomeResult(current) && current.getList() != null
+                ? current.getList() : lastBannerVods;
+        if (bannerVods == null) return;
         int position = index.intValue();
-        if (position < 0 || position >= current.getList().size()) return;
-        Vod item = current.getList().get(position);
+        if (position < 0 || position >= bannerVods.size()) return;
+        Vod item = bannerVods.get(position);
         // Same as VodFragment.onBannerClick: action / index-site search /
         // detail with the raw vodPic (the detail page parses @Headers=
         // suffixes itself; a cleaned URL would drop auth headers).

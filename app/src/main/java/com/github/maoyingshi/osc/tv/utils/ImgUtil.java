@@ -271,10 +271,22 @@ public class ImgUtil {
         return candidates != null && attempt + 1 < candidates.size();
     }
 
+    /** 入口归一化：trim、协议相对 // 补 https:、data: 返回空
+     *  （Glide/Dart 都不解 data 图，走标题占位）。纯函数可单测。 */
+    static String normalizeUrl(String url) {
+        if (url == null) return "";
+        String normalized = url.trim();
+        if (normalized.startsWith("data:")) return "";
+        if (normalized.startsWith("//")) return "https:" + normalized;
+        return normalized;
+    }
+
     public static Object getUrl(String url) {
         String param = null;
+        url = normalizeUrl(url);
+        if (url.isEmpty()) return "";
         url = UrlUtil.convert(url);
-        if (url.startsWith("data:")) return url;
+        if (url == null || url.startsWith("data:")) return "";
         boolean hasReferer = false;
         LazyHeaders.Builder builder = new LazyHeaders.Builder();
         if (url.contains("@Headers=")) hasReferer |= addHeader(builder, param = url.split("@Headers=")[1].split("@")[0]);

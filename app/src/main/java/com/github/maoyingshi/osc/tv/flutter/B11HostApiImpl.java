@@ -186,9 +186,10 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
     private boolean loadingTab;
 
     // 首页切换加速：每站源首页数据（分类 tabs + 首屏推荐）缓存一份，
-    // 切换回已看过的站源先立刻显示缓存、后台刷新；缓存键带配置地址，
-    // 换配置不串站数据。失败不覆盖缓存，不白屏。
-    private static final long HOME_CACHE_TTL_MS = 10 * 60_000L;
+    // stale-while-revalidate：24 小时内先立刻显示缓存、后台刷新写回，
+    // 不再 10 分钟硬过期逼前台等网络；缓存键带配置身份（配置地址+
+    // 站源 key），换配置不串站数据。失败不覆盖缓存，不白屏。
+    private static final long HOME_CACHE_TTL_MS = 24 * 60 * 60_000L;
     private static final long HOME_REFRESH_AFTER_MS = 60_000L;
 
     private static final class ShellCache {
@@ -326,7 +327,14 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
             loading = false;
             Observer<Result> observer = observerRef.get();
             if (observer != null) viewModel.getResult().removeObserver(observer);
-            completeShell(result, buildScreen(null, activity.getString(R.string.error_play_timeout)));
+            // 超时但有旧缓存（哪怕超 24h）：先呈现旧首页，不白屏。
+            ShellCache stale = SHELL_CACHE.get(shellCacheKey);
+            if (stale != null && shellCacheKey.equals(homeCacheKey())) {
+                completeShell(result, buildScreen(stale.result,
+                        activity.getString(R.string.error_play_timeout)));
+            } else {
+                completeShell(result, buildScreen(null, activity.getString(R.string.error_play_timeout)));
+            }
         };
         handler.postDelayed(timeout, LOAD_TIMEOUT_MS);
         // B8 crash fix (docs/b8-crash-singletop-fix.md, root cause B):
@@ -704,8 +712,13 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
             loadingTab = false;
             Observer<Result> observer = observerRef.get();
             if (observer != null) viewModel.getResult().removeObserver(observer);
-            result.success(errorVideos(key, App.gson().toJson(extend), pageInt,
-                    activity.getString(R.string.error_play_timeout)));
+            TabCache stale = pageInt == 1 ? TAB_CACHE.get(tabCacheKey) : null;
+            if (stale != null && tabCacheKey.startsWith(homeCacheKey() + "|")) {
+                result.success(stale.videos);
+            } else {
+                result.success(errorVideos(key, App.gson().toJson(extend), pageInt,
+                        activity.getString(R.string.error_play_timeout)));
+            }
         };
         handler.postDelayed(timeout, LOAD_TIMEOUT_MS);
         Observer<Result> observer = loaded -> {

@@ -59,7 +59,18 @@ public final class SiteDialogTheme {
     private static GradientDrawable shell(Context context, ThemeTokens tokens) {
         // 面板是浮在暗化背景上的独立层，需要一条可见的轮廓把它和背景分开；
         // 全屏时代面板边缘就是屏幕边缘，0 描边看不出来，收窄成浮层后必须补回来。
-        return rounded(context, tokens.colorSurfaceContainer(), tokens.colorOutlineVariant(), 22, 1);
+        // 与手机端同步：玻璃时面板 alpha 地板 0xF0，文字密集不叠透；
+        // 内层选中/搜索/图标面为实色 token，不随面板 alpha 消失。
+        boolean glass = ThemeController.glassEnabled();
+        int fill = withAlpha(tokens.colorSurfaceContainer(), glass
+                ? Math.max(0xF0, ThemeTokens.alphaByte(ThemeTokens.PANEL_FULL_ALPHA,
+                        ThemeController.glassTranslucency()))
+                : 0xFF);
+        return rounded(context, fill, tokens.colorOutlineVariant(), 22, 1);
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
     private static StateListDrawable input(Context context, ThemeTokens tokens) {

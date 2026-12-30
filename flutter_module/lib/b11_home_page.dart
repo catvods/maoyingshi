@@ -99,7 +99,11 @@ class _B11HomePageState extends State<B11HomePage>
   /// banner must not reset to page 0).
   int _homeLoadEpoch = 0;
   bool _switchingSite = false;
-  static final Map<String, B11TabVideos> _preloadedGrid = {};
+
+  /// _load generation: a newer load (resume / site switch) supersedes
+  /// any in-flight one, whose late result must be discarded instead
+  /// of overwriting the newer shell.
+  int _loadSerial = 0;
 
   /// errorToast already shown for the current snapshot (shown once).
   String _shownToast = '';
@@ -290,15 +294,22 @@ class _B11HomePageState extends State<B11HomePage>
 
   Future<void> _load() async {
     _fallbackClosing = false;
+    final int serial = ++_loadSerial;
+    // 渐进切换：shell 阶段先给进度反馈，不再零反馈干等；
+    // shell 一到立即换站名+分类，横幅/网格各自先到先显。
+    if (_screen != null && mounted) {
+      setState(() => _switchingSite = true);
+    }
     try {
       final B11HomeScreen screen = await _b11Api.getHomeShell();
-      if (!mounted) return;
+      if (!mounted || serial != _loadSerial) return;
       // 首页切换加速/失败保留：新站源加载失败（无 tabs 带错误）时
-      // 保留当前首页数据并提示，不白屏；旧请求结果由 epoch 守卫丢弃。
+      // 保留当前首页数据并提示，不白屏；旧请求结果由 serial 守卫丢弃。
       if (screen.tabs.isEmpty &&
           screen.errorToast.isNotEmpty &&
           _screen != null &&
           _screen!.tabs.isNotEmpty) {
+        setState(() => _switchingSite = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(screen.errorToast)),
         );
@@ -312,34 +323,14 @@ class _B11HomePageState extends State<B11HomePage>
       if (screen.wallpaperPath.isNotEmpty) {
         await FileImage(File(screen.wallpaperPath)).evict();
       }
-      // 原子切换：站源变了时先预载新站横幅+首屏网格，齐了再整页
-      // 一起换；预载期间保留旧页并显示进度，不闪空态、不半新半旧。
-      // 有 host 缓存时预载秒回，整页秒显。
-      if (_screen != null &&
-          screen.siteName != _screen!.siteName &&
-          screen.tabs.isNotEmpty &&
-          !screen.isHkHome &&
-          !screen.isWebHome) {
-        if (mounted) setState(() => _switchingSite = true);
-        try {
-          await B12BannerWidget.preload();
-          final B11HomeTab firstTab = screen.tabs.first;
-          final B11TabVideos videos = await _b11Api.getTabVideos(
-              firstTab.typeId, firstTab.typeJson, 1);
-          if (videos.errorMessage.isEmpty) {
-            _preloadedGrid[
-                    '${screen.siteName}|${firstTab.typeId}|${firstTab.typeJson}'] =
-                videos;
-          }
-        } catch (_) {
-          // 预载失败走正常加载，失败保留旧页逻辑兜底。
-        }
-        if (!mounted) return;
-        setState(() => _switchingSite = false);
-      }
+      if (!mounted || serial != _loadSerial) return;
+      // 不再原子预载串行等横幅+网格齐了才换页（慢站整页卡住）：
+      // shell 立即上屏，横幅 _loadBanner 与网格 _loadPage 并行
+      // 先到先显，网格忙时显示骨架而非旧站列表/空态。
       setState(() {
         _screen = screen;
         _error = null;
+        _switchingSite = false;
         _homeLoadEpoch++;
         // The home page is rebuilt from scratch after a /category
         // round trip (host _showRoute drops the whole stack), so the
@@ -366,8 +357,11 @@ class _B11HomePageState extends State<B11HomePage>
       _maybeShowToast(screen);
       _maybeCloseForFallback(screen);
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = '$e');
+      if (!mounted || serial != _loadSerial) return;
+      setState(() {
+        _error = '$e';
+        _switchingSite = false;
+      });
     }
   }
 
@@ -1792,30 +1786,11 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
   /// the in-flight load settles.
   bool _pendingReload = false;
 
-  bool _applyPreloaded() {
-    final B11TabVideos? preloaded = _B11HomePageState._preloadedGrid.remove(
-        '${widget.siteName}|${widget.tab.typeId}|${widget.tab.typeJson}');
-    if (preloaded == null) return false;
-    _videos = preloaded;
-    _siteKey = preloaded.siteKey;
-    _styleType = preloaded.styleType;
-    _columnCount = preloaded.columnCount;
-    final double ratio =
-        WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
-    _imageWidthDp = ratio > 0 ? preloaded.cardImageWidthPx / ratio : 0;
-    _imageHeightDp = ratio > 0 ? preloaded.cardImageHeightPx / ratio : 0;
-    _nextPage = preloaded.nextPage;
-    _hasMore = preloaded.hasMore;
-    _pageError = false;
-    _items = preloaded.items;
-    return true;
-  }
-
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onScroll);
-    if (!_applyPreloaded()) _loadPage(1);
+    _loadPage(1);
   }
 
   @override
@@ -1825,11 +1800,20 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
       oldWidget.controller.removeListener(_onScroll);
       widget.controller.addListener(_onScroll);
     }
-    if (oldWidget.tab.typeId != widget.tab.typeId ||
+    if (oldWidget.siteName != widget.siteName) {
+      // 切站：旧站列表立刻撤下，忙时骨架占位，不串站显示。
+      _items = [];
+      _videos = null;
+      _pageError = false;
+      _channelBroken = false;
+      _hasMore = false;
+    }
+    if (oldWidget.siteName != widget.siteName ||
+        oldWidget.tab.typeId != widget.tab.typeId ||
         oldWidget.tab.typeJson != widget.tab.typeJson ||
         oldWidget.epoch != widget.epoch ||
         oldWidget.filterEpoch != widget.filterEpoch) {
-      if (!_applyPreloaded()) _loadPage(1);
+      _loadPage(1);
     }
   }
 
@@ -1859,6 +1843,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
       return;
     }
     final B11HomeTab tab = widget.tab;
+    final String siteName = widget.siteName;
     final int epoch = widget.epoch;
     final int filterEpoch = widget.filterEpoch;
     _pendingReload = false;
@@ -1877,7 +1862,8 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
       videos = null;
     }
     if (!mounted) return;
-    final bool stale = widget.tab.typeId != tab.typeId ||
+    final bool stale = widget.siteName != siteName ||
+        widget.tab.typeId != tab.typeId ||
         widget.epoch != epoch ||
         widget.filterEpoch != filterEpoch;
     if (!stale && videos != null) {
@@ -1993,6 +1979,10 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
   @override
   Widget build(BuildContext context) {
     final B11TabVideos? videos = _videos;
+    if (_busy && _items.isEmpty) {
+      // 加载中且无数据：骨架占位，空态只在确证无数据后出现。
+      return _buildSkeleton();
+    }
     if (videos == null) {
       return SliverFillRemaining(
         hasScrollBody: false,
@@ -2041,6 +2031,43 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
             ),
           ),
       ],
+    );
+  }
+
+  /// Poster-wall skeleton while the first page loads (site switch /
+  /// cold entry): grey cards at grid geometry instead of empty text.
+  Widget _buildSkeleton() {
+    final int columns =
+        _columnCount >= 2 ? _columnCount.clamp(2, 5) : 3;
+    final Color fill = Theme.of(context)
+        .colorScheme
+        .surfaceContainerHighest
+        .withValues(alpha: 0.55);
+    return SliverPadding(
+      padding: EdgeInsets.only(
+          left: 16, right: 16, top: 8, bottom: 16 + widget.bottomPadding),
+      sliver: SliverGrid(
+        delegate: SliverChildBuilderDelegate(
+          (BuildContext context, int index) {
+            return _SwipeTranslate(
+              offset: widget.swipeOffset,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: fill,
+                  borderRadius: BorderRadius.circular(widget.cardRadius),
+                ),
+              ),
+            );
+          },
+          childCount: columns * 3,
+        ),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          crossAxisSpacing: 16 * _spacingScale,
+          mainAxisSpacing: 16 * _spacingScale,
+          childAspectRatio: 0.72,
+        ),
+      ),
     );
   }
 

@@ -52,13 +52,27 @@ public class SiteBlockSetting {
         return items;
     }
 
-    private static Set<String> keys() {
-        try {
-            List<String> items = App.gson().fromJson(Prefers.getString(KEY, "[]"), TYPE);
-            return new LinkedHashSet<>(items == null ? new ArrayList<>() : items);
-        } catch (Exception e) {
-            return new LinkedHashSet<>();
+    // keys() 在站源列表每行 bind 时都会调：按 json 字符串比对缓存
+    // 解析结果，字符串没变就不重复 Gson 解析。返回副本，调用方
+    // （setBlocked）改集合不会污染缓存。
+    private static String cachedJson;
+    private static Set<String> cachedKeys;
+
+    private static synchronized Set<String> keys() {
+        String json = Prefers.getString(KEY, "[]");
+        if (json != null && json.equals(cachedJson) && cachedKeys != null) {
+            return new LinkedHashSet<>(cachedKeys);
         }
+        Set<String> parsed;
+        try {
+            List<String> items = App.gson().fromJson(json, TYPE);
+            parsed = new LinkedHashSet<>(items == null ? new ArrayList<>() : items);
+        } catch (Exception e) {
+            parsed = new LinkedHashSet<>();
+        }
+        cachedJson = json;
+        cachedKeys = parsed;
+        return new LinkedHashSet<>(parsed);
     }
 
     private static void save(Set<String> keys) {

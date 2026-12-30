@@ -335,14 +335,35 @@ public class SiteApi {
         if (isSpider(site)) {
             Spider spider = spiderOf(site);
             boolean crash = Prefers.getBoolean("crash");
-            String home = crash ? "" : spider.homeContent(true);
-            String video = crash ? "" : spider.homeVideoContent();
+            String home = "";
+            Exception homeError = null;
+            try {
+                home = crash ? "" : spider.homeContent(true);
+            } catch (Exception e) {
+                homeError = e;
+            }
+            // homeVideoContent 只是横幅/推荐 list：抛错或返回非法
+            // 不得拖死分类 types，失败按空 list 继续用 home。
+            String video = "";
+            List<Vod> list = new ArrayList<>();
+            try {
+                video = crash ? "" : spider.homeVideoContent();
+                List<Vod> parsed = Result.fromJson(video).getList();
+                if (parsed != null) list = parsed;
+            } catch (Exception e) {
+                SpiderDebug.log("homeVideo", "failed: %s", e.getMessage());
+                list = new ArrayList<>();
+            }
             Prefers.put("crash", false);
             SpiderDebug.log("home", home);
             SpiderDebug.log("homeVideo", video);
-            List<Vod> list = Result.fromJson(video).getList();
             Result result;
-            try {
+            if (homeError != null) {
+                // home 抛错但 video 有 list：保留现有兜底（空 types +
+                // list）；两者皆空才把 home 的错抛出去。
+                if (list.isEmpty()) throw homeError;
+                result = Result.empty();
+            } else try {
                 result = parseSpiderHomeResult(home);
             } catch (IOException e) {
                 if (list.isEmpty()) throw e;

@@ -88,19 +88,6 @@ double _rowCardRadius(CustomHomeDefinition? custom) =>
 class B12BannerWidget extends StatefulWidget {
   const B12BannerWidget({super.key, required this.epoch});
 
-  /// 原子切换预载：切站时先把新站横幅拉好暂存，整页切换后
-  /// 横幅直接消费暂存，不再横幅先换、网格后到半新半旧。
-  static List<B12BannerItem>? _pendingItems;
-
-  static Future<void> preload() async {
-    try {
-      final B12BannerScreen screen = await B12HostApi().getBanner();
-      _pendingItems = screen.items;
-    } catch (_) {
-      _pendingItems = null;
-    }
-  }
-
   /// B11 shell load generation; reload when it changes.
   final int epoch;
 
@@ -115,6 +102,10 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
 
   List<B12BannerItem>? _items;
   int _page = 0;
+
+  /// Load generation: a stale banner result (previous site) is
+  /// discarded instead of overwriting the current site's banner.
+  int _loadSerial = 0;
   Timer? _autoPlayTimer;
   bool _userDragging = false;
   bool _appResumed = true;
@@ -129,7 +120,12 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
   @override
   void didUpdateWidget(B12BannerWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.epoch != oldWidget.epoch) _loadBanner();
+    if (widget.epoch != oldWidget.epoch) {
+      // 切站/刷新：旧横幅立刻撤下占位，不串站显示。
+      _items = null;
+      _page = 0;
+      _loadBanner();
+    }
   }
 
   @override
@@ -152,23 +148,10 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
   }
 
   Future<void> _loadBanner() async {
-    final List<B12BannerItem>? pending = B12BannerWidget._pendingItems;
-    if (pending != null) {
-      B12BannerWidget._pendingItems = null;
-      if (!mounted) return;
-      setState(() {
-        _items = pending;
-        _page = 0;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _controller.hasClients) _controller.jumpToPage(0);
-      });
-      _restartAutoPlay();
-      return;
-    }
+    final int serial = ++_loadSerial;
     try {
       final B12BannerScreen screen = await _api.getBanner();
-      if (!mounted) return;
+      if (!mounted || serial != _loadSerial) return;
       setState(() {
         _items = screen.items;
         _page = 0;
@@ -178,6 +161,7 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
       });
       _restartAutoPlay();
     } catch (_) {
+      if (!mounted || serial != _loadSerial) return;
       // Keep the previous items (or the placeholder); the banner is
       // hidden, never an error view, like native.
       _stopAutoPlay();

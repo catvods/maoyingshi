@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 十一个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
+ * 十个可选模块的静态定义（Python 运行时 2026-12-30 装回基础包，不再是可选模块）（与 {@code docs/app-modularization.md} 模块总表一致；
  * 该文档尚未落盘，见 P6 瘦身报告 ~/workspace/slim40/REPORT.md）。
  *
  * <p>体积为 release 分包 zip 的实际字节数（2026.12.23-6，versionCode 560，
@@ -101,13 +101,12 @@ public final class ModuleDefinition {
             Collections.emptyList());
 
     /**
-     * Python 运行时（Chaquopy 3.10，上游 2026-12-20 拆为可选模块）：9 个原生库 +
-     * 内层 chaquopy-assets.zip（条目为 assets/chaquopy/**，运行时由
-     * Platform.addAssetPath 挂载；含 chaquo/requirements.txt 基础 pip 包，
-     * numpy 等扩展仍在 PYTHON_EXT 分开）。文件清单与 app/build.gradle 的
-     * moduleFiles["python"] 逐项对应；Python 版本变化时 libpython3.10.so
-     * 文件名随之变，两处同步改。基础包不再内置 Chaquopy 运行时，
-     * 未装时 .py 源明确提示下载本模块。
+     * 旧 Python 组件定义（legacy，仅供识别旧总包/旧分包）：运行时已于
+     * 2026-12-30 装回基础包（9 个 Chaquopy 原生库 + assets/chaquopy/
+     * 随 APK 内置），不再进 {@link #ALL}、组件页不列、不可下载；
+     * 旧包导入走 ModuleInstaller 的 no-op（已内置，无需安装），
+     * 已装的旧 modules/python 目录由 ModuleManager 清理且运行时不读。
+     * numpy 等扩展仍在 PYTHON_EXT 分开。
      */
     public static final ModuleDefinition PYTHON = new ModuleDefinition(
             "python", "Python",
@@ -126,14 +125,14 @@ public final class ModuleDefinition {
     /**
      * Python 扩展（资产包 + 原生依赖库）：上游 2026-12-20 新增的
      * numpy / cryptography / cffi / pywasm 等（约 +11MB/ABI），用户定拆模块，
-     * Chaquopy 运行时与基础 pip 包在 PYTHON 模块（chaquo/requirements.txt），
+     * Chaquopy 运行时与基础 pip 包已内置基础包（chaquo/requirements.txt），
      * 扩展清单见 chaquo/requirements-ext.txt。模块 zip 内是整棵
      * {@code site-packages/} 树（上千文件，清单以 zip 内 manifest.json 为准），
      * 这里的 {@link #files} 只列需 System.load 预载的原生依赖库：
      * numpy 的扩展 .so DT_NEEDED libopenblas/libc++_shared，openblas 需要
      * libgfortran.so.3，cffi 的 _cffi_backend 需要 libffi——先预载这四件，
      * 再把 site-packages 加入 sys.path 即可 import（见 chaquo 的 PythonExt）。
-     * 未安装时普通 Python 源照常，需要扩展的源明确提示下载本模块。
+     * 未安装时普通 Python 源照常（运行时内置），需要扩展的源明确提示下载本模块。
      */
     public static final ModuleDefinition PYTHON_EXT = new ModuleDefinition(
             "python_ext", "Python 扩展",
@@ -163,7 +162,7 @@ public final class ModuleDefinition {
             Arrays.asList("libc++_shared.so", "libnode.so"));
 
     public static final List<ModuleDefinition> ALL = Collections.unmodifiableList(
-            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON, PYTHON_EXT, NODE));
+            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON_EXT, NODE));
 
     /** 模块 id：zip 文件名与私有目录名都用它（module-&lt;id&gt;-&lt;abi&gt;-&lt;versionCode&gt;.zip）。 */
     public final String id;

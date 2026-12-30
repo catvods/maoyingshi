@@ -1,11 +1,7 @@
 package com.github.maoyingshi.osc.tv.subtitle.source;
 
-import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.chaquo.Loader;
-import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
-import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.maoyingshi.osc.tv.module.ModulePrompt;
-import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.chaquo.Spider;
 
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,24 +12,10 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
     private final ConcurrentHashMap<String, Spider> spiders;
 
     public PythonSubtitleScriptRuntime() {
-        this(createLoader());
+        this(new Loader());
     }
 
-    /** Python 是可选模块：不可用时按状态明确提示（可点击直达模块页）。 */
-    private static Loader createLoader() {
-        requirePython();
-        return new Loader();
-    }
-
-    /** 每次使用重新把关：运行中关/删 Python 后字幕脚本立即回到提示态。 */
-    private static void requirePython() {
-        try {
-            ModuleManager.requireInstalled(App.get(), ModuleDefinition.PYTHON);
-        } catch (ModuleUnavailableException unavailable) {
-            ModulePrompt.showUnavailableFromForeground(unavailable);
-            throw unavailable;
-        }
-    }
+    // Python 运行时已内置基础包（2026-12-30），不再有组件把关。
 
     PythonSubtitleScriptRuntime(Loader loader) {
         this.loader = loader;
@@ -42,7 +24,6 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
 
     @Override
     public String init(String sourceKey, String scriptPath, String config) {
-        requirePython();
         if (sourceKey == null || sourceKey.isBlank()) {
             throw new IllegalArgumentException("sourceKey is empty");
         }
@@ -71,7 +52,6 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
 
     @Override
     public String search(String sourceKey, String request) {
-        requirePython();
         try {
             return require(sourceKey).subtitleSearch(request);
         } catch (Throwable error) {
@@ -82,7 +62,6 @@ public final class PythonSubtitleScriptRuntime implements SubtitleScriptRuntime 
 
     @Override
     public String resolve(String sourceKey, String request) {
-        requirePython();
         try {
             return require(sourceKey).subtitleResolve(request);
         } catch (Throwable error) {

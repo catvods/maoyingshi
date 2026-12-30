@@ -184,8 +184,41 @@ public final class ModulePrompt {
         return null;
     }
 
+    /**
+     * 当前真实状态（null=可用）：python_ext 上千文件不在主线程全量
+     * stat，只查 SONAME 四件+清单（与下方 others 判定同口径）；
+     * 其余模块走 unavailableState 全判定。
+     */
+    private static ModuleUnavailableException.State currentState(
+            Activity activity, ModuleDefinition definition) {
+        ModuleManager manager = ModuleManager.getInstance(activity);
+        if (ModuleDefinition.PYTHON_EXT.id.equals(definition.id)) {
+            if (manager.installedManifest(definition.id) == null) {
+                return manager.moduleDir(definition.id).exists()
+                        ? ModuleUnavailableException.State.CORRUPT
+                        : ModuleUnavailableException.State.NOT_INSTALLED;
+            }
+            if (manager.statusReason(definition.id) != null) {
+                return ModuleUnavailableException.State.CORRUPT;
+            }
+            return manager.isEnabled(definition.id)
+                    ? null : ModuleUnavailableException.State.DISABLED;
+        }
+        return manager.unavailableState(definition);
+    }
+
     private static void show(Activity activity, ModuleDefinition definition,
                              ModuleUnavailableException.State state, Runnable onCancel) {
+        // 显示前复检（2026-12-30）：异常抛出与弹窗投递之间组件可能
+        // 已装好/恢复（重装换位窗口、瞬时读失败），此前直接用异常
+        // 携带的旧状态弹「已损坏」，原因行甚至为空，用户以为装好
+        // 又坏。已恢复就不弹、按取消回落；状态变了按新状态弹。
+        ModuleUnavailableException.State current = currentState(activity, definition);
+        if (current == null) {
+            if (onCancel != null) onCancel.run();
+            return;
+        }
+        state = current;
         int messageRes = switch (state) {
             case DISABLED -> R.string.module_disabled_prompt;
             case CORRUPT -> R.string.module_corrupt_prompt;

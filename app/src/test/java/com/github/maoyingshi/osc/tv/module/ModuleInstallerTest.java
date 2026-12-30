@@ -67,31 +67,33 @@ public class ModuleInstallerTest {
     }
 
     @Test
-    public void installRejectsPythonPackageWithoutSonameAndKeepsOld() throws Exception {
-        // 旧 Python 包 libpython3.10.so 缺 SONAME：文件与 sha256 都对，
-        // 此前能装成功、装完却被判损坏，点重新下载无限循环、.py 源
-        // 播放网络失败。安装时必须拒收且不覆盖现有已装模块。
-        File good = moduleZip("python", "arm64-v8a", 560, 560,
-                Map.of("libpython3.10.so", elfWithSoname("libpython3.10.so")));
-        assertTrue(ModuleInstaller.installZip(good, modulesRoot, "arm64-v8a", 560)
-                .get(0).success);
+    public void legacyPythonPackageIsNoOp() throws Exception {
+        // Python 运行时已装回基础包：旧总包/旧分包里的 python 条目
+        // （含缺 SONAME 的旧包）直接跳过，不落盘、不报错，其余分包
+        // 照常装，用户导入旧总包不会再被 python 损坏拦下。
         File stale = moduleZip("python", "arm64-v8a", 560, 560,
                 Map.of("libpython3.10.so", elfWithSoname(null)));
         List<ModuleInstaller.InstallResult> results =
                 ModuleInstaller.installZip(stale, modulesRoot, "arm64-v8a", 560);
-        assertFalse(results.get(0).success);
-        assertTrue(results.get(0).error.contains("SONAME"));
-        assertEquals(elfWithSoname("libpython3.10.so").length,
-                new File(modulesRoot, "python/libpython3.10.so").length());
+        assertTrue(results.get(0).success);
+        assertFalse(new File(modulesRoot, "python").exists());
     }
 
     @Test
-    public void installAcceptsPythonPackageWithSoname() throws Exception {
-        File zip = moduleZip("python", "arm64-v8a", 560, 560,
-                Map.of("libpython3.10.so", elfWithSoname("libpython3.10.so")));
-        List<ModuleInstaller.InstallResult> results =
-                ModuleInstaller.installZip(zip, modulesRoot, "arm64-v8a", 560);
-        assertTrue(results.get(0).success);
+    public void reinstallReplacesAtomicallyAndLeavesNoBackup() throws Exception {
+        File first = moduleZip("mpv", "arm64-v8a", 560, 560,
+                Map.of("libmpv.so", "first".getBytes(StandardCharsets.UTF_8)));
+        assertTrue(ModuleInstaller.installZip(first, modulesRoot, "arm64-v8a", 560)
+                .get(0).success);
+        File second = moduleZip("mpv", "arm64-v8a", 560, 560,
+                Map.of("libmpv.so", "second".getBytes(StandardCharsets.UTF_8)));
+        assertTrue(ModuleInstaller.installZip(second, modulesRoot, "arm64-v8a", 560)
+                .get(0).success);
+        assertEquals("second", Files.readString(
+                new File(modulesRoot, "mpv/libmpv.so").toPath(), StandardCharsets.UTF_8));
+        File[] leftovers = modulesRoot.listFiles((dir, name) ->
+                name.startsWith(".old-") || name.startsWith(".ready-"));
+        assertTrue(leftovers == null || leftovers.length == 0);
     }
 
     /** 合成最小 ELF64 小端（PT_LOAD 全文件 + PT_DYNAMIC），soname 可空。 */

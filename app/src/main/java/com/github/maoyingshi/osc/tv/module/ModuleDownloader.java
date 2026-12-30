@@ -14,6 +14,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.Call;
 import okhttp3.OkHttpClient;
 import okhttp3.Response;
 
@@ -28,14 +31,23 @@ import okhttp3.Response;
  * 调用方保证在工作线程执行；不做 UI。
  *
  * <p>弱网修法（2026-12-02，run 82 用户报总包下载 0% 卡住、动了又冻住）：同一 URL 失败后
- * 按 Range 断点续传重试（指数退避），代理源按配置列表轮询、轮完再回退直连；读超时从 5 分钟
- * 缩到 90 秒——连接“没断、只是不来字节”时更快认失败、更快重试/换源；进度 256KB 或 500ms
- * 推一次，并上报当前阶段（代理 host / 直连、第几次重试），界面不再长时间 0% 无反馈。
+ * 按 Range 断点续传重试（指数退避），代理源按配置列表轮询、轮完再回退直连；进度 256KB 或
+ * 500ms 推一次，并上报当前阶段（代理 host / 直连、第几次重试）。
+ *
+ * <p>卡住看门狗（2026-12-30，用户报组件重新下载「卡 0 速」）：此前只有 90 秒读超时，
+ * 且同一 URL 先重试 3 次才换源——响应头不来/无字节时单候选最长约 290 秒、6 个候选
+ * 近半小时停在 0%，细流（每 &lt;90 秒来一点字节）更可无限拖；取消令牌也只在读到
+ * 字节后才查，卡住时点取消无反应。现照市场下载（VpMarketActivity.DownloadWatchdog）
+ * 加单候选看门狗：响应头 15 秒不来、无进展 15 秒、或 20 秒窗口平均低于 8KB/s，
+ * 立即 cancel 当前 Call 并换下一个候选（已下字节留半截文件、下一候选 Range 续传），
+ * 不再在同一卡住地址上重试；取消同样由看门狗立即断开。全部候选都卡住时错误
+ * 带卡住原因与源，不再无声停在 0%。
  */
 public final class ModuleDownloader {
 
-    /** 传输超时：90 秒无字节即算 stall、走重试/换源（原 5 分钟，弱网下用户要干等数分钟）。 */
-    private static final long TIMEOUT_MS = 90 * 1000L;
+    /** 连接/读超时：看门狗是主判定，这里只作兜底（原 90 秒，卡 0 速时太久）。 */
+    private static final long CONNECT_TIMEOUT_MS = 10 * 1000L;
+    private static final long READ_TIMEOUT_MS = 20 * 1000L;
     private static final int BUFFER_SIZE = 64 * 1024;
     /** 进度回调节流：收到 256KB 或距上次推送 500ms 即推一次，结束时再推一次（原每 1MB）。 */
     private static final long PROGRESS_STEP_BYTES = 256 * 1024L;
@@ -45,6 +57,15 @@ public final class ModuleDownloader {
     private static final long[] RETRY_BACKOFF_MS = {5 * 1000L, 15 * 1000L};
     /** HTTP 状态码类错误的返回前缀：这类错误不重试同一 URL，直接换下一个候选源。 */
     private static final String HTTP_ERROR_PREFIX = "下载失败 HTTP ";
+    /** 看门狗判定卡住的返回前缀：同上不重试同一 URL，直接换下一个候选源。 */
+    private static final String STALL_ERROR_PREFIX = "下载卡住（";
+
+    /** 看门狗参数（包内可见，单测注入短参数验换源，不等真实窗口）。 */
+    record WatchdogConfig(long headerMs, long noProgressMs, long windowMs,
+                          long minBytesPerSecond) {
+        static final WatchdogConfig DEFAULT =
+                new WatchdogConfig(15_000L, 15_000L, 20_000L, 8L * 1024L);
+    }
 
     private ModuleDownloader() {
     }
@@ -67,7 +88,8 @@ public final class ModuleDownloader {
         List<String> ranked = GithubProxy.rankedCandidates(originUrl,
                 () -> cancel != null && cancel.isCancelled());
         if (cancel != null && cancel.isCancelled()) return "已取消下载";
-        return downloadFromCandidates(ranked, target, progress, cancel, null);
+        return downloadFromCandidates(ranked, target, progress, cancel, null,
+                WatchdogConfig.DEFAULT);
     }
 
     /**
@@ -81,10 +103,18 @@ public final class ModuleDownloader {
                                        ModuleProgress.Listener progress,
                                        ModuleProgress.CancellationToken cancel,
                                        OkHttpClient client) {
+        return downloadWithFallback(firstUrl, fallbackUrl, target, progress, cancel,
+                client, WatchdogConfig.DEFAULT);
+    }
+
+    static String downloadWithFallback(String firstUrl, String fallbackUrl, File target,
+                                       ModuleProgress.Listener progress,
+                                       ModuleProgress.CancellationToken cancel,
+                                       OkHttpClient client, WatchdogConfig config) {
         List<String> candidates = new ArrayList<>();
         candidates.add(firstUrl);
         if (fallbackUrl != null && !fallbackUrl.equals(firstUrl)) candidates.add(fallbackUrl);
-        return downloadFromCandidates(candidates, target, progress, cancel, client);
+        return downloadFromCandidates(candidates, target, progress, cancel, client, config);
     }
 
     /**
@@ -94,10 +124,11 @@ public final class ModuleDownloader {
     private static String downloadFromCandidates(List<String> candidates, File target,
                                                  ModuleProgress.Listener progress,
                                                  ModuleProgress.CancellationToken cancel,
-                                                 OkHttpClient client) {
+                                                 OkHttpClient client,
+                                                 WatchdogConfig config) {
         String lastError = null;
         for (String url : candidates) {
-            lastError = downloadWithRetries(url, target, progress, cancel, client);
+            lastError = downloadWithRetries(url, target, progress, cancel, client, config);
             if (lastError == null) return null;
             if (cancel != null && cancel.isCancelled()) return "已取消下载";
         }
@@ -112,7 +143,8 @@ public final class ModuleDownloader {
     private static String downloadWithRetries(String url, File target,
                                               ModuleProgress.Listener progress,
                                               ModuleProgress.CancellationToken cancel,
-                                              OkHttpClient client) {
+                                              OkHttpClient client,
+                                              WatchdogConfig config) {
         String error = null;
         int maxAttempts = MAX_RETRIES_PER_URL + 1;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -124,10 +156,12 @@ public final class ModuleDownloader {
                 }
             }
             reportStage(progress, url, attempt, maxAttempts);
-            error = downloadWithResume(url, target, progress, cancel, client);
+            error = downloadWithResume(url, target, progress, cancel, client, config);
             if (error == null) return null;
             if (cancel != null && cancel.isCancelled()) return "已取消下载";
-            if (isHttpError(error)) return error;
+            // HTTP 错误与看门狗卡住都不重试同一地址：前者重试无用，
+            // 后者已证明该源当前不来字节，立刻换下一个候选续传。
+            if (isHttpError(error) || isStallError(error)) return error;
         }
         return error;
     }
@@ -150,6 +184,10 @@ public final class ModuleDownloader {
 
     private static boolean isHttpError(String error) {
         return error != null && error.startsWith(HTTP_ERROR_PREFIX);
+    }
+
+    private static boolean isStallError(String error) {
+        return error != null && error.startsWith(STALL_ERROR_PREFIX);
     }
 
     /** 上报当前阶段：代理 host / 直连 + 本 URL 第几次尝试（供界面显示“代理 x · 重试 1/2”）。 */
@@ -184,13 +222,31 @@ public final class ModuleDownloader {
                                      ModuleProgress.Listener progress,
                                      ModuleProgress.CancellationToken cancel,
                                      OkHttpClient client) {
-        return downloadWithResume(url, target, progress, cancel, client, false);
+        return downloadWithResume(url, target, progress, cancel, client,
+                WatchdogConfig.DEFAULT);
+    }
+
+    static String downloadWithResume(String url, File target,
+                                     ModuleProgress.Listener progress,
+                                     ModuleProgress.CancellationToken cancel,
+                                     OkHttpClient client, WatchdogConfig config) {
+        return downloadWithResume(url, target, progress, cancel, client, config, false);
+    }
+
+    private static OkHttpClient downloadClient() {
+        // 复用全局 client 的拦截器/连接池/DoH，只收紧超时（看门狗主判定）。
+        return OkHttp.client().newBuilder()
+                .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .writeTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .build();
     }
 
     private static String downloadWithResume(String url, File target,
                                              ModuleProgress.Listener progress,
                                              ModuleProgress.CancellationToken cancel,
                                              OkHttpClient client,
+                                             WatchdogConfig config,
                                              boolean retried416) {
         // 已取消就不要再发请求/建文件：此前只在读循环里查取消，取消后仍会
         // 真连一次服务端，服务端慢/无正文时取消语义还取决于响应形态。
@@ -203,12 +259,16 @@ public final class ModuleDownloader {
         long done = target.exists() ? target.length() : 0L;
         Map<String, String> headers = new HashMap<>();
         if (done > 0) headers.put("Range", "bytes=" + done + "-");
-        try (Response response = OkHttp.newCall(
-                client != null ? client : OkHttp.client(TIMEOUT_MS), url, headers).execute()) {
+        Call call = OkHttp.newCall(
+                client != null ? client : downloadClient(), url, headers);
+        Watchdog watchdog = new Watchdog(call, cancel, config, done);
+        watchdog.start();
+        try (Response response = call.execute()) {
             if (response.code() == 416 && !retried416) {
                 // 服务端认为已传范围无效（如文件已换新），删半截文件从头下（只重试一次）。
                 if (!target.delete()) return "断点续传失败，无法清理旧文件";
-                return downloadWithResume(url, target, progress, cancel, client, true);
+                watchdog.stop();
+                return downloadWithResume(url, target, progress, cancel, client, config, true);
             }
             if (!response.isSuccessful() || response.body() == null) {
                 // 404 等源站问题不冷却镜像（死链接不能连累全部镜像）。
@@ -218,6 +278,7 @@ public final class ModuleDownloader {
             boolean resume = response.code() == 206;
             // 服务端忽略 Range 返回 200 时从头写：已传字节数清零，否则进度会虚高。
             if (!resume) done = 0L;
+            watchdog.beginStreaming(done);
             long total = response.body().contentLength();
             if (total > 0 && resume) total += done;
             try (InputStream in = response.body().byteStream();
@@ -243,6 +304,7 @@ public final class ModuleDownloader {
                     }
                     out.write(buffer, 0, length);
                     done += length;
+                    watchdog.progress(done);
                     if (progress != null) {
                         long now = System.currentTimeMillis();
                         if (done - lastPostBytes >= PROGRESS_STEP_BYTES
@@ -262,7 +324,118 @@ public final class ModuleDownloader {
             }
             return null;
         } catch (IOException e) {
+            if (cancel != null && cancel.isCancelled()) return "已取消下载";
+            String stall = watchdog.abortReason();
+            if (stall != null) {
+                // 该源卡住：冷却它，调用方换下一个候选续传；全部卡住时
+                // 这条原因就是最终报错（带源），不再无声停在 0%。
+                GithubProxy.markCandidateFailed(url);
+                String source = isProxiedUrl(url) ? "代理 " + hostOf(url) : "直连";
+                return STALL_ERROR_PREFIX + stall + "，源：" + source
+                        + "），已自动换源仍未成功，可稍后重试（已下部分会续传）";
+            }
             return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        } finally {
+            watchdog.stop();
+        }
+    }
+
+    /**
+     * 单候选看门狗（照 VpMarketActivity.DownloadWatchdog）：响应头迟迟
+     * 不来、无进展、或窗口平均速度过低时 cancel 当前 Call，让上层换
+     * 下一个镜像/直连；用户取消同样立即断开，不等读超时。已下字节
+     * 留在半截文件里，下一候选带 Range 续传。
+     */
+    private static final class Watchdog implements Runnable {
+        private final Call call;
+        private final ModuleProgress.CancellationToken cancel;
+        private final WatchdogConfig config;
+        private final long startedAt = System.currentTimeMillis();
+        private volatile boolean stopped;
+        private volatile boolean streaming;
+        private volatile long done;
+        private volatile long lastProgressAt = startedAt;
+        private volatile String abortReason;
+        private volatile long windowStartedAt = startedAt;
+        private volatile long windowStartedBytes;
+        private Thread thread;
+
+        Watchdog(Call call, ModuleProgress.CancellationToken cancel,
+                 WatchdogConfig config, long initialDone) {
+            this.call = call;
+            this.cancel = cancel;
+            this.config = config;
+            this.done = initialDone;
+            this.windowStartedBytes = initialDone;
+        }
+
+        void start() {
+            thread = new Thread(this, "module-download-watchdog");
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        void beginStreaming(long currentDone) {
+            long now = System.currentTimeMillis();
+            done = currentDone;
+            lastProgressAt = now;
+            windowStartedAt = now;
+            windowStartedBytes = currentDone;
+            streaming = true;
+        }
+
+        void progress(long currentDone) {
+            done = currentDone;
+            lastProgressAt = System.currentTimeMillis();
+        }
+
+        String abortReason() {
+            return abortReason;
+        }
+
+        void stop() {
+            stopped = true;
+            if (thread != null) thread.interrupt();
+        }
+
+        @Override
+        public void run() {
+            while (!stopped) {
+                try {
+                    Thread.sleep(250L);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (stopped) return;
+                if (cancel != null && cancel.isCancelled()) {
+                    call.cancel();
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                String reason = null;
+                if (!streaming) {
+                    if (now - startedAt > config.headerMs()) {
+                        reason = (config.headerMs() / 1000L) + " 秒无响应";
+                    }
+                } else if (now - lastProgressAt > config.noProgressMs()) {
+                    reason = (config.noProgressMs() / 1000L) + " 秒无进展";
+                } else if (now - windowStartedAt >= config.windowMs()) {
+                    long elapsed = now - windowStartedAt;
+                    long moved = done - windowStartedBytes;
+                    if (moved * 1000L < config.minBytesPerSecond() * elapsed) {
+                        reason = "速度过低（低于 "
+                                + (config.minBytesPerSecond() / 1024L) + "KB/s）";
+                    } else {
+                        windowStartedAt = now;
+                        windowStartedBytes = done;
+                    }
+                }
+                if (reason != null) {
+                    abortReason = reason;
+                    call.cancel();
+                    return;
+                }
+            }
         }
     }
 

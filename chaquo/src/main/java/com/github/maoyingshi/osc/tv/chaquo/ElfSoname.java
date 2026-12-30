@@ -33,8 +33,8 @@ public final class ElfSoname {
     private static final long DT_STRTAB = 5;
     private static final long DT_SONAME = 14;
 
-    /** path -> [length, lastModified]；soname 本体另存 CACHE_VALUE。 */
-    private static final Map<String, long[]> CACHE_META = new HashMap<>();
+    /** path -> 缓存键（fileKey+length+lastModified）；soname 本体另存 CACHE_VALUE。 */
+    private static final Map<String, String> CACHE_META = new HashMap<>();
     private static final Map<String, String> CACHE_VALUE = new HashMap<>();
 
     private ElfSoname() {
@@ -42,16 +42,19 @@ public final class ElfSoname {
 
     /**
      * 返回文件的 DT_SONAME；没有 SONAME、不是 ELF 或解析失败返回 null。
-     * 结果按路径+大小+修改时间缓存，模块状态判定可反复调用。
+     * 结果按路径+fileKey（inode）+大小+修改时间缓存，模块状态判定可
+     * 反复调用。两条防误判（2026-12-30「装好又损坏」排查）：
+     * 解析抛异常（文件正被替换/瞬时 IO 失败）不缓存——此前把瞬时
+     * 失败的 null 按大小+mtime 缓存，文件恢复后同大小同 mtime 会
+     * 一直误判缺 SONAME 直到进程重启；缓存键带 fileKey，同大小
+     * 同 mtime 的新文件（重装换位）也不会命中旧结论。
      */
     public static String read(File file) {
         if (file == null || !file.isFile()) return null;
         String key = file.getAbsolutePath();
-        long length = file.length();
-        long modified = file.lastModified();
+        String meta = cacheMeta(file);
         synchronized (CACHE_META) {
-            long[] meta = CACHE_META.get(key);
-            if (meta != null && meta[0] == length && meta[1] == modified) {
+            if (meta.equals(CACHE_META.get(key))) {
                 return CACHE_VALUE.get(key);
             }
         }
@@ -59,13 +62,24 @@ public final class ElfSoname {
         try {
             soname = parse(file);
         } catch (Exception e) {
-            soname = null;
+            return null;
         }
         synchronized (CACHE_META) {
-            CACHE_META.put(key, new long[]{length, modified});
+            CACHE_META.put(key, meta);
             CACHE_VALUE.put(key, soname);
         }
         return soname;
+    }
+
+    private static String cacheMeta(File file) {
+        Object fileKey = null;
+        try {
+            fileKey = java.nio.file.Files.readAttributes(file.toPath(),
+                    java.nio.file.attribute.BasicFileAttributes.class).fileKey();
+        } catch (Exception ignored) {
+            // 取不到 fileKey 时退回大小+mtime（仍比只按路径强）。
+        }
+        return fileKey + "|" + file.length() + "|" + file.lastModified();
     }
 
     private static String parse(File file) throws IOException {

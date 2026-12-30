@@ -164,6 +164,10 @@ public final class ModuleInstaller {
         }
         if (manifest == null) return InstallResult.fail(null, "清单为空或无效");
         String moduleId = manifest.module;
+        // Python 运行时已装回基础包（2026-12-30）：旧总包/旧分包里的
+        // python 条目直接跳过（已内置，无需安装），不落盘、不报错，
+        // 其余分包照常装；已装旧目录由 ModuleManager 后台清理。
+        if ("python".equals(moduleId)) return InstallResult.ok(moduleId);
         String error = manifest.validate(null, abi, appVersionCode);
         if (error != null) return InstallResult.fail(moduleId, error);
         ModuleDefinition definition = ModuleDefinition.byId(moduleId);
@@ -194,12 +198,35 @@ public final class ModuleInstaller {
                         sonameError + "，已拒绝安装旧版组件包");
             }
             // 多余文件不拒绝（向前兼容），但只安装清单列出的文件：其余条目不解压。
+            // 原子换位（2026-12-30）：此前先 deleteRecursive 旧目录再 rename，
+            // python_ext 上千文件删除要数秒，期间并发状态判定（取源把关/
+            // 代理/预载/组件页刷新）看到缺文件即判 CORRUPT 弹窗，进程在
+            // 窗口内被杀更留下半截目录永久损坏。现旧目录先整体改名备份、
+            // 新目录改名就位、成功后才删备份；任一步失败恢复旧目录，
+            // 已装可用组件不因重装失败/中断变损坏。跨文件系统 rename
+            // 失败时复制到临时目录再走同一换位，不直接往目标目录里拷。
             File target = new File(modulesRoot, moduleId);
-            deleteRecursive(target);
-            if (!staging.renameTo(target)) {
-                // 跨文件系统时 rename 失败则复制兜底。
-                copyDir(staging, target);
+            File ready = new File(modulesRoot, ".ready-" + moduleId
+                    + "-" + System.nanoTime());
+            if (!staging.renameTo(ready)) {
+                // staging 与 modulesRoot 同文件系统，正常不会走到这里；
+                // 真失败就复制一份到 modulesRoot 下再换位。
+                copyDir(staging, ready);
             }
+            File backup = new File(modulesRoot, ".old-" + moduleId
+                    + "-" + System.nanoTime());
+            boolean hadOld = target.exists();
+            if (hadOld && !target.renameTo(backup)) {
+                deleteRecursive(ready);
+                return InstallResult.fail(moduleId, "安装失败：无法替换现有组件目录");
+            }
+            if (!ready.renameTo(target)) {
+                // 新目录就位失败：恢复旧目录，不留空缺/半截。
+                if (hadOld) backup.renameTo(target);
+                deleteRecursive(ready);
+                return InstallResult.fail(moduleId, "安装失败：无法写入组件目录");
+            }
+            if (hadOld) deleteRecursive(backup);
             return InstallResult.ok(moduleId);
         } catch (IOException e) {
             return InstallResult.fail(moduleId, "安装失败：" + message(e));

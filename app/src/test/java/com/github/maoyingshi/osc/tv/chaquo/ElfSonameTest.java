@@ -2,6 +2,7 @@ package com.github.maoyingshi.osc.tv.chaquo;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -29,6 +30,28 @@ public class ElfSonameTest {
     public void returnsNullWhenSonameMissing() throws Exception {
         File file = writeElf(null);
         assertNull(ElfSoname.read(file));
+    }
+
+    @Test
+    public void replacedFileSameSizeAndMtimeIsReRead() throws Exception {
+        // 重装换位后新文件与旧文件同大小、同 mtime：缓存键带 fileKey，
+        // 不能把旧「无 SONAME」结论套到新文件上（装好又判损坏）。
+        File good = writeElf("libpython3.10.so");
+        byte[] goodBytes = Files.readAllBytes(good.toPath());
+        File file = writeElf(null);
+        // 无 SONAME 版尾部补零到与有 SONAME 版同大小（解析忽略尾部）。
+        byte[] padded = java.util.Arrays.copyOf(
+                Files.readAllBytes(file.toPath()), goodBytes.length);
+        Files.write(file.toPath(), padded);
+        assertNull(ElfSoname.read(file));
+        long modified = file.lastModified();
+        File replacement = new File(file.getParentFile(),
+                file.getName() + ".new");
+        Files.write(replacement.toPath(), goodBytes);
+        Files.move(replacement.toPath(), file.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        assertTrue(file.setLastModified(modified));
+        assertEquals("libpython3.10.so", ElfSoname.read(file));
     }
 
     @Test

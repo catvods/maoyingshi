@@ -83,6 +83,66 @@ public final class ModuleManager {
 
     private ModuleManager(Context appContext) {
         this.appContext = appContext;
+        cleanupLegacyPythonModule();
+    }
+
+    /**
+     * Python 运行时已装回基础包（2026-12-30）：旧组件目录
+     * modules/python 与未下完的 module-python-*.zip 不再被任何代码
+     * 读取，后台删掉回收空间（约 23MB），避免用户以为还要维护它。
+     * 删除失败无碍（下次启动再试），不阻塞构造、不抛异常。
+     */
+    private void cleanupLegacyPythonModule() {
+        Thread thread = new Thread(() -> {
+            try {
+                recoverOrphanBackups();
+                ModuleInstaller.deleteRecursive(moduleDir("python"));
+                File downloads = new File(modulesRoot(), DOWNLOADS_DIR);
+                File[] files = downloads.listFiles();
+                if (files != null) {
+                    for (File file : files) {
+                        if (file.getName().startsWith("module-python-")) {
+                            file.delete();
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+                // 清理是回收空间的优化，失败不影响任何功能。
+            }
+        }, "legacy-python-module-cleanup");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /**
+     * 安装原子换位中途进程被杀的恢复：.old-<id>-* 备份还在而目标
+     * 目录缺失时改回目标（旧组件恢复可用）；目标已就位时备份是
+     * 待删残留，直接清掉。.ready-* 同理清掉（未就位的新目录不算装好）。
+     */
+    private void recoverOrphanBackups() {
+        File root = modulesRoot();
+        File[] entries = root.listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            // 只处理 60 秒前的残留：另一个进程正在安装时 .ready/.old
+            // 是活的换位中间态，不能当孤儿清掉/改回。
+            if (System.currentTimeMillis() - entry.lastModified() < 60_000L) {
+                continue;
+            }
+            String name = entry.getName();
+            if (name.startsWith(".ready-")) {
+                ModuleInstaller.deleteRecursive(entry);
+            } else if (name.startsWith(".old-")) {
+                String rest = name.substring(".old-".length());
+                int dash = rest.lastIndexOf('-');
+                String moduleId = dash > 0 ? rest.substring(0, dash) : rest;
+                File target = moduleDir(moduleId);
+                if (!target.exists() && entry.renameTo(target)) {
+                    continue;
+                }
+                ModuleInstaller.deleteRecursive(entry);
+            }
+        }
     }
 
     /**
@@ -120,7 +180,7 @@ public final class ModuleManager {
     /**
      * 当前进程/安装包 ABI，不是设备 ABI：arm64 设备装 32 位包时进程是
      * armeabi-v7a，模块 .so 必须与进程同 ABI 才能 System.load。旧实现取
-     * Build.SUPPORTED_ABIS[0]（设备首选），32 位包会把 11 个模块全下成
+     * Build.SUPPORTED_ABIS[0]（设备首选），32 位包会把 10 个模块全下成
      * arm64 包，且 manifest 校验拿同一个错误 ABI 比对、照样通过，直到加载
      * 才失败。优先 APK flavor（打包时定的 abiFilters），其次
      * nativeLibraryDir 的 lib 子目录，再按进程位数过滤设备 ABI 列表。
@@ -308,7 +368,7 @@ public final class ModuleManager {
      * 模块启用开关（默认开），存在 SharedPreferences，键 {@code module_enabled_<id>}。
      * 关 = 当作未安装处理（内核选择、设置入口不再把它当可用项），文件保留在磁盘上，
      * 再打开不用重新下载，直接恢复可用。未知 id 一律当作启用，不拦旧逻辑。
-     * fork 注：开关覆盖模块页列出的全部 11 个模块（mpv、vlc、sherpa、dovi、
+     * fork 注：开关覆盖模块页列出的全部 10 个模块（mpv、vlc、sherpa、dovi、
      * ijk、lut、thunder、fonts、python、python_ext、node）。
      */
     public boolean isEnabled(String moduleId) {
@@ -457,7 +517,7 @@ public final class ModuleManager {
                 + definition.zipName(abi(), appVersionCode());
     }
 
-    /** 总包的下载地址（一次下全 11 个模块）。 */
+    /** 总包的下载地址（一次下全 10 个模块）。 */
     public String totalBundleUrl(String tag) {
         return "https://github.com/" + REPO + "/releases/download/" + tag + "/"
                 + ModuleDefinition.totalBundleName(abi(), appVersionCode());
@@ -628,7 +688,7 @@ public final class ModuleManager {
         return "stale_direct_" + moduleId + "_" + (tag == null ? "" : tag);
     }
 
-    /** 下载并安装总包（一次装全 11 个模块；某个分包失败不影响其他分包）。 */
+    /** 下载并安装总包（一次装全 10 个模块；某个分包失败不影响其他分包）。 */
     public void downloadAndInstallAll(ModuleProgress.CancellationToken cancel,
                                       DownloadCallback callback) {
         String tag = releaseTag();

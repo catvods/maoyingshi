@@ -59,6 +59,13 @@ public class ModuleDownloaderTest {
                             .body("<!DOCTYPE html><html><body>mirror error</body></html>")
                             .build();
                 }
+                if ("/stall.zip".equals(path)) {
+                    // 细流源：1KB/5s，此前要等 90 秒读超时×3 次重试才换源。
+                    return new MockResponse.Builder().code(200)
+                            .body(new Buffer().write(content))
+                            .throttleBody(1024, 5, TimeUnit.SECONDS)
+                            .build();
+                }
                 if ("/ignore-range.zip".equals(path)) {
                     // 服务端忽略 Range 返回 200 全量：下载器应从头写，不虚增进度。
                     return new MockResponse.Builder().code(200)
@@ -201,6 +208,54 @@ public class ModuleDownloaderTest {
                 server.url("/full.zip").toString(), target, null, null, client);
         assertNull(error);
         assertArrayEquals(content, Files.readAllBytes(target.toPath()));
+    }
+
+    @Test
+    public void stalledSourceSwitchesToNextCandidate() throws Exception {
+        // 看门狗：细流源约 1 秒无进展即判定卡住并换下一个候选续传，
+        // 不在同一地址重试、不停在 0%（2026-12-30「卡 0 速」）。
+        File target = new File(tempRoot, "stall-switch.zip");
+        ModuleDownloader.WatchdogConfig fast =
+                new ModuleDownloader.WatchdogConfig(2_000L, 1_000L, 1_000L, 8L * 1024L);
+        long started = System.currentTimeMillis();
+        String error = ModuleDownloader.downloadWithFallback(
+                server.url("/stall.zip").toString(),
+                server.url("/full.zip").toString(), target, null, null, client, fast);
+        assertNull(error);
+        assertArrayEquals(content, Files.readAllBytes(target.toPath()));
+        assertTrue("stall switch took too long",
+                System.currentTimeMillis() - started < 10_000L);
+    }
+
+    @Test
+    public void allSourcesStalledReportsReason() throws Exception {
+        File target = new File(tempRoot, "stall-only.zip");
+        ModuleDownloader.WatchdogConfig fast =
+                new ModuleDownloader.WatchdogConfig(2_000L, 1_000L, 1_000L, 8L * 1024L);
+        String error = ModuleDownloader.downloadWithResume(
+                server.url("/stall.zip").toString(), target, null, null, client, fast);
+        assertTrue(error != null && error.contains("下载卡住"));
+        assertTrue(error.contains("直连"));
+    }
+
+    @Test
+    public void cancelDuringStallReturnsPromptly() throws Exception {
+        // 卡住时点取消：看门狗立即 cancel 当前 Call，不等读超时。
+        File target = new File(tempRoot, "stall-cancel.zip");
+        ModuleProgress.CancellationToken token = new ModuleProgress.CancellationToken();
+        Thread canceller = new Thread(() -> {
+            try {
+                Thread.sleep(500L);
+            } catch (InterruptedException ignored) {
+            }
+            token.cancel();
+        });
+        canceller.start();
+        long started = System.currentTimeMillis();
+        String error = ModuleDownloader.downloadWithResume(
+                server.url("/stall.zip").toString(), target, null, token, client);
+        assertEquals("已取消下载", error);
+        assertTrue(System.currentTimeMillis() - started < 5_000L);
     }
 
     @Test

@@ -478,27 +478,53 @@ public final class ModuleManager {
         File downloads = new File(modulesRoot(), DOWNLOADS_DIR);
         downloads.mkdirs();
         File target = new File(downloads, definition.zipName(abi(), appVersionCode()));
-        String error = ModuleDownloader.download(zipUrl(definition, tag), target,
-                listenerFor(callback), cancel);
+        // 上次这个 tag 的分包已被拒收为缺 SONAME 旧包（镜像缓存喂
+        // 回同名旧包）：这次直接绕镜像直连，不再先下一次旧包白费
+        // 一倍流量。直连装好后清除记忆。
+        boolean directFirst = staleDirectRemembered(definition.id, tag);
+        String error = directFirst
+                ? ModuleDownloader.downloadWithFallback(
+                        zipUrl(definition, tag) + "?repair=" + tag, null, target,
+                        listenerFor(callback), cancel, null)
+                : ModuleDownloader.download(zipUrl(definition, tag), target,
+                        listenerFor(callback), cancel);
         if (error != null) {
             callback.onFinished(new ArrayList<>(), error);
             return;
         }
         List<ModuleInstaller.InstallResult> results = installZip(target);
         target.delete();
-        // 装失败或装完仍判损坏（镜像缓存喂回同名旧包：文件名跨版本
-        // 不变，旧包 sha256 自洽却缺 SONAME）时，绕开镜像直连重下
-        // 一次并带防缓存参数；否则用户点「去重新下载」会无限循环在
-        // 同一个旧包上，.py 源一直播不了。取消不重试。
-        if (!installUsable(definition, results)
+        if (installUsable(definition, results)) {
+            rememberStaleDirect(definition.id, tag, false);
+            callback.onFinished(results, null);
+            return;
+        }
+        // 只对两类失败直连重下一次：旧包缺 SONAME 被拒收（镜像
+        // 缓存），或下载内容校验不符（镜像喂了坏包）。ABI/版本/
+        // 清单等确定性失败重下多少次都一样，不再白费流量。
+        // 已经是直连首下时也不再重下同一地址。
+        if (!directFirst && retryDirectWorthwhile(definition, results)
                 && (cancel == null || !cancel.isCancelled())) {
+            if (hasStaleSoname(results)) {
+                rememberStaleDirect(definition.id, tag, true);
+            }
             String retryError = ModuleDownloader.downloadWithFallback(
                     zipUrl(definition, tag) + "?repair=" + tag, null, target,
                     listenerFor(callback), cancel, null);
             if (retryError == null) {
                 results = installZip(target);
                 target.delete();
+                if (installUsable(definition, results)) {
+                    rememberStaleDirect(definition.id, tag, false);
+                } else if (hasStaleSoname(results)) {
+                    results = annotateStaleDirect(results);
+                }
+            } else {
+                // 直连重试的失败原因不能吞：与首次拒收原因一起上报。
+                results = appendRetryError(results, retryError);
             }
+        } else if (directFirst && hasStaleSoname(results)) {
+            results = annotateStaleDirect(results);
         }
         callback.onFinished(results, null);
     }
@@ -513,6 +539,93 @@ public final class ModuleManager {
             }
         }
         return false;
+    }
+
+    /** 结果里是否有旧包缺 SONAME 被拒收。 */
+    static boolean hasStaleSoname(List<ModuleInstaller.InstallResult> results) {
+        for (ModuleInstaller.InstallResult result : results) {
+            if (!result.success && result.error != null
+                    && result.error.contains("缺 SONAME")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 直连重下是否值得：旧包拒收/内容校验不符可能是镜像喂错包，
+     * 换直连有机会拿到新包；其余失败（ABI、版本范围、未知组件、
+     * 清单无效）与下载源无关。装成功但状态仍损坏同理只认
+     * SONAME 旧包。
+     */
+    private boolean retryDirectWorthwhile(ModuleDefinition definition,
+                                          List<ModuleInstaller.InstallResult> results) {
+        for (ModuleInstaller.InstallResult result : results) {
+            if (!definition.id.equals(result.moduleId)) continue;
+            if (result.success) {
+                String reason = statusReason(definition.id);
+                return reason != null && reason.contains("缺 SONAME");
+            }
+            String error = result.error == null ? "" : result.error;
+            return error.contains("缺 SONAME")
+                    || error.contains("sha256 不符")
+                    || error.contains("文件大小不符");
+        }
+        return false;
+    }
+
+    /** 直连拿到的仍是旧包：一次说清，不要叫用户反复重下。 */
+    private static List<ModuleInstaller.InstallResult> annotateStaleDirect(
+            List<ModuleInstaller.InstallResult> results) {
+        List<ModuleInstaller.InstallResult> out = new ArrayList<>();
+        for (ModuleInstaller.InstallResult result : results) {
+            if (!result.success && result.error != null
+                    && result.error.contains("缺 SONAME")) {
+                out.add(ModuleInstaller.InstallResult.fail(result.moduleId,
+                        result.error + "；已绕开镜像直连下载，拿到的仍是旧包，"
+                                + "反复重新下载不会变新，请等新版组件或换网络后再试"));
+            } else {
+                out.add(result);
+            }
+        }
+        return out;
+    }
+
+    private static List<ModuleInstaller.InstallResult> appendRetryError(
+            List<ModuleInstaller.InstallResult> results, String retryError) {
+        List<ModuleInstaller.InstallResult> out = new ArrayList<>();
+        for (ModuleInstaller.InstallResult result : results) {
+            if (!result.success) {
+                out.add(ModuleInstaller.InstallResult.fail(result.moduleId,
+                        (result.error != null ? result.error : "安装失败")
+                                + "；绕开镜像直连重下也失败：" + retryError));
+            } else {
+                out.add(result);
+            }
+        }
+        if (out.isEmpty()) {
+            out.add(ModuleInstaller.InstallResult.fail(null,
+                    "绕开镜像直连重下失败：" + retryError));
+        }
+        return out;
+    }
+
+    // 旧包拒收记忆（按模块+tag）：下次同 tag 下载直接直连，
+    // 不再先经镜像下一次已知的旧包。存在 module_sizes 同一
+    // prefs 文件里，键前缀不同、互不干扰；tag 变了自然失效。
+    private boolean staleDirectRemembered(String moduleId, String tag) {
+        return sizePrefs().getBoolean(staleDirectKey(moduleId, tag), false);
+    }
+
+    private void rememberStaleDirect(String moduleId, String tag, boolean remember) {
+        SharedPreferences.Editor editor = sizePrefs().edit();
+        if (remember) editor.putBoolean(staleDirectKey(moduleId, tag), true);
+        else editor.remove(staleDirectKey(moduleId, tag));
+        editor.apply();
+    }
+
+    private static String staleDirectKey(String moduleId, String tag) {
+        return "stale_direct_" + moduleId + "_" + (tag == null ? "" : tag);
     }
 
     /** 下载并安装总包（一次装全 11 个模块；某个分包失败不影响其他分包）。 */
@@ -535,26 +648,73 @@ public final class ModuleManager {
         }
         List<ModuleInstaller.InstallResult> results = installZip(target);
         target.delete();
-        // 总包同理：任一分包因旧包缺 SONAME 被拒收时，直连重下一次
-        // 总包（其余失败不重下 140MB，原因照常上报）。
-        boolean stalePackage = false;
+        // 总包里只有个别分包是旧包被拒收时，只把那几个分包绕镜像
+        // 直连单独重下并合并结果，不再把整个总包（约 140MB）直连
+        // 重下一遍、其余已装好的也不重装。双旧包（Python+杜比）
+        // 一次说清、逐个修，不是一次总包流量翻倍。
+        List<ModuleDefinition> stale = new ArrayList<>();
         for (ModuleInstaller.InstallResult result : results) {
             if (!result.success && result.error != null
                     && result.error.contains("缺 SONAME")) {
-                stalePackage = true;
-                break;
+                ModuleDefinition definition =
+                        ModuleDefinition.byId(result.moduleId);
+                if (definition != null && !stale.contains(definition)) {
+                    stale.add(definition);
+                }
             }
         }
-        if (stalePackage && (cancel == null || !cancel.isCancelled())) {
+        for (ModuleDefinition definition : stale) {
+            if (cancel != null && cancel.isCancelled()) break;
+            rememberStaleDirect(definition.id, tag, true);
+            File single = new File(downloads,
+                    definition.zipName(abi(), appVersionCode()));
             String retryError = ModuleDownloader.downloadWithFallback(
-                    totalBundleUrl(tag) + "?repair=" + tag, null, target,
+                    zipUrl(definition, tag) + "?repair=" + tag, null, single,
                     listenerFor(callback), cancel, null);
-            if (retryError == null) {
-                results = installZip(target);
-                target.delete();
+            if (retryError != null) {
+                results = replaceResult(results, ModuleInstaller.InstallResult.fail(
+                        definition.id,
+                        "旧版组件包缺 SONAME 已拒绝安装；绕开镜像直连重下也失败："
+                                + retryError));
+                continue;
+            }
+            List<ModuleInstaller.InstallResult> singleResults = installZip(single);
+            single.delete();
+            for (ModuleInstaller.InstallResult singleResult : singleResults) {
+                if (definition.id.equals(singleResult.moduleId)) {
+                    if (singleResult.success
+                            && getStatus(definition.id) == ModuleStatus.INSTALLED) {
+                        rememberStaleDirect(definition.id, tag, false);
+                        results = replaceResult(results, singleResult);
+                    } else if (hasStaleSoname(singleResults)) {
+                        results = replaceResult(results,
+                                annotateStaleDirect(singleResults).get(0));
+                    } else {
+                        results = replaceResult(results, singleResult);
+                    }
+                }
             }
         }
         callback.onFinished(results, null);
+    }
+
+    /** 用重试结果替换同模块的旧结果，其余结果原样保留。 */
+    static List<ModuleInstaller.InstallResult> replaceResult(
+            List<ModuleInstaller.InstallResult> results,
+            ModuleInstaller.InstallResult replacement) {
+        List<ModuleInstaller.InstallResult> out = new ArrayList<>();
+        boolean replaced = false;
+        for (ModuleInstaller.InstallResult result : results) {
+            if (!replaced && replacement.moduleId != null
+                    && replacement.moduleId.equals(result.moduleId)) {
+                out.add(replacement);
+                replaced = true;
+            } else {
+                out.add(result);
+            }
+        }
+        if (!replaced) out.add(replacement);
+        return out;
     }
 
     /** 把 DownloadCallback 转成下载器要的 Listener：进度与阶段都透传。 */

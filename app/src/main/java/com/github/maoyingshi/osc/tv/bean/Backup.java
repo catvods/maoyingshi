@@ -208,6 +208,9 @@ public class Backup {
         if (hasFollowingPayload()) FollowingBackupCodec.restoreFull(following, followingSource);
         restorePrefers(getPrefers(), true, preserveMissingWebHomePrefs, getPrefersTypes());
         restoreC1Prefs();
+        // prefers 里的玻璃/主题 profile 与 c1Prefs 一起被整表替换：
+        // 即使旧备份没有 c1Prefs，也要通知 Flutter 重读外观状态。
+        bumpAppearanceRestoreGeneration();
     }
 
     public void restore(SyncOptions options, boolean force) {
@@ -251,7 +254,10 @@ public class Backup {
         Map<String, ?> prefers = filter(getPrefers(), options);
         if (options.isMpvConfig()) clearMpvConfigPreferences();
         restorePrefers(prefers, false, false, getPrefersTypes());
-        if (options.isSettings()) restoreC1Prefs();
+        if (options.isSettings()) {
+            restoreC1Prefs();
+            bumpAppearanceRestoreGeneration();
+        }
         RefreshEvent.home();
     }
 
@@ -677,26 +683,63 @@ public class Backup {
             }
         } catch (Throwable ignored) {
             // 拿不到 C1 私有 prefs 时退回旧行为（不带这部分），不能让整份备份失败。
+            // 返回 null 而不是空表：空表在恢复侧表示「备份时确实没有外观
+            // 状态、恢复后也应清空」，捕获失败绝不能冒充空表清掉现状。
+            return null;
         }
         return result;
     }
 
+    /**
+     * 外观恢复代次键（存在 C1 私有 prefs 里，不进备份捕获清单）：
+     * 恢复把主题 id/界面风格/底栏选择等写回 prefs 时，活着的
+     * Flutter isolate 里 notifier 还是恢复前的值，不重启不生效，
+     * 且旧状态下一次写入（如底栏胜负被主题声明清掉时持久化旧
+     * 选择）会把恢复值覆盖回去。每次恢复递增代次，Dart 侧在
+     * 路由切换/回前台时比对，变了就整组重读（main.dart
+     * _checkAppearanceRestore）。C1ScreenActivity 的
+     * getAppearanceRestoreGeneration 读同一键。
+     */
+    public static final String APPEARANCE_RESTORE_GENERATION =
+            "appearance_restore_generation";
+
     private void restoreC1Prefs() {
+        // 旧备份没有 c1Prefs 字段（null）：保持现状不动，不能把
+        // 用户当前风格/主题 id 清掉。字段存在但某键缺失则表示
+        // 备份时该项就是默认/未选，恢复必须清掉现值，否则恢复
+        // 完还是恢复前的主题/底栏，等于没恢复这一项。
+        if (c1Prefs == null) return;
         Map<String, Object> values = filterC1Prefs(getC1Prefs());
-        // 旧备份没有 c1Prefs：保持现状不动，不能把用户当前风格/主题 id 清掉。
-        if (values.isEmpty()) return;
         try {
-            SharedPreferences.Editor editor = App.get()
-                    .getSharedPreferences(C1_PREF_FILES[0], android.content.Context.MODE_PRIVATE).edit();
-            // 草稿是整组替换：备份里没有的旧草稿不应在恢复后还留着冒充已恢复状态。
-            for (String key : App.get().getSharedPreferences(C1_PREF_FILES[0],
-                    android.content.Context.MODE_PRIVATE).getAll().keySet()) {
-                if (key.startsWith("theme_editor_draft_") && !values.containsKey(key)) editor.remove(key);
+            // 新旧两个 prefs 文件都整组替换：读取侧新名优先、旧名
+            // 兜底（UiStyleSwitchView），只清新名会让旧名里的旧值
+            // 在键被删后复活。草稿同理整组替换。
+            for (String file : C1_PREF_FILES) {
+                SharedPreferences prefs = App.get().getSharedPreferences(
+                        file, android.content.Context.MODE_PRIVATE);
+                SharedPreferences.Editor editor = prefs.edit();
+                for (String key : prefs.getAll().keySet()) {
+                    if (isC1PrefKey(key) && !values.containsKey(key)) {
+                        editor.remove(key);
+                    }
+                }
+                putPrefers(editor, values, getC1PrefsTypes());
+                editor.commit();
             }
-            putPrefers(editor, values, getC1PrefsTypes());
-            editor.commit();
         } catch (Throwable ignored) {
             // 同 capture：这部分恢复失败不拖垮整份恢复。
+        }
+    }
+
+    /** 递增外观恢复代次，通知活着的 Flutter isolate 整组重读。 */
+    private static void bumpAppearanceRestoreGeneration() {
+        try {
+            SharedPreferences prefs = App.get().getSharedPreferences(
+                    C1_PREF_FILES[0], android.content.Context.MODE_PRIVATE);
+            long next = prefs.getLong(APPEARANCE_RESTORE_GENERATION, 0L) + 1L;
+            prefs.edit().putLong(APPEARANCE_RESTORE_GENERATION, next).commit();
+        } catch (Throwable ignored) {
+            // 代次写不进去时退回旧行为（重启生效），不拖垮恢复。
         }
     }
 

@@ -81,7 +81,7 @@ class ThemeDesignParams {
   final bool? glassNavigation;
 
   /// The navigation style preset this theme's meta declares
-  /// (`navigationStyle`, one of the seven BottomNavStyle ids).
+  /// (`navigationStyle`, one of the BottomNavStyle ids).
   /// The bar itself consumes it through HomeThemeEntry.barStyle
   /// (parsed in home_theme.dart from the same header); this field
   /// is the design layer's typed copy, so the two parsers never
@@ -409,7 +409,11 @@ class ThemeDesignParams {
       navigationOpacity: clamped('navigationOpacity', 0, 1),
       floatingNavigation: flag('floatingNavigation'),
       glassNavigation: flag('glassNavigation'),
-      navigationStyle: string('navigationStyle'),
+      // Removed presets （俄罗斯轮盘/墨滴） declare nothing.
+      navigationStyle: const <String>{'turntable', 'ink'}
+              .contains(string('navigationStyle'))
+          ? null
+          : string('navigationStyle'),
       liquidGlass: flag('liquidGlass') ?? false,
       cinema: flag('cinema') ?? false,
       nativeDesign: flag('nativeDesign') ?? false,

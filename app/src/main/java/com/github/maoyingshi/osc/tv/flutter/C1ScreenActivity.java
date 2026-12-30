@@ -1658,7 +1658,13 @@ public class C1ScreenActivity extends AppCompatActivity {
         // when the record declares none (JSONObject.put with a null
         // value removes the key — same absence the Dart side reads
         // as "not declared").
-        params.put("navigationStyle", mergedArg(args, "navigationStyle"));
+        String navigationStyle = mergedArg(args, "navigationStyle");
+        // Removed presets （俄罗斯轮盘/墨滴） declare nothing; never
+        // persist the dead id back into a record being saved.
+        if ("turntable".equals(navigationStyle) || "ink".equals(navigationStyle)) {
+            navigationStyle = null;
+        }
+        params.put("navigationStyle", navigationStyle);
         params.put("titleFont", mergedArg(args, "titleFont"));
         // 自定义结构 definition JSON (null removes the key, like
         // navigationStyle above).
@@ -1752,6 +1758,13 @@ public class C1ScreenActivity extends AppCompatActivity {
         });
         new MethodChannel(messenger, UI_CONFIG_CHANNEL).setMethodCallHandler((call, result) -> {
             if ("getUiConfig".equals(call.method)) result.success(buildUiConfig());
+            // Backup/sync restore generation (Backup.bumpAppearance-
+            // RestoreGeneration): Dart compares it on route switch /
+            // resume and reloads the persisted appearance state when
+            // a restore landed under the live isolate.
+            else if ("getAppearanceRestoreGeneration".equals(call.method))
+                result.success((int) getPreferences(MODE_PRIVATE)
+                        .getLong("appearance_restore_generation", 0L));
             else if ("getHomeThemeId".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("home_theme_id", ""));
             else if ("setHomeThemeId".equals(call.method)) {
                 getPreferences(MODE_PRIVATE).edit().putString("home_theme_id", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();

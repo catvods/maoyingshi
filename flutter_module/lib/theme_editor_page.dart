@@ -67,7 +67,8 @@ MergedThemeParams paramsFromMergedEntry(MergedThemeEntry entry) {
       floatingNavigation: p.floatingNavigation,
       glassNavigation: p.glassNavigation,
       navigationOpacity: p.navigationOpacity,
-      navigationStyle: p.navigationStyle,
+      navigationStyle:
+          BottomNavStyle.normalizeDeclaredId(p.navigationStyle),
       customJson: p.customJson,
       dualJson: p.dualJson,
       fineJson: p.fineJson,
@@ -480,8 +481,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
       ];
 
   String _navigationStyleLabel(String? id) {
-    if (id == null) return '不声明（跟随当前底栏）';
-    return BottomNavStyle.fromId(id)?.displayName ?? id;
+    // A removed preset id reads as “不声明”, never as the dead
+    // raw id the picker cannot select.
+    final BottomNavStyle? style = BottomNavStyle.fromId(id);
+    if (style == null) return '不声明（跟随当前底栏）';
+    return style.displayName;
   }
 
   String _labelFor(List<(String, String)> options, String value) {

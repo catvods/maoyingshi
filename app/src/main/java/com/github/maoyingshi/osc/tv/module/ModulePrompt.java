@@ -207,6 +207,34 @@ public final class ModulePrompt {
             if (reason != null && !reason.isEmpty()) {
                 message = message + "\n（原因：" + reason + "）";
             }
+            // 双旧包（如 Python 与杜比同时缺 SONAME）一次说清：
+            // 只报当前这个，用户修完一个又被下一个拦下，以为没修
+            // 好。列出其余同样损坏/过期的组件，组件页里逐个重下
+            // 或下载全部一次修完。判定只查小文件模块的状态快检，
+            // python_ext 上千文件不在主线程全量 stat——它只查
+            // SONAME 四件（statusReason 同口径），这里用
+            // unavailableState 会走 quickCheck，故跳过它、单独用
+            // statusReason 判损坏。
+            java.util.List<String> others = new java.util.ArrayList<>();
+            ModuleManager manager = ModuleManager.getInstance(activity);
+            for (ModuleDefinition other : ModuleDefinition.ALL) {
+                if (other.id.equals(definition.id)) continue;
+                ModuleUnavailableException.State otherState =
+                        ModuleDefinition.PYTHON_EXT.id.equals(other.id)
+                                ? null : manager.unavailableState(other);
+                boolean bad = ModuleDefinition.PYTHON_EXT.id.equals(other.id)
+                        ? manager.statusReason(other.id) != null
+                                && manager.installedManifest(other.id) != null
+                        : otherState == ModuleUnavailableException.State.CORRUPT
+                                || otherState
+                                == ModuleUnavailableException.State.OUTDATED;
+                if (bad) others.add(other.displayName);
+            }
+            if (!others.isEmpty()) {
+                message = message + "\n另外还有组件同样需要重新下载："
+                        + String.join("、", others)
+                        + "。可在组件页逐个重新下载，或下载全部一次修完。";
+            }
         }
         new WebHtvAlertDialogBuilder(activity)
                 .setMessage(message)

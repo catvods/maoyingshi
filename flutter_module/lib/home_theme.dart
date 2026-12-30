@@ -636,7 +636,10 @@ Future<void> loadHomeThemeId() async {
   try {
     final String? id =
         await _homeThemeChannel.invokeMethod<String>('getHomeThemeId');
-    if (id != null && id.isNotEmpty) homeThemeId.value = id;
+    // Empty is a real selection （内置首页）, not “no answer”: a
+    // backup restore to the default structure must clear a
+    // stale in-memory theme instead of keeping it until restart.
+    if (id != null) homeThemeId.value = id;
   } catch (_) {
     // Keep the default theme when the host cannot answer.
   }

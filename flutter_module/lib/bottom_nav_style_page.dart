@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'bottom_nav_style.dart';
 import 'home_theme.dart';
+import 'merged_theme.dart';
 import 'pigeon/b11_home_messages.g.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
@@ -82,12 +83,22 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
         <Listenable>[
           bottomNavStyleController.effective,
           homeThemeId,
+          mergedThemeId,
+          mergedUserThemes,
         ],
       ),
       builder: (BuildContext context, Widget? _) {
         final BottomNavStyle effective =
             bottomNavStyleController.effective.value;
-        final HomeThemeEntry entry = homeThemeEntry(homeThemeId.value);
+        // Same entry resolution as the shell bar: a default/
+        // custom-structure merged record carries its declared
+        // style on the record, not on a home catalog entry —
+        // reading only the catalog said “未声明” for such themes
+        // and tinted the previews from the wrong palette.
+        final HomeThemeEntry entry = homeThemeId.value.isEmpty
+            ? (activeDefaultStructureEntry() ??
+                homeThemeEntry(homeThemeId.value))
+            : homeThemeEntry(homeThemeId.value);
         // The bar's actual light/dark: a theme that tints the bar
         // decides it, otherwise the app's dark mode does.
         final bool dark = entry.barTint != null

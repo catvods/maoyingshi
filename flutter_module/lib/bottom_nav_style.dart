@@ -68,6 +68,26 @@ enum BottomNavStyle {
     return null;
   }
 
+  /// Preset ids shipped once and since removed （俄罗斯轮盘
+  /// turntable, 墨滴相连 ink). Stored picks and theme declarations
+  /// naming them must migrate, never hard-fail validation: a
+  /// manual pick falls back to 经典磨砂 (see
+  /// [BottomNavStyleController.load]) and a theme declaration
+  /// becomes “不声明” (see [normalizeDeclaredId]), matching how
+  /// the removal itself behaved on device.
+  static const Set<String> removedIds = <String>{'turntable', 'ink'};
+
+  static bool isRemovedId(String? id) => removedIds.contains(id);
+
+  /// A theme's declared style id, migrated: removed presets
+  /// declare nothing (null) instead of overriding the manual
+  /// pick with a fallback; live ids pass through; unknown ids
+  /// also become null here — strict validation (theme code
+  /// documents) checks [isRemovedId] separately so a typo there
+  /// still reports instead of silently dropping the declaration.
+  static String? normalizeDeclaredId(String? id) =>
+      fromId(id)?.id;
+
   /// The geometry/layout parameters this preset renders with.
   BottomNavStyleSpec get spec => switch (this) {
         // The existing bar, unchanged: 64dp floating capsule,
@@ -397,7 +417,7 @@ class BottomNavStyleController {
   BottomNavStyle? _themeStyle;
   bool _manualWins = false;
 
-  /// Identity (home id + merged id + declared style) of the theme
+  /// Identity (structure id + declared style) of the theme
   /// that was active when the user last picked manually, and of
   /// the theme most recently applied. Both persist with the pick:
   /// _manualWins used to live only in memory, so an isolate
@@ -409,6 +429,22 @@ class BottomNavStyleController {
   /// win; applying a *different* declaring theme still does.
   String _pickThemeKey = '';
   String _currentThemeKey = '';
+
+  /// True once a *different* theme key has been applied since
+  /// the manual pick. Replaying the pick theme itself (cold
+  /// start, short-drama return) keeps the win, but switching
+  /// away and back is a fresh application of its declaration
+  /// and must override again — key equality alone could not
+  /// tell the two apart. Persisted with the pick so leaving
+  /// the pick theme, dying, and returning still counts.
+  bool _leftPickTheme = false;
+
+  /// Last stored form this controller read or wrote. A reload
+  /// (route switch / resume) that finds the same stored value
+  /// must not reset the departure tracking above; a changed
+  /// value means an external writer (backup restore) replaced
+  /// the pick, so it is adopted wholesale.
+  String? _lastStored;
 
   /// The style the shell bar renders right now. The shell host
   /// listens to this; the settings page reads it for the selected
@@ -426,17 +462,32 @@ class BottomNavStyleController {
   BottomNavStyle? get themeStyle => _themeStyle;
 
   /// Loads the persisted manual pick from the host. Never throws.
-  /// Stored form: `id`, or `id\nwins\nthemeKey` (wins '1'/'0');
-  /// a bare id is a pre-fix pick and keeps the old behaviour
-  /// (theme declaration wins on the next apply).
+  /// Stored form: `id`, or `id\nwins\nthemeKey[\nleft]` (wins/left
+  /// '1'/'0'); a bare id is a pre-fix pick and keeps the old
+  /// behaviour (theme declaration wins on the next apply).
+  /// Reloading an unchanged stored value is a no-op for the
+  /// departure tracking; a changed value (backup restore while
+  /// this isolate lived) replaces the pick and re-arms the
+  /// replay guard, so the restored theme's first apply cannot
+  /// be mistaken for switching away and back.
   Future<void> load() async {
     try {
       final String? stored = await _channel.invokeMethod<String>(
           'getBottomNavStyle');
+      if (stored != null && stored == _lastStored) {
+        _recompute();
+        return;
+      }
+      _lastStored = stored;
       final List<String> parts = (stored ?? '').split('\n');
-      _manual = BottomNavStyle.fromId(parts.first);
+      _manual = BottomNavStyle.fromId(parts.first) ??
+          (BottomNavStyle.isRemovedId(parts.first)
+              ? BottomNavStyle.classic
+              : null);
       _manualWins = parts.length > 1 && parts[1] == '1';
-      _pickThemeKey = parts.length > 2 ? parts.sublist(2).join('\n') : '';
+      _pickThemeKey = parts.length > 2 ? parts[2] : '';
+      _leftPickTheme = parts.length > 3 && parts[3] == '1';
+      _currentThemeKey = '';
     } catch (_) {
       // Keep the default when the host cannot answer.
     }
@@ -446,27 +497,72 @@ class BottomNavStyleController {
   Future<void> _persist() async {
     final BottomNavStyle? manual = _manual;
     if (manual == null) return;
+    final String stored =
+        '${manual.id}\n${_manualWins ? '1' : '0'}\n$_pickThemeKey'
+        '\n${_leftPickTheme ? '1' : '0'}';
+    _lastStored = stored;
     try {
-      await _channel.invokeMethod<void>('setBottomNavStyle',
-          '${manual.id}\n${_manualWins ? '1' : '0'}\n$_pickThemeKey');
+      await _channel.invokeMethod<void>('setBottomNavStyle', stored);
     } catch (_) {
       // The notifier already applied the change for this session.
     }
   }
 
+  /// Whether [themeKey] names the theme the pick was made
+  /// under, accepting the pre-2026.12.30-4 key form
+  /// (`homeId|mergedId|declaredId`): the declaration identity
+  /// no longer carries the merged record id (a colour-only
+  /// change must not top the pick), and a pick stored under
+  /// the old form must not lose its win to the format change
+  /// itself on the first apply after upgrade. The old form is
+  /// only trusted while its declared style still matches.
+  bool _isPickTheme(String themeKey, BottomNavStyle? themeStyle) {
+    if (themeKey == _pickThemeKey) return true;
+    final List<String> old = _pickThemeKey.split('|');
+    if (old.length != 3 || themeStyle == null || old[2] != themeStyle.id) {
+      return false;
+    }
+    final int bar = themeKey.indexOf('|');
+    if (bar < 0 || themeKey.contains('|', bar + 1)) return false;
+    final String structure = themeKey.substring(0, bar);
+    // Catalog/palette picks stored the structure itself as the
+    // home id; a user record stored its materialized source id
+    // there and the record id in the middle, neither of which
+    // equals the structure ref the new key carries.
+    return old[0] == structure || old[1].startsWith('user-');
+  }
+
   /// Applies a theme's declared style (null = the theme declares
-  /// none). A declaring theme clears the manual win; a
-  /// non-declaring theme leaves [_manualWins] exactly as it was,
-  /// so the manual pick (or classic) survives the theme change.
+  /// none). A declaring theme clears the manual win — including
+  /// the pick theme itself when the user has switched away and
+  /// back since picking — while replaying the pick theme
+  /// (cold start, short-drama return, restore reload) and
+  /// non-declaring themes leave the win exactly as it was.
   void applyTheme(BottomNavStyle? themeStyle, [String themeKey = '']) {
     _themeStyle = themeStyle;
-    _currentThemeKey = themeKey;
-    if (themeStyle != null && themeKey != _pickThemeKey && _manualWins) {
+    final bool isPickTheme = _isPickTheme(themeKey, themeStyle);
+    if (isPickTheme && themeKey != _pickThemeKey) {
+      // Migrate the stored key to the current form in place.
+      _pickThemeKey = themeKey;
+      if (_manual != null) _persist();
+    }
+    if (themeStyle != null &&
+        _manualWins &&
+        (!isPickTheme || _leftPickTheme)) {
       _manualWins = false;
+      _leftPickTheme = !isPickTheme;
       // Fire-and-forget: the win is already cleared in memory;
       // persisting keeps a later rebuild from resurrecting it.
       _persist();
+    } else if (!isPickTheme && !_leftPickTheme && _manualWins) {
+      // Left the pick theme (a non-declaring theme, or a
+      // declaring one handled above): remember it, persisted,
+      // so returning to the pick theme re-declares even across
+      // a process death in between.
+      _leftPickTheme = true;
+      _persist();
     }
+    _currentThemeKey = themeKey;
     _recompute();
   }
 
@@ -477,6 +573,7 @@ class BottomNavStyleController {
     _manual = style;
     _manualWins = true;
     _pickThemeKey = _currentThemeKey;
+    _leftPickTheme = false;
     _recompute();
     await _persist();
   }

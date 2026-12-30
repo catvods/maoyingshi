@@ -32,6 +32,7 @@ import com.github.maoyingshi.osc.tv.web.WebHomeChromeOptions;
 import com.github.maoyingshi.osc.tv.web.WebHomeChromeStartup;
 import com.github.maoyingshi.osc.tv.web.WebHomeTarget;
 import com.github.maoyingshi.osc.tv.web.WebHomeViewport;
+import com.github.catvod.utils.Json;
 import com.google.gson.JsonObject;
 
 /**
@@ -67,6 +68,7 @@ public class WebHomeShellActivity extends BaseActivity implements HomeWebControl
     private static final String EXTRA_SITE_KEY = "siteKey";
     private static final String STATE_MODE = "webHomeChromeMode";
     private static final String STATE_PREVIOUS_MODE = "webHomeChromePreviousMode";
+    private static final String STATE_PAGE_INSETS = "webHomePageInsets";
 
     /** SiteDialog, opened reflectively: its mobile/leanback APIs differ. */
     private static final String DIALOG_SITE = "com.github.maoyingshi.osc.tv.ui.dialog.SiteDialog";
@@ -86,6 +88,11 @@ public class WebHomeShellActivity extends BaseActivity implements HomeWebControl
     private WebHomeViewport viewport;
     private String mode;
     private String previousMode;
+    // True only when the page/site explicitly requested "edge" (fusion:
+    // the page draws behind the system bars and handles the insets
+    // itself). The default edge mode and the native fullscreen menu do
+    // not opt in; native code reserves the bars once instead.
+    private boolean pageHandlesInsets;
     private int safeBottomMax;
 
     /**
@@ -160,10 +167,12 @@ public class WebHomeShellActivity extends BaseActivity implements HomeWebControl
             previousMode = WebHomeChrome.NORMAL;
             options = WebHomeChromeOptions.normal();
         } else if (savedInstanceState == null && startupChrome != null) {
+            pageHandlesInsets = requestsFusion(startupChrome);
             options = WebHomeChromeOptions.from(startupChrome, WebHomeChrome.EDGE);
             mode = WebHomeChrome.normalize(options.mode, WebHomeChrome.EDGE);
             previousMode = WebHomeChrome.IMMERSIVE.equals(mode) ? WebHomeChrome.NORMAL : mode;
         } else {
+            pageHandlesInsets = savedInstanceState != null && savedInstanceState.getBoolean(STATE_PAGE_INSETS);
             mode = savedInstanceState == null ? WebHomeChrome.NORMAL
                     : WebHomeChrome.normalize(savedInstanceState.getString(STATE_MODE), WebHomeChrome.NORMAL);
             previousMode = savedInstanceState == null ? WebHomeChrome.NORMAL
@@ -180,6 +189,7 @@ public class WebHomeShellActivity extends BaseActivity implements HomeWebControl
         super.onSaveInstanceState(outState);
         outState.putString(STATE_MODE, mode);
         outState.putString(STATE_PREVIOUS_MODE, previousMode);
+        outState.putBoolean(STATE_PAGE_INSETS, pageHandlesInsets);
     }
 
     @Override
@@ -213,11 +223,27 @@ public class WebHomeShellActivity extends BaseActivity implements HomeWebControl
     @Override
     public void applyDefaultChrome(Site site) {
         if (!Setting.isWebHomeFullscreen()) {
+            pageHandlesInsets = false;
             apply(WebHomeChromeOptions.normal());
             return;
         }
-        apply(WebHomeChromeOptions.from(
-                WebHomeChromeStartup.resolve(VodConfig.get().getConfig(), site), WebHomeChrome.EDGE));
+        JsonObject chrome = WebHomeChromeStartup.resolve(VodConfig.get().getConfig(), site);
+        pageHandlesInsets = requestsFusion(chrome);
+        apply(WebHomeChromeOptions.from(chrome, WebHomeChrome.EDGE));
+    }
+
+    /**
+     * Native-menu fullscreen: hides app chrome without declaring web
+     * fusion, so native insets keep reserving the system bars.
+     */
+    public void enterWebHomeFullscreen() {
+        if (!Setting.isWebHomeFullscreen()) return;
+        pageHandlesInsets = false;
+        apply(WebHomeChromeOptions.from(null, WebHomeChrome.EDGE));
+    }
+
+    private static boolean requestsFusion(JsonObject chrome) {
+        return WebHomeChrome.EDGE.equalsIgnoreCase(Json.safeString(chrome, "mode"));
     }
 
     @Override
@@ -226,6 +252,7 @@ public class WebHomeShellActivity extends BaseActivity implements HomeWebControl
             apply(WebHomeChromeOptions.normal());
             return;
         }
+        if (requestsFusion(payload)) pageHandlesInsets = true;
         if (isStartupChrome(payload)) {
             WebHomeChromeStartup.remember(VodConfig.get().getConfig(), VodConfig.get().getHome(), payload);
         }
@@ -347,8 +374,26 @@ public class WebHomeShellActivity extends BaseActivity implements HomeWebControl
         getWindow().setAttributes(params);
     }
 
+    private boolean useNativeInsets() {
+        return WebHomeChrome.EDGE.equals(mode) && !pageHandlesInsets;
+    }
+
     private void dispatchViewport() {
         viewport = buildViewport();
+        // Default (non-fusion) edge: pad the container by the native
+        // insets so the bars are reserved exactly once, and report only
+        // the space still overlapping the WebView to the page. The root
+        // background is ?attr/colorSurface, so the reserved band follows
+        // the theme in light and dark.
+        if (mBinding != null) {
+            if (useNativeInsets()) {
+                mBinding.getRoot().setPadding(viewport.getSafeLeft(), viewport.getSafeTop(),
+                        viewport.getSafeRight(), viewport.getSafeBottom());
+            } else {
+                mBinding.getRoot().setPadding(0, 0, 0, 0);
+            }
+        }
+        if (useNativeInsets()) viewport = viewport.insetByContainer();
         if (controller != null) controller.setViewport(viewport);
     }
 

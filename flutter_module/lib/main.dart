@@ -12,6 +12,7 @@ import 'b11_home_page.dart';
 import 'global_theme.dart';
 import 'home_theme.dart';
 import 'merged_theme.dart';
+import 'theme_condition_rules.dart';
 import 'theme_library_page.dart';
 import 'b14_calendar_page.dart';
 import 'b14_following_page.dart';
@@ -58,6 +59,59 @@ String? _currentTopRoute;
 /// bar in shell_glass_bar.dart). Updated wherever [_currentTopRoute]
 /// is assigned.
 final ValueNotifier<String> shellRoute = ValueNotifier<String>('/');
+
+/// Host appearance-restore generation last seen by this isolate.
+/// A backup/sync restore rewrites the persisted appearance state
+/// (theme ids, interface style, bottom-nav pick, glass/profile)
+/// under a live isolate; without a signal the in-memory
+/// notifiers keep the pre-restore values until restart, and the
+/// next write from stale state (e.g. the bottom-nav controller
+/// persisting its old pick when a theme declaration clears the
+/// win) overwrites the restored value. The host bumps this
+/// generation on every restore; route switches and resumes
+/// compare it cheaply and reload only when it moved.
+int? _appearanceGeneration;
+
+const MethodChannel _appearanceChannel =
+    MethodChannel('com.github.maoyingshi.osc.tv/ui_config');
+
+/// Reloads every persisted appearance value in dependency
+/// order: the bottom-nav pick first, so a theme declaration
+/// applied by the shell while the theme ids reload compares
+/// against the restored pick — never the stale one it would
+/// otherwise persist back over the restore.
+Future<void> _reloadAppearanceState() async {
+  await loadBottomNavStyle();
+  await loadUiConfig();
+  await loadUserThemes();
+  await loadUserGlobalThemes();
+  await loadMergedUserThemes();
+  await loadMergedThemeId();
+  await loadGlobalThemeId();
+  await loadHomeThemeId();
+  await loadUiStyle();
+  await loadThemeRules(force: true);
+}
+
+/// Checks the host restore generation; reloads the appearance
+/// state when a restore landed since the last check. The first
+/// check only records the baseline (main() just loaded fresh).
+Future<void> _checkAppearanceRestore() async {
+  int? generation;
+  try {
+    generation = await _appearanceChannel
+        .invokeMethod<int>('getAppearanceRestoreGeneration');
+  } catch (_) {
+    return;
+  }
+  if (generation == null) return;
+  final int? seen = _appearanceGeneration;
+  _appearanceGeneration = generation;
+  if (seen != null && seen != generation) {
+    await _reloadAppearanceState();
+  }
+}
+
 
 /// Depth of modal (popup) routes on the root navigator: bottom
 /// sheets, dialogs, menus. The shell glass bar lives above the
@@ -111,8 +165,10 @@ void _showRoute(String route) {
   // A host-driven switch is also the moment a native screen (theme
   // editor, native dialogs) may have changed the global UI config;
   // refresh it fire-and-forget so the newly shown screen and the app
-  // theme pick the change up.
+  // theme pick the change up. A backup restore in between moves
+  // the appearance generation and reloads the whole state.
   loadUiConfig();
+  _checkAppearanceRestore();
   if (route == _currentTopRoute) return;
   final NavigatorState? navigator = _rootNavigatorKey.currentState;
   if (navigator == null) return;
@@ -205,6 +261,10 @@ void main() async {
     }
     return null;
   });
+  // Restore-generation baseline before the loads below, so a
+  // restore landing mid-load still moves the generation past
+  // the baseline and the next route/resume reloads.
+  await _checkAppearanceRestore();
   // Global UI config (liquid glass + theme colors) before the first
   // frame, so no screen ever paints with the fallback palette and
   // then snaps. loadUiConfig never throws.
@@ -481,7 +541,10 @@ class _C0ShellAppState extends State<C0ShellApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) loadUiConfig();
+    if (state == AppLifecycleState.resumed) {
+      loadUiConfig();
+      _checkAppearanceRestore();
+    }
   }
 
   @override

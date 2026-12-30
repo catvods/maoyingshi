@@ -631,9 +631,13 @@ public class VodFragment extends BaseFragment implements ConfigListener, SiteLis
     private void onWebHomeFullscreen() {
         if (!Setting.isWebHomeFullscreen()) return;
         if (mWeb == null || !mWeb.isVisible()) return;
-        JsonObject payload = new JsonObject();
-        payload.addProperty("mode", WebHomeChrome.EDGE);
-        setChrome(payload);
+        // The native menu hides app chrome; unlike an explicit web request
+        // it does not opt into drawing behind the system bars, so it must
+        // not go through setChrome with an explicit "edge" payload
+        // (upstream routes this to HomeActivity.enterWebHomeFullscreen();
+        // that owner was deleted in phase 4a and this fragment is
+        // unreachable without it, the live path is WebHomeShellActivity).
+        applyWebHomeChrome(WebHomeChrome.EDGE);
     }
 
     private void updateToolbarMenu() {

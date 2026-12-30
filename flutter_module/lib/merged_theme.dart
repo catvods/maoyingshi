@@ -379,7 +379,7 @@ class MergedThemeParams {
   double navigationOpacity;
 
   /// The navigation style preset this record declares
-  /// (`navigationStyle`, one of the seven BottomNavStyle ids).
+  /// (`navigationStyle`, one of the BottomNavStyle ids).
   /// Null = no declaration: applying the theme leaves the
   /// current bar style alone. The editor writes it into the
   /// materialized source's meta header, where _userEntryFromHost
@@ -944,8 +944,11 @@ MergedThemeRecord _recordFromHost(Map<dynamic, dynamic> map) {
       floatingNavigation: map['floatingNavigation'] != false,
       glassNavigation: map['glassNavigation'] == true,
       navigationOpacity: number('navigationOpacity', 0.28),
+      // A removed preset （俄罗斯轮盘/墨滴） migrates to “不声明”
+      // at read time, so the editor, code document and bar all
+      // see the same migrated value instead of the dead id.
       navigationStyle:
-          text('navigationStyle').isEmpty ? null : text('navigationStyle'),
+          BottomNavStyle.normalizeDeclaredId(text('navigationStyle')),
       customJson: customJson,
       dualJson: text('dual'),
       fineJson: text('fine'),
@@ -1063,7 +1066,8 @@ Future<String> saveMergedTheme({
       'floatingNavigation': params.floatingNavigation,
       'glassNavigation': params.glassNavigation,
       'navigationOpacity': params.navigationOpacity,
-      'navigationStyle': params.navigationStyle,
+      'navigationStyle':
+          BottomNavStyle.normalizeDeclaredId(params.navigationStyle),
       'titleFont': params.titleFont,
       'custom': customArg,
       'dual': params.dualJson.isEmpty ? null : params.dualJson,
@@ -1274,7 +1278,8 @@ String encodeThemeCodeDocument(
             'dark': dual.dark.toMap(),
           },
     'components': <String, Object?>{
-      'navigationStyle': params.navigationStyle,
+      'navigationStyle':
+          BottomNavStyle.normalizeDeclaredId(params.navigationStyle),
       'floatingNavigation': params.floatingNavigation,
       'glassNavigation': params.glassNavigation,
       'navigationOpacity': params.navigationOpacity,
@@ -1584,14 +1589,21 @@ class _ThemeCodeParser {
     if (components['navigationStyle'] != null) {
       final String style = _string(components['navigationStyle'],
           const <String>['components', 'navigationStyle'], '底栏样式');
-      if (BottomNavStyle.fromId(style) == null) {
+      if (BottomNavStyle.isRemovedId(style)) {
+        // A theme saved while 俄罗斯轮盘/墨滴 existed declares a
+        // preset that no longer ships: migrate to “不声明”
+        // instead of rejecting the whole code document. A typo
+        // still fails below.
+        navigationStyle = null;
+      } else if (BottomNavStyle.fromId(style) == null) {
         _failAt(
             '底栏样式 navigationStyle 只能是 null（不声明）或 '
             '${BottomNavStyle.values.map((BottomNavStyle s) => s.id).join(' / ')}'
             '（现在是「$style」）',
             const <String>['components', 'navigationStyle']);
+      } else {
+        navigationStyle = style;
       }
-      navigationStyle = style;
     }
     final bool floatingNavigation = _bool(components['floatingNavigation'],
         const <String>['components', 'floatingNavigation'], '悬浮导航');

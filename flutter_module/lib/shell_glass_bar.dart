@@ -3800,10 +3800,13 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
   String _themeId = '';
 
   /// Identity of the last theme declaration handed to
-  /// [BottomNavStyleController.applyTheme] (home id + merged id +
-  /// declared style). Record-list changes that do not move it —
-  /// editing some other theme — must not re-apply the declaration
-  /// and clear a manual bar pick made since.
+  /// [BottomNavStyleController.applyTheme] (structure id +
+  /// declared style, deliberately without the merged record
+  /// id). Record-list changes that do not move it — editing
+  /// some other theme, or changing only colours, which swaps
+  /// the record/materialized source under the same structure —
+  /// must not re-apply the declaration and clear a manual bar
+  /// pick made since.
   String _barStyleKey = '';
 
   /// Tab-switch slide (upstream 2b3059f5a9 animateTabSwitch, Flutter
@@ -3994,10 +3997,29 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     return entry;
   }
 
+  /// The declaration identity for the live theme: its structure
+  /// plus the declared style. A user record contributes its
+  /// structure ref, not its record id or materialized source
+  /// id — both change on a colour-only edit/switch, and keying
+  /// on them topped the manual pick for a palette change. A
+  /// palette-only merged entry likewise keeps the home
+  /// structure, so it never re-declares.
+  String _declarationKey(BottomNavStyle? declared) {
+    String structure = _themeId;
+    for (final MergedThemeRecord record in mergedUserThemes.value) {
+      if (record.id != mergedThemeId.value) continue;
+      final bool live = record.structureSourceId == _themeId ||
+          record.params.structureId == _themeId ||
+          (record.structureSourceId.isEmpty && _themeId.isEmpty);
+      if (live) structure = record.params.structureId;
+      break;
+    }
+    return '$structure|${declared?.id ?? ''}';
+  }
+
   void _applyBarStyle() {
     final BottomNavStyle? declared = _barEntry().barStyle;
-    final String key =
-        '$_themeId|${mergedThemeId.value}|${declared?.id ?? ''}';
+    final String key = _declarationKey(declared);
     if (key == _barStyleKey) return;
     _barStyleKey = key;
     // A declaring theme overrides the manual pick; a

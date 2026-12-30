@@ -191,7 +191,7 @@ public final class ModuleInstaller {
             String sonameError = ModuleVerifier.sonameError(moduleId, staging);
             if (sonameError != null) {
                 return InstallResult.fail(moduleId,
-                        sonameError + "，已拒绝安装，请重新下载新版组件");
+                        sonameError + "，已拒绝安装旧版组件包");
             }
             // 多余文件不拒绝（向前兼容），但只安装清单列出的文件：其余条目不解压。
             File target = new File(modulesRoot, moduleId);

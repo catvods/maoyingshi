@@ -501,19 +501,46 @@ public class ModuleActivity extends AppCompatActivity {
             return;
         }
         int ok = 0;
-        String firstError = null;
+        List<String> failures = new ArrayList<>();
         for (ModuleInstaller.InstallResult result : results) {
             if (result.success) {
                 ok++;
                 afterModuleChanged(result.moduleId);
-            } else if (firstError == null) {
-                firstError = result.error;
+            } else {
+                // 每个失败都点名带原因：总包/本地导入部分失败时
+                // 此前只要有一个成功就只弹「安装成功」，失败的
+                // 几个被吞掉，用户以为全装好了。
+                ModuleDefinition definition =
+                        ModuleDefinition.byId(result.moduleId);
+                String name = definition != null ? definition.displayName
+                        : result.moduleId != null ? result.moduleId : "组件包";
+                failures.add(name + "："
+                        + (result.error != null ? result.error : "未知原因"));
             }
         }
-        if (ok > 0) {
+        if (failures.isEmpty() && ok > 0) {
             Notify.show(getString(R.string.module_install_success));
-        } else if (firstError != null) {
-            Notify.show(getString(R.string.module_install_failed, firstError));
+        } else {
+            StringBuilder message = new StringBuilder();
+            if (ok > 0) {
+                message.append("已成功安装 ").append(ok).append(" 个组件。\n\n");
+            }
+            if (failures.isEmpty()) {
+                message.append("没有组件被安装（安装包为空或不含组件）。");
+            } else {
+                message.append(failures.size()).append(" 个组件安装失败：");
+                for (String failure : failures) {
+                    message.append("\n· ").append(failure);
+                }
+            }
+            if (!isFinishing() && !isDestroyed()) {
+                new WebHtvAlertDialogBuilder(this)
+                        .setMessage(message.toString())
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
+            } else {
+                Notify.show(message.toString());
+            }
         }
         refreshFull();
     }

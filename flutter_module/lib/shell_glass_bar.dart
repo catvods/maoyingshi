@@ -4003,7 +4003,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     // A declaring theme overrides the manual pick; a
     // non-declaring theme leaves it alone (see
     // bottom_nav_style.dart for the priority rule).
-    bottomNavStyleController.applyTheme(declared);
+    bottomNavStyleController.applyTheme(declared, key);
   }
 
   void _onThemeChanged() {

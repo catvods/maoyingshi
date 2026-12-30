@@ -397,6 +397,19 @@ class BottomNavStyleController {
   BottomNavStyle? _themeStyle;
   bool _manualWins = false;
 
+  /// Identity (home id + merged id + declared style) of the theme
+  /// that was active when the user last picked manually, and of
+  /// the theme most recently applied. Both persist with the pick:
+  /// _manualWins used to live only in memory, so an isolate
+  /// rebuild (cold start, or the short-drama goHome path finishing
+  /// the buried home C1 and recreating the engine) replayed the
+  /// same declaring theme through applyTheme and silently
+  /// overrode the manual pick — the bar changed style on return
+  /// to home. Replaying the *same* theme key must not clear the
+  /// win; applying a *different* declaring theme still does.
+  String _pickThemeKey = '';
+  String _currentThemeKey = '';
+
   /// The style the shell bar renders right now. The shell host
   /// listens to this; the settings page reads it for the selected
   /// card and the summary row.
@@ -413,24 +426,47 @@ class BottomNavStyleController {
   BottomNavStyle? get themeStyle => _themeStyle;
 
   /// Loads the persisted manual pick from the host. Never throws.
+  /// Stored form: `id`, or `id\nwins\nthemeKey` (wins '1'/'0');
+  /// a bare id is a pre-fix pick and keeps the old behaviour
+  /// (theme declaration wins on the next apply).
   Future<void> load() async {
     try {
-      final String? id = await _channel.invokeMethod<String>(
+      final String? stored = await _channel.invokeMethod<String>(
           'getBottomNavStyle');
-      _manual = BottomNavStyle.fromId(id);
+      final List<String> parts = (stored ?? '').split('\n');
+      _manual = BottomNavStyle.fromId(parts.first);
+      _manualWins = parts.length > 1 && parts[1] == '1';
+      _pickThemeKey = parts.length > 2 ? parts.sublist(2).join('\n') : '';
     } catch (_) {
       // Keep the default when the host cannot answer.
     }
     _recompute();
   }
 
+  Future<void> _persist() async {
+    final BottomNavStyle? manual = _manual;
+    if (manual == null) return;
+    try {
+      await _channel.invokeMethod<void>('setBottomNavStyle',
+          '${manual.id}\n${_manualWins ? '1' : '0'}\n$_pickThemeKey');
+    } catch (_) {
+      // The notifier already applied the change for this session.
+    }
+  }
+
   /// Applies a theme's declared style (null = the theme declares
   /// none). A declaring theme clears the manual win; a
   /// non-declaring theme leaves [_manualWins] exactly as it was,
   /// so the manual pick (or classic) survives the theme change.
-  void applyTheme(BottomNavStyle? themeStyle) {
+  void applyTheme(BottomNavStyle? themeStyle, [String themeKey = '']) {
     _themeStyle = themeStyle;
-    if (themeStyle != null) _manualWins = false;
+    _currentThemeKey = themeKey;
+    if (themeStyle != null && themeKey != _pickThemeKey && _manualWins) {
+      _manualWins = false;
+      // Fire-and-forget: the win is already cleared in memory;
+      // persisting keeps a later rebuild from resurrecting it.
+      _persist();
+    }
     _recompute();
   }
 
@@ -440,13 +476,9 @@ class BottomNavStyleController {
   Future<void> pickManual(BottomNavStyle style) async {
     _manual = style;
     _manualWins = true;
+    _pickThemeKey = _currentThemeKey;
     _recompute();
-    try {
-      await _channel.invokeMethod<void>(
-          'setBottomNavStyle', style.id);
-    } catch (_) {
-      // The notifier already applied the change for this session.
-    }
+    await _persist();
   }
 
   void _recompute() {

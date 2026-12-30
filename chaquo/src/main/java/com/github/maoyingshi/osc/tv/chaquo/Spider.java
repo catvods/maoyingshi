@@ -181,16 +181,46 @@ public class Spider extends com.github.catvod.crawler.Spider {
 
     @Override
     public Object[] proxy(Map<String, String> params) throws Exception {
+        long started = System.currentTimeMillis();
         PyObject container = call("localProxy", obj, gson.toJson(params));
         List<PyObject> list = container.asList();
+        Object[] result = new Object[4];
+        // 脚本简写 [302, 直链]：此前 list.get(2) 直接抛 IndexOutOfBounds，
+        // 代理回 500，播放器重试转圈 0 KB/s。
+        if (list.size() == 2) {
+            int code = list.get(0).toInt();
+            if (code >= 300 && code < 400) {
+                result[0] = code;
+                result[1] = null;
+                result[2] = null;
+                result[3] = Map.of("Location", list.get(1).toString());
+                SpiderDebug.log("proxy", "py localProxy cost=%dms code=%d body=redirect-shorthand",
+                        System.currentTimeMillis() - started, code);
+                return result;
+            }
+        }
         boolean base64 = list.size() > 4 && list.get(4).toInt() == 1;
         boolean header = list.size() > 3 && list.get(3) != null;
-        Object[] result = new Object[4];
         result[0] = list.get(0).toInt();
-        result[1] = list.get(1).toString();
-        result[2] = getStream(list.get(2), base64);
+        result[1] = list.get(1) == null ? null : list.get(1).toString();
+        String kind = bodyKind(list.get(2));
+        result[2] = getStream(list.get(2), base64, kind);
         result[3] = header ? getHeader(list.get(3)) : null;
+        // 诊断：卡 0 速时看耗时与返回形态——cost 大且 body=bytes 说明
+        // 脚本整段下载后才返回；无此行说明卡在脚本内部没返回。
+        SpiderDebug.log("proxy", "py localProxy cost=%dms code=%s body=%s",
+                System.currentTimeMillis() - started, result[0], kind);
         return result;
+    }
+
+    private String bodyKind(PyObject body) {
+        if (body == null) return "none";
+        try {
+            PyObject kind = app.callAttr("proxy_body_kind", body);
+            return kind == null ? "other" : kind.toString();
+        } catch (Exception ignored) {
+            return "other";
+        }
     }
 
     @Override
@@ -296,12 +326,74 @@ public class Spider extends com.github.catvod.crawler.Spider {
         }
     }
 
-    private ByteArrayInputStream getStream(PyObject o, boolean base64) {
+    private java.io.InputStream getStream(PyObject o, boolean base64, String kind) {
         if (o == null) return null;
-        if (o.type().toString().contains("bytes")) return new ByteArrayInputStream(o.toJava(byte[].class));
+        if ("bytes".equals(kind)) return new ByteArrayInputStream(o.toJava(byte[].class));
+        // 流式返回体（resp.raw / iter_content 生成器）：逐块拉取，
+        // 边下边发。此前一律 toString() 把生成器对象 repr 当正文发，
+        // 或等脚本整段下完才有首字节，播放器 0 KB/s 转圈。
+        if ("file".equals(kind) || "iter".equals(kind)) return new PyStream(o);
         String content = o.toString();
         if (base64 && content.contains("base64,")) content = content.split("base64,")[1];
         return new ByteArrayInputStream(base64 ? Util.decode(content) : content.getBytes());
+    }
+
+    /** Python file-like / iterator 桥接为 InputStream，Nano 线程逐块读。 */
+    private final class PyStream extends java.io.InputStream {
+        private final PyObject body;
+        private byte[] buffer = new byte[0];
+        private int offset;
+        private boolean eof;
+
+        PyStream(PyObject body) {
+            this.body = body;
+        }
+
+        private boolean fill() throws java.io.IOException {
+            while (offset >= buffer.length && !eof) {
+                PyObject chunk;
+                try {
+                    chunk = app.callAttr("proxy_body_read", body, 64 * 1024);
+                } catch (Exception e) {
+                    throw new java.io.IOException("py proxy stream read failed", e);
+                }
+                if (chunk == null) {
+                    eof = true;
+                    buffer = new byte[0];
+                    offset = 0;
+                    return false;
+                }
+                buffer = chunk.toJava(byte[].class);
+                offset = 0;
+                // 空块（iter_content 保活）继续拉下一块，不当结束。
+            }
+            return offset < buffer.length;
+        }
+
+        @Override
+        public int read() throws java.io.IOException {
+            if (!fill()) return -1;
+            return buffer[offset++] & 0xff;
+        }
+
+        @Override
+        public int read(byte[] target, int targetOffset, int length) throws java.io.IOException {
+            if (length == 0) return 0;
+            if (!fill()) return -1;
+            int count = Math.min(length, buffer.length - offset);
+            System.arraycopy(buffer, offset, target, targetOffset, count);
+            offset += count;
+            return count;
+        }
+
+        @Override
+        public void close() {
+            eof = true;
+            try {
+                app.callAttr("proxy_body_close", body);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void download(String name) {

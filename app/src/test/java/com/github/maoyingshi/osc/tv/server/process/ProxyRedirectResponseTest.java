@@ -87,11 +87,65 @@ public class ProxyRedirectResponseTest {
         assertEquals(INVALID_RESPONSE, responseBody(createResponse(new Object[0])));
     }
 
+    @Test
+    public void okWithLocationAndEmptyBodyBecomesRedirect() throws Exception {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Location", "https://example.com/video");
+
+        Response response = createResponse(new Object[] {200, "text/html",
+                new ByteArrayInputStream(new byte[0]), headers});
+
+        assertEquals(Response.Status.FOUND, response.getStatus());
+        assertEquals("https://example.com/video", response.getHeader("Location"));
+    }
+
+    @Test
+    public void rangeRequestSlicesKnownLengthBody() throws Exception {
+        Map<String, String> params = new HashMap<>();
+        params.put("range", "bytes=2-4");
+        InputStream stream = new ByteArrayInputStream("0123456789".getBytes(StandardCharsets.UTF_8));
+
+        Response response = createResponse(params, new Object[] {200, "video/mp4", stream});
+
+        assertEquals(Response.Status.PARTIAL_CONTENT, response.getStatus());
+        assertEquals("bytes 2-4/10", response.getHeader("Content-Range"));
+        assertEquals("234", responseBody(response));
+    }
+
+    @Test
+    public void rangeBeyondEndIs416() throws Exception {
+        Map<String, String> params = new HashMap<>();
+        params.put("range", "bytes=20-");
+        InputStream stream = new ByteArrayInputStream("0123456789".getBytes(StandardCharsets.UTF_8));
+
+        Response response = createResponse(params, new Object[] {200, "video/mp4", stream});
+
+        assertEquals(416, response.getStatus().getRequestStatus());
+        assertEquals("bytes */10", response.getHeader("Content-Range"));
+    }
+
+    @Test
+    public void scriptFramingHeadersAreNotPassedThrough() throws Exception {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Content-Length", "999");
+        headers.put("Transfer-Encoding", "chunked");
+        InputStream stream = new ByteArrayInputStream("video".getBytes(StandardCharsets.UTF_8));
+
+        Response response = createResponse(new Object[] {200, "video/mp4", stream, headers});
+
+        assertEquals(null, response.getHeader("Transfer-Encoding"));
+        assertEquals("video", responseBody(response));
+    }
+
     private static Response createResponse(Object[] rs) throws Exception {
+        return createResponse(new HashMap<>(), rs);
+    }
+
+    private static Response createResponse(Map<String, String> params, Object[] rs) throws Exception {
         Proxy proxy = new Proxy();
         Method method = Proxy.class.getDeclaredMethod("createResponse", Map.class, String.class, Object[].class);
         method.setAccessible(true);
-        return (Response) method.invoke(proxy, new HashMap<>(), "/proxy", rs);
+        return (Response) method.invoke(proxy, params, "/proxy", rs);
     }
 
     private static String responseBody(Response response) throws Exception {

@@ -257,7 +257,11 @@ public class BaseLoader {
             // 显式带了 configKey 就必须解析到那条配置：解析不出来时抛错，绝不回落到激活配置，
             // 否则请求写的是 B、响应却来自 A。未带 configKey 时保持原有的激活配置语义。
             if (!TextUtils.isEmpty(params.get("configKey"))) return catalogSpider(params.get("configKey"), params.get("siteKey")).proxy(params);
-            return getSpider(params.get("siteKey")).proxy(params);
+            Object[] bySiteKey = getSpider(params.get("siteKey")).proxy(params);
+            // siteKey 可能是脚本内部名而非配置 key（getSpider 落空为
+            // SpiderNull 返回 null）：带 do=py/js 时回落 do 路由，
+            // 否则直接 500 让播放器重试转圈（2026-12-30 本地 py）。
+            if (bySiteKey != null || !("py".equals(params.get("do")) || "js".equals(params.get("do")))) return bySiteKey;
         }
         if ("js".equals(params.get("do"))) {
             JsLoader js = current.jsIfStarted();

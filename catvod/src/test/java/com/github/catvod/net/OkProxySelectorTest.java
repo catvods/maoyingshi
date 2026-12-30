@@ -354,7 +354,9 @@ public class OkProxySelectorTest {
             OkProxySelector.Policy policy = configured.policy(canonical, null);
             assertEquals(List.of(customProxy), policy.select(canonical.uri()));
             HttpUrl local = HttpUrl.get("http://localhost/hls");
-            assertEquals(List.of(systemProxy), configured.policy(local, policy).select(local.uri()));
+            // 回环永远直连：本地 /proxy 不许被系统代理/VPN 劫走（2026-12-30 本地 py 卡 0 速）。
+            assertEquals(List.of(java.net.Proxy.NO_PROXY), configured.policy(local, policy).select(local.uri()));
+            assertEquals(List.of(java.net.Proxy.NO_PROXY), configured.select(local.uri()));
         } finally {
             ProxySelector.setDefault(defaultSelector);
         }

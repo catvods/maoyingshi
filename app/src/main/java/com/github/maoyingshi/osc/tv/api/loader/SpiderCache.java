@@ -1,6 +1,5 @@
 package com.github.maoyingshi.osc.tv.api.loader;
 
-import com.github.catvod.Proxy;
 import com.github.catvod.crawler.Spider;
 import com.github.catvod.crawler.SpiderNull;
 
@@ -118,12 +117,30 @@ final class SpiderCache {
         }
 
         private String bind(String content) {
-            String query = "?do=" + type;
-            if (content == null || !content.contains("/proxy" + query)) return content;
-            String prefix = Proxy.getUrl(true) + query;
-            if (!content.contains(prefix)) prefix = Proxy.getUrl(false) + query;
-            // Match only a complete do value, not another endpoint such as do=json.
-            return content.replaceAll(Pattern.quote(prefix) + "(?=[&#\"\\s]|$)", "$0&" + OWNER + "=" + owner);
+            if (content == null || !content.contains("/proxy?")) return content;
+            // 脚本手工拼的代理 URL 形态各异：localhost、写死端口、do
+            // 不是第一个参数。只认 Proxy.getUrl 精确前缀时绑不上 owner，
+            // 请求退回 recent 路由，recent 被别的 py 调用切走就落到
+            // 错误 spider 返回 null → 500 重试转圈（2026-12-30 本地 py）。
+            // 改为认任意 /proxy?...do=<type>...（do 须是完整参数值，
+            // 不误绑 do=json 之类），已带 owner 的不重复绑。
+            Pattern urlPattern = Pattern.compile("/proxy\\?[^\"'\\s<>\\\\]*");
+            Pattern doPattern = Pattern.compile("(?<![\\w-])do=" + Pattern.quote(type) + "(?=[&#]|$)");
+            java.util.regex.Matcher matcher = urlPattern.matcher(content);
+            StringBuilder result = new StringBuilder();
+            while (matcher.find()) {
+                String url = matcher.group();
+                String bound = url;
+                if (doPattern.matcher(url).find() && !url.contains(OWNER + "=")) {
+                    int fragment = url.indexOf('#');
+                    bound = fragment < 0
+                            ? url + "&" + OWNER + "=" + owner
+                            : url.substring(0, fragment) + "&" + OWNER + "=" + owner + url.substring(fragment);
+                }
+                matcher.appendReplacement(result, java.util.regex.Matcher.quoteReplacement(bound));
+            }
+            matcher.appendTail(result);
+            return result.toString();
         }
 
         @Override public String playerContent(String flag, String id, List<String> flags) throws Exception {

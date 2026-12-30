@@ -17,6 +17,13 @@ import okhttp3.ResponseBody;
 final class ProxyRedirectInterceptor implements Interceptor {
 
     private static final int MAX_FOLLOW_UPS = 20;
+    private static final int LOOPBACK_READ_TIMEOUT_MS = 180_000;
+
+    private static boolean isLoopback(String host) {
+        return "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host)
+                || host.endsWith(".localhost") || "::1".equals(host)
+                || (host.startsWith("127.") && host.matches("127(?:\\.[0-9]{1,3}){3}"));
+    }
 
     private final OkProxySelector selector;
 
@@ -36,6 +43,13 @@ final class ProxyRedirectInterceptor implements Interceptor {
         while (true) {
             OkProxySelector.Policy policy = selectPolicy(chain, request, previousPolicy);
             Chain routed = policy == null ? chain : chain.withProxySelector(policy);
+            // 本地 /proxy 的首字节要等脚本把网盘直链解析完（py localProxy
+            // 同步阻塞，慢时远超播放器默认 30s 读超时）：超时后 EXO 重试
+            // 又从头触发一次解析，永远等不到首字节，表现为 0 KB/s 转圈
+            // （2026-12-30 本地 py 源）。回环目标放宽读超时，重定向到
+            // 远端后恢复原超时。
+            routed = routed.withReadTimeout(isLoopback(request.url().host())
+                    ? LOOPBACK_READ_TIMEOUT_MS : chain.readTimeoutMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
             Response response = routed.proceed(auth == null ? request : auth.prepare(request));
             followUpCount += countFollowUps(response);
             if (auth != null) {

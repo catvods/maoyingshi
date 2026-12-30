@@ -368,6 +368,52 @@ def localProxy(ru, param):
     return result
 
 
+def proxy_body_kind(body):
+    """localProxy 返回体的形态：bytes/str 整段在内存；file/iter 是流式
+    （resp.raw、iter_content 生成器），Java 侧逐块拉取边下边发，
+    不再等整段下完才发首字节（2026-12-30 本地 py 卡 0 速）。"""
+    if body is None:
+        return "none"
+    if isinstance(body, (bytes, bytearray, memoryview)):
+        return "bytes"
+    if isinstance(body, str):
+        return "str"
+    if callable(getattr(body, "read", None)):
+        return "file"
+    if hasattr(body, "__next__"):
+        return "iter"
+    return "other"
+
+
+def proxy_body_read(body, size):
+    """流式返回体读一块：bytes 块，None 表示结束。"""
+    if callable(getattr(body, "read", None)):
+        chunk = body.read(size)
+        if not chunk:
+            return None
+    else:
+        try:
+            chunk = next(body)
+        except StopIteration:
+            return None
+        if chunk is None:
+            return b""
+    if isinstance(chunk, str):
+        return chunk.encode("utf-8")
+    if isinstance(chunk, (bytearray, memoryview)):
+        return bytes(chunk)
+    return chunk
+
+
+def proxy_body_close(body):
+    close = getattr(body, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            pass
+
+
 def action(ru, action):
     result = ru.action(action)
     formatJo = json.dumps(result, ensure_ascii=False)

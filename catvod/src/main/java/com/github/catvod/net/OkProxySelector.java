@@ -98,7 +98,11 @@ public class OkProxySelector extends ProxySelector {
     }
 
     private Match find(String host) {
-        if (host == null || isLocal(host)) return null;
+        // 回环目标（本地 /proxy、本地 helper）永远直连：不匹配配置规则
+        // （含 "*"），也不回落系统代理——系统代理/VPN 若把 127.0.0.1
+        // 也送进代理，本地 py/js 代理型线路会一直 0 KB/s 转圈，
+        // 直链却正常（2026-12-30 本地 py 源真机）。
+        if (host == null || isLoopback(host)) return null;
         for (Proxy item : proxy) {
             for (String rule : item.getHosts()) {
                 if (matches(host, rule)) return new Match(item, rule);
@@ -108,6 +112,7 @@ public class OkProxySelector extends ProxySelector {
     }
 
     private List<java.net.Proxy> getProxies(URI uri, String host, Match match, Proxy inherited) {
+        if (host != null && isLoopback(host)) return List.of(java.net.Proxy.NO_PROXY);
         if (match != null) {
             Proxy item = match.rule();
             List<java.net.Proxy> selected = item.getProxies().isEmpty() ? fallback(uri, "empty-proxy") : item.getProxies();

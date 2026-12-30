@@ -239,10 +239,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   void _onBarDragUpdate(
       DragUpdateDetails details, double cellWidth, int itemCount,
       {double sign = 1}) {
-    // sign -1 for the turntable: dragging right at the disc top
-    // rotates the surface right (clockwise), which brings the
-    // previous item to the top, so the index moves opposite
-    // the finger.
+    // sign flips the index direction for surfaces whose
+    // visual motion runs opposite the finger.
     final double raw = _dragStartIndex +
         sign * (details.globalPosition.dx - _dragStartX) / cellWidth;
     final double maxIndex = (itemCount - 1).toDouble();
@@ -400,7 +398,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               ? (selected
                   ? const Color(0xFFFFB300)
                   : Colors.white.withAlpha(200))
-              : spec.shape == BottomNavShape.neon
+              : spec.shape == BottomNavShape.curtain
+                  // 剧场幕布 stage is dark in light mode too;
+                  // the light-mode near-black unselected
+                  // colour vanished on it.
+                  ? (selected
+                      ? const Color(0xFFFFD54F)
+                      : Colors.white.withAlpha(205))
+                  : spec.shape == BottomNavShape.neon
                   ? (selected
                       ? const Color(0xFF22D3EE)
                       : Colors.white.withAlpha(200))
@@ -531,6 +536,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             );
           } else {
             content = icon;
+          }
+          if (spec.shape == BottomNavShape.domino) {
+            // Icon+label sit in the tile's upper field; the
+            // divider + pips own the lower field instead of
+            // the divider crossing the label.
+            content = Transform.translate(
+              offset: const Offset(0, -6),
+              child: content,
+            );
           }
           if (spec.shape == BottomNavShape.capsuleString) {
             // Each capsule is narrower than its cell at 6-7
@@ -1328,22 +1342,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     .withValues(alpha: faceAlpha)
                 : (dark ? surface : Color.lerp(surface, Colors.white, 0.6)!);
     final Color sel = glassRef ? refBlue : accent;
-    // 侧边竖坞 / 半圆转盘 overflow far above the 88dp slot.
+    // 侧边竖坞 overflows far above the 88dp slot.
     // A Stack with Clip.none would paint the overflow, but
     // hit testing is gated by the container's own bounds, so
     // the overflowed items could never be tapped. Their
-    // containers therefore grow to the dock/disc height
-    // (anchored bottom-right / bottom-centre by the host's
-    // Positioned) and their detectors defer to the dock/disc
-    // shape, so the empty area beside them still passes
-    // touches through to the page.
+    // container therefore grows to the dock height (anchored
+    // bottom-right by the host's Positioned) and its detector
+    // defers to the dock shape, so the empty area beside it
+    // still passes touches through to the page.
     if (spec.shape == BottomNavShape.sideDock) {
       return _buildSideDock(items, dark, face, sel, refPill,
-          unselected, glassRef, skin, useGlass,
-          (cfg.glassBlur * 0.9).clamp(0.0, 100.0).toDouble());
-    }
-    if (spec.shape == BottomNavShape.turntable) {
-      return _buildTurntable(items, dark, face, sel, refPill,
           unselected, glassRef, skin, useGlass,
           (cfg.glassBlur * 0.9).clamp(0.0, 100.0).toDouble());
     }
@@ -1476,9 +1484,21 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                     sigmaY: (cfg.glassBlur * 0.9)
                                         .clamp(0.0, 100.0)
                                         .toDouble()),
-                                child: Container(color: face),
+                                // 剧场幕布 paints its own stage
+                                // over this layer: blur only,
+                                // no pale fill under the dark
+                                // stage (异色叠加会洗掉舞台色）.
+                                child: Container(
+                                    color: spec.shape ==
+                                            BottomNavShape.curtain
+                                        ? Colors.transparent
+                                        : face),
                               )
-                            : Container(color: face),
+                            : Container(
+                                color: spec.shape ==
+                                        BottomNavShape.curtain
+                                    ? Colors.transparent
+                                    : face),
                       ),
                     if (spec.shape == BottomNavShape.capsuleString)
                       for (int i = 0; i < items.length; i++)
@@ -1629,7 +1649,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     if (spec.shape == BottomNavShape.zipper)
                       Positioned.fill(
                         child: CustomPaint(
-                          painter: _ZipperPainter(cx, lift, dark),
+                          painter: _ZipperPainter(cx, lift, dark,
+                              showAdornment, t),
                         ),
                       ),
                     // 多米诺: one ivory tile per cell with a
@@ -1645,9 +1666,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                           height: 54,
                           child: Container(
                             decoration: BoxDecoration(
-                              color: dark
-                                  ? const Color(0xFF23262D)
-                                  : const Color(0xFFFFFBF0),
+                              color: (dark
+                                      ? const Color(0xFF23262D)
+                                      : const Color(0xFFFFFBF0))
+                                  .withValues(
+                                      alpha: useGlass ? faceAlpha : 1),
                               borderRadius:
                                   BorderRadius.circular(8),
                               border: Border.all(
@@ -1661,10 +1684,32 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               ],
                             ),
                             child: Stack(children: [
+                              // Backdrop blur under the tile
+                              // tint while liquid glass is on:
+                              // the tile follows the glass
+                              // switch + translucency slider
+                              // like the shared bar face.
+                              if (useGlass)
+                                Positioned.fill(
+                                  child: ClipRRect(
+                                    borderRadius:
+                                        BorderRadius.circular(8),
+                                    child: BackdropFilter(
+                                      filter: ImageFilter.blur(
+                                          sigmaX: (cfg.glassBlur * 0.9)
+                                              .clamp(0.0, 100.0)
+                                              .toDouble(),
+                                          sigmaY: (cfg.glassBlur * 0.9)
+                                              .clamp(0.0, 100.0)
+                                              .toDouble()),
+                                      child: const SizedBox.expand(),
+                                    ),
+                                  ),
+                                ),
                               Positioned(
                                 left: 6,
                                 right: 6,
-                                top: 36,
+                                top: 42,
                                 height: 1,
                                 child: Container(
                                     color: (dark
@@ -1672,6 +1717,22 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                             : Colors.black)
                                         .withAlpha(60)),
                               ),
+                              for (int p = 0; p < (i % 2) + 1; p++)
+                                Positioned(
+                                  right: 5.0 + p * 7,
+                                  top: 46,
+                                  width: 4,
+                                  height: 4,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: (dark
+                                              ? Colors.white
+                                              : Colors.black)
+                                          .withAlpha(120),
+                                    ),
+                                  ),
+                                ),
                               for (int p = 0; p < (i % 3) + 1; p++)
                                 Positioned(
                                   left: 5.0 + p * 7,
@@ -1696,8 +1757,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     if (spec.shape == BottomNavShape.curtain)
                       Positioned.fill(
                         child: CustomPaint(
-                          painter:
-                              _CurtainPainter(lift, barHeight, dark),
+                          painter: _CurtainPainter(
+                              lift,
+                              barHeight + widget.bottomInset,
+                              dark,
+                              (cellWidth * 0.5)
+                                  .clamp(18.0, 30.0)
+                                  .toDouble(),
+                              // Stage/curtains follow the
+                              // liquid-glass switch +
+                              // translucency slider instead of
+                              // painting opaque over the glass
+                              // face; glass off stays opaque.
+                              useGlass ? faceAlpha : 1,
+                              useGlass ? t : 0),
                         ),
                       ),
                     // 折扇: ribs radiating from the bottom
@@ -1705,9 +1778,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     if (spec.shape == BottomNavShape.fan)
                       Positioned.fill(
                         child: CustomPaint(
-                          painter: _FanPainter(
-                              cx, lift, barHeight, dark, sel,
-                              showAdornment),
+                          painter: _FanPainter(cx, lift, barHeight,
+                              dark, sel, showAdornment,
+                              useGlass ? t : 0),
                         ),
                       ),
                     Positioned(
@@ -1787,9 +1860,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     );
   }
 
-  /// Icon + label + badge column shared by the side dock and
-  /// the turntable (the shaped row cannot be reused: neither
-  /// lays its items out in a horizontal row). Foreground is
+  /// Icon + label + badge column for the side dock (the
+  /// shaped row cannot be reused: it does not lay its items
+  /// out in a horizontal row). Foreground is
   /// always outside any BackdropFilter, so glyphs stay sharp.
   Widget _navItemColumn(B11NavItem item, UiStyle skin, Color color,
       {required bool selected,
@@ -2007,215 +2080,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     );
   }
 
-  /// 半圆转盘: a big semicircular disc overflowing upward;
-  /// the selected item rotates to the top centre and the
-  /// rest spread along the arc, glyphs always upright. The
-  /// angle step is min(32deg, 180/n) so first/last items
-  /// stay on the disc at 4-7 items. Horizontal drag rotates
-  /// the surface with the finger (sign -1); tap/long-press
-  /// per item. Container height grows to the disc radius
-  /// (see _buildShapedBar); the disc clip gates hit testing
-  /// to the semicircle so its corners pass touches through.
-  Widget _buildTurntable(
-    List<B11NavItem> items,
-    bool dark,
-    Color face,
-    Color sel,
-    Color refPill,
-    Color unselected,
-    bool glassRef,
-    UiStyle skin,
-    bool useGlass,
-    double blurSigma,
-  ) {
-    final int selected = _selectedIndex(items);
-    // Roulette pockets are red/black/green in both modes, so
-    // the glyphs on them are always white (selected gold),
-    // never the theme's unselected colour.
-    const Color idle = Colors.white;
-    const Color gold = Color(0xFFFFD54F);
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final double w = constraints.maxWidth;
-        if (!w.isFinite) return const SizedBox(height: 64);
-        final double diameter = math.min(w * 0.68, 240);
-        final double radius = diameter / 2;
-        final double centreX = w / 2;
-        final double centreY = radius;
-        final double orbit = radius - 34;
-        final double stepDeg =
-            math.min(32.0, 180.0 / items.length);
-        final double stepRad = stepDeg * math.pi / 180;
-        final bool showHighlight =
-            selected >= 0 || _dragging || _settleIndex != null;
-        // Hidden selection: park the disc centred (no item at
-        // the top pretending to be selected) and draw no
-        // highlight; a drag then starts from the centre.
-        final double centreIndex = (items.length - 1) / 2;
-        return SizedBox(
-          height: radius + widget.bottomInset,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(
-                end: showHighlight ? _pillTarget : centreIndex),
-            duration: _dragging
-                ? Duration.zero
-                : const Duration(milliseconds: 320),
-            curve: Curves.easeOutBack,
-            builder: (BuildContext context, double pos, Widget? _) {
-              if (showHighlight) _pillCurrent = pos;
-              final double clampedPos = pos
-                  .clamp(0.0, (items.length - 1).toDouble())
-                  .toDouble();
-              final int near =
-                  clampedPos.round().clamp(0, items.length - 1);
-              // Angle clamp: with a rigid step the far items
-              // would rotate below the disc horizon when the
-              // first/last item is selected. Shrink the step
-              // so the farthest item never passes +-75deg:
-              // every item stays on the disc and tappable,
-              // spacing just compresses toward the ends.
-              final double maxDist = math.max(
-                  clampedPos, items.length - 1 - clampedPos);
-              final double effStepRad = math.min(stepRad,
-                  (75 * math.pi / 180) / math.max(1.0, maxDist));
-              final _TurntableClipper clipper =
-                  _TurntableClipper(widget.bottomInset);
-              return Stack(clipBehavior: Clip.none, children: [
-                Positioned(
-                  left: centreX - radius,
-                  top: 0,
-                  width: diameter,
-                  height: radius + widget.bottomInset,
-                  child: CustomPaint(
-                      painter: _ClipShadowPainter(clipper, dark)),
-                ),
-                Positioned(
-                  left: centreX - radius,
-                  top: 0,
-                  width: diameter,
-                  height: radius + widget.bottomInset,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.deferToChild,
-                    onHorizontalDragStart: (DragStartDetails d) {
-                      if (selected < 0) {
-                        setState(() {
-                          _dragging = true;
-                          _dragStartX = d.globalPosition.dx;
-                          _dragStartIndex = centreIndex;
-                          _pillCurrent = centreIndex;
-                          _pillTarget = centreIndex;
-                        });
-                      } else {
-                        _onBarDragStart(d,
-                            selected: selected,
-                            cellWidth: 52,
-                            itemCount: items.length);
-                      }
-                    },
-                    onHorizontalDragUpdate: (DragUpdateDetails d) =>
-                        _onBarDragUpdate(d, 52, items.length,
-                            sign: -1),
-                    onHorizontalDragEnd: (_) =>
-                        _onBarDragEnd(items, selected),
-                    onHorizontalDragCancel: () =>
-                        _onBarDragCancel(selected),
-                    child: ClipPath(
-                      clipper: clipper,
-                      child: Stack(children: [
-                        Positioned.fill(
-                          child: useGlass
-                              ? BackdropFilter(
-                                  filter: ImageFilter.blur(
-                                      sigmaX: blurSigma,
-                                      sigmaY: blurSigma),
-                                  child: Container(color: face),
-                                )
-                              : Container(color: face),
-                        ),
-                        Positioned.fill(
-                          child: CustomPaint(
-                            painter: _RoulettePainter(
-                              pos: clampedPos,
-                              stepRad: effStepRad,
-                              count: items.length,
-                              orbit: orbit,
-                              dark: dark,
-                              showHighlight: showHighlight,
-                            ),
-                          ),
-                        ),
-                      ]),
-                    ),
-                  ),
-                ),
-                // Highlight disc fixed at the top centre: the
-                // items rotate under it as pos animates.
-                if (showHighlight)
-                  Positioned(
-                    left: centreX - 27,
-                    top: centreY - orbit - 27,
-                    width: 54,
-                    height: 54,
-                    child: IgnorePointer(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border:
-                              Border.all(color: gold, width: 2.5),
-                        ),
-                      ),
-                    ),
-                  ),
-                for (int i = 0; i < items.length; i++)
-                  Positioned(
-                    left: centreX +
-                        orbit *
-                            math.sin((i - clampedPos) * effStepRad) -
-                        28,
-                    top: centreY -
-                        orbit *
-                            math.cos((i - clampedPos) * effStepRad) -
-                        24,
-                    width: 56,
-                    height: 48,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => widget.onTap(items[i]),
-                      onLongPress: () =>
-                          widget.onLongPress(items[i]),
-                      child: Center(
-                        // Far items shrink a little: when the
-                        // angle clamp compresses spacing near
-                        // the ends, full-size labels would
-                        // overlap their neighbours.
-                        child: Transform.scale(
-                          scale: 1 -
-                              0.22 *
-                                  math.min(
-                                      1.0, (i - clampedPos).abs() / 3),
-                          child: _navItemColumn(
-                            items[i],
-                            skin,
-                            showHighlight && i == near
-                                ? gold
-                                : idle,
-                            selected: showHighlight && i == near,
-                            glassRef: glassRef,
-                            iconSize: 20,
-                            labelSize: 9.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ]);
-            },
-          ),
-        );
-      },
-    );
-  }
-
   Widget _shapedAdornment(BottomNavShape shape, B11NavItem item, double cx,
       double lift, Color sel, Color refPill, bool dark, UiStyle skin,
       double cellWidth, double barWidth, int itemIndex,
@@ -2224,17 +2088,24 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     // (glass off) would wash a white glyph out.
     final Color onSel =
         sel.computeLuminance() > 0.55 ? const Color(0xFF22252B) : Colors.white;
+    // Accent foreground on a pale face （多米诺象牙牌/折扇
+    // lens): a pale theme accent (glass off) would wash
+    // out, so darken it toward black; borders keep sel.
+    final Color selFg = !dark && sel.computeLuminance() > 0.55
+        ? Color.lerp(sel, Colors.black, 0.45)!
+        : sel;
     final Widget glyph = Stack(clipBehavior: Clip.none, children: [
       Icon(
           uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true),
           size: 23,
-              color: shape == BottomNavShape.stack ||
-                  shape == BottomNavShape.elastic ||
-                  shape == BottomNavShape.dots ||
-                  shape == BottomNavShape.domino ||
-                  shape == BottomNavShape.fan ||
-                  shape == BottomNavShape.origami
-              ? sel
+              color: shape == BottomNavShape.domino ||
+                      shape == BottomNavShape.fan
+                  ? selFg
+                  : shape == BottomNavShape.stack ||
+                          shape == BottomNavShape.elastic ||
+                          shape == BottomNavShape.dots ||
+                          shape == BottomNavShape.origami
+                      ? sel
               : shape == BottomNavShape.ribbon
                   ? Colors.white
                   : (shape == BottomNavShape.stretch ||
@@ -2260,7 +2131,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-            fontSize: 11, fontWeight: FontWeight.w600, color: sel));
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: shape == BottomNavShape.domino ||
+                    shape == BottomNavShape.fan
+                ? selFg
+                : sel));
     // Left edge for a centred adornment of [width], clamped so
     // first/last cells keep the whole disc/card (and its ring)
     // inside the bar instead of shearing it on the bar edge.
@@ -3126,7 +3002,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.zipper:
         // 拉链: metal slider body with a pull ring hanging
         // below it; icon + label ride on the slider.
-        final double sliderWidth = fitWidth(58);
+        final double sliderWidth =
+            fitWidth(math.min(58, cellWidth + 12));
         return Positioned(
           left: clampLeft(sliderWidth),
           top: lift + 6,
@@ -3137,10 +3014,23 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               Container(
                 height: 46,
                 decoration: BoxDecoration(
-                  color: sel,
+                  color: sel.withValues(
+                      alpha: useGlass
+                          ? GlassParams.alphaAt(
+                              GlassParams.selectedFullAlpha,
+                              uiConfig.value.glassTranslucency)
+                          : 1),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                      color: Colors.white.withAlpha(90), width: 1),
+                      color: onSel.withAlpha(useGlass
+                          ? (90 *
+                                  GlassParams.alphaAt(
+                                      GlassParams.selectedFullAlpha,
+                                      uiConfig
+                                          .value.glassTranslucency))
+                              .round()
+                          : 90),
+                      width: 1),
                   boxShadow: [
                     BoxShadow(
                         color: Colors.black.withAlpha(90),
@@ -3150,7 +3040,28 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
                 child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: [glyph, const SizedBox(height: 1), label]),
+                    children: [
+                      glyph,
+                      const SizedBox(height: 1),
+                      // Label rides ON the accent slider, so
+                      // it takes the paired on-colour; the
+                      // shared label is accent-on-accent and
+                      // was invisible.
+                      Padding(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 3),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(item.label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  height: 1.0,
+                                  fontWeight: FontWeight.w600,
+                                  color: onSel)),
+                        ),
+                      ),
+                    ]),
               ),
               Positioned(
                 left: sliderWidth / 2 - 7,
@@ -3174,20 +3085,29 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.domino:
         // 多米诺: the selected tile tips over and lifts,
         // accent-edged, over its own cell tile.
-        final double tileWidth = math.min(cellWidth - 10, 50);
+        // Same footprint as the face tile: the wider/taller
+        // tile rotated -0.12 poked past the bar edge at the
+        // first/last cell (6-7 items).
+        final double tileWidth = math.min(cellWidth - 14, 46);
         return Positioned(
           left: cx - tileWidth / 2,
-          top: lift + 1,
+          top: lift + 3,
           width: tileWidth,
-          height: 58,
+          height: 54,
           child: IgnorePointer(
             child: Transform.rotate(
               angle: -0.12,
               child: Container(
                 decoration: BoxDecoration(
-                  color: dark
-                      ? const Color(0xFF2B2F38)
-                      : const Color(0xFFFFFBF0),
+                  color: (dark
+                          ? const Color(0xFF2B2F38)
+                          : const Color(0xFFFFFBF0))
+                      .withValues(
+                          alpha: useGlass
+                              ? GlassParams.alphaAt(
+                                  GlassParams.selectedFullAlpha,
+                                  uiConfig.value.glassTranslucency)
+                              : 1),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: sel, width: 2),
                   boxShadow: [
@@ -3216,6 +3136,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.curtain:
         // 剧场幕布: selected item in a gold spotlight.
         final double spotWidth = fitWidth(58);
+        final double spotDisc = math.min(40.0, spotWidth - 2);
+        final double spotAlpha = useGlass
+            ? GlassParams.alphaAt(GlassParams.selectedFullAlpha,
+                uiConfig.value.glassTranslucency)
+            : 1;
         return Positioned(
           left: clampLeft(spotWidth),
           top: lift + 3,
@@ -3226,18 +3151,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: spotDisc,
+                    height: spotDisc,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: const RadialGradient(colors: [
-                        Color(0xFFFFF3C4),
-                        Color(0xFFFFD54F),
+                      gradient: RadialGradient(colors: [
+                        const Color(0xFFFFF3C4)
+                            .withValues(alpha: spotAlpha),
+                        const Color(0xFFFFD54F)
+                            .withValues(alpha: spotAlpha),
                       ]),
                       boxShadow: [
                         BoxShadow(
                             color: const Color(0xFFFFD54F)
-                                .withAlpha(130),
+                                .withAlpha((130 * spotAlpha).round()),
                             blurRadius: 16,
                             offset: const Offset(0, 2)),
                       ],
@@ -3247,19 +3174,27 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                             22, const Color(0xFF5D4037))),
                   ),
                   const SizedBox(height: 2),
-                  Text(item.label,
-                      maxLines: 1,
-                      style: const TextStyle(
-                          fontSize: 11,
-                          height: 1.0,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFFFFD54F))),
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 3),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(item.label,
+                          maxLines: 1,
+                          style: const TextStyle(
+                              fontSize: 11,
+                              height: 1.0,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFFFD54F))),
+                    ),
+                  ),
                 ]),
           ),
         );
       case BottomNavShape.fan:
         // 折扇: selected rib tip disc in accent.
         final double fanWidth = fitWidth(56);
+        final double fanDisc = math.min(38.0, fanWidth - 2);
         return Positioned(
           left: clampLeft(fanWidth),
           top: lift + 5,
@@ -3270,8 +3205,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Container(
-                    width: 38,
-                    height: 38,
+                    width: fanDisc,
+                    height: fanDisc,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: refPill,
@@ -3286,13 +3221,18 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     child: Center(child: glyph),
                   ),
                   const SizedBox(height: 2),
-                  label,
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 3),
+                    child:
+                        FittedBox(fit: BoxFit.scaleDown, child: label),
+                  ),
                 ]),
           ),
         );
       default:
         // capsule / island never reach the shaped bar;
-        // sideDock / turntable render in their own builders.
+        // sideDock renders in its own builder.
         return const SizedBox.shrink();
     }
   }
@@ -4752,33 +4692,6 @@ class _ElasticLinePainter extends CustomPainter {
 }
 
 
-/// Semicircle disc outline for 半圆转盘: top half-disc plus
-/// the gesture-inset strip below its centre line when the
-/// bar runs edge-to-edge.
-class _TurntableClipper extends CustomClipper<Path> {
-  const _TurntableClipper(this.bottomInset);
-  final double bottomInset;
-
-  Path pathFor(Size size) {
-    final double radius = size.width / 2;
-    final Path p = Path()
-      ..moveTo(0, radius)
-      ..arcToPoint(Offset(size.width, radius),
-          radius: Radius.circular(radius))
-      ..lineTo(size.width, radius + bottomInset)
-      ..lineTo(0, radius + bottomInset)
-      ..close();
-    return p;
-  }
-
-  @override
-  Path getClip(Size size) => pathFor(size);
-
-  @override
-  bool shouldReclip(_TurntableClipper old) =>
-      old.bottomInset != bottomInset;
-}
-
 /// 垂带书签 ribbon outline: rectangle ending in a V notch.
 class _RibbonClipper extends CustomClipper<Path> {
   const _RibbonClipper();
@@ -4810,9 +4723,7 @@ class _ClipShadowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Path path = clipper is _TurntableClipper
-        ? (clipper as _TurntableClipper).pathFor(size)
-        : (clipper as _RibbonClipper).pathFor(size);
+    final Path path = (clipper as _RibbonClipper).pathFor(size);
     canvas.drawShadow(
         path, Colors.black.withAlpha(dark ? 150 : 90), 10, false);
   }
@@ -4822,173 +4733,34 @@ class _ClipShadowPainter extends CustomPainter {
       old.clipper != clipper || old.dark != dark;
 }
 
-/// Russian-roulette wheel face for 俄罗斯轮盘: wooden rim,
-/// red/black pockets (first pocket green, the zero), gold
-/// separators, centre hub with spokes, a fixed gold pointer
-/// at the top and an ivory ball resting on the rim. The
-/// pockets rotate with [pos] so the selected pocket sits
-/// under the pointer; glyphs are drawn upright above this.
-class _RoulettePainter extends CustomPainter {
-  const _RoulettePainter({
-    required this.pos,
-    required this.stepRad,
-    required this.count,
-    required this.orbit,
-    required this.dark,
-    required this.showHighlight,
-  });
-  final double pos;
-  final double stepRad;
-  final int count;
-  final double orbit;
-  final bool dark;
-  final bool showHighlight;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double radius = size.width / 2;
-    final Offset centre = Offset(radius, radius);
-    const Color gold = Color(0xFFD4AF37);
-    final double outer = radius - 7;
-    final double inner = orbit - 23;
-    // Pockets.
-    for (int i = 0; i < count; i++) {
-      final double mid = -math.pi / 2 + (i - pos) * stepRad;
-      final double half = stepRad / 2 * 0.94;
-      final Path pocket = Path()
-        ..arcTo(
-            Rect.fromCircle(center: centre, radius: outer),
-            mid - half,
-            half * 2,
-            false)
-        ..arcTo(
-            Rect.fromCircle(center: centre, radius: inner),
-            mid + half,
-            -half * 2,
-            false)
-        ..close();
-      final Color fill = i == 0
-          ? const Color(0xFF1B7A43)
-          : i.isOdd
-              ? const Color(0xFFB71C1C)
-              : const Color(0xFF17181C);
-      canvas.drawPath(pocket, Paint()..color = fill.withAlpha(238));
-      canvas.drawPath(
-          pocket,
-          Paint()
-            ..color = gold.withAlpha(150)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1);
-    }
-    // Inner disc + spokes + hub.
-    canvas.drawCircle(
-        centre,
-        inner,
-        Paint()
-          ..color = (dark
-                  ? const Color(0xFF23262D)
-                  : const Color(0xFFF3EDE2))
-              .withAlpha(242));
-    canvas.drawCircle(
-        centre,
-        inner,
-        Paint()
-          ..color = gold.withAlpha(170)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5);
-    final Paint spoke = Paint()
-      ..color = gold.withAlpha(140)
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round;
-    for (int i = 0; i < count; i++) {
-      final double a = -math.pi / 2 + (i - pos) * stepRad;
-      canvas.drawLine(
-          centre + Offset(math.cos(a), math.sin(a)) * 17,
-          centre + Offset(math.cos(a), math.sin(a)) * (inner - 3),
-          spoke);
-    }
-    canvas.drawCircle(centre, 16, Paint()..color = gold);
-    canvas.drawCircle(
-        centre,
-        16,
-        Paint()
-          ..color = const Color(0xFF8A6D1F)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5);
-    canvas.drawCircle(centre, 6,
-        Paint()..color = const Color(0xFF17181C));
-    // Wooden outer rim + gold pinstripe.
-    canvas.drawArc(
-        Rect.fromCircle(center: centre, radius: radius - 3.5),
-        math.pi,
-        math.pi,
-        false,
-        Paint()
-          ..color = dark
-              ? const Color(0xFF3A2A1E)
-              : const Color(0xFF6B4A2F)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 7);
-    canvas.drawArc(
-        Rect.fromCircle(center: centre, radius: outer + 1),
-        math.pi,
-        math.pi,
-        false,
-        Paint()
-          ..color = gold.withAlpha(190)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5);
-    if (showHighlight) {
-      // Fixed pointer at the top: the selected pocket
-      // rotates under it.
-      final Path pointer = Path()
-        ..moveTo(radius - 8, 1)
-        ..lineTo(radius + 8, 1)
-        ..lineTo(radius, 15)
-        ..close();
-      canvas.drawShadow(pointer, Colors.black.withAlpha(120), 3, false);
-      canvas.drawPath(pointer, Paint()..color = gold);
-      // Ivory ball resting on the rim beside the pointer.
-      final double ballAngle = -math.pi / 2 + 0.34;
-      final Offset ball = centre +
-          Offset(math.cos(ballAngle), math.sin(ballAngle)) *
-              (radius - 13);
-      canvas.drawCircle(ball + const Offset(0, 1.5), 4,
-          Paint()..color = Colors.black.withAlpha(90));
-      canvas.drawCircle(
-          ball, 4, Paint()..color = const Color(0xFFFFF8E7));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RoulettePainter old) =>
-      old.pos != pos ||
-      old.stepRad != stepRad ||
-      old.count != count ||
-      old.orbit != orbit ||
-      old.dark != dark ||
-      old.showHighlight != showHighlight;
-}
-
 /// 拉链 face: two tape strips and metal teeth along the
 /// centre line; teeth splay open behind the slider (left
 /// of cx) and stay closed ahead of it.
 class _ZipperPainter extends CustomPainter {
-  const _ZipperPainter(this.cx, this.top, this.dark);
+  const _ZipperPainter(
+      this.cx, this.top, this.dark, this.active, this.t);
   final double cx;
   final double top;
   final bool dark;
+
+  /// False when no visible item is selected: teeth stay
+  /// closed instead of splaying at the stale position.
+  final bool active;
+
+  /// Liquid-glass translucency (tape fades with it).
+  final double t;
   @override
   void paint(Canvas canvas, Size size) {
     final double midY = top + 32;
     final Paint tape = Paint()
-      ..color = (dark ? Colors.white : Colors.black).withAlpha(28);
+      ..color = (dark ? Colors.white : Colors.black)
+          .withAlpha((28 - 14 * t).round());
     canvas.drawRect(Rect.fromLTRB(10, midY - 9, size.width - 10, midY - 3), tape);
     canvas.drawRect(Rect.fromLTRB(10, midY + 3, size.width - 10, midY + 9), tape);
     final Paint tooth = Paint()
       ..color = dark ? const Color(0xFFC9CDD6) : const Color(0xFF8A8F9C);
     for (double x = 14; x < size.width - 14; x += 9) {
-      final double open = x < cx - 24
+      final double open = active && x < cx - 24
           ? ((cx - 24 - x) / 90).clamp(0.0, 1.0).toDouble() * 7
           : 0;
       canvas.drawRRect(
@@ -5006,32 +4778,61 @@ class _ZipperPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ZipperPainter old) =>
-      old.cx != cx || old.top != top || old.dark != dark;
+      old.cx != cx ||
+      old.top != top ||
+      old.dark != dark ||
+      old.active != active ||
+      old.t != t;
 }
 
 /// 剧场幕布 face: dark stage, red velvet side curtains with
 /// fold stripes and a scalloped gold-trimmed valance.
 class _CurtainPainter extends CustomPainter {
-  const _CurtainPainter(this.top, this.barH, this.dark);
+  const _CurtainPainter(this.top, this.barH, this.dark,
+      this.curtainWidth, this.alpha, this.t);
   final double top;
   final double barH;
   final bool dark;
+
+  /// Side-curtain width, capped by cell width so at 6-7
+  /// items the velvet does not swallow the end cells.
+  final double curtainWidth;
+
+  /// Stage alpha: the bar face alpha (theme barOpacity
+  /// wins over the slider), 1 with glass off.
+  final double alpha;
+
+  /// Liquid-glass translucency for velvet/trim alphas
+  /// (0 with glass off).
+  final double t;
   @override
   void paint(Canvas canvas, Size size) {
     final double w = size.width;
     final double bottom = top + barH;
-    canvas.drawRect(Rect.fromLTRB(0, top, w, bottom),
-        Paint()..color = const Color(0xFF1A0E14).withAlpha(235));
-    const Color velvet = Color(0xFF8E1220);
-    const Color velvetDark = Color(0xFF5E0B16);
+    canvas.drawRect(
+        Rect.fromLTRB(0, top, w, bottom),
+        Paint()
+          ..color =
+              const Color(0xFF1A0E14).withValues(alpha: alpha));
+    // Velvet keeps selected-category body so the curtains
+    // still read at full translucency.
+    final double velvetAlpha =
+        GlassParams.alphaAt(GlassParams.selectedFullAlpha, t);
+    final Color velvet =
+        const Color(0xFF8E1220).withValues(alpha: velvetAlpha);
+    final Color velvetDark =
+        const Color(0xFF5E0B16).withValues(alpha: velvetAlpha);
     for (final bool left in <bool>[true, false]) {
       final double edge = left ? 0 : w;
-      final double inner = left ? 30 : w - 30;
+      final double inner = left ? curtainWidth : w - curtainWidth;
       final Path curtain = Path()
         ..moveTo(edge, top)
         ..lineTo(inner, top)
         ..quadraticBezierTo(
-            left ? 18 : w - 18, top + barH * 0.45, inner - (left ? 4 : -4), bottom)
+            left ? curtainWidth * 0.6 : w - curtainWidth * 0.6,
+            top + barH * 0.45,
+            inner - (left ? 4 : -4),
+            bottom)
         ..lineTo(edge, bottom)
         ..close();
       canvas.drawPath(curtain, Paint()..color = velvet);
@@ -5040,7 +4841,8 @@ class _CurtainPainter extends CustomPainter {
         ..strokeWidth = 3
         ..style = PaintingStyle.stroke;
       for (int i = 1; i <= 3; i++) {
-        final double x = left ? i * 7.0 : w - i * 7.0;
+        final double x =
+            left ? i * curtainWidth / 4 : w - i * curtainWidth / 4;
         canvas.drawLine(Offset(x, top), Offset(x + (left ? 2 : -2), bottom), fold);
       }
     }
@@ -5056,7 +4858,9 @@ class _CurtainPainter extends CustomPainter {
       ..close();
     canvas.drawPath(valance, Paint()..color = velvet);
     final Paint trim = Paint()
-      ..color = const Color(0xFFD4AF37)
+      ..color = const Color(0xFFD4AF37).withValues(
+          alpha:
+              GlassParams.alphaAt(GlassParams.chipFullAlpha, t))
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
     for (double x = 0; x < w; x += swag) {
@@ -5070,25 +4874,49 @@ class _CurtainPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CurtainPainter old) =>
-      old.top != top || old.barH != barH || old.dark != dark;
+      old.top != top ||
+      old.barH != barH ||
+      old.dark != dark ||
+      old.curtainWidth != curtainWidth ||
+      old.alpha != alpha ||
+      old.t != t;
 }
 
 /// 折扇 face: paper sectors and ribs radiating from the
 /// bottom-centre pivot; the sector under cx is lit.
 class _FanPainter extends CustomPainter {
-  const _FanPainter(
-      this.cx, this.top, this.barH, this.dark, this.sel, this.active);
+  const _FanPainter(this.cx, this.top, this.barH, this.dark,
+      this.sel, this.active, this.t);
   final double cx;
   final double top;
   final double barH;
   final bool dark;
   final Color sel;
   final bool active;
+
+  /// Liquid-glass translucency (ink fades with it).
+  final double t;
   @override
   void paint(Canvas canvas, Size size) {
     final double w = size.width;
     final Offset pivot = Offset(w / 2, top + barH + 26);
     const int ribs = 13;
+    // Sector first, ribs over it (the sector wash greyed
+    // the lit rib when painted after). No pivot dot: it
+    // sat below the clip when floating and poked into the
+    // gesture inset edge-to-edge.
+    if (active) {
+      final Path sector = Path()
+        ..moveTo(pivot.dx, pivot.dy)
+        ..lineTo(cx - w / ribs, top + 2)
+        ..lineTo(cx + w / ribs, top + 2)
+        ..close();
+      canvas.drawPath(
+          sector,
+          Paint()
+            ..color = sel.withAlpha(
+                ((dark ? 60 : 45) * (1 - 0.4 * t)).round()));
+    }
     for (int i = 0; i < ribs; i++) {
       final double t = i / (ribs - 1);
       final double x = 8 + t * (w - 16);
@@ -5098,22 +4926,12 @@ class _FanPainter extends CustomPainter {
           Offset(x, top + 3),
           Paint()
             ..color = lit
-                ? sel.withAlpha(200)
+                ? sel.withAlpha((200 - 70 * t).round())
                 : (dark ? Colors.white : Colors.black)
                     .withAlpha(dark ? 70 : 55)
             ..strokeWidth = lit ? 2.5 : 1.5
             ..strokeCap = StrokeCap.round);
     }
-    if (active) {
-      final Path sector = Path()
-        ..moveTo(pivot.dx, pivot.dy)
-        ..lineTo(cx - w / ribs, top + 2)
-        ..lineTo(cx + w / ribs, top + 2)
-        ..close();
-      canvas.drawPath(
-          sector, Paint()..color = sel.withAlpha(dark ? 60 : 45));
-    }
-    canvas.drawCircle(pivot, 5, Paint()..color = sel);
   }
 
   @override
@@ -5123,7 +4941,8 @@ class _FanPainter extends CustomPainter {
       old.barH != barH ||
       old.dark != dark ||
       old.sel != sel ||
-      old.active != active;
+      old.active != active ||
+      old.t != t;
 }
 
 /// 折纸底栏 fold shading: darker triangles at both folded

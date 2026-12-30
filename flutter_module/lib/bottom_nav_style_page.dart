@@ -110,30 +110,37 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SettingsGroupHeader(title: '快速套用'),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 1.05,
+                // Presets grouped by family （分组， user
+                // 2026-12-30): 33 cards in one flat grid meant
+                // scrolling past everything to find a shape.
+                // Every preset appears in exactly one group
+                // (see _presetGroups).
+                for (final (String, List<BottomNavStyle>) group
+                    in _presetGroups) ...[
+                  SettingsGroupHeader(title: group.$1),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 1.05,
+                    ),
+                    itemCount: group.$2.length,
+                    itemBuilder: (BuildContext context, int index) {
+                      final BottomNavStyle style = group.$2[index];
+                      return _PresetCard(
+                        style: style,
+                        dark: dark,
+                        selected: style == effective,
+                        onTap: () =>
+                            bottomNavStyleController.pickManual(style),
+                      );
+                    },
                   ),
-                  itemCount: BottomNavStyle.values.length,
-                  itemBuilder: (BuildContext context, int index) {
-                    final BottomNavStyle style =
-                        BottomNavStyle.values[index];
-                    return _PresetCard(
-                      style: style,
-                      dark: dark,
-                      selected: style == effective,
-                      onTap: () =>
-                          bottomNavStyleController.pickManual(style),
-                    );
-                  },
-                ),
+                ],
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
                   child: Text(
@@ -174,6 +181,71 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
     );
   }
 }
+
+/// Preset families for the picker grid, in display order.
+/// Every [BottomNavStyle] appears exactly once; a new preset
+/// must be added to a group here or it will not show.
+const List<(String, List<BottomNavStyle>)> _presetGroups =
+    <(String, List<BottomNavStyle>)>[
+  (
+    '经典常用',
+    <BottomNavStyle>[
+      BottomNavStyle.classic,
+      BottomNavStyle.liquid,
+      BottomNavStyle.simple,
+      BottomNavStyle.compact,
+      BottomNavStyle.labels,
+      BottomNavStyle.separate,
+      BottomNavStyle.split,
+      BottomNavStyle.flat,
+    ],
+  ),
+  (
+    '圆钮浮起',
+    <BottomNavStyle>[
+      BottomNavStyle.bump,
+      BottomNavStyle.notch,
+      BottomNavStyle.floatYield,
+      BottomNavStyle.dual,
+      BottomNavStyle.dualClassic,
+      BottomNavStyle.island,
+      BottomNavStyle.lens,
+      BottomNavStyle.groove,
+    ],
+  ),
+  (
+    '栏面变形',
+    <BottomNavStyle>[
+      BottomNavStyle.wave,
+      BottomNavStyle.crescent,
+      BottomNavStyle.stack,
+      BottomNavStyle.stretch,
+      BottomNavStyle.elastic,
+      BottomNavStyle.drawer,
+      BottomNavStyle.origami,
+      BottomNavStyle.fan,
+    ],
+  ),
+  (
+    '独立单元',
+    <BottomNavStyle>[
+      BottomNavStyle.capsuleString,
+      BottomNavStyle.dots,
+      BottomNavStyle.domino,
+      BottomNavStyle.ribbon,
+      BottomNavStyle.sideDock,
+    ],
+  ),
+  (
+    '场景主题',
+    <BottomNavStyle>[
+      BottomNavStyle.film,
+      BottomNavStyle.neon,
+      BottomNavStyle.zipper,
+      BottomNavStyle.curtain,
+    ],
+  ),
+];
 
 /// One preset card: mini preview + name + one-line description.
 /// The selected card carries an accent border and a check.
@@ -295,11 +367,20 @@ class _StylePreview extends StatelessWidget {
     // dark bar), the real per-system tab glyphs, and a selected
     // pill/label in the paired container colours — never a
     // hardcoded light bar with washed-out icons on a dark card.
-    return ValueListenableBuilder<UiStyle>(
-      valueListenable: uiStyle,
-      builder: (BuildContext context, UiStyle ui, Widget? _) {
+    // Listen to uiConfig too: glass switch / translucency
+    // changes must repaint the preview (selected colour is
+    // the reference blue while liquid glass is on, the
+    // theme accent while off — like the real bar).
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[uiStyle, uiConfig]),
+      builder: (BuildContext context, Widget? _) {
+        final UiStyle ui = uiStyle.value;
         final ColorScheme scheme = Theme.of(context).colorScheme;
-        final Color accent = scheme.primary;
+        final Color accent = uiConfig.value.glassEnabled
+            ? (scheme.brightness == Brightness.dark
+                ? const Color(0xFF409CFF)
+                : const Color(0xFF0A84FF))
+            : scheme.primary;
         final Color barSurface = switch (ui) {
           UiStyle.ios => scheme.surfaceContainerLowest,
           UiStyle.harmony => scheme.surfaceContainerLow,
@@ -1122,60 +1203,6 @@ class _StylePreview extends StatelessWidget {
                       ),
                     ),
                   ];
-                case BottomNavStyle.turntable:
-                  // 半圆转盘: semicircular disc, selected at
-                  // the top centre, the rest along the arc.
-                  final double discD = math.min(w * 0.62, 104);
-                  final double discR = discD / 2;
-                  final double orbit = discR - 15;
-                  children = [
-                    Positioned(
-                      left: w / 2 - discR,
-                      top: 64 - discR,
-                      width: discD,
-                      height: discR,
-                      child: CustomPaint(
-                        painter: _PreviewTurntablePainter(
-                            fill: barSurface,
-                            rim: rim,
-                            sel: sel,
-                            count: _previewTokens.length),
-                      ),
-                    ),
-                    Positioned(
-                      left: w / 2 - 11,
-                      top: 64 - orbit - 11,
-                      width: 22,
-                      height: 22,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                              color: const Color(0xFFFFD54F),
-                              width: 1.5),
-                        ),
-                      ),
-                    ),
-                    for (int i = 0; i < _previewTokens.length; i++)
-                      Positioned(
-                        left: w / 2 +
-                            orbit *
-                                math.sin((i - sel) * 28 * math.pi / 180) -
-                            7,
-                        top: 64 -
-                            orbit *
-                                math.cos((i - sel) * 28 * math.pi / 180) -
-                            7,
-                        width: 14,
-                        height: 14,
-                        child: glyph(i,
-                            selected: i == sel,
-                            size: 11,
-                            color: i == sel
-                                ? const Color(0xFFFFD54F)
-                                : Colors.white),
-                      ),
-                  ];
                 case BottomNavStyle.groove:
                   // 凹槽滑轨: groove track across the capsule,
                   // accent knob sliding in it.
@@ -1311,17 +1338,34 @@ class _StylePreview extends StatelessWidget {
                     ),
                   ];
                 case BottomNavStyle.zipper:
+                  // Teeth ticks along the centre line and the
+                  // pull ring under the slider, like the bar.
                   children = [
                     face(top: 22, height: 36, radius: 18),
-                    Positioned(
-                      left: 8,
-                      right: 8,
-                      top: 38,
-                      height: 4,
-                      child: Container(
-                          color: iconColor.withAlpha(90)),
-                    ),
+                    for (int i = 0; i < 16; i++)
+                      Positioned(
+                        left: 8 + i * (w - 16) / 15 - 1.5,
+                        top: i.isEven ? 37 : 40,
+                        width: 3,
+                        height: 2,
+                        child: Container(
+                            color: iconColor.withAlpha(140)),
+                      ),
                     rowIcons(top: 22, height: 36, hide: sel),
+                    Positioned(
+                      left: cx - 4,
+                      top: 52,
+                      width: 8,
+                      height: 8,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color: iconColor.withAlpha(170),
+                              width: 1.5),
+                        ),
+                      ),
+                    ),
                     Positioned(
                       left: cx - 13,
                       top: 24,
@@ -1365,7 +1409,9 @@ class _StylePreview extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: scheme.brightness ==
                                       Brightness.dark
-                                  ? const Color(0xFF23262D)
+                                  ? (i == sel
+                                      ? const Color(0xFF2B2F38)
+                                      : const Color(0xFF23262D))
                                   : const Color(0xFFFFFBF0),
                               borderRadius:
                                   BorderRadius.circular(5),
@@ -1373,24 +1419,65 @@ class _StylePreview extends StatelessWidget {
                                   color: i == sel ? accent : rim,
                                   width: i == sel ? 1.5 : 1),
                             ),
-                            child: Column(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.center,
-                              children: [
-                                glyph(i,
-                                    selected: i == sel,
-                                    size: 10,
+                            child: Stack(children: [
+                              Positioned(
+                                left: 3,
+                                right: 3,
+                                top: 27,
+                                height: 1,
+                                child: Container(
+                                    color: iconColor.withAlpha(70)),
+                              ),
+                              Positioned(
+                                left: 3,
+                                top: 3,
+                                width: 3,
+                                height: 3,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
                                     color:
-                                        i == sel ? accent : null),
-                                Text(labels[i],
-                                    maxLines: 1,
-                                    style: TextStyle(
-                                        fontSize: 6,
+                                        iconColor.withAlpha(140),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                right: 3,
+                                top: 30,
+                                width: 3,
+                                height: 3,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color:
+                                        iconColor.withAlpha(140),
+                                  ),
+                                ),
+                              ),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.only(bottom: 8),
+                                child: Column(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
+                                  children: [
+                                    glyph(i,
+                                        selected: i == sel,
+                                        size: 10,
                                         color: i == sel
                                             ? accent
-                                            : iconColor)),
-                              ],
-                            ),
+                                            : null),
+                                    Text(labels[i],
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                            fontSize: 6,
+                                            color: i == sel
+                                                ? accent
+                                                : iconColor)),
+                                  ],
+                                ),
+                              ),
+                            ]),
                           ),
                         ),
                       ),
@@ -1422,24 +1509,93 @@ class _StylePreview extends StatelessWidget {
                           ),
                         ),
                       ),
-                    rowIcons(top: 24, height: 32, hide: sel),
-                    disc(centreX: cx, top: 25, diameter: 24),
-                    selLabel(top: 51, fontSize: 6.5),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 20,
+                      height: 7,
+                      child: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF8E1220),
+                          border: Border(
+                              bottom: BorderSide(
+                                  color: Color(0xFFD4AF37),
+                                  width: 1)),
+                          borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(14)),
+                        ),
+                      ),
+                    ),
+                    // Dark stage in both modes: unselected
+                    // glyphs are white, selected is the gold
+                    // spotlight disc + gold label (not the
+                    // accent disc).
+                    rowIcons(
+                        top: 24,
+                        height: 32,
+                        hide: sel,
+                        color: Colors.white.withAlpha(205)),
+                    Positioned(
+                      left: cx - 12,
+                      top: 25,
+                      width: 24,
+                      height: 24,
+                      child: Container(
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(colors: [
+                            Color(0xFFFFF3C4),
+                            Color(0xFFFFD54F),
+                          ]),
+                        ),
+                        child: Center(
+                          child: glyph(sel,
+                              selected: true,
+                              size: 12,
+                              color: const Color(0xFF5D4037)),
+                        ),
+                      ),
+                    ),
+                    selLabel(
+                        top: 51,
+                        fontSize: 6.5,
+                        color: const Color(0xFFFFD54F)),
                   ];
                 case BottomNavStyle.fan:
+                  // Ribs radiate from the bottom pivot and the
+                  // selected disc is the grey-blue lens with
+                  // an accent ring, like the bar.
                   children = [
                     face(top: 22, height: 36, radius: 18),
-                    for (int i = 0; i < 7; i++)
-                      Positioned(
-                        left: 10 + i * (w - 20) / 6 - 0.75,
-                        top: 24,
-                        width: 1.5,
-                        height: 32,
-                        child: Container(
-                            color: iconColor.withAlpha(80)),
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewFanPainter(
+                            cx: cx,
+                            rib: iconColor.withAlpha(90),
+                            lit: accent),
                       ),
+                    ),
                     rowIcons(top: 22, height: 36, hide: sel),
-                    disc(centreX: cx, top: 25, diameter: 24),
+                    Positioned(
+                      left: cx - 12,
+                      top: 25,
+                      width: 24,
+                      height: 24,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: scheme.secondaryContainer,
+                          border:
+                              Border.all(color: accent, width: 1.2),
+                        ),
+                        child: Center(
+                          child: glyph(sel,
+                              selected: true,
+                              size: 12,
+                              color: accent),
+                        ),
+                      ),
+                    ),
                     selLabel(top: 51, fontSize: 6.5),
                   ];
                 case BottomNavStyle.dots:
@@ -1555,90 +1711,36 @@ class _PreviewCrescentPainter extends CustomPainter {
       old.fill != fill || old.rim != rim;
 }
 
-/// 俄罗斯轮盘 preview: red/black pockets (first green),
-/// gold separators and hub, pointer at the top; the
-/// selected pocket sits under the pointer.
-class _PreviewTurntablePainter extends CustomPainter {
-  const _PreviewTurntablePainter(
-      {required this.fill,
-      required this.rim,
-      required this.sel,
-      required this.count});
-  final Color fill;
-  final Color rim;
-  final int sel;
-  final int count;
+/// 折扇 preview: ribs radiating from the bottom-centre
+/// pivot, the sector under the selected cell lit.
+class _PreviewFanPainter extends CustomPainter {
+  const _PreviewFanPainter(
+      {required this.cx, required this.rib, required this.lit});
+  final double cx;
+  final Color rib;
+  final Color lit;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final double radius = size.width / 2;
-    final Offset centre = Offset(radius, radius);
-    const Color gold = Color(0xFFD4AF37);
-    final double outer = radius - 3;
-    final double inner = radius - 26;
-    final double step = 28 * math.pi / 180;
-    final Path disc = Path()
-      ..moveTo(0, radius)
-      ..arcToPoint(Offset(size.width, radius),
-          radius: Radius.circular(radius))
-      ..close();
-    canvas.drawPath(disc, Paint()..color = fill);
-    for (int i = 0; i < count; i++) {
-      final double mid = -math.pi / 2 + (i - sel) * step;
-      final double half = step / 2 * 0.94;
-      final Path pocket = Path()
-        ..arcTo(Rect.fromCircle(center: centre, radius: outer),
-            mid - half, half * 2, false)
-        ..arcTo(Rect.fromCircle(center: centre, radius: inner),
-            mid + half, -half * 2, false)
-        ..close();
-      canvas.drawPath(
-          pocket,
+    final double w = size.width;
+    final Offset pivot = Offset(w / 2, 72);
+    const int ribs = 9;
+    for (int i = 0; i < ribs; i++) {
+      final double x = 8 + i * (w - 16) / (ribs - 1);
+      final bool isLit = (x - cx).abs() < w / ribs;
+      canvas.drawLine(
+          pivot,
+          Offset(x, 24),
           Paint()
-            ..color = i == 0
-                ? const Color(0xFF1B7A43)
-                : i.isOdd
-                    ? const Color(0xFFB71C1C)
-                    : const Color(0xFF17181C));
-      canvas.drawPath(
-          pocket,
-          Paint()
-            ..color = gold.withAlpha(150)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.8);
+            ..color = isLit ? lit.withAlpha(190) : rib
+            ..strokeWidth = isLit ? 1.6 : 1
+            ..strokeCap = StrokeCap.round);
     }
-    canvas.drawCircle(centre, inner, Paint()..color = fill);
-    canvas.drawCircle(
-        centre,
-        inner,
-        Paint()
-          ..color = gold.withAlpha(170)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1);
-    canvas.drawCircle(centre, 7, Paint()..color = gold);
-    canvas.drawArc(
-        Rect.fromCircle(center: centre, radius: radius - 1.5),
-        math.pi,
-        math.pi,
-        false,
-        Paint()
-          ..color = const Color(0xFF6B4A2F)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3);
-    final Path pointer = Path()
-      ..moveTo(radius - 4, 0)
-      ..lineTo(radius + 4, 0)
-      ..lineTo(radius, 7)
-      ..close();
-    canvas.drawPath(pointer, Paint()..color = gold);
   }
 
   @override
-  bool shouldRepaint(_PreviewTurntablePainter old) =>
-      old.fill != fill ||
-      old.rim != rim ||
-      old.sel != sel ||
-      old.count != count;
+  bool shouldRepaint(_PreviewFanPainter old) =>
+      old.cx != cx || old.rib != rib || old.lit != lit;
 }
 
 /// 垂带书签 preview: ribbon rectangle with a V notch.

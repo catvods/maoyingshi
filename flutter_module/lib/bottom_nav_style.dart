@@ -39,7 +39,6 @@ enum BottomNavStyle {
   film('film', '胶片齿孔', '黑胶片齿孔，选中是画面框'),
   neon('neon', '霓虹描边', '深底霓虹光圈，每项一种颜色'),
   sideDock('sideDock', '侧边竖坞', '底栏挪到右侧竖排'),
-  turntable('turntable', '俄罗斯轮盘', '红黑格轮盘，选中转到指针下'),
   groove('groove', '凹槽滑轨', '旋钮在槽里滑'),
   capsuleString('capsuleString', '独立胶囊串', '每格一颗胶囊'),
   ribbon('ribbon', '垂带书签', '选中垂下一条带'),
@@ -237,19 +236,14 @@ enum BottomNavStyle {
             labelMode: BottomNavLabelMode.all,
             pillMode: BottomNavPillMode.none,
             shape: BottomNavShape.neon),
-        // Side dock / turntable overflow upward from the 64dp
-        // slot (their containers grow to keep the overflow
-        // tappable); dots needs 68dp for circle + dot row.
+        // Side dock overflows upward from the 64dp slot (its
+        // container grows to keep the overflow tappable); dots
+        // needs 68dp for circle + dot row.
         BottomNavStyle.sideDock => const BottomNavStyleSpec(
             barHeight: 64, iconSize: 22,
             labelMode: BottomNavLabelMode.all,
             pillMode: BottomNavPillMode.none,
             shape: BottomNavShape.sideDock),
-        BottomNavStyle.turntable => const BottomNavStyleSpec(
-            barHeight: 64, iconSize: 22,
-            labelMode: BottomNavLabelMode.all,
-            pillMode: BottomNavPillMode.none,
-            shape: BottomNavShape.turntable),
         BottomNavStyle.groove => const BottomNavStyleSpec(
             barHeight: 64, iconSize: 22,
             labelMode: BottomNavLabelMode.all,
@@ -312,7 +306,7 @@ enum BottomNavLabelMode {
 
 /// Bar silhouette family. Shaped presets draw their own outline
 /// and a selected adornment that follows the drag position.
-enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic, crescent, lens, film, neon, sideDock, turntable, groove, capsuleString, ribbon, origami, dots, zipper, domino, curtain, fan }
+enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic, crescent, lens, film, neon, sideDock, groove, capsuleString, ribbon, origami, dots, zipper, domino, curtain, fan }
 
 /// How the selection is drawn.
 enum BottomNavPillMode {

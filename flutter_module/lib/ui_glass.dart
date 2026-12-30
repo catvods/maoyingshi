@@ -1718,6 +1718,7 @@ class _FloatingChromeFace {
       this.glassBlur = 0,
       this.dispersion = false,
       this.borderColor,
+      this.borderWidth = 1,
       this.underline = false,
       this.size,
       this.iconSize = 24,
@@ -1739,6 +1740,7 @@ class _FloatingChromeFace {
   final double glassBlur;
   final bool dispersion;
   final Color? borderColor;
+  final double borderWidth;
 
   /// 简洁通栏 selection underline under the icon.
   final bool underline;
@@ -1845,6 +1847,11 @@ _FloatingChromeFace _navPresetFace(
   final Color onSel = selColor.computeLuminance() > 0.55
       ? const Color(0xFF22252B)
       : Colors.white;
+  // Pale accent foreground on a pale face （多米诺/折扇）
+  // darkens toward black, mirroring the bar adornment.
+  final Color selFg = !dark && selColor.computeLuminance() > 0.55
+      ? Color.lerp(selColor, Colors.black, 0.45)!
+      : selColor;
   final bool accentDisc = switch (preset) {
     BottomNavStyle.bump ||
     BottomNavStyle.notch ||
@@ -1852,7 +1859,6 @@ _FloatingChromeFace _navPresetFace(
     BottomNavStyle.dualClassic ||
     BottomNavStyle.floatYield ||
     BottomNavStyle.wave ||
-    BottomNavStyle.turntable ||
     BottomNavStyle.groove =>
       true,
     _ => false,
@@ -1910,6 +1916,42 @@ _FloatingChromeFace _navPresetFace(
     // 霓虹描边: near-black face, neon glyph (ring via border).
     background = const Color(0xFF0B1020);
     shapedForeground = const Color(0xFF22D3EE);
+  } else if (preset == BottomNavStyle.zipper) {
+    // 拉链: accent slider face, paired glyph.
+    background = selColor.withValues(
+        alpha: glassOn
+            ? GlassParams.alphaAt(GlassParams.selectedFullAlpha, t)
+            : 1);
+    shapedForeground = onSel;
+  } else if (preset == BottomNavStyle.domino) {
+    // 多米诺: ivory/dark tile face, accent glyph (accent
+    // edge via border), following glass translucency.
+    background = (dark
+            ? const Color(0xFF2B2F38)
+            : const Color(0xFFFFFBF0))
+        .withValues(
+            alpha: glassOn
+                ? GlassParams.alphaAt(
+                    GlassParams.selectedFullAlpha, t)
+                : 1);
+    shapedForeground = selFg;
+  } else if (preset == BottomNavStyle.curtain) {
+    // 剧场幕布: gold spotlight disc, brown glyph, velvet
+    // ring — the bar's selected disc, not the dark stage.
+    background = const Color(0xFFFFD54F).withValues(
+        alpha: glassOn
+            ? GlassParams.alphaAt(GlassParams.selectedFullAlpha, t)
+            : 1);
+    shapedForeground = const Color(0xFF5D4037);
+  } else if (preset == BottomNavStyle.fan) {
+    // 折扇: grey-blue lens disc, accent glyph (accent ring
+    // via border), like the bar's selected disc.
+    background = glassOn
+        ? refLens
+        : (dark
+            ? const Color(0xFF66788F)
+            : const Color(0xFFD8DEE8));
+    shapedForeground = selFg;
   }
   // Shared soft shadow while glass is on (the bar's own depth
   // cue); the historical single shadow on solid faces.
@@ -1956,6 +1998,8 @@ _FloatingChromeFace _navPresetFace(
       // page) never round into a circle/pill.
       BottomNavStyle.simple || BottomNavStyle.flat => 4,
       BottomNavStyle.film => 10,
+      BottomNavStyle.zipper => 12,
+      BottomNavStyle.domino => 8,
       BottomNavStyle.stack || BottomNavStyle.origami => 14,
       BottomNavStyle.labels => pill ? 999 : 20,
       _ => 999,
@@ -1968,17 +2012,31 @@ _FloatingChromeFace _navPresetFace(
     // frame is the scheme outline, accent discs need none.
     borderColor: preset == BottomNavStyle.neon
         ? const Color(0xFF22D3EE)
-        : preset == BottomNavStyle.film
-            ? const Color(0xFFFFB300)
-            : accentDisc ||
+        : preset == BottomNavStyle.domino ||
+                preset == BottomNavStyle.fan
+            ? selColor
+            : preset == BottomNavStyle.curtain
+                ? const Color(0xFF8E1220)
+                : preset == BottomNavStyle.film
+                    ? const Color(0xFFFFB300)
+                    : accentDisc ||
                     preset == BottomNavStyle.stretch ||
                     preset == BottomNavStyle.stack ||
                     preset == BottomNavStyle.crescent ||
                     preset == BottomNavStyle.capsuleString ||
-                    preset == BottomNavStyle.dots ||
-                    preset == BottomNavStyle.ribbon
-                ? null
-                : scheme.outlineVariant.withAlpha(glassOn ? 150 : 255),
+                        preset == BottomNavStyle.dots ||
+                        preset == BottomNavStyle.ribbon
+                    ? null
+                    : preset == BottomNavStyle.zipper
+                        ? onSel.withAlpha(90)
+                    : scheme.outlineVariant
+                        .withAlpha(glassOn ? 150 : 255),
+    borderWidth: preset == BottomNavStyle.domino ||
+            preset == BottomNavStyle.curtain
+        ? 2
+        : preset == BottomNavStyle.fan
+            ? 1.5
+            : 1,
     underline: !pill &&
         (preset == BottomNavStyle.simple ||
             preset == BottomNavStyle.flat ||
@@ -2000,12 +2058,15 @@ _FloatingChromeFace _navPresetFace(
       BottomNavStyle.film => pill ? null : 50,
       BottomNavStyle.neon => pill ? null : 52,
       BottomNavStyle.sideDock => pill ? null : 48,
-      BottomNavStyle.turntable => pill ? null : 52,
       BottomNavStyle.groove => pill ? null : 48,
       BottomNavStyle.capsuleString => pill ? null : 46,
       BottomNavStyle.ribbon => pill ? null : 52,
       BottomNavStyle.origami => pill ? null : 50,
       BottomNavStyle.dots => pill ? null : 46,
+      BottomNavStyle.zipper => pill ? null : 46,
+      BottomNavStyle.domino => pill ? null : 54,
+      BottomNavStyle.curtain => pill ? null : 52,
+      BottomNavStyle.fan => pill ? null : 50,
       _ => 56,
     },
     iconSize: switch (preset) {
@@ -2017,6 +2078,11 @@ _FloatingChromeFace _navPresetFace(
       BottomNavStyle.stretch =>
         22,
       BottomNavStyle.dualClassic => 22,
+      BottomNavStyle.zipper ||
+      BottomNavStyle.domino ||
+      BottomNavStyle.fan =>
+        23,
+      BottomNavStyle.curtain => 22,
       _ => 24,
     },
     borderRadius: preset == BottomNavStyle.drawer ||
@@ -2110,7 +2176,8 @@ Widget _floatingChromeShell(
               borderRadius: radius,
               border: face.borderColor == null
                   ? null
-                  : Border.all(color: face.borderColor!, width: 1),
+                  : Border.all(
+                      color: face.borderColor!, width: face.borderWidth),
             ),
           ),
         ),
@@ -2255,6 +2322,7 @@ class StyleFloatingButton extends StatelessWidget {
                 preset == BottomNavStyle.wave ||
                 preset == BottomNavStyle.stretch ||
                 preset == BottomNavStyle.capsuleString ||
+                preset == BottomNavStyle.zipper ||
                 preset == BottomNavStyle.dots) &&
             label != null &&
             label!.isNotEmpty;

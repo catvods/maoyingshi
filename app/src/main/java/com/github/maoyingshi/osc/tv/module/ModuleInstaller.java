@@ -184,6 +184,15 @@ public final class ModuleInstaller {
                     return InstallResult.fail(moduleId, file.name + "：" + verifyError);
                 }
             }
+            // SONAME 检查与运行时状态判定同口径，且必须在替换已装模块之前：
+            // 旧包（镜像缓存/本地旧文件）文件与 sha256 都对，却会在装好后
+            // 被判损坏，播放时才失败；拒收它并保留现有已装模块不动，
+            // 下载路径据此自动换直连重下（见 ModuleManager）。
+            String sonameError = ModuleVerifier.sonameError(moduleId, staging);
+            if (sonameError != null) {
+                return InstallResult.fail(moduleId,
+                        sonameError + "，已拒绝安装，请重新下载新版组件");
+            }
             // 多余文件不拒绝（向前兼容），但只安装清单列出的文件：其余条目不解压。
             File target = new File(modulesRoot, moduleId);
             deleteRecursive(target);

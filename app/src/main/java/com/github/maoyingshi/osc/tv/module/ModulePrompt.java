@@ -197,8 +197,19 @@ public final class ModulePrompt {
             case CORRUPT, OUTDATED -> R.string.module_go_redownload;
             default -> R.string.module_go_download;
         };
+        String message = activity.getString(messageRes, definition.displayName);
+        // 损坏/过期带上具体原因（旧包缺 SONAME、文件缺失、ABI 不符…），
+        // 不再只说「已损坏」让用户无从判断重下是否有用。
+        if (state == ModuleUnavailableException.State.CORRUPT
+                || state == ModuleUnavailableException.State.OUTDATED) {
+            String reason = ModuleManager.getInstance(activity)
+                    .statusReason(definition.id);
+            if (reason != null && !reason.isEmpty()) {
+                message = message + "\n（原因：" + reason + "）";
+            }
+        }
         new WebHtvAlertDialogBuilder(activity)
-                .setMessage(activity.getString(messageRes, definition.displayName))
+                .setMessage(message)
                 .setPositiveButton(actionRes,
                         (dialog, which) -> ModuleActivity.start(activity, definition.id))
                 .setNegativeButton(android.R.string.cancel,

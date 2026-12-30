@@ -12,7 +12,6 @@ import android.text.TextUtils;
 
 import com.github.catvod.net.OkHttp;
 import com.github.maoyingshi.osc.tv.BuildConfig;
-import com.github.maoyingshi.osc.tv.chaquo.ElfSoname;
 import com.google.gson.Gson;
 import com.google.gson.annotations.SerializedName;
 
@@ -229,45 +228,47 @@ public final class ModuleManager {
         if (error != null) return ModuleStatus.CORRUPT;
         String quick = ModuleVerifier.quickCheckFiles(moduleDir(moduleId), manifest);
         if (quick != null) return ModuleStatus.CORRUPT;
-        // 旧 Python 模块的 libpython3.10.so 没有 DT_SONAME（打包时未补）：
-        // 文件齐全、大小校验也过，但预载后依赖方按名字找不到它，
-        // .py 源全报 dlopen failed。判损坏走重新下载，新包已补 SONAME。
-        if (ModuleDefinition.PYTHON.id.equals(moduleId)) {
-            File libpython = new File(moduleDir(moduleId), "libpython3.10.so");
-            if (!"libpython3.10.so".equals(ElfSoname.read(libpython))) {
-                return ModuleStatus.CORRUPT;
-            }
-        }
-        // 同理旧杜比视界模块的 libdovi_android.so 无 SONAME：LibDovi 按名字
-        // loadLibrary 命中不了，失败被 RPU 回落 catch 吞掉静默降级（上游
-        // 2026-12-21 审计）。判损坏走重新下载，新包打包时已补 SONAME。
-        if (ModuleDefinition.DOVI.id.equals(moduleId)) {
-            File libdovi = new File(moduleDir(moduleId), "libdovi_android.so");
-            if (!"libdovi_android.so".equals(ElfSoname.read(libdovi))) {
-                return ModuleStatus.CORRUPT;
-            }
-        }
-        // 同理旧 Python 扩展模块的四件预载库（libgfortran.so.3/
-        // libc++_shared/libffi/libopenblas）若缺 SONAME，numpy/cffi/
-        // openblas 按 DT_NEEDED 名字找不到，import 静默失败。只查这
-        // 四件（ModuleDefinition.PYTHON_EXT.files 即预载清单），
-        // site-packages 上千扩展 .so 按路径 import 不查；只要求
-        // SONAME 非空，已有 SONAME（可能带版本号）原样保留不判坏。
-        // 与 chaquo PythonExt.state() 同口径。判损坏走重新下载，
-        // 新包打包时已补 SONAME。
-        if (ModuleDefinition.PYTHON_EXT.id.equals(moduleId)) {
-            for (String name : ModuleDefinition.PYTHON_EXT.files) {
-                String soname = ElfSoname.read(new File(moduleDir(moduleId), name));
-                if (soname == null || soname.isEmpty()) {
-                    return ModuleStatus.CORRUPT;
-                }
-            }
+        // 旧 Python/DOVI/Python 扩展包关键库缺 DT_SONAME：文件齐全、
+        // 大小校验也过，但预载后依赖方按名字找不到它，.py 源播放时
+        // 才报 dlopen failed / 网络失败。判损坏走重新下载；安装路径
+        // 用同一检查拒收旧包（ModuleVerifier.sonameError）。
+        if (ModuleVerifier.sonameError(moduleId, moduleDir(moduleId)) != null) {
+            return ModuleStatus.CORRUPT;
         }
         return ModuleStatus.INSTALLED;
     }
 
     public boolean isInstalled(String moduleId) {
         return getStatus(moduleId) == ModuleStatus.INSTALLED;
+    }
+
+    /**
+     * 损坏/过期的具体原因（完好或未安装返回 null）：此前弹窗只说
+     * 「组件已损坏」，用户与排查都不知道是旧包缺 SONAME、文件缺失
+     * 还是 ABI 不符。判定顺序与 getStatus 一致。
+     */
+    public String statusReason(String moduleId) {
+        ModuleManifest manifest = installedManifest(moduleId);
+        if (manifest == null) {
+            return moduleDir(moduleId).exists() ? "组件清单缺失或读不出" : null;
+        }
+        if (manifest.appVersionCodeMin > 0
+                && manifest.appVersionCodeMax >= manifest.appVersionCodeMin
+                && (appVersionCode() < manifest.appVersionCodeMin
+                || appVersionCode() > manifest.appVersionCodeMax)) {
+            return "组件仅适用于 App 版本 " + manifest.appVersionCodeMin
+                    + "–" + manifest.appVersionCodeMax
+                    + "，当前为 " + appVersionCode();
+        }
+        String error = manifest.validate(moduleId, abi(), appVersionCode());
+        if (error != null) return error;
+        // 本方法会被弹窗在主线程调用：python_ext 清单上千文件不做
+        // 全量 stat，只查 SONAME 四件；小模块照常快检。
+        if (manifest.files == null || manifest.files.size() <= 64) {
+            String quick = ModuleVerifier.quickCheckFiles(moduleDir(moduleId), manifest);
+            if (quick != null) return quick;
+        }
+        return ModuleVerifier.sonameError(moduleId, moduleDir(moduleId));
     }
 
     /**
@@ -485,7 +486,33 @@ public final class ModuleManager {
         }
         List<ModuleInstaller.InstallResult> results = installZip(target);
         target.delete();
+        // 装失败或装完仍判损坏（镜像缓存喂回同名旧包：文件名跨版本
+        // 不变，旧包 sha256 自洽却缺 SONAME）时，绕开镜像直连重下
+        // 一次并带防缓存参数；否则用户点「去重新下载」会无限循环在
+        // 同一个旧包上，.py 源一直播不了。取消不重试。
+        if (!installUsable(definition, results)
+                && (cancel == null || !cancel.isCancelled())) {
+            String retryError = ModuleDownloader.downloadWithFallback(
+                    zipUrl(definition, tag) + "?repair=" + tag, null, target,
+                    listenerFor(callback), cancel, null);
+            if (retryError == null) {
+                results = installZip(target);
+                target.delete();
+            }
+        }
         callback.onFinished(results, null);
+    }
+
+    /** 本次安装结果是否让该模块真正可用（装成功且状态完好）。 */
+    private boolean installUsable(ModuleDefinition definition,
+                                  List<ModuleInstaller.InstallResult> results) {
+        for (ModuleInstaller.InstallResult result : results) {
+            if (definition.id.equals(result.moduleId)) {
+                return result.success
+                        && getStatus(definition.id) == ModuleStatus.INSTALLED;
+            }
+        }
+        return false;
     }
 
     /** 下载并安装总包（一次装全 11 个模块；某个分包失败不影响其他分包）。 */
@@ -508,6 +535,25 @@ public final class ModuleManager {
         }
         List<ModuleInstaller.InstallResult> results = installZip(target);
         target.delete();
+        // 总包同理：任一分包因旧包缺 SONAME 被拒收时，直连重下一次
+        // 总包（其余失败不重下 140MB，原因照常上报）。
+        boolean stalePackage = false;
+        for (ModuleInstaller.InstallResult result : results) {
+            if (!result.success && result.error != null
+                    && result.error.contains("缺 SONAME")) {
+                stalePackage = true;
+                break;
+            }
+        }
+        if (stalePackage && (cancel == null || !cancel.isCancelled())) {
+            String retryError = ModuleDownloader.downloadWithFallback(
+                    totalBundleUrl(tag) + "?repair=" + tag, null, target,
+                    listenerFor(callback), cancel, null);
+            if (retryError == null) {
+                results = installZip(target);
+                target.delete();
+            }
+        }
         callback.onFinished(results, null);
     }
 

@@ -67,6 +67,86 @@ public class ModuleInstallerTest {
     }
 
     @Test
+    public void installRejectsPythonPackageWithoutSonameAndKeepsOld() throws Exception {
+        // 旧 Python 包 libpython3.10.so 缺 SONAME：文件与 sha256 都对，
+        // 此前能装成功、装完却被判损坏，点重新下载无限循环、.py 源
+        // 播放网络失败。安装时必须拒收且不覆盖现有已装模块。
+        File good = moduleZip("python", "arm64-v8a", 560, 560,
+                Map.of("libpython3.10.so", elfWithSoname("libpython3.10.so")));
+        assertTrue(ModuleInstaller.installZip(good, modulesRoot, "arm64-v8a", 560)
+                .get(0).success);
+        File stale = moduleZip("python", "arm64-v8a", 560, 560,
+                Map.of("libpython3.10.so", elfWithSoname(null)));
+        List<ModuleInstaller.InstallResult> results =
+                ModuleInstaller.installZip(stale, modulesRoot, "arm64-v8a", 560);
+        assertFalse(results.get(0).success);
+        assertTrue(results.get(0).error.contains("SONAME"));
+        assertEquals(elfWithSoname("libpython3.10.so").length,
+                new File(modulesRoot, "python/libpython3.10.so").length());
+    }
+
+    @Test
+    public void installAcceptsPythonPackageWithSoname() throws Exception {
+        File zip = moduleZip("python", "arm64-v8a", 560, 560,
+                Map.of("libpython3.10.so", elfWithSoname("libpython3.10.so")));
+        List<ModuleInstaller.InstallResult> results =
+                ModuleInstaller.installZip(zip, modulesRoot, "arm64-v8a", 560);
+        assertTrue(results.get(0).success);
+    }
+
+    /** 合成最小 ELF64 小端（PT_LOAD 全文件 + PT_DYNAMIC），soname 可空。 */
+    private static byte[] elfWithSoname(String soname) {
+        byte[] dynstr = ("\0libc.so\0" + (soname == null ? "" : soname + "\0"))
+                .getBytes(StandardCharsets.UTF_8);
+        int ehsize = 64;
+        int phentsize = 56;
+        int phnum = 2;
+        int dynOffset = ehsize + phentsize * phnum;
+        int dynEntries = soname == null ? 4 : 5;
+        int dynSize = dynEntries * 16;
+        int dynstrOffset = dynOffset + dynSize;
+        int total = dynstrOffset + dynstr.length;
+        java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(total)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        buf.put(0, (byte) 0x7F).put(1, (byte) 'E').put(2, (byte) 'L').put(3, (byte) 'F');
+        buf.put(4, (byte) 2);
+        buf.put(5, (byte) 1);
+        buf.putLong(32, ehsize);
+        buf.putShort(54, (short) phentsize);
+        buf.putShort(56, (short) phnum);
+        int ph = ehsize;
+        buf.putInt(ph, 1);
+        buf.putInt(ph + 4, 5);
+        buf.putLong(ph + 32, total);
+        buf.putLong(ph + 40, total);
+        buf.putLong(ph + 48, 0x1000);
+        ph += phentsize;
+        buf.putInt(ph, 2);
+        buf.putInt(ph + 4, 6);
+        buf.putLong(ph + 8, dynOffset);
+        buf.putLong(ph + 16, dynOffset);
+        buf.putLong(ph + 24, dynOffset);
+        buf.putLong(ph + 32, dynSize);
+        buf.putLong(ph + 40, dynSize);
+        buf.putLong(ph + 48, 8);
+        int pos = dynOffset;
+        pos = putDyn(buf, pos, 1, 1);
+        pos = putDyn(buf, pos, 5, dynstrOffset);
+        pos = putDyn(buf, pos, 10, dynstr.length);
+        if (soname != null) pos = putDyn(buf, pos, 14, 9);
+        putDyn(buf, pos, 0, 0);
+        buf.position(dynstrOffset);
+        buf.put(dynstr);
+        return buf.array();
+    }
+
+    private static int putDyn(java.nio.ByteBuffer buf, int pos, long tag, long val) {
+        buf.putLong(pos, tag);
+        buf.putLong(pos + 8, val);
+        return pos + 16;
+    }
+
+    @Test
     public void installRejectsAbiMismatch() throws Exception {
         File zip = moduleZip("mpv", "armeabi-v7a", 560, 560,
                 Map.of("libmpv.so", "x".getBytes(StandardCharsets.UTF_8)));

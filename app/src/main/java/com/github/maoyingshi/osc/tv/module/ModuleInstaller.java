@@ -75,6 +75,12 @@ public final class ModuleInstaller {
         }
     }
 
+    /** 同组件安装串行锁：组件页下载、总包、本地导入可能并发装同一
+     *  组件，两次换位交错会把刚装好的目录改名成备份再删掉，状态
+     *  判定随即报损坏。不同组件互不阻塞。 */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Object>
+            INSTALL_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+
     private ModuleInstaller() {
     }
 
@@ -153,9 +159,27 @@ public final class ModuleInstaller {
         }
     }
 
-    /** 分包安装：解到暂存目录、逐文件校验、通过后整体搬进 modules/<id>/。 */
+    /** 分包安装：同组件串行（见 INSTALL_LOCKS），解到暂存目录、逐文件
+     *  校验、通过后整体搬进 modules/<id>/。 */
     private static InstallResult installSingleZip(ZipFile zip, File modulesRoot,
                                                   String abi, int appVersionCode) {
+        ModuleManifest peek;
+        try {
+            peek = readJson(zip, MANIFEST_NAME, ModuleManifest.class);
+        } catch (IOException e) {
+            return InstallResult.fail(null, "清单读取失败：" + message(e));
+        }
+        if (peek == null || peek.module == null) {
+            return InstallResult.fail(null, "清单为空或无效");
+        }
+        Object lock = INSTALL_LOCKS.computeIfAbsent(peek.module, k -> new Object());
+        synchronized (lock) {
+            return installSingleZipLocked(zip, modulesRoot, abi, appVersionCode);
+        }
+    }
+
+    private static InstallResult installSingleZipLocked(ZipFile zip, File modulesRoot,
+                                                        String abi, int appVersionCode) {
         ModuleManifest manifest;
         try {
             manifest = readJson(zip, MANIFEST_NAME, ModuleManifest.class);
@@ -164,10 +188,9 @@ public final class ModuleInstaller {
         }
         if (manifest == null) return InstallResult.fail(null, "清单为空或无效");
         String moduleId = manifest.module;
-        // Python 运行时已装回基础包（2026-12-30）：旧总包/旧分包里的
-        // python 条目直接跳过（已内置，无需安装），不落盘、不报错，
-        // 其余分包照常装；已装旧目录由 ModuleManager 后台清理。
-        if ("python".equals(moduleId)) return InstallResult.ok(moduleId);
+        // Python 运行时 2026-12-30 晚用户改定重新拆回可选组件：
+        // python 分包走正常校验安装（缺 SONAME 的旧包在下方被拒收），
+        // 不再 no-op 跳过。
         String error = manifest.validate(null, abi, appVersionCode);
         if (error != null) return InstallResult.fail(moduleId, error);
         ModuleDefinition definition = ModuleDefinition.byId(moduleId);

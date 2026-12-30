@@ -194,7 +194,11 @@ public final class ModulePrompt {
         ModuleManager manager = ModuleManager.getInstance(activity);
         if (ModuleDefinition.PYTHON_EXT.id.equals(definition.id)) {
             if (manager.installedManifest(definition.id) == null) {
-                return manager.moduleDir(definition.id).exists()
+                // 与 ModuleManager.getStatus 同口径：空残留目录不是损坏。
+                java.io.File dir = manager.moduleDir(definition.id);
+                boolean hasFiles = dir.isDirectory()
+                        && dir.list() != null && dir.list().length > 0;
+                return hasFiles
                         ? ModuleUnavailableException.State.CORRUPT
                         : ModuleUnavailableException.State.NOT_INSTALLED;
             }
@@ -237,9 +241,14 @@ public final class ModulePrompt {
                 || state == ModuleUnavailableException.State.OUTDATED) {
             String reason = ModuleManager.getInstance(activity)
                     .statusReason(definition.id);
-            if (reason != null && !reason.isEmpty()) {
-                message = message + "\n（原因：" + reason + "）";
+            // 原因行永不缺席：判定与复检之间状态刚变化时 statusReason
+            // 可能为 null，此前弹窗就只剩「已损坏」无原因（用户截图
+            // 正是这种），兜底说清是瞬时不一致、重下或重启可解。
+            if (reason == null || reason.isEmpty()) {
+                reason = "组件状态刚发生变化（可能正在安装或刚装好），"
+                        + "重新下载一次即可；若刚装好，先重启应用再看";
             }
+            message = message + "\n（原因：" + reason + "）";
             // 双旧包（如 Python 与杜比同时缺 SONAME）一次说清：
             // 只报当前这个，用户修完一个又被下一个拦下，以为没修
             // 好。列出其余同样损坏/过期的组件，组件页里逐个重下

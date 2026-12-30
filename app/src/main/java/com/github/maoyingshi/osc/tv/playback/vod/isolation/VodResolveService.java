@@ -16,6 +16,8 @@ import android.os.RemoteException;
 
 import com.github.maoyingshi.osc.tv.playback.origin.OriginStorageContext;
 import com.github.maoyingshi.osc.tv.chaquo.Loader;
+import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
+import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.catvod.Init;
 import com.github.catvod.Proxy;
 import com.github.catvod.utils.Path;
@@ -108,7 +110,8 @@ public final class VodResolveService extends Service {
             server.start(3_000, true);
             Proxy.setLoopbackLease(server.getListeningPort(), lease);
             progress(remote, lease, 1);
-            // Python 运行时已内置基础包（2026-12-30），隔离进程直接起。
+            // Python 是可选模块：未装时明确失败，主进程入口已先给用户提示。
+            ModuleManager.requireInstalled(this, ModuleDefinition.PYTHON);
             var loader = new Loader();
             progress(remote, lease, 2);
             var spider = loader.initSnapshot(script, site, extend, selected -> {
@@ -116,6 +119,9 @@ public final class VodResolveService extends Service {
                 progress(remote, lease, 3);
             });
             progress(remote, lease, 4);
+            // init 期间用户关/删 Python：执行取流前再把关一次（开关读真实
+            // prefs，见 ModuleManager.modulePrefs），关掉就不预载执行。
+            ModuleManager.requireInstalled(this, ModuleDefinition.PYTHON);
             String raw = spider.playerContentForPreload(flag, episode, flags, bypassLocalProxyRewrite);
             if (raw == null || raw.length() > MAX_RESULT) throw new IllegalStateException("invalid result");
             result = new Bundle();

@@ -83,33 +83,17 @@ public final class ModuleManager {
 
     private ModuleManager(Context appContext) {
         this.appContext = appContext;
-        cleanupLegacyPythonModule();
-    }
-
-    /**
-     * Python 运行时已装回基础包（2026-12-30）：旧组件目录
-     * modules/python 与未下完的 module-python-*.zip 不再被任何代码
-     * 读取，后台删掉回收空间（约 23MB），避免用户以为还要维护它。
-     * 删除失败无碍（下次启动再试），不阻塞构造、不抛异常。
-     */
-    private void cleanupLegacyPythonModule() {
+        // Python 运行时 2026-12-30 晚用户改定重新拆回可选组件：
+        // 不再清理 modules/python 旧目录——完好的直接复用（不用
+        // 重下），真损坏的按四态带原因引导重下。只做安装换位
+        // 残留的孤儿恢复，后台执行不阻塞构造。
         Thread thread = new Thread(() -> {
             try {
                 recoverOrphanBackups();
-                ModuleInstaller.deleteRecursive(moduleDir("python"));
-                File downloads = new File(modulesRoot(), DOWNLOADS_DIR);
-                File[] files = downloads.listFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        if (file.getName().startsWith("module-python-")) {
-                            file.delete();
-                        }
-                    }
-                }
             } catch (Throwable ignored) {
-                // 清理是回收空间的优化，失败不影响任何功能。
+                // 恢复失败下次启动再试，不影响任何功能。
             }
-        }, "legacy-python-module-cleanup");
+        }, "module-orphan-recovery");
         thread.setDaemon(true);
         thread.start();
     }
@@ -180,7 +164,7 @@ public final class ModuleManager {
     /**
      * 当前进程/安装包 ABI，不是设备 ABI：arm64 设备装 32 位包时进程是
      * armeabi-v7a，模块 .so 必须与进程同 ABI 才能 System.load。旧实现取
-     * Build.SUPPORTED_ABIS[0]（设备首选），32 位包会把 10 个模块全下成
+     * Build.SUPPORTED_ABIS[0]（设备首选），32 位包会把 11 个模块全下成
      * arm64 包，且 manifest 校验拿同一个错误 ABI 比对、照样通过，直到加载
      * 才失败。优先 APK flavor（打包时定的 abiFilters），其次
      * nativeLibraryDir 的 lib 子目录，再按进程位数过滤设备 ABI 列表。
@@ -269,10 +253,49 @@ public final class ModuleManager {
         }
     }
 
+    /**
+     * 安装换位进行中的备份目录（.old-<id>-*）：原子换位把旧目录改名
+     * 备份、新目录改名就位之间有短暂窗口目标目录不存在，此刻并发的
+     * 状态判定（取源把关/代理/组件页）若按「目录不存在」判未安装或
+     * 按半截判损坏，就会弹假提示——「装好又弹已损坏」的一条确证
+     * 机制。窗口内以备份目录为准：备份在 = 旧组件仍可用。
+     */
+    private File swapBackupDir(String moduleId) {
+        File[] entries = modulesRoot().listFiles();
+        if (entries == null) return null;
+        String prefix = ".old-" + moduleId + "-";
+        for (File entry : entries) {
+            if (entry.isDirectory() && entry.getName().startsWith(prefix)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /** 目录是否为空残留（无任何文件）：删除中断/旧版清理留下的空壳
+     *  不是损坏，按未安装处理，不弹「已损坏」误导重下。 */
+    private static boolean isEmptyDir(File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
+        File[] children = dir.listFiles();
+        if (children == null) return false;
+        for (File child : children) {
+            if (child.isFile()) return false;
+            if (!isEmptyDir(child)) return false;
+        }
+        return true;
+    }
+
     public ModuleStatus getStatus(String moduleId) {
         ModuleManifest manifest = installedManifest(moduleId);
         if (manifest == null) {
-            return moduleDir(moduleId).exists() ? ModuleStatus.CORRUPT : ModuleStatus.NOT_INSTALLED;
+            File dir = moduleDir(moduleId);
+            if (!dir.exists()) {
+                // 换位窗口：旧目录在备份里、新目录还没就位，不是未安装。
+                return swapBackupDir(moduleId) != null
+                        ? ModuleStatus.INSTALLED : ModuleStatus.NOT_INSTALLED;
+            }
+            return isEmptyDir(dir)
+                    ? ModuleStatus.NOT_INSTALLED : ModuleStatus.CORRUPT;
         }
         // 判定顺序与 chaquo 侧 PythonExt.state() 逐项一致：版本范围有效
         // 且 App 版本超出范围先判过期（重新下载即可）；范围本身无效、
@@ -310,7 +333,10 @@ public final class ModuleManager {
     public String statusReason(String moduleId) {
         ModuleManifest manifest = installedManifest(moduleId);
         if (manifest == null) {
-            return moduleDir(moduleId).exists() ? "组件清单缺失或读不出" : null;
+            File dir = moduleDir(moduleId);
+            // 与 getStatus 同口径：未安装/空残留/换位窗口不是损坏，无原因。
+            if (!dir.exists() || isEmptyDir(dir)) return null;
+            return "组件清单缺失或读不出（目录里有文件但没有 manifest.json）";
         }
         if (manifest.appVersionCodeMin > 0
                 && manifest.appVersionCodeMax >= manifest.appVersionCodeMin
@@ -359,16 +385,23 @@ public final class ModuleManager {
      * 运行中关/删模块后每次入口调用都重新判定，立即回到提示态。
      */
     public static void requireInstalled(Context context, ModuleDefinition definition) {
-        ModuleUnavailableException.State state =
-                getInstance(context).unavailableState(definition);
-        if (state != null) throw new ModuleUnavailableException(definition, state);
+        ModuleManager manager = getInstance(context);
+        ModuleUnavailableException.State state = manager.unavailableState(definition);
+        if (state != null) {
+            // 损坏/过期把具体原因带进异常：弹窗、toast、错误页同一口径，
+            // 不再出现只有「已损坏」四个字、无从判断重下是否有用的提示。
+            String reason = (state == ModuleUnavailableException.State.CORRUPT
+                    || state == ModuleUnavailableException.State.OUTDATED)
+                    ? manager.statusReason(definition.id) : null;
+            throw new ModuleUnavailableException(definition, state, reason, null);
+        }
     }
 
     /**
      * 模块启用开关（默认开），存在 SharedPreferences，键 {@code module_enabled_<id>}。
      * 关 = 当作未安装处理（内核选择、设置入口不再把它当可用项），文件保留在磁盘上，
      * 再打开不用重新下载，直接恢复可用。未知 id 一律当作启用，不拦旧逻辑。
-     * fork 注：开关覆盖模块页列出的全部 10 个模块（mpv、vlc、sherpa、dovi、
+     * fork 注：开关覆盖模块页列出的全部 11 个模块（mpv、vlc、sherpa、dovi、
      * ijk、lut、thunder、fonts、python、python_ext、node）。
      */
     public boolean isEnabled(String moduleId) {
@@ -517,7 +550,7 @@ public final class ModuleManager {
                 + definition.zipName(abi(), appVersionCode());
     }
 
-    /** 总包的下载地址（一次下全 10 个模块）。 */
+    /** 总包的下载地址（一次下全 11 个模块）。 */
     public String totalBundleUrl(String tag) {
         return "https://github.com/" + REPO + "/releases/download/" + tag + "/"
                 + ModuleDefinition.totalBundleName(abi(), appVersionCode());
@@ -688,7 +721,7 @@ public final class ModuleManager {
         return "stale_direct_" + moduleId + "_" + (tag == null ? "" : tag);
     }
 
-    /** 下载并安装总包（一次装全 10 个模块；某个分包失败不影响其他分包）。 */
+    /** 下载并安装总包（一次装全 11 个模块；某个分包失败不影响其他分包）。 */
     public void downloadAndInstallAll(ModuleProgress.CancellationToken cancel,
                                       DownloadCallback callback) {
         String tag = releaseTag();

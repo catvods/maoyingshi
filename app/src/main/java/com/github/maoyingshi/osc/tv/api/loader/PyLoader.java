@@ -2,9 +2,13 @@ package com.github.maoyingshi.osc.tv.api.loader;
 
 import android.text.TextUtils;
 
+import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.chaquo.Loader;
 import com.github.maoyingshi.osc.tv.exception.ExtractException;
+import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
+import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.maoyingshi.osc.tv.module.ModulePrompt;
+import com.github.maoyingshi.osc.tv.module.ModuleUnavailableException;
 import com.github.maoyingshi.osc.tv.setting.PreloadSetting;
 import com.github.maoyingshi.osc.tv.utils.GithubProxy;
 import com.github.catvod.crawler.SpiderNull;
@@ -29,11 +33,28 @@ public class PyLoader {
     private final ConcurrentHashMap<String, Throwable> initErrors = new ConcurrentHashMap<>();
 
     public PyLoader() {
-        this(new Loader());
+        this(createLoader());
     }
-    // Python 运行时 2026-12-30 装回基础包：不再有组件把关，.py 源
-    // 不因组件未装/损坏/被关而失败；需要扩展的源仍由 PythonExt
-    // 四态提示下载 PYTHON_EXT（见 ModulePrompt.showPythonExtIfNeeded）。
+
+    /** Python 是可选模块：不可用时按状态明确提示（可点击直达模块页），不静默失败。 */
+    private static Loader createLoader() {
+        requirePython();
+        return new Loader();
+    }
+
+    /**
+     * 每次取源都重新把关：运行中关/删 Python 后当前进程立即回到提示态，
+     * 不再用已缓存的 Loader/spider 继续跑（已打开播放页手里的 spider 实例
+     * 无法召回，下一次取源/代理请求起生效）。普通（非 Python）源不经过这里。
+     */
+    private static void requirePython() {
+        try {
+            ModuleManager.requireInstalled(App.get(), ModuleDefinition.PYTHON);
+        } catch (ModuleUnavailableException unavailable) {
+            ModulePrompt.showUnavailableFromForeground(unavailable);
+            throw unavailable;
+        }
+    }
 
     PyLoader(Loader loader) {
         this.loader = loader;
@@ -92,6 +113,9 @@ public class PyLoader {
      * <p>初始化失败不缓存：SpiderInit.create 失败时返回 null，不发布进缓存，下次访问会重试。
      */
     public Spider getSpider(String namespace, String key, String api, String ext) {
+        // loader 为 null 只出现在单测替身（createSpider 被覆写、无 chaquo 运行时），
+        // 真实路径 loader 恒非空，把关不因此放松。
+        if (loader != null) requirePython();
         String slot = BaseLoader.slot(namespace, key);
         SpiderCache.Key identity = identity(slot, api, ext);
         // 已 destroy 的实例若还留在缓存里（配置刷新/切源竞态），复用只会命中死对象
@@ -218,6 +242,10 @@ public class PyLoader {
     }
 
     byte[] verifiedPreloadScript(String key, String api, String ext) {
+        // Python 已关/已删时不给隔离预载喂脚本，预载静默回落主进程提示态。
+        if (!ModuleManager.getInstance(App.get()).isUsable(ModuleDefinition.PYTHON)) {
+            return null;
+        }
         SpiderCache.Key identity = identity(key, api, ext);
         Spider active = spiders.getIfPresent(identity);
         if (!(active instanceof com.github.maoyingshi.osc.tv.chaquo.Spider python)) return null;
@@ -254,6 +282,8 @@ public class PyLoader {
     }
 
     public Object[] proxy(Map<String, String> params) throws Exception {
+        // 运行中关/删 Python 后代理请求同样回到提示态（见 requirePython）。
+        if (loader != null) requirePython();
         return spiders.proxy(params);
     }
 }

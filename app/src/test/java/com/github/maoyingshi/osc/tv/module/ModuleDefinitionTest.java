@@ -13,10 +13,8 @@ import static org.junit.Assert.assertTrue;
 public class ModuleDefinitionTest {
 
     @Test
-    public void allTenModulesDefined() {
-        // Python 运行时 2026-12-30 装回基础包，不再是可选模块。
-        assertEquals(10, ModuleDefinition.ALL.size());
-        assertNull(ModuleDefinition.byId("python"));
+    public void allElevenModulesDefined() {
+        assertEquals(11, ModuleDefinition.ALL.size());
         Set<String> ids = new HashSet<>();
         for (ModuleDefinition definition : ModuleDefinition.ALL) {
             assertTrue("duplicate id: " + definition.id, ids.add(definition.id));
@@ -44,7 +42,9 @@ public class ModuleDefinitionTest {
         assertTrue(ModuleDefinition.THUNDER.loadOrder.size() == 2);
         assertTrue(ModuleDefinition.LUT.loadOrder.isEmpty());
         assertTrue(ModuleDefinition.FONTS.loadOrder.isEmpty());
+        assertTrue(ModuleDefinition.PYTHON.loadOrder.size() == 9);
         assertTrue(ModuleDefinition.NODE.loadOrder.size() == 2);
+        assertTrue(ModuleDefinition.PYTHON.files.contains("chaquopy-assets.zip"));
     }
 
     @Test
@@ -87,6 +87,8 @@ public class ModuleDefinitionTest {
     public void downloadSizesAreRealReleaseZipBytes() {
         // 2026.12.23-6 release asset 实测（560）：旧 approxSizeBytes 是解压口径，
         // 模块页虚报 52%–109%（如 Python 23MB vs zip 实际 15.1MB）。
+        assertEquals(15_122_278L, ModuleDefinition.PYTHON.downloadSizeBytes("arm64-v8a"));
+        assertEquals(14_243_046L, ModuleDefinition.PYTHON.downloadSizeBytes("armeabi-v7a"));
         assertEquals(18_144_000L, ModuleDefinition.NODE.downloadSizeBytes("arm64-v8a"));
         assertEquals(17_872_786L, ModuleDefinition.NODE.downloadSizeBytes("armeabi-v7a"));
         assertEquals(12_276_372L, ModuleDefinition.PYTHON_EXT.downloadSizeBytes("arm64-v8a"));
@@ -110,14 +112,29 @@ public class ModuleDefinitionTest {
 
     @Test
     public void unavailableMessagesDistinguishStates() {
-        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON_EXT,
+        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON,
                 ModuleUnavailableException.State.NOT_INSTALLED).contains("未安装"));
-        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON_EXT,
+        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON,
                 ModuleUnavailableException.State.DISABLED).contains("已关闭"));
-        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON_EXT,
+        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON,
                 ModuleUnavailableException.State.CORRUPT).contains("已损坏"));
-        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON_EXT,
+        assertTrue(ModuleUnavailableException.message(ModuleDefinition.PYTHON,
                 ModuleUnavailableException.State.OUTDATED).contains("已过期"));
+    }
+
+    @Test
+    public void corruptMessageCarriesReason() {
+        // 损坏提示必须带具体原因，不再只有「已损坏」四个字。
+        String withReason = ModuleUnavailableException.message(ModuleDefinition.PYTHON,
+                ModuleUnavailableException.State.CORRUPT,
+                "libpython3.10.so 缺 SONAME（旧版组件包）");
+        assertTrue(withReason.contains("已损坏"));
+        assertTrue(withReason.contains("原因：libpython3.10.so 缺 SONAME"));
+        ModuleUnavailableException error = new ModuleUnavailableException(
+                ModuleDefinition.PYTHON, ModuleUnavailableException.State.CORRUPT,
+                "组件清单缺失或读不出", null);
+        assertTrue(error.getMessage().contains("原因：组件清单缺失"));
+        assertEquals("组件清单缺失或读不出", error.reason);
     }
 
     @Test

@@ -67,16 +67,32 @@ public class ModuleInstallerTest {
     }
 
     @Test
-    public void legacyPythonPackageIsNoOp() throws Exception {
-        // Python 运行时已装回基础包：旧总包/旧分包里的 python 条目
-        // （含缺 SONAME 的旧包）直接跳过，不落盘、不报错，其余分包
-        // 照常装，用户导入旧总包不会再被 python 损坏拦下。
+    public void installRejectsPythonPackageWithoutSonameAndKeepsOld() throws Exception {
+        // Python 2026-12-30 晚重新拆回可选组件：旧包 libpython3.10.so
+        // 缺 SONAME 时文件与 sha256 都对，此前能装成功、装完却被判
+        // 损坏，点重新下载无限循环。安装时必须拒收且不覆盖已装模块。
+        File good = moduleZip("python", "arm64-v8a", 560, 560,
+                Map.of("libpython3.10.so", elfWithSoname("libpython3.10.so")));
+        assertTrue(ModuleInstaller.installZip(good, modulesRoot, "arm64-v8a", 560)
+                .get(0).success);
         File stale = moduleZip("python", "arm64-v8a", 560, 560,
                 Map.of("libpython3.10.so", elfWithSoname(null)));
         List<ModuleInstaller.InstallResult> results =
                 ModuleInstaller.installZip(stale, modulesRoot, "arm64-v8a", 560);
+        assertFalse(results.get(0).success);
+        assertTrue(results.get(0).error.contains("SONAME"));
+        assertEquals(elfWithSoname("libpython3.10.so").length,
+                new File(modulesRoot, "python/libpython3.10.so").length());
+    }
+
+    @Test
+    public void installAcceptsPythonPackageWithSoname() throws Exception {
+        File zip = moduleZip("python", "arm64-v8a", 560, 560,
+                Map.of("libpython3.10.so", elfWithSoname("libpython3.10.so")));
+        List<ModuleInstaller.InstallResult> results =
+                ModuleInstaller.installZip(zip, modulesRoot, "arm64-v8a", 560);
         assertTrue(results.get(0).success);
-        assertFalse(new File(modulesRoot, "python").exists());
+        assertTrue(new File(modulesRoot, "python/libpython3.10.so").isFile());
     }
 
     @Test

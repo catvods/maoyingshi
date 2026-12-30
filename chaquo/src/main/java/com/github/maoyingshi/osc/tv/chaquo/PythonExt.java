@@ -131,9 +131,29 @@ final class PythonExt {
      */
     static State state() {
         File dir = moduleDir();
-        if (dir == null || !dir.exists()) return State.NOT_INSTALLED;
+        if (dir == null) return State.NOT_INSTALLED;
+        if (!dir.exists()) {
+            // 安装原子换位窗口（旧目录改名 .old- 备份、新目录未就位）：
+            // 不是未安装/损坏，按可用处理不弹假提示（与 app 侧
+            // ModuleManager.getStatus 同口径）。
+            File root = dir.getParentFile();
+            File[] entries = root == null ? null : root.listFiles();
+            if (entries != null) {
+                for (File entry : entries) {
+                    if (entry.getName().startsWith(".old-" + MODULE_ID + "-")) {
+                        return State.AVAILABLE;
+                    }
+                }
+            }
+            return State.NOT_INSTALLED;
+        }
         File manifestFile = new File(dir, "manifest.json");
-        if (!manifestFile.isFile()) return State.CORRUPT;
+        if (!manifestFile.isFile()) {
+            // 空残留目录（删除中断/旧清理留下的空壳）不是损坏。
+            String[] children = dir.list();
+            return children == null || children.length == 0
+                    ? State.NOT_INSTALLED : State.CORRUPT;
+        }
         try {
             String json = new String(Files.readAllBytes(manifestFile.toPath()),
                     StandardCharsets.UTF_8);

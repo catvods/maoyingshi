@@ -38,16 +38,28 @@ public class Platform extends Python.Platform {
     private final JSONObject buildJson;
     private final AssetManager am;
     private final Context context;
+    private final File moduleDir;
     private String ABI;
 
     public Platform() {
         this.context = Init.context();
         this.sp = context.getSharedPreferences(Common.ASSET_DIR, Context.MODE_PRIVATE);
         this.am = context.getAssets();
-        // Python 运行时 2026-12-30 装回基础包：assets/chaquopy/ 与原生库
-        // 随 APK 内置，旧组件目录 modules/python 即使还在（可能已损坏）
-        // 也不挂载、不优先，避免旧包遮蔽包内运行时（迁移见 ModuleManager
-        // 清理旧目录）。
+        // Python 可选模块（上游 2026-12-20 拆分）：基础包已不带 assets/chaquopy/**
+        // 与 Python 原生库，模块装在 getDir("modules")/python/（与 app 侧 ModuleManager
+        // 同约定，chaquo 不反向依赖 app）。内层 chaquopy-assets.zip 的条目是
+        // assets/chaquopy/**，addAssetPath 后本类与 java.android.initialize 的
+        // AssetFinder 都能从模块 zip 读到；未装模块时 app 侧入口已先抛明确提示，
+        // 走到这里且无模块 zip 的只剩包内仍有 assets 的 debug/过渡构建。
+        // 隔离进程的 OriginStorageContext 把 getDir 重定向到租约目录，模块目录必须
+        // 解包到真实 base context 取，否则预载进程找不到已装模块。
+        Context base = context;
+        while (base instanceof android.content.ContextWrapper) {
+            base = ((android.content.ContextWrapper) base).getBaseContext();
+        }
+        this.moduleDir = new File(base.getDir("modules", Context.MODE_PRIVATE), "python");
+        File moduleAssets = new File(moduleDir, "chaquopy-assets.zip");
+        if (moduleAssets.isFile()) addAssetPath(moduleAssets);
         try {
             try (InputStream is = am.open(Common.ASSET_DIR + "/" + Common.ASSET_BUILD_JSON)) {
                 buildJson = new JSONObject(streamToString(is));
@@ -71,6 +83,23 @@ public class Platform extends Python.Platform {
 
     public static Platform create() {
         return new Platform();
+    }
+
+    /** AssetManager.addAssetPath 是隐藏 API（SDK stub 里没有），只能反射调用；
+     * 失败时明确抛错，不让 Python 在缺 assets 的状态下半死不活地启动。 */
+    private void addAssetPath(File moduleAssets) {
+        try {
+            java.lang.reflect.Method method =
+                    AssetManager.class.getMethod("addAssetPath", String.class);
+            method.setAccessible(true);
+            Object cookie = method.invoke(am, moduleAssets.getAbsolutePath());
+            if (cookie instanceof Integer && (Integer) cookie == 0) {
+                throw new IllegalStateException("addAssetPath returned 0 for " + moduleAssets);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(
+                    "无法挂载 Python 组件 assets（" + moduleAssets + "），请到组件管理里重新下载 Python", e);
+        }
     }
 
     @Override
@@ -177,9 +206,29 @@ public class Platform extends Python.Platform {
 
     private void loadNativeLibs() throws JSONException {
         String pythonVer = buildJson.getString("python_version");
-        // 原生库随 APK 内置在 nativeLibraryDir：按 Chaquopy 原生方式
-        // loadLibrary，依赖方按文件名在 linker 搜索路径里找到 libpython
-        // （无 DT_SONAME 也不影响，这正是拆组件前的工作方式）。
+        // 模块目录有原生库时按 DT_NEEDED 依赖顺序 System.load 绝对路径
+        // （与 ModuleDefinition.PYTHON.loadOrder 一致）；否则回退包内 loadLibrary。
+        String[] moduleLibs = {"libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
+                "libpython" + pythonVer + ".so", "libchaquopy_java.so",
+                "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
+                "libpython3.so"};
+        File libpython = new File(moduleDir, moduleLibs[3]);
+        if (libpython.isFile()) {
+            // Chaquopy 的 libpython 原生没有 DT_SONAME：模块目录不在 linker
+            // 搜索路径里，预载后 libchaquopy_java.so 按 DT_NEEDED 名字查
+            // 已载入库匹配不上，真机报 dlopen failed: library
+            // "libpython3.10.so" not found。打包时已由 app/build.gradle
+            // 的 patchelf 步补 SONAME；旧模块在这里明确提示
+            // 重新下载，不把 UnsatisfiedLinkError 原样抛给用户。
+            if (!moduleLibs[3].equals(ElfSoname.read(libpython))) {
+                throw new IllegalStateException(
+                        "Python 组件已损坏（libpython 缺 SONAME），请到 设置 → 组件 重新下载 Python");
+            }
+            for (String lib : moduleLibs) {
+                System.load(new File(moduleDir, lib).getAbsolutePath());
+            }
+            return;
+        }
         for (String lib : new String[]{"crypto_chaquopy", "ssl_chaquopy", "sqlite3_chaquopy", "python" + pythonVer, "chaquopy_java"}) {
             System.loadLibrary(lib);
         }

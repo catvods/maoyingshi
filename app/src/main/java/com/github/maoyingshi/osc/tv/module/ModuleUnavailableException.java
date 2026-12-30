@@ -21,27 +21,43 @@ public final class ModuleUnavailableException extends ModuleNotInstalledExceptio
 
     public final ModuleDefinition definition;
     public final State state;
+    /** 损坏/过期的具体原因（清单缺失、缺 SONAME、文件大小不符…），可为 null。
+     *  弹窗与 toast/错误页都带上，不再只说「已损坏」让用户无从判断。 */
+    public final String reason;
 
     public ModuleUnavailableException(ModuleDefinition definition, State state) {
-        super(definition, message(definition, state), null);
-        this.definition = definition;
-        this.state = state;
+        this(definition, state, null, null);
     }
 
     public ModuleUnavailableException(ModuleDefinition definition, State state, Throwable cause) {
-        super(definition, message(definition, state), cause);
+        this(definition, state, null, cause);
+    }
+
+    public ModuleUnavailableException(ModuleDefinition definition, State state,
+                                      String reason, Throwable cause) {
+        super(definition, message(definition, state, reason), cause);
         this.definition = definition;
         this.state = state;
+        this.reason = reason;
     }
 
     /** 状态对应的中文提示（与 ModulePrompt 对话框文案同义）。 */
     public static String message(ModuleDefinition definition, State state) {
+        return message(definition, state, null);
+    }
+
+    public static String message(ModuleDefinition definition, State state, String reason) {
         String name = definition == null ? "组件" : definition.displayName;
-        return switch (state) {
+        String base = switch (state) {
             case DISABLED -> name + " 组件已关闭，请到组件里面打开 " + name + " 开关";
             case CORRUPT -> name + " 组件已损坏，请到组件里面重新下载 " + name;
             case OUTDATED -> name + " 组件已过期，请到组件里面重新下载 " + name;
             default -> name + " 组件未安装，请到组件里面下载 " + name;
         };
+        if (reason != null && !reason.isEmpty()
+                && (state == State.CORRUPT || state == State.OUTDATED)) {
+            return base + "（原因：" + reason + "）";
+        }
+        return base;
     }
 }

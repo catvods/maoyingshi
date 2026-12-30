@@ -131,6 +131,12 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
 
     /** Home load watchdog: every @async method must complete on all paths. */
     private static final long LOAD_TIMEOUT_MS = 35_000L;
+    // 硬预算：切换站源绝不整页等满半分钟。分类 shell 12s、首屏网格 12s、
+    // 横幅 6s（B12），各路并行先到先显；超时回落缓存或显因可重试，
+    // 慢的那路后台继续写缓存，下次切回秒显。
+    private static final long SHELL_TIMEOUT_MS = 12_000L;
+    private static final long TAB_TIMEOUT_MS = 12_000L;
+    private static final long BACKGROUND_TIMEOUT_MS = 20_000L;
 
     /** Headless fragment tag (B7 pattern). */
     private static final String TAG_HOME_HOST = "b8_b11_home_host";
@@ -241,7 +247,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
         };
         backgroundObserver = observer;
         viewModel.getResult().observeForever(observer);
-        handler.postDelayed(this::cancelBackgroundRefresh, LOAD_TIMEOUT_MS);
+        handler.postDelayed(this::cancelBackgroundRefresh, BACKGROUND_TIMEOUT_MS);
         viewModel.homeContent();
     }
 
@@ -263,7 +269,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
         };
         backgroundObserver = observer;
         viewModel.getResult().observeForever(observer);
-        handler.postDelayed(this::cancelBackgroundRefresh, LOAD_TIMEOUT_MS);
+        handler.postDelayed(this::cancelBackgroundRefresh, BACKGROUND_TIMEOUT_MS);
         viewModel.categoryContent(key, typeId, "1", true, extend);
     }
 
@@ -336,7 +342,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 completeShell(result, buildScreen(null, activity.getString(R.string.error_play_timeout)));
             }
         };
-        handler.postDelayed(timeout, LOAD_TIMEOUT_MS);
+        handler.postDelayed(timeout, SHELL_TIMEOUT_MS);
         // B8 crash fix (docs/b8-crash-singletop-fix.md, root cause B):
         // when the process config load is still in flight and VodConfig
         // holds no sites yet, homeContent() would read an empty home
@@ -720,7 +726,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                         activity.getString(R.string.error_play_timeout)));
             }
         };
-        handler.postDelayed(timeout, LOAD_TIMEOUT_MS);
+        handler.postDelayed(timeout, TAB_TIMEOUT_MS);
         Observer<Result> observer = loaded -> {
             if (loaded == null || completed[0]) return;
             completed[0] = true;

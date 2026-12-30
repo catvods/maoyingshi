@@ -291,6 +291,17 @@ class _B11HomePageState extends State<B11HomePage>
     try {
       final B11HomeScreen screen = await _b11Api.getHomeShell();
       if (!mounted) return;
+      // 首页切换加速/失败保留：新站源加载失败（无 tabs 带错误）时
+      // 保留当前首页数据并提示，不白屏；旧请求结果由 epoch 守卫丢弃。
+      if (screen.tabs.isEmpty &&
+          screen.errorToast.isNotEmpty &&
+          _screen != null &&
+          _screen!.tabs.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(screen.errorToast)),
+        );
+        return;
+      }
       // The wallpaper file path never changes when the wallpaper
       // does (the host renders/downloads to fixed file names), and
       // FileImage caches by path alone — without an evict the home
@@ -1815,10 +1826,13 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
       final B11TabVideos loaded = videos;
       final bool loadMoreFailed =
           loaded.errorMessage.isNotEmpty && page > 1;
+      // 首屏刷新失败但已有列表：保留缓存列表并提示，不白屏。
+      final bool firstPageFailedKeep =
+          loaded.errorMessage.isNotEmpty && page == 1 && _items.isNotEmpty;
       setState(() {
         _busy = false;
         _loadingMore = false;
-        if (!loadMoreFailed) {
+        if (!loadMoreFailed && !firstPageFailedKeep) {
           // A load-more failure keeps the list, the style and the
           // pagination state; the user retries by scrolling again.
           // (The error snapshot carries rect/1/0 defaults that must
@@ -1842,7 +1856,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
           }
         }
       });
-      if (loadMoreFailed) {
+      if (loadMoreFailed || firstPageFailedKeep) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(loaded.errorMessage)),
         );

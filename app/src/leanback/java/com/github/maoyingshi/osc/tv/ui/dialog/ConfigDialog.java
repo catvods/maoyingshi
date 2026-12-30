@@ -24,6 +24,7 @@ import androidx.viewbinding.ViewBinding;
 
 import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
+import com.github.maoyingshi.osc.tv.api.config.InterfaceListImporter;
 import com.github.maoyingshi.osc.tv.api.config.LiveConfig;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.api.config.WallConfig;
@@ -340,6 +341,24 @@ public class ConfigDialog extends BaseAlertDialog {
         FragmentActivity activity = requireActivity();
         String path = Objects.toString(FileChooser.getPersistentPathFromUri(result.getData().getData()), "");
         if (TextUtils.isEmpty(path)) {
+            Notify.show(R.string.dialog_config_choose_failed);
+            return;
+        }
+        // 多网址清单文件：自动解析成可切换接口列表，不当单配置加载。
+        try {
+            InterfaceListImporter.Summary summary = InterfaceListImporter.importFile(path, type);
+            if (summary != null) {
+                Notify.show(getString(R.string.dialog_config_list_imported,
+                        summary.imported, summary.skipped, summary.duplicate));
+                HistoryDialog history = HistoryDialog.create().manage();
+                if (type == 0) history.vod();
+                else if (type == 1) history.live();
+                else history.wall();
+                history.show(activity);
+                dismissAllowingStateLoss();
+                return;
+            }
+        } catch (Exception e) {
             Notify.show(R.string.dialog_config_choose_failed);
             return;
         }

@@ -185,6 +185,87 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
     /** True while a getTabVideos one-shot load is in flight. The shell and grid loads share one activity-scoped ViewModel, so each method refuses to start while the other is in flight. */
     private boolean loadingTab;
 
+    // 首页切换加速：每站源首页数据（分类 tabs + 首屏推荐）缓存一份，
+    // 切换回已看过的站源先立刻显示缓存、后台刷新；缓存键带配置地址，
+    // 换配置不串站数据。失败不覆盖缓存，不白屏。
+    private static final long HOME_CACHE_TTL_MS = 10 * 60_000L;
+    private static final long HOME_REFRESH_AFTER_MS = 60_000L;
+
+    private static final class ShellCache {
+        final Result result;
+        final long time;
+        ShellCache(Result result, long time) { this.result = result; this.time = time; }
+    }
+
+    private static final class TabCache {
+        final B11Messages.B11TabVideos videos;
+        final long time;
+        TabCache(B11Messages.B11TabVideos videos, long time) { this.videos = videos; this.time = time; }
+    }
+
+    private static final Map<String, ShellCache> SHELL_CACHE = new HashMap<>();
+    private static final Map<String, TabCache> TAB_CACHE = new HashMap<>();
+    private static Observer<Result> backgroundObserver;
+    private static SiteViewModel backgroundViewModel;
+    private static boolean backgroundRefreshing;
+
+    private String homeCacheKey() {
+        Config config = VodConfig.get().getConfig();
+        return text(config == null ? "" : config.getUrl()) + "|" + homeKey();
+    }
+
+    /** 前台加载开始前取消后台刷新，避免共享 ViewModel 结果串话。 */
+    private void cancelBackgroundRefresh() {
+        if (backgroundObserver != null && backgroundViewModel != null) {
+            backgroundViewModel.getResult().removeObserver(backgroundObserver);
+        }
+        backgroundObserver = null;
+        backgroundViewModel = null;
+        backgroundRefreshing = false;
+    }
+
+    private void refreshShellInBackground(String cacheKey) {
+        if (backgroundRefreshing || loading || loadingTab) return;
+        backgroundRefreshing = true;
+        SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
+        viewModel.init();
+        backgroundViewModel = viewModel;
+        Observer<Result> observer = loaded -> {
+            if (loaded == null) return;
+            cancelBackgroundRefresh();
+            if (cacheKey.equals(homeCacheKey()) && TextUtils.isEmpty(loaded.getMsg())
+                    && loaded.getTypes() != null && !loaded.getTypes().isEmpty()) {
+                SHELL_CACHE.put(cacheKey, new ShellCache(loaded, System.currentTimeMillis()));
+            }
+        };
+        backgroundObserver = observer;
+        viewModel.getResult().observeForever(observer);
+        handler.postDelayed(this::cancelBackgroundRefresh, LOAD_TIMEOUT_MS);
+        viewModel.homeContent();
+    }
+
+    private void refreshTabInBackground(String cacheKey, String typeId, Class clazz,
+            Style baseStyle, LinkedHashMap<String, String> extend, String key) {
+        if (backgroundRefreshing || loading || loadingTab) return;
+        backgroundRefreshing = true;
+        SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
+        viewModel.init();
+        backgroundViewModel = viewModel;
+        Observer<Result> observer = loaded -> {
+            if (loaded == null) return;
+            cancelBackgroundRefresh();
+            if (!cacheKey.startsWith(homeCacheKey() + "|")) return;
+            B11Messages.B11TabVideos videos = buildVideos(loaded, clazz, baseStyle, extend, 1, key);
+            if (TextUtils.isEmpty(videos.getErrorMessage())) {
+                TAB_CACHE.put(cacheKey, new TabCache(videos, System.currentTimeMillis()));
+            }
+        };
+        backgroundObserver = observer;
+        viewModel.getResult().observeForever(observer);
+        handler.postDelayed(this::cancelBackgroundRefresh, LOAD_TIMEOUT_MS);
+        viewModel.categoryContent(key, typeId, "1", true, extend);
+    }
+
     /** True when the currently open SiteDialog picked a site (read by completeSiteDialog). */
     private boolean siteDialogChanged;
 
@@ -222,6 +303,18 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
             handler.postDelayed(() -> getHomeShell(result), 150);
             return;
         }
+        cancelBackgroundRefresh();
+        String shellCacheKey = homeCacheKey();
+        ShellCache cachedShell = SHELL_CACHE.get(shellCacheKey);
+        long now = System.currentTimeMillis();
+        if (cachedShell != null && now - cachedShell.time < HOME_CACHE_TTL_MS
+                && !VodConfig.get().getSites().isEmpty()) {
+            completeShell(result, buildScreen(cachedShell.result, ""));
+            if (now - cachedShell.time > HOME_REFRESH_AFTER_MS) {
+                handler.postDelayed(() -> refreshShellInBackground(shellCacheKey), 300);
+            }
+            return;
+        }
         loading = true;
         SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
         viewModel.init();
@@ -253,6 +346,10 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 loading = false;
                 handler.removeCallbacks(timeout);
                 viewModel.getResult().removeObserver(observerRef.get());
+                if (TextUtils.isEmpty(loaded.getMsg()) && loaded.getTypes() != null
+                        && !loaded.getTypes().isEmpty() && shellCacheKey.equals(homeCacheKey())) {
+                    SHELL_CACHE.put(shellCacheKey, new ShellCache(loaded, System.currentTimeMillis()));
+                }
                 completeShell(result, buildScreen(loaded, ""));
             };
             observerRef.set(observer);
@@ -543,7 +640,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
             result.error(new IllegalStateException("home load already in progress"));
             return;
         }
-        loadingTab = true;
+        cancelBackgroundRefresh();
         int pageInt = page == null || page < 1 ? 1 : page.intValue();
         Class parsed;
         try {
@@ -578,6 +675,21 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
         Style baseStyle = clazz.isFolder() ? Style.list()
                 : site == null ? (clazz.getStyle() != null ? clazz.getStyle() : Style.rect())
                 : site.getStyle(clazz.getStyle());
+        String tabCacheKey = homeCacheKey() + "|" + typeId + "|" + App.gson().toJson(extend);
+        if (pageInt == 1) {
+            TabCache cachedTab = TAB_CACHE.get(tabCacheKey);
+            long now = System.currentTimeMillis();
+            if (cachedTab != null && now - cachedTab.time < HOME_CACHE_TTL_MS) {
+                result.success(cachedTab.videos);
+                if (now - cachedTab.time > HOME_REFRESH_AFTER_MS) {
+                    LinkedHashMap<String, String> extendCopy = new LinkedHashMap<>(extend);
+                    handler.postDelayed(() -> refreshTabInBackground(
+                            tabCacheKey, typeId, clazz, baseStyle, extendCopy, key), 300);
+                }
+                return;
+            }
+        }
+        loadingTab = true;
         // One-shot SiteViewModel subscription, the same call B8 makes
         // (categoryContent for the home site). The ViewModel is
         // activity-scoped; onCleared() cancels the pending load, and
@@ -602,7 +714,12 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
             loadingTab = false;
             handler.removeCallbacks(timeout);
             viewModel.getResult().removeObserver(observerRef.get());
-            result.success(buildVideos(loaded, clazz, baseStyle, extend, pageInt, key));
+            B11Messages.B11TabVideos videos = buildVideos(loaded, clazz, baseStyle, extend, pageInt, key);
+            if (pageInt == 1 && TextUtils.isEmpty(videos.getErrorMessage())
+                    && tabCacheKey.startsWith(homeCacheKey() + "|")) {
+                TAB_CACHE.put(tabCacheKey, new TabCache(videos, System.currentTimeMillis()));
+            }
+            result.success(videos);
         };
         observerRef.set(observer);
         viewModel.getResult().observeForever(observer);

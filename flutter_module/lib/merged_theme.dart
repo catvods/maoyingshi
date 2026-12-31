@@ -1176,6 +1176,129 @@ HomeThemeEntry? activeDefaultStructureEntry() {
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Materialized structure source (shared by the parametric editor's
+// save and the 随机主题 button): the leecat meta header carrying the
+// form parameters, rewritten onto a structure's RFW source.
+// ---------------------------------------------------------------------------
+
+/// The leecat meta header carrying every form parameter — the
+/// same shape LeeCat's own themes carry, plus the bridge's data
+/// parameters (heroHeight / gridColumns) and the parametric
+/// marker the bridge keys its injection on.
+Map<String, Object?> themeMetaMap(MergedThemeParams params) {
+  final Map<String, Object?> meta = <String, Object?>{
+    'id': 'user-parametric',
+    'name': params.name,
+    'description': params.description,
+    'accent': params.palette.accent,
+    'backgroundColors': <String>[
+      params.palette.background,
+      params.palette.gradient,
+    ],
+    'cardRadius': params.cardRadius,
+    'layout': params.layout,
+    'hero': params.hero,
+    'heroHeight': params.heroHeight,
+    'gridColumns': params.gridColumns,
+    'floatingNavigation': params.floatingNavigation,
+    'glassNavigation': params.glassNavigation,
+    'titleFont': params.titleFont,
+    'surfaceColor': params.palette.surface,
+    'navigationOpacity': params.navigationOpacity,
+    'parametric': true,
+    'structure': params.structureId,
+  };
+  // Only when declared: an absent key (not an explicit null)
+  // keeps previously saved headers byte-identical.
+  if (params.navigationStyle != null) {
+    meta['navigationStyle'] = params.navigationStyle;
+  }
+  if (params.dualJson.isNotEmpty) {
+    meta['dual'] = jsonDecode(params.dualJson);
+  }
+  if (params.fineJson.isNotEmpty) {
+    meta['fine'] = jsonDecode(params.fineJson);
+  }
+  if (params.fontName.isNotEmpty) {
+    meta['fontName'] = params.fontName;
+  }
+  // The held code draft's storage, so copying this card
+  // brings the draft along (paramsFromMergedEntry reads it).
+  if (params.codeDraftSourceId.isNotEmpty) {
+    meta['codeDraftSourceId'] = params.codeDraftSourceId;
+  }
+  return meta;
+}
+
+/// Writes the form's meta header onto [source]. With
+/// [preserve] (the 代码结构 save), meta keys the form does not
+/// own — designStyle, nativeDesign, the opacity fields a
+/// template or the user's own code declares — survive the
+/// rewrite; the form's keys (palette, components, name) still
+/// win, so what the form shows is what applies.
+String themeSourceWithMeta(String source, MergedThemeParams params,
+    {bool preserve = false}) {
+  Map<String, Object?> meta = themeMetaMap(params);
+  final int nl = source.indexOf('\n');
+  final String first = nl >= 0 ? source.substring(0, nl) : source;
+  if (preserve && first.contains('leecat-theme:')) {
+    final int open = first.indexOf('{');
+    final int close = first.lastIndexOf('}');
+    if (open >= 0 && close > open) {
+      try {
+        final Object? decoded =
+            jsonDecode(first.substring(open, close + 1));
+        if (decoded is Map) {
+          meta = <String, Object?>{
+            for (final MapEntry<dynamic, dynamic> entry in decoded.entries)
+              '${entry.key}': entry.value,
+            ...meta,
+          };
+        }
+      } catch (_) {
+        // A malformed existing header is replaced wholesale.
+      }
+    }
+  }
+  final String header = '// leecat-theme: ${jsonEncode(meta)}';
+  if (first.contains('leecat-theme:')) {
+    return header + (nl >= 0 ? source.substring(nl) : '');
+  }
+  return '$header\n$source';
+}
+
+/// Bakes the form's card radius into the materialized source.
+/// The templates draw their cards, tabs and chips with one
+/// dominant borderRadius literal — in the Lee templates it is
+/// the meta cardRadius itself, repeated verbatim — so rewriting
+/// the dominant literal to the chosen value is what makes the
+/// radius parameter real at render time (the meta copy alone
+/// only ever reached this page's preview). Literals that differ
+/// from the dominant one (a PeekPro structure's hero radius,
+/// say) keep their authored values. A source with no such
+/// literal is left alone.
+String bakeCardRadiusIntoSource(String source, double radius) {
+  final RegExp pattern =
+      RegExp(r'borderRadius:\s*\[\s*\{\s*x:\s*([0-9]+(?:\.[0-9]+)?)\s*\}');
+  final Map<String, int> counts = <String, int>{};
+  for (final RegExpMatch match in pattern.allMatches(source)) {
+    final String value = match.group(1)!;
+    counts[value] = (counts[value] ?? 0) + 1;
+  }
+  if (counts.isEmpty) return source;
+  String dominant = counts.keys.first;
+  for (final String key in counts.keys) {
+    if (counts[key]! > counts[dominant]!) dominant = key;
+  }
+  final String baked = radius.toStringAsFixed(1);
+  if (dominant == baked) return source;
+  return source.replaceAllMapped(pattern, (Match match) {
+    if (match.group(1) != dominant) return match.group(0)!;
+    return match.group(0)!.replaceFirst(dominant, baked);
+  });
+}
+
 /// Deletes a merged record host-side and returns the structure id
 /// the home uses afterwards ('' when it fell back to the default).
 /// The caller deletes the record's materialized source file.

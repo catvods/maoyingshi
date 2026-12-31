@@ -47,7 +47,15 @@ enum BottomNavStyle {
   zipper('zipper', '拉链', '拉链头滑到选中项，齿口开合'),
   domino('domino', '多米诺', '骨牌逐格，选中倾倒抬起'),
   curtain('curtain', '剧场幕布', '红幕金边，选中在聚光灯下'),
-  fan('fan', '折扇', '扇骨展开，选中扇面高亮');
+  fan('fan', '折扇', '扇骨展开，选中扇面高亮'),
+  pillCabin('pillCabin', '悬浮药丸舱', '居中悬浮长药丸，选中滑动放大显名称'),
+  doubleDrawer('doubleDrawer', '双层抽屉', '上层选中大图标，下层小图标点选切换'),
+  arcDock('arcDock', '弧形码头', '图标沿大弧排布，选中升弧顶发光'),
+  magnetTrack('magnetTrack', '磁吸轨道', '细轨道横贯，滑块拖动跟随松手吸附'),
+  cardFan('cardFan', '卡片扇', '小卡片牌扇展开，选中抽出升高倾斜'),
+  waveBuoy('waveBuoy', '波浪浮标', '图标浮在波浪线，选中波峰托起'),
+  minimalTicks('minimalTicks', '极简刻度', '无栏面透壁纸，选中刻度变长带名称'),
+  capsuleStagger('capsuleStagger', '错落胶囊串', '胶囊高低错落，选中拉长显名称');
 
   const BottomNavStyle(this.id, this.displayName, this.description);
 
@@ -309,6 +317,46 @@ enum BottomNavStyle {
             labelMode: BottomNavLabelMode.all,
             pillMode: BottomNavPillMode.none,
             shape: BottomNavShape.fan),
+        BottomNavStyle.pillCabin => const BottomNavStyleSpec(
+            barHeight: 60, iconSize: 22,
+            labelMode: BottomNavLabelMode.selectedOnly,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.pillCabin),
+        BottomNavStyle.doubleDrawer => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 20,
+            labelMode: BottomNavLabelMode.none,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.doubleDrawer),
+        BottomNavStyle.arcDock => const BottomNavStyleSpec(
+            barHeight: 68, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.arcDock),
+        BottomNavStyle.magnetTrack => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.magnetTrack),
+        BottomNavStyle.cardFan => const BottomNavStyleSpec(
+            barHeight: 68, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.cardFan),
+        BottomNavStyle.waveBuoy => const BottomNavStyleSpec(
+            barHeight: 68, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.waveBuoy),
+        BottomNavStyle.minimalTicks => const BottomNavStyleSpec(
+            barHeight: 60, iconSize: 22,
+            labelMode: BottomNavLabelMode.selectedOnly,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.minimalTicks),
+        BottomNavStyle.capsuleStagger => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.selectedOnly,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.capsuleStagger),
       };
 }
 
@@ -326,7 +374,7 @@ enum BottomNavLabelMode {
 
 /// Bar silhouette family. Shaped presets draw their own outline
 /// and a selected adornment that follows the drag position.
-enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic, crescent, lens, film, neon, sideDock, groove, capsuleString, ribbon, origami, dots, zipper, domino, curtain, fan }
+enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic, crescent, lens, film, neon, sideDock, groove, capsuleString, ribbon, origami, dots, zipper, domino, curtain, fan, pillCabin, doubleDrawer, arcDock, magnetTrack, cardFan, waveBuoy, minimalTicks, capsuleStagger }
 
 /// How the selection is drawn.
 enum BottomNavPillMode {

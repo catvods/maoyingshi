@@ -251,6 +251,7 @@ const List<(String, List<BottomNavStyle>)> _presetGroups =
       BottomNavStyle.labels,
       BottomNavStyle.split,
       BottomNavStyle.flat,
+      BottomNavStyle.minimalTicks,
     ],
   ),
   (
@@ -264,6 +265,8 @@ const List<(String, List<BottomNavStyle>)> _presetGroups =
       BottomNavStyle.island,
       BottomNavStyle.lens,
       BottomNavStyle.groove,
+      BottomNavStyle.arcDock,
+      BottomNavStyle.magnetTrack,
     ],
   ),
   (
@@ -277,6 +280,9 @@ const List<(String, List<BottomNavStyle>)> _presetGroups =
       BottomNavStyle.drawer,
       BottomNavStyle.origami,
       BottomNavStyle.fan,
+      BottomNavStyle.pillCabin,
+      BottomNavStyle.doubleDrawer,
+      BottomNavStyle.waveBuoy,
     ],
   ),
   (
@@ -287,6 +293,8 @@ const List<(String, List<BottomNavStyle>)> _presetGroups =
       BottomNavStyle.domino,
       BottomNavStyle.ribbon,
       BottomNavStyle.sideDock,
+      BottomNavStyle.cardFan,
+      BottomNavStyle.capsuleStagger,
     ],
   ),
   (
@@ -1806,6 +1814,240 @@ class _StylePreview extends StatelessWidget {
                         ),
                       ),
                   ];
+                case BottomNavStyle.pillCabin:
+                  // 悬浮药丸舱: inset floating pill, selected
+                  // enlarged accent pill with its name.
+                  children = [
+                    face(left: 10, top: 20, width: w - 20, height: 28, radius: 14),
+                    rowIcons(left: 10, top: 20, width: w - 20, height: 28, hide: sel),
+                    widePill(top: 22, width: 46, height: 24, color: accent, textColor: scheme.onPrimary),
+                  ];
+                case BottomNavStyle.doubleDrawer:
+                  // 双层抽屉: upper drawer front with big
+                  // selected icon + name, lower small icons.
+                  children = [
+                    face(left: 8, top: 8, width: w - 16, height: 22, radius: 11),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 8,
+                      height: 22,
+                      child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            glyph(sel, selected: true, size: 14, color: accent),
+                            const SizedBox(width: 4),
+                            Text(labels[sel],
+                                style: TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700,
+                                    color: accent)),
+                          ]),
+                    ),
+                    face(top: 34, height: 26, radius: 13),
+                    rowIcons(top: 32, height: 22),
+                    for (int i = 0; i < _previewTokens.length; i++)
+                      Positioned(
+                        left: (i + 0.5) * cell - 2,
+                        top: 55,
+                        width: 4,
+                        height: 4,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: i == sel
+                                ? accent
+                                : iconColor.withAlpha(90),
+                          ),
+                        ),
+                      ),
+                  ];
+                case BottomNavStyle.arcDock:
+                  // 弧形码头: big arc face, glowing disc on it.
+                  children = [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewArcDockPainter(
+                            fill: barSurface, rim: rim),
+                      ),
+                    ),
+                    rowIcons(top: 30, height: 30, hide: sel),
+                    disc(centreX: cx, top: 14, diameter: 28),
+                    selLabel(top: 46),
+                  ];
+                case BottomNavStyle.magnetTrack:
+                  // 磁吸轨道: thin track + slider knob.
+                  children = [
+                    Positioned(
+                      left: 10,
+                      right: 10,
+                      top: 33,
+                      height: 3,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: iconColor.withAlpha(110),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    rowIcons(top: 20, height: 28, hide: sel),
+                    Positioned(
+                      left: cx - 13,
+                      top: 20,
+                      width: 26,
+                      height: 28,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: accent,
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: [
+                            BoxShadow(
+                                color: accent.withAlpha(110),
+                                blurRadius: 7,
+                                offset: const Offset(0, 2)),
+                          ],
+                        ),
+                        child: Center(
+                            child: glyph(sel,
+                                selected: true,
+                                size: 13,
+                                color: scheme.onPrimary)),
+                      ),
+                    ),
+                    selLabel(top: 50),
+                  ];
+                case BottomNavStyle.cardFan:
+                  // 卡片扇: fanned mini cards, selected drawn
+                  // out raised and tilted.
+                  children = [
+                    for (int i = 0; i < _previewTokens.length; i++)
+                      if (i != sel)
+                        Positioned(
+                          left: (i + 0.5) * cell - 13,
+                          top: 24,
+                          width: 26,
+                          height: 34,
+                          child: Transform.rotate(
+                            angle: ((i - 2.5) / 2.5) * 0.16,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: barSurface,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: rim, width: 1),
+                              ),
+                              child: Center(child: glyph(i, size: 11)),
+                            ),
+                          ),
+                        ),
+                    Positioned(
+                      left: cx - 15,
+                      top: 12,
+                      width: 30,
+                      height: 40,
+                      child: Transform.rotate(
+                        angle: -0.06,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: scheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(color: accent, width: 1.2),
+                            boxShadow: [
+                              BoxShadow(
+                                  color: Colors.black.withAlpha(50),
+                                  blurRadius: 7,
+                                  offset: const Offset(0, 3)),
+                            ],
+                          ),
+                          child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                glyph(sel, selected: true, size: 13, color: accent),
+                                Text(labels[sel],
+                                    style: TextStyle(
+                                        fontSize: 7,
+                                        fontWeight: FontWeight.w600,
+                                        color: scheme.onSurface)),
+                              ]),
+                        ),
+                      ),
+                    ),
+                  ];
+                case BottomNavStyle.waveBuoy:
+                  // 波浪浮标: wave line, buoy disc on the crest.
+                  children = [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewWaveBuoyPainter(
+                            cx: cx, color: accent),
+                      ),
+                    ),
+                    rowIcons(top: 24, height: 28, hide: sel),
+                    disc(centreX: cx, top: 12, diameter: 28),
+                    selLabel(top: 48),
+                  ];
+                case BottomNavStyle.minimalTicks:
+                  // 极简刻度: no face, ticks under icons,
+                  // selected tick long + name.
+                  children = [
+                    rowIcons(top: 18, height: 26, hide: sel),
+                    Positioned(
+                      left: cx - 7,
+                      top: 18,
+                      width: 14,
+                      height: 26,
+                      child: Center(
+                          child: glyph(sel,
+                              selected: true, size: 14, color: accent)),
+                    ),
+                    selLabel(top: 42),
+                    for (int i = 0; i < _previewTokens.length; i++)
+                      Positioned(
+                        left: (i + 0.5) * cell - (i == sel ? 13 : 5),
+                        top: 54,
+                        width: i == sel ? 26 : 10,
+                        height: i == sel ? 4 : 2,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: i == sel
+                                ? accent
+                                : iconColor.withAlpha(100),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                  ];
+                case BottomNavStyle.capsuleStagger:
+                  // 错落胶囊串: staggered capsules, selected
+                  // stretched with its name.
+                  children = [
+                    for (int i = 0; i < _previewTokens.length; i++)
+                      if (i != sel)
+                        Positioned(
+                          left: (i + 0.5) * cell - 13,
+                          top: i.isOdd ? 30 : 20,
+                          width: 26,
+                          height: 24,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: barSurface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: rim, width: 1),
+                            ),
+                            child: Center(child: glyph(i, size: 11)),
+                          ),
+                        ),
+                    widePill(
+                      top: 18,
+                      width: 50,
+                      height: 28,
+                      color: scheme.brightness == Brightness.dark
+                          ? accent
+                          : const Color(0xFF14161A),
+                      textColor: scheme.brightness == Brightness.dark
+                          ? scheme.onPrimary
+                          : Colors.white,
+                    ),
+                  ];
               }
               return Stack(clipBehavior: Clip.none, children: children);
             },
@@ -1814,6 +2056,69 @@ class _StylePreview extends StatelessWidget {
       },
     );
   }
+}
+
+/// 弧形码头 preview: one big arc top edge.
+class _PreviewArcDockPainter extends CustomPainter {
+  const _PreviewArcDockPainter({required this.fill, required this.rim});
+  final Color fill;
+  final Color rim;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final Path p = Path()
+      ..moveTo(0, 40)
+      ..quadraticBezierTo(0, 28, 10, 27)
+      ..quadraticBezierTo(w / 2, 2, w - 10, 27)
+      ..quadraticBezierTo(w, 28, w, 40)
+      ..lineTo(w, 52)
+      ..quadraticBezierTo(w, 60, w - 12, 60)
+      ..lineTo(12, 60)
+      ..quadraticBezierTo(0, 60, 0, 52)
+      ..close();
+    canvas.drawPath(p, Paint()..color = fill);
+    canvas.drawPath(
+        p,
+        Paint()
+          ..color = rim
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1);
+  }
+
+  @override
+  bool shouldRepaint(_PreviewArcDockPainter old) =>
+      old.fill != fill || old.rim != rim;
+}
+
+/// 波浪浮标 preview: wave line with a crest at the selection.
+class _PreviewWaveBuoyPainter extends CustomPainter {
+  const _PreviewWaveBuoyPainter({required this.cx, required this.color});
+  final double cx;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    double waveY(double x) {
+      final double d = x - cx;
+      return 44 - 8 * math.exp(-(d * d) / (2 * 30 * 30)) +
+          2 * math.sin(x / 22);
+    }
+
+    final Path p = Path()..moveTo(0, waveY(0));
+    for (double x = 3; x <= size.width; x += 3) {
+      p.lineTo(x, waveY(x));
+    }
+    canvas.drawPath(
+        p,
+        Paint()
+          ..color = color.withAlpha(200)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round);
+  }
+
+  @override
+  bool shouldRepaint(_PreviewWaveBuoyPainter old) =>
+      old.cx != cx || old.color != color;
 }
 
 /// 圆弧桥 preview: arched deck, concave arch underside.

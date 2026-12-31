@@ -31,6 +31,7 @@ import com.github.maoyingshi.osc.tv.api.config.WallConfig;
 import com.github.maoyingshi.osc.tv.bean.Config;
 import com.github.maoyingshi.osc.tv.db.AppDatabase;
 import com.github.maoyingshi.osc.tv.event.ConfigEvent;
+import com.github.maoyingshi.osc.tv.event.RefreshEvent;
 import com.github.maoyingshi.osc.tv.event.ServerEvent;
 import com.github.maoyingshi.osc.tv.following.FollowingScheduler;
 import com.github.maoyingshi.osc.tv.impl.Callback;
@@ -1789,6 +1790,26 @@ public class C1ScreenActivity extends AppCompatActivity {
             // never picked = current): same SharedPreferences
             // pattern as bottom_nav_style. Dart validates the id
             // on load (unknown ids parse to current).
+            // 随机主题 glass roll: both glass switches and their
+            // parameters in one write (Setting putters clamp to
+            // their ranges). Dart caps translucency / floors blur
+            // for readability; manual sliders keep the full range.
+            else if ("setGlassSettings".equals(call.method)) {
+                if (call.arguments instanceof Map) {
+                    Map<?, ?> glass = (Map<?, ?>) call.arguments;
+                    if (glass.get("liquidGlass") instanceof Boolean) Setting.putLiquidGlass((Boolean) glass.get("liquidGlass"));
+                    if (glass.get("glassBlur") instanceof Number) Setting.putGlassBlur(((Number) glass.get("glassBlur")).intValue());
+                    if (glass.get("glassDistortion") instanceof Number) Setting.putGlassDistortion(((Number) glass.get("glassDistortion")).intValue());
+                    if (glass.get("glassTranslucency") instanceof Number) Setting.putGlassTranslucency(((Number) glass.get("glassTranslucency")).intValue());
+                    if (glass.get("glassDispersion") instanceof Boolean) Setting.putGlassDispersion((Boolean) glass.get("glassDispersion"));
+                    if (glass.get("glassGlobal") instanceof Boolean) Setting.putGlassGlobal((Boolean) glass.get("glassGlobal"));
+                    if (glass.get("glassGlobalBlur") instanceof Number) Setting.putGlassGlobalBlur(((Number) glass.get("glassGlobalBlur")).intValue());
+                    if (glass.get("glassGlobalTranslucency") instanceof Number) Setting.putGlassGlobalTranslucency(((Number) glass.get("glassGlobalTranslucency")).intValue());
+                    ConfigEvent.common();
+                    RefreshEvent.theme();
+                }
+                result.success(null);
+            }
             else if ("getUiStyle".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("ui_style", ""));
             else if ("setUiStyle".equals(call.method)) {
                 getPreferences(MODE_PRIVATE).edit().putString("ui_style", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();

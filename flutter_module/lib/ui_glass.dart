@@ -1859,7 +1859,11 @@ _FloatingChromeFace _navPresetFace(
     BottomNavStyle.dualClassic ||
     BottomNavStyle.floatYield ||
     BottomNavStyle.wave ||
-    BottomNavStyle.groove =>
+    BottomNavStyle.groove ||
+    BottomNavStyle.arcDock ||
+    BottomNavStyle.waveBuoy ||
+    BottomNavStyle.magnetTrack ||
+    BottomNavStyle.pillCabin =>
       true,
     _ => false,
   };
@@ -1952,6 +1956,20 @@ _FloatingChromeFace _navPresetFace(
             ? const Color(0xFF66788F)
             : const Color(0xFFD8DEE8));
     shapedForeground = selFg;
+  } else if (preset == BottomNavStyle.doubleDrawer ||
+      preset == BottomNavStyle.cardFan) {
+    // 双层抽屉/卡片扇: lens card face, accent glyph.
+    background = glassOn ? refLens : scheme.secondaryContainer;
+    shapedForeground = selColor;
+  } else if (preset == BottomNavStyle.capsuleStagger) {
+    // 错落胶囊串 selected capsule: near-black in light,
+    // accent in dark, like 独立胶囊串.
+    background = dark ? selColor : const Color(0xFF14161A);
+    shapedForeground = dark ? onSel : Colors.white;
+  } else if (preset == BottomNavStyle.minimalTicks) {
+    // 极简刻度: no face to borrow — accent glyph on the
+    // plain chrome face, tick underline below.
+    shapedForeground = selColor;
   }
   // Shared soft shadow while glass is on (the bar's own depth
   // cue); the historical single shadow on solid faces.
@@ -2001,6 +2019,8 @@ _FloatingChromeFace _navPresetFace(
       BottomNavStyle.zipper => 12,
       BottomNavStyle.domino => 8,
       BottomNavStyle.stack || BottomNavStyle.origami => 14,
+      BottomNavStyle.cardFan => 11,
+      BottomNavStyle.doubleDrawer => 19,
       BottomNavStyle.labels => pill ? 999 : 20,
       _ => 999,
     },
@@ -2013,7 +2033,8 @@ _FloatingChromeFace _navPresetFace(
     borderColor: preset == BottomNavStyle.neon
         ? const Color(0xFF22D3EE)
         : preset == BottomNavStyle.domino ||
-                preset == BottomNavStyle.fan
+                preset == BottomNavStyle.fan ||
+                preset == BottomNavStyle.cardFan
             ? selColor
             : preset == BottomNavStyle.curtain
                 ? const Color(0xFF8E1220)
@@ -2024,6 +2045,7 @@ _FloatingChromeFace _navPresetFace(
                     preset == BottomNavStyle.stack ||
                     preset == BottomNavStyle.crescent ||
                     preset == BottomNavStyle.capsuleString ||
+                        preset == BottomNavStyle.capsuleStagger ||
                         preset == BottomNavStyle.dots ||
                         preset == BottomNavStyle.ribbon
                     ? null
@@ -2040,7 +2062,8 @@ _FloatingChromeFace _navPresetFace(
     underline: !pill &&
         (preset == BottomNavStyle.simple ||
             preset == BottomNavStyle.flat ||
-            preset == BottomNavStyle.elastic),
+            preset == BottomNavStyle.elastic ||
+            preset == BottomNavStyle.minimalTicks),
     size: switch (preset) {
       BottomNavStyle.compact => 44,
       BottomNavStyle.separate => 52,
@@ -2067,6 +2090,14 @@ _FloatingChromeFace _navPresetFace(
       BottomNavStyle.domino => pill ? null : 54,
       BottomNavStyle.curtain => pill ? null : 52,
       BottomNavStyle.fan => pill ? null : 50,
+      BottomNavStyle.pillCabin => pill ? null : 48,
+      BottomNavStyle.doubleDrawer => pill ? null : 54,
+      BottomNavStyle.arcDock => pill ? null : 48,
+      BottomNavStyle.magnetTrack => pill ? null : 46,
+      BottomNavStyle.cardFan => pill ? null : 54,
+      BottomNavStyle.waveBuoy => pill ? null : 48,
+      BottomNavStyle.minimalTicks => pill ? null : 46,
+      BottomNavStyle.capsuleStagger => pill ? null : 46,
       _ => 56,
     },
     iconSize: switch (preset) {

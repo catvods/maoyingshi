@@ -565,6 +565,49 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               child: content,
             );
           }
+          if (spec.shape == BottomNavShape.arcDock && items.length > 1) {
+            // 弧形码头: icons ride the big top arc, centre
+            // highest, matching the clipped face below.
+            final double t =
+                (entry.key - (items.length - 1) / 2) / ((items.length - 1) / 2);
+            content = Transform.translate(
+              offset: Offset(0, -16 * (1 - t * t) + 8 * t * t),
+              child: content,
+            );
+          }
+          if (spec.shape == BottomNavShape.waveBuoy) {
+            // 波浪浮标: each icon floats on the wave line; the
+            // crest under the (dragging) selection lifts its
+            // icon, neighbours settle — _pillCurrent is the
+            // animated position the shaped-bar builder just set.
+            final double d = entry.key - _pillCurrent;
+            final double crest = 11 * math.exp(-(d * d) / 0.55);
+            final double swell =
+                2.5 * math.sin(entry.key * 1.7 + _pillCurrent * 0.6);
+            content = Transform.translate(
+              offset: Offset(0, 4 - crest + swell),
+              child: content,
+            );
+          }
+          if (spec.shape == BottomNavShape.capsuleStagger) {
+            // 错落胶囊串: capsules alternate high/low; the icon
+            // rides its capsule's offset.
+            content = Transform.translate(
+              offset: Offset(0, entry.key.isOdd ? 5 : -5),
+              child: content,
+            );
+          }
+          if (spec.shape == BottomNavShape.cardFan &&
+              items.length > 1) {
+            // 卡片扇: content tilts with its card, fanning out
+            // from the centre card.
+            final double t =
+                (entry.key - (items.length - 1) / 2) / ((items.length - 1) / 2);
+            content = Transform.rotate(
+              angle: t * 0.10,
+              child: content,
+            );
+          }
           // 贴底通栏 calendar page face: tinted page with a
           // binding strip across the top. A strip widget, not a
           // top-only Border: non-uniform borders cannot combine
@@ -1367,6 +1410,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             // above the row cells and are IgnorePointer, so a tap
             // on the raised disc never reached a cell. Resolve the
             // cell from x here; row taps also land here once.
+            // 双层抽屉 upper layer shows the selected item:
+            // tapping it re-taps the selection, never the cell
+            // under the finger's x.
+            if (spec.shape == BottomNavShape.doubleDrawer &&
+                d.localPosition.dy < lift + 26) {
+              if (selected >= 0) widget.onTap(items[selected]);
+              return;
+            }
             if (d.localPosition.dy >= lift) return;
             final int i = (d.localPosition.dx / cellWidth)
                 .floor()
@@ -1416,7 +1467,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               final bool noFace =
                   spec.shape == BottomNavShape.capsuleString ||
                       spec.shape == BottomNavShape.dots ||
-                      spec.shape == BottomNavShape.domino;
+                      spec.shape == BottomNavShape.domino ||
+                      spec.shape == BottomNavShape.magnetTrack ||
+                      spec.shape == BottomNavShape.cardFan ||
+                      spec.shape == BottomNavShape.waveBuoy ||
+                      spec.shape == BottomNavShape.minimalTicks ||
+                      spec.shape == BottomNavShape.capsuleStagger;
               final Color cellRim = dark
                   ? Colors.white.withAlpha(36)
                   : Colors.black.withAlpha(22);
@@ -1783,17 +1839,189 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               useGlass ? t : 0),
                         ),
                       ),
+                    // 磁吸轨道: the thin track the slider knob
+                    // rides, with a tick at every cell centre.
+                    if (spec.shape == BottomNavShape.magnetTrack) ...[
+                      Positioned(
+                        left: 14,
+                        right: 14,
+                        top: lift + 23,
+                        height: 3,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: (dark ? Colors.white : Colors.black)
+                                .withAlpha(dark ? 70 : 45),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      for (int i = 0; i < items.length; i++)
+                        Positioned(
+                          left: (i + 0.5) * cellWidth - 2,
+                          top: lift + 22,
+                          width: 4,
+                          height: 5,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: (dark
+                                      ? Colors.white
+                                      : Colors.black)
+                                  .withAlpha(110),
+                            ),
+                          ),
+                        ),
+                    ],
+                    // 卡片扇: one small card per cell, fanned by
+                    // rotation from the centre; the selected
+                    // card is the adornment (drawn out, raised).
+                    if (spec.shape == BottomNavShape.cardFan)
+                      for (int i = 0; i < items.length; i++)
+                        if (!showAdornment || i != near)
+                          Positioned(
+                            left: (i + 0.5) * cellWidth -
+                                math.min(cellWidth - 12, 52) / 2,
+                            top: lift + 9,
+                            width: math.min(cellWidth - 12, 52),
+                            height: 54,
+                            child: Transform.rotate(
+                              angle: items.length > 1
+                                  ? ((i - (items.length - 1) / 2) /
+                                          ((items.length - 1) / 2)) *
+                                      0.16
+                                  : 0,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: face,
+                                  borderRadius:
+                                      BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: cellRim, width: 1),
+                                  boxShadow: [
+                                    BoxShadow(
+                                        color: Colors.black.withAlpha(
+                                            dark ? 110 : 50),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 3)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                    // 波浪浮标: the wave line the icons float
+                    // on, crest centred on the selection.
+                    if (spec.shape == BottomNavShape.waveBuoy)
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _WaveBuoyPainter(
+                              cx, lift, sel, dark, showAdornment),
+                        ),
+                      ),
+                    // 极简刻度: no bar face at all — one tick
+                    // per cell under its icon, lengthening and
+                    // thickening as the selection arrives.
+                    if (spec.shape == BottomNavShape.minimalTicks)
+                      for (int i = 0; i < items.length; i++)
+                        Positioned(
+                          left: (i + 0.5) * cellWidth -
+                              (10 +
+                                      16 *
+                                          (1 - (pos - i).abs())
+                                              .clamp(0.0, 1.0)
+                                              .toDouble()) /
+                                  2,
+                          top: lift + 45,
+                          width: 10 +
+                              16 *
+                                  (1 - (pos - i).abs())
+                                      .clamp(0.0, 1.0)
+                                      .toDouble(),
+                          height: 2 +
+                              2 *
+                                  (1 - (pos - i).abs())
+                                      .clamp(0.0, 1.0)
+                                      .toDouble(),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: showAdornment
+                                  ? Color.lerp(
+                                      (dark
+                                              ? Colors.white
+                                              : Colors.black)
+                                          .withAlpha(90),
+                                      sel,
+                                      (1 - (pos - i).abs())
+                                          .clamp(0.0, 1.0)
+                                          .toDouble())!
+                                  : (dark ? Colors.white : Colors.black)
+                                      .withAlpha(90),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                    // 错落胶囊串: independent capsules at
+                    // alternating heights; the selected one is
+                    // the adornment (stretched, with its name).
+                    if (spec.shape == BottomNavShape.capsuleStagger)
+                      for (int i = 0; i < items.length; i++)
+                        if (!showAdornment || i != near)
+                          cellFace(
+                              (i + 0.5) * cellWidth -
+                                  math.min(cellWidth - 16, 58) / 2,
+                              lift + (i.isOdd ? 16 : 6),
+                              math.min(cellWidth - 16, 58),
+                              42,
+                              21),
+                    // 双层抽屉: dot row under the lower small
+                    // icons, lighting up as selection arrives.
+                    if (spec.shape == BottomNavShape.doubleDrawer)
+                      for (int i = 0; i < items.length; i++)
+                        Positioned(
+                          left: (i + 0.5) * cellWidth - 3,
+                          top: lift + 56,
+                          width: 6,
+                          height: 6,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: showAdornment
+                                  ? Color.lerp(
+                                      (dark
+                                              ? Colors.white
+                                              : Colors.black)
+                                          .withAlpha(70),
+                                      sel,
+                                      (1 - (pos - i).abs())
+                                          .clamp(0.0, 1.0)
+                                          .toDouble())!
+                                  : (dark ? Colors.white : Colors.black)
+                                      .withAlpha(70),
+                            ),
+                          ),
+                        ),
                     Positioned(
                         // 圆点指示 icons centre in their 48dp
                         // circles (centre lift+26), 8dp above
                         // the row's own centre.
                         top: spec.shape == BottomNavShape.dots
                             ? lift - 8
-                            : lift,
+                            : spec.shape == BottomNavShape.doubleDrawer
+                                // Lower layer only: small icons
+                                // above the dot row; the upper
+                                // layer is the adornment.
+                                ? lift + 27
+                                : lift,
                         left: 0,
                         right: 0,
-                        height: barHeight,
-                        child: buildRowContent(showAdornment ? near : null)),
+                        height: spec.shape ==
+                                BottomNavShape.doubleDrawer
+                            ? 28
+                            : barHeight,
+                        child: buildRowContent(showAdornment &&
+                                spec.shape !=
+                                    BottomNavShape.doubleDrawer
+                            ? near
+                            : null)),
                   ],
               );
               // No-face presets skip the clip entirely (their
@@ -2110,7 +2338,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   ? Colors.white
                   : (shape == BottomNavShape.stretch ||
                               shape ==
-                                  BottomNavShape.capsuleString) &&
+                                  BottomNavShape.capsuleString ||
+                              shape ==
+                                  BottomNavShape.capsuleStagger) &&
                           !dark
                       ? Colors.white
                       : onSel),
@@ -3228,6 +3458,291 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         FittedBox(fit: BoxFit.scaleDown, child: label),
                   ),
                 ]),
+          ),
+        );
+      case BottomNavShape.pillCabin:
+        // 悬浮药丸舱: selected slides as an enlarged accent
+        // pill inside the cabin, icon + name only (the rest
+        // are bare icons). pillGeometry keeps it off the
+        // neighbour glyph at the first/last cell.
+        final (double cabinLeft, double cabinWidth) = pillGeometry(84);
+        return Positioned(
+          left: cabinLeft,
+          top: lift + 8,
+          width: cabinWidth,
+          height: 44,
+          child: IgnorePointer(
+            child: Container(
+              decoration: BoxDecoration(
+                color: sel,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [
+                  BoxShadow(
+                      color: sel.withAlpha(110),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4)),
+                ],
+              ),
+              child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    glyph,
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(item.label,
+                            maxLines: 1,
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: onSel)),
+                      ),
+                    ),
+                  ]),
+            ),
+          ),
+        );
+      case BottomNavShape.doubleDrawer:
+        // 双层抽屉: upper layer carries the selected item
+        // big — icon + name centred in the drawer front; the
+        // lower small icons + dots stay in the row/face layer.
+        return Positioned(
+          left: 12,
+          right: 12,
+          top: lift - 16,
+          height: 38,
+          child: IgnorePointer(
+            child: Center(
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                badgedIcon(27, sel),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(item.label,
+                        maxLines: 1,
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: sel)),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        );
+      case BottomNavShape.arcDock:
+        // 弧形码头: selected disc rides the arc, glowing,
+        // label under it on the same arc offset as the row.
+        final int arcCount =
+            cellWidth > 0 ? (barWidth / cellWidth).round() : 1;
+        final double arcPos = cellWidth > 0 ? cx / cellWidth - 0.5 : 0;
+        final double arcT = arcCount > 1
+            ? ((arcPos - (arcCount - 1) / 2) / ((arcCount - 1) / 2))
+                .clamp(-1.0, 1.0)
+                .toDouble()
+            : 0;
+        final double arcDy = -16 * (1 - arcT * arcT) + 8 * arcT * arcT;
+        final double arcDisc = fitWidth(42, margin: 4);
+        return Positioned(
+          left: clampLeft(fitWidth(60)),
+          top: lift + 4 + arcDy,
+          width: fitWidth(60),
+          child: IgnorePointer(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: arcDisc,
+                height: arcDisc,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: sel,
+                  boxShadow: [
+                    BoxShadow(
+                        color: sel.withAlpha(170),
+                        blurRadius: 18,
+                        spreadRadius: 2,
+                        offset: const Offset(0, 2)),
+                  ],
+                ),
+                child: Center(child: glyph),
+              ),
+              const SizedBox(height: 2),
+              FittedBox(fit: BoxFit.scaleDown, child: label),
+            ]),
+          ),
+        );
+      case BottomNavShape.magnetTrack:
+        // 磁吸轨道: the slider knob on the track — cx is the
+        // animated drag position, so the knob follows the
+        // finger and snaps to the cell on release (existing
+        // drag-end), label under the track.
+        final double knobWidth = fitWidth(46, margin: 4);
+        return Positioned(
+          left: clampLeft(fitWidth(60)),
+          top: lift + 2,
+          width: fitWidth(60),
+          child: IgnorePointer(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: knobWidth,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: sel,
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: [
+                    BoxShadow(
+                        color: sel.withAlpha(120),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4)),
+                  ],
+                ),
+                child: Center(child: glyph),
+              ),
+              const SizedBox(height: 3),
+              FittedBox(fit: BoxFit.scaleDown, child: label),
+            ]),
+          ),
+        );
+      case BottomNavShape.cardFan:
+        // 卡片扇: selected card drawn out of the fan — raised
+        // above its neighbours and tilted toward its side.
+        final int fanCount =
+            cellWidth > 0 ? (barWidth / cellWidth).round() : 1;
+        final double fanT = fanCount > 1
+            ? ((itemIndex - (fanCount - 1) / 2) / ((fanCount - 1) / 2))
+                .clamp(-1.0, 1.0)
+                .toDouble()
+            : 0;
+        final double fanCardWidth =
+            math.min(cellWidth - 8, 56).clamp(40.0, 56.0).toDouble();
+        return Positioned(
+          left: clampLeft(fanCardWidth, 4),
+          top: lift - 6,
+          width: fanCardWidth,
+          height: 62,
+          child: IgnorePointer(
+            child: Transform.rotate(
+              angle: fanT * 0.14,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: refPill.withAlpha(255),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: sel, width: 1.5),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withAlpha(dark ? 130 : 70),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5)),
+                  ],
+                ),
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      glyph,
+                      const SizedBox(height: 2),
+                      Padding(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 3),
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown, child: label),
+                      ),
+                    ]),
+              ),
+            ),
+          ),
+        );
+      case BottomNavShape.waveBuoy:
+        // 波浪浮标: selected buoy disc lifted on the crest,
+        // label under it; cx animates, so it rides the wave.
+        final double buoySize = fitWidth(44, margin: 4);
+        return Positioned(
+          left: clampLeft(fitWidth(60)),
+          top: lift - 4,
+          width: fitWidth(60),
+          child: IgnorePointer(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: buoySize,
+                height: buoySize,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: sel,
+                  boxShadow: [
+                    BoxShadow(
+                        color: sel.withAlpha(120),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4)),
+                  ],
+                ),
+                child: Center(child: glyph),
+              ),
+              const SizedBox(height: 3),
+              FittedBox(fit: BoxFit.scaleDown, child: label),
+            ]),
+          ),
+        );
+      case BottomNavShape.minimalTicks:
+        // 极简刻度: bare selected icon + name over the
+        // wallpaper, its long thick tick in the face layer.
+        return Positioned(
+          left: clampLeft(fitWidth(60)),
+          top: lift + 6,
+          width: fitWidth(60),
+          child: IgnorePointer(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              badgedIcon(25, sel),
+              const SizedBox(height: 2),
+              FittedBox(fit: BoxFit.scaleDown, child: label),
+            ]),
+          ),
+        );
+      case BottomNavShape.capsuleStagger:
+        // 错落胶囊串: selected capsule stretched sideways
+        // with icon + name, at its staggered height; the
+        // rest are icon-only capsules. Width capped inside
+        // the neighbour capsules' near edges.
+        final double staggerWidth = math
+            .min(cellWidth + 14, 92)
+            .clamp(52.0, 92.0)
+            .toDouble();
+        final (double staggerLeft, double staggerW) =
+            pillGeometry(staggerWidth);
+        return Positioned(
+          left: staggerLeft,
+          top: lift + (itemIndex.isOdd ? 12 : 2),
+          width: staggerW,
+          height: 50,
+          child: IgnorePointer(
+            child: Container(
+              decoration: BoxDecoration(
+                color: dark ? sel : const Color(0xFF14161A),
+                borderRadius: BorderRadius.circular(25),
+                boxShadow: [
+                  BoxShadow(
+                      color: Colors.black.withAlpha(85),
+                      blurRadius: 12,
+                      offset: const Offset(0, 5)),
+                ],
+              ),
+              child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    glyph,
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(item.label,
+                            maxLines: 1,
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: dark ? onSel : Colors.white)),
+                      ),
+                    ),
+                  ]),
+            ),
           ),
         );
       default:
@@ -4452,9 +4967,58 @@ class _NavShapeClipper extends CustomClipper<Path> {
     final Path p = Path();
     if (shape == BottomNavShape.capsuleString ||
         shape == BottomNavShape.dots ||
-        shape == BottomNavShape.domino) {
+        shape == BottomNavShape.domino ||
+        shape == BottomNavShape.magnetTrack ||
+        shape == BottomNavShape.cardFan ||
+        shape == BottomNavShape.waveBuoy ||
+        shape == BottomNavShape.minimalTicks ||
+        shape == BottomNavShape.capsuleStagger) {
       // No shared face (and no shared shadow): each cell
-      // draws its own capsule/circle.
+      // draws its own capsule/circle/card/tick.
+      return p;
+    }
+    if (shape == BottomNavShape.pillCabin) {
+      // 悬浮药丸舱: one long pill floating clear of every
+      // edge — inset on both sides and lifted off the bottom
+      // even in edge-to-edge placement.
+      final double pillTop = top + 4;
+      final double pillBottom = bottom - 8;
+      p.addRRect(RRect.fromRectAndRadius(
+          Rect.fromLTRB(16, pillTop, w - 16, pillBottom),
+          Radius.circular((pillBottom - pillTop) / 2)));
+      return p;
+    }
+    if (shape == BottomNavShape.doubleDrawer) {
+      // 双层抽屉: upper layer (selected big icon + name)
+      // inset like a drawer front, lower layer (small icons
+      // + dots) full width below it.
+      p.addRRect(RRect.fromRectAndRadius(
+          Rect.fromLTRB(12, top - 16, w - 12, top + 22),
+          const Radius.circular(19)));
+      p.addRRect(RRect.fromRectAndRadius(
+          Rect.fromLTRB(0, top + 26, w, bottom),
+          const Radius.circular(24)));
+      return p;
+    }
+    if (shape == BottomNavShape.arcDock) {
+      // 弧形码头: one big arc for the top edge, highest in
+      // the middle; icons ride it (row transform shares the
+      // parabola), ends settle lower but stay >=44dp tall so
+      // end icon+label are never clipped.
+      p.moveTo(0, top + 30);
+      p.quadraticBezierTo(0, top + 14, 16, top + 13);
+      p.quadraticBezierTo(w / 2, top - 34, w - 16, top + 13);
+      p.quadraticBezierTo(w, top + 14, w, top + 30);
+      if (squareBottom) {
+        p.lineTo(w, bottom);
+        p.lineTo(0, bottom);
+      } else {
+        p.lineTo(w, bottom - 24);
+        p.quadraticBezierTo(w, bottom, w - 24, bottom);
+        p.lineTo(24, bottom);
+        p.quadraticBezierTo(0, bottom, 0, bottom - 24);
+      }
+      p.close();
       return p;
     }
     if (shape == BottomNavShape.origami) {
@@ -4713,6 +5277,50 @@ class _ElasticLinePainter extends CustomPainter {
   bool shouldRepaint(_ElasticLinePainter old) => old.cx != cx || old.color != color;
 }
 
+
+/// 波浪浮标 wave line: a gentle sine across the bar with one
+/// raised crest centred on the selection (cx animates with the
+/// drag, so the crest travels smoothly and the icons — lifted
+/// by the same crest in the row transform — float on it).
+class _WaveBuoyPainter extends CustomPainter {
+  const _WaveBuoyPainter(this.cx, this.lift, this.color, this.dark, this.active);
+  final double cx;
+  final double lift;
+  final Color color;
+  final bool dark;
+  final bool active;
+  @override
+  void paint(Canvas canvas, Size size) {
+    double waveY(double x) {
+      final double d = x - cx;
+      final double crest =
+          active ? 11 * math.exp(-(d * d) / (2 * 52 * 52)) : 0;
+      return lift + 40 - crest + 2.5 * math.sin(x / 34);
+    }
+
+    final Path p = Path()..moveTo(0, waveY(0));
+    for (double x = 4; x <= size.width; x += 4) {
+      p.lineTo(x, waveY(x));
+    }
+    canvas.drawPath(
+        p,
+        Paint()
+          ..color = color.withAlpha(active ? 200 : 110)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..strokeCap = StrokeCap.round);
+    if (active) {
+      canvas.drawCircle(
+          Offset(cx.clamp(6.0, size.width - 6).toDouble(), waveY(cx)),
+          3.5,
+          Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WaveBuoyPainter old) =>
+      old.cx != cx || old.color != color || old.active != active;
+}
 
 /// 垂带书签 ribbon outline: rectangle ending in a V notch.
 class _RibbonClipper extends CustomClipper<Path> {

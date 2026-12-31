@@ -12,6 +12,7 @@ import 'global_theme_editor_page.dart';
 import 'home_theme.dart';
 import 'home_theme_editor_page.dart';
 import 'merged_theme.dart';
+import 'random_theme.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'theme_code_editor_page.dart';
 import 'theme_condition_rules.dart';
@@ -67,6 +68,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
   /// page ListView, so every card is built and keyed).
   final GlobalKey _activeCardKey = GlobalKey();
   bool _locateActivePending = false;
+  bool _randomizing = false;
   bool _resetTopPending = false;
 
   @override
@@ -119,6 +121,68 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
   Future<void> _apply(MergedThemeEntry entry) async {
     final bool ok = await applyMergedTheme(entry);
     _toast(ok ? '已应用「${entry.name}」' : '应用失败');
+  }
+
+  /// 随机主题： reload the stored state first (a tap before the
+  /// initState loads land must still find the dedicated random
+  /// record instead of creating a second one), resolve the live
+  /// theme as the base so its home structure carries over, then
+  /// roll everything (see random_theme.dart).
+  Future<void> _random() async {
+    if (_randomizing) return;
+    setState(() => _randomizing = true);
+    try {
+      await loadMergedUserThemes();
+      await loadMergedThemeId();
+      await loadUserThemes();
+      await loadUserGlobalThemes();
+      await loadHomeThemeId();
+      final List<MergedThemeEntry> all = <MergedThemeEntry>[
+        ...mergedRecordEntries(mergedUserThemes.value),
+        ...mergedUserSourceEntries(mergedUserThemes.value, userThemes.value),
+        ...mergedCatalog(),
+        ...mergedUserGlobalEntries(userGlobalThemes.value),
+      ];
+      MergedThemeEntry? active;
+      for (final MergedThemeEntry e in all) {
+        if (e.id == mergedThemeId.value) active = e;
+      }
+      final MergedThemeParams base;
+      if (active != null && !active.isPaletteOnly) {
+        base = paramsFromMergedEntry(active);
+      } else if (homeThemeId.value.isEmpty) {
+        base = MergedThemeParams(
+          name: randomThemeName,
+          structureId: '',
+          palette: globalPalettes['']!,
+        );
+      } else {
+        MergedThemeEntry? structureEntry;
+        for (final MergedThemeEntry e in all) {
+          if (e.structureId == homeThemeId.value ||
+              e.homeEntry?.id == homeThemeId.value ||
+              e.record?.structureSourceId == homeThemeId.value) {
+            structureEntry = e;
+            break;
+          }
+        }
+        base = structureEntry != null
+            ? paramsFromMergedEntry(structureEntry)
+            : MergedThemeParams(
+                name: randomThemeName,
+                structureId: homeThemeId.value,
+                palette: globalPalettes['']!,
+              );
+      }
+      final String summary = await applyRandomTheme(base);
+      _toast(summary);
+    } on PlatformException catch (e) {
+      _toast(e.message ?? '随机失败');
+    } catch (_) {
+      _toast('随机失败');
+    } finally {
+      if (mounted) setState(() => _randomizing = false);
+    }
   }
 
   Future<void> _create() async {
@@ -1190,6 +1254,11 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: <Widget>[
+        _RandomThemeButton(
+          busy: _randomizing,
+          onPressed: () => unawaited(_random()),
+        ),
+        const SizedBox(height: 16),
         Text(
           '当前主题',
           style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
@@ -1458,6 +1527,47 @@ Color _flooredGlassColor(Color base) {
 /// 新建我的主题： listens to uiConfig itself so flipping global
 /// glass repaints its face even while this page stays alive
 /// underneath, like CategoryPillChip does.
+/// 随机主题 button at the top of the theme page: one tap rolls
+/// palette/style/bar/glass/components and applies immediately
+/// (random_theme.dart). A real FilledButton with autofocus, so
+/// TV D-pad focus lands on it and can reach it like any row.
+class _RandomThemeButton extends StatelessWidget {
+  const _RandomThemeButton({required this.busy, required this.onPressed});
+
+  final bool busy;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: uiConfig,
+      builder: (BuildContext context, Widget? _) {
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+        return FilledButton(
+          autofocus: true,
+          style: FilledButton.styleFrom(
+            side: glassFrameSide(context),
+            backgroundColor: glassButtonColor(context, scheme.primary),
+            foregroundColor:
+                glassButtonForeground(context, scheme.primary, scheme.onPrimary),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+          ),
+          onPressed: busy ? null : onPressed,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Icon(busy ? Icons.hourglass_top : Icons.casino_outlined,
+                  size: 19),
+              const SizedBox(width: 7),
+              Text(busy ? '随机中…' : '随机主题'),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _CreateThemeButton extends StatelessWidget {
   const _CreateThemeButton({required this.onPressed});
 

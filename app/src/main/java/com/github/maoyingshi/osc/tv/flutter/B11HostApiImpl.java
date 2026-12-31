@@ -386,9 +386,10 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 finishFlight(taskKey, mine, Result.error(TIMEOUT_TEXT));
             }
         }, HARD_CANCEL_MS);
-        mine.future.addCallback(Task.callback(
-                loaded -> finishFlight(taskKey, mine, loaded),
-                error -> finishFlight(taskKey, mine, Result.error(TIMEOUT_TEXT))),
+        com.google.common.util.concurrent.Futures.addCallback(mine.future,
+                Task.<Result>callback(
+                        loaded -> finishFlight(taskKey, mine, loaded),
+                        error -> finishFlight(taskKey, mine, Result.error(TIMEOUT_TEXT))),
                 com.google.common.util.concurrent.MoreExecutors.directExecutor());
     }
 

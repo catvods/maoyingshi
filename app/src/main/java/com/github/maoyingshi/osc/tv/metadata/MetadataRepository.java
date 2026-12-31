@@ -39,6 +39,9 @@ public final class MetadataRepository {
     private static final int MAX_RESULTS = 30;
     private static final Pattern SPACING = Pattern.compile("[\\p{Z}\\s]+");
     private static final Pattern YEAR_TOKEN = Pattern.compile("(?<![0-9])[0-9]{4}(?![0-9])");
+    private static final Pattern BILINGUAL_MOVIE = Pattern.compile(
+            "^([\\u3400-\\u9fff][^A-Za-z/]*?)\\s+([A-Za-z][A-Za-z0-9 .,:!?&'’()\\-]*)$");
+    private static final Pattern SEASON_LABEL = Pattern.compile("(?i)^(?:season\\s*\\d+|s\\d+(?:e\\d+)?)(?:\\b.*)?$");
     private static final Pattern TRAILING_YEAR = Pattern.compile(
             "^(.*?)(?:[\\p{Z}\\s]+([0-9]{4})|\\(([0-9]{4})\\)|\\[([0-9]{4})\\]|【([0-9]{4})】)$");
     private final Supplier<MetadataFieldRules> fieldRules;
@@ -819,6 +822,10 @@ public final class MetadataRepository {
     }
 
     private Identity autoMatch(Resource resource, Source source, Query query) {
+        if (source == Source.DOUBAN) {
+            String clean = query.title().replace("\u200e", "").replace("\u200f", "").trim();
+            if (!clean.equals(query.title())) query = new Query(clean, query.year(), query.type(), query.language());
+        }
         Query retry = yearRetry(source, query);
         Query expected = withMatchingYear(query, retry);
         // No year is not fatal (mobile native Douban often lacks one):
@@ -836,6 +843,11 @@ public final class MetadataRepository {
                 if (!autoMatchCurrent(resource, source, pin, policy, revision, generation)) return null;
                 CandidateMatch match = exactMatch(candidates, source, expected, false, false, true);
                 if (match.identity() != null || match.ambiguous() || retry == null || attempt == 1) return match.identity();
+                // A page hit may already carry the year separately. Try it before making a second search.
+                if (source == Source.DOUBAN) {
+                    match = exactMatch(candidates, source, retry, false, false);
+                    if (match.identity() != null || match.ambiguous()) return match.identity();
+                }
                 expected = retry;
             }
             return null;
@@ -904,12 +916,17 @@ public final class MetadataRepository {
             }
             Identity identity = candidate.identity();
             if ((requireType && identity.type() == MediaType.UNKNOWN)
-                    || (query.type() != MediaType.UNKNOWN && identity.type() != query.type())
-                    || !normalizedTitle(candidate.title()).equals(title)) continue;
+                    || (query.type() != MediaType.UNKNOWN && identity.type() != query.type())) continue;
+            boolean exactTitle = normalizedTitle(candidate.title()).equals(title);
+            // Upstream Douban alias matching stays exact-year only; the fork's
+            // relaxYear path below remains exact-title only.
+            if (!exactTitle && (requireType || source != Source.DOUBAN
+                    || candidate.year() != query.year() || query.year() == 0
+                    || !matchesMovieAlias(candidate, title))) continue;
             if (candidate.year() == query.year() && query.year() != 0) {
                 if (match != null && !match.equals(identity)) ambiguous = true;
                 match = identity;
-            } else if (relaxYear && (query.year() == 0 || candidate.year() == 0
+            } else if (exactTitle && relaxYear && (query.year() == 0 || candidate.year() == 0
                     || Math.abs(candidate.year() - query.year()) <= 1)) {
                 // Release-year drift / missing year: only a unique
                 // exact-title candidate may match this way.
@@ -919,6 +936,21 @@ public final class MetadataRepository {
         }
         if (match != null || ambiguous) return new CandidateMatch(ambiguous ? null : match, ambiguous);
         return new CandidateMatch(relaxedAmbiguous ? null : relaxedMatch, relaxedAmbiguous);
+    }
+
+    // Only display-metadata movie matches may use a full alias; never loosen people, comments or seasons.
+    private static boolean matchesMovieAlias(Candidate candidate, String title) {
+        if (candidate.identity().type() != MediaType.MOVIE) return false;
+        Matcher bilingual = BILINGUAL_MOVIE.matcher(candidate.title());
+        if (!bilingual.matches()) {
+            if (candidate.subtitle().isEmpty()) return false;
+            bilingual = BILINGUAL_MOVIE.matcher(candidate.title() + " " + candidate.subtitle());
+            if (!bilingual.matches()) return false;
+        }
+        if (SEASON_LABEL.matcher(bilingual.group(2)).matches()) return false;
+        String localized = normalizedTitle(bilingual.group(1));
+        String original = normalizedTitle(bilingual.group(2));
+        return title.equals(localized) || title.equals(original) || title.equals(localized + original);
     }
 
     private record CandidateMatch(Identity identity, boolean ambiguous) {}

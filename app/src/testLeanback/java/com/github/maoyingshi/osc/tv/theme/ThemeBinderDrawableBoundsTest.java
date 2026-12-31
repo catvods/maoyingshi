@@ -110,7 +110,7 @@ public class ThemeBinderDrawableBoundsTest {
     }
 
     @Test
-    public void enabledDanmakuDrawsBorderOnlyWhileItHasRemoteFocus() throws Exception {
+    public void enabledDanmakuDrawsActivatedBorderAndFocusRingLikeSameRowSwitches() throws Exception {
         FrameLayout root = new FrameLayout(themedContext());
         root.setBackgroundColor(WALLPAPER);
         LayoutInflater.from(root.getContext()).inflate(R.layout.view_control_vod_action, root);
@@ -131,7 +131,10 @@ public class ThemeBinderDrawableBoundsTest {
         int nextRing = topCenterPixel(initial, next);
         assertNotEquals("the actual focused button must draw its ring", WALLPAPER, nextRing);
         assertNotEquals("enabled danmaku keeps its text color cue", offColor, danmaku.getCurrentTextColor());
-        assertEquals("enabled danmaku without focus must not draw a second ring", WALLPAPER, topCenterPixel(initial, danmaku));
+        // 2026.12.31 sweep: enabled (gold text) danmaku draws the
+        // activated border like same-row switches, not bare gold text.
+        int activatedRing = topCenterPixel(initial, danmaku);
+        assertNotEquals("enabled danmaku draws its activated border", WALLPAPER, activatedRing);
 
         assertTrue(danmaku.requestFocus());
         Bitmap focused = draw(root);
@@ -140,8 +143,8 @@ public class ThemeBinderDrawableBoundsTest {
         assertEquals("the previous focus ring disappears", WALLPAPER, topCenterPixel(focused, next));
 
         assertTrue(next.requestFocus());
-        assertEquals("the danmaku ring disappears again even though it is still enabled",
-                WALLPAPER, topCenterPixel(draw(root), danmaku));
+        assertEquals("focus ring leaves, activated border remains while enabled",
+                activatedRing, topCenterPixel(draw(root), danmaku));
     }
 
     private static int topCenterPixel(Bitmap bitmap, View button) {

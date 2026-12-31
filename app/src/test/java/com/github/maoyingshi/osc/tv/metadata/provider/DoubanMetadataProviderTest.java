@@ -201,7 +201,10 @@ public class DoubanMetadataProviderTest {
         } finally { resetSearchState(); }
     }
 
-    @Test public void metadataFallbackNeverFollowsErrorsBlocksOrCancellation() throws Exception {
+    @Test public void metadataFallbackFollowsErrorsButNeverCancellation() throws Exception {
+        // 2026.12.31 sweep: suggestion failures (offline/5xx) fall back
+        // to the search page; rate-limit blocks (429/403) cool down so
+        // the page is not actually requested; cancellation never follows.
         Query query = new Query("牧神记", 2024, MediaType.TV, "zh-CN");
         for (int status : List.of(500, 429, 403, 200)) {
             resetSearchState();
@@ -210,7 +213,8 @@ public class DoubanMetadataProviderTest {
                 gateway.status = status;
                 gateway.cancel = status == 200;
                 assertTrue(new DoubanMetadataProvider(gateway).search(RESOURCE, query).isEmpty());
-                assertEquals(1, gateway.requests.size());
+                assertEquals("status=" + status, status == 500 ? 2 : 1,
+                        gateway.requests.size());
                 if (gateway.cancel) assertTrue(Thread.currentThread().isInterrupted());
             } finally { Thread.interrupted(); resetSearchState(); }
         }

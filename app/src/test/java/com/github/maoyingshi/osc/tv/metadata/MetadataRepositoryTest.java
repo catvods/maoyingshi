@@ -205,9 +205,13 @@ public class MetadataRepositoryTest {
         assertEquals(0, douban.details);
     }
 
-    @Test public void automaticMatchDoesNotSearchWithoutYear() {
-        assertEquals(RAW, repository.resolve(ONE, new Query("Shared title", 0, MediaType.TV, "zh-CN"), RAW, null));
-        assertEquals(0, douban.searches + bangumi.searches);
+    @Test public void automaticMatchWithoutYearRequiresUniqueExactTitle() {
+        // Fork relaxYear: no year is not fatal (mobile native Douban
+        // often lacks one); a unique exact-title candidate may match,
+        // ambiguity still never auto-attaches (see ambiguous tests).
+        DetailMetadata result = repository.resolve(ONE,
+                new Query("Shared title", 0, MediaType.TV, "zh-CN"), RAW, null);
+        assertEquals("DOUBAN summary", result.overview());
     }
 
     @Test public void automaticMatchNeverSelectsAmbiguousSplitMatches() {
@@ -270,8 +274,9 @@ public class MetadataRepositoryTest {
     @Test public void splitResultsKeepStrictSourceTypeTitleAndYear() {
         enabled.retainAll(EnumSet.of(Source.DOUBAN));
         Query query = new Query("Shared title 2022", 0, MediaType.MOVIE, "zh-CN");
-        for (Candidate invalid : List.of(douban.candidate("91", "Shared title", 2021, MediaType.MOVIE),
-                douban.candidate("91", "Shared title", 0, MediaType.MOVIE),
+        // Fork relaxYear: unique exact title with year drift (2021) or
+        // missing year matches; season/type/source mismatches never do.
+        for (Candidate invalid : List.of(
                 douban.candidate("91", "Shared title Season 2", 2022, MediaType.MOVIE),
                 douban.candidate("91", "Shared title", 2022, MediaType.TV),
                 bangumi.candidate("91", "Shared title", 2022, MediaType.MOVIE))) {
@@ -283,6 +288,17 @@ public class MetadataRepositoryTest {
             assertEquals(2, douban.queries.size());
         }
         assertEquals(0, douban.details);
+        for (Candidate relaxed : List.of(
+                douban.candidate("91", "Shared title", 2021, MediaType.MOVIE),
+                douban.candidate("91", "Shared title", 0, MediaType.MOVIE))) {
+            repository.clearCache();
+            douban.queries.clear();
+            douban.candidatesByTitle.put(query.title(), List.of());
+            douban.candidatesByTitle.put("Shared title", List.of(relaxed));
+            assertEquals("DOUBAN summary",
+                    repository.resolve(ONE, query, RAW, null).overview());
+            assertEquals(2, douban.queries.size());
+        }
     }
 
     @Test public void photoEntryRetriesButManualSearchRemainsSingleQuery() throws Exception {

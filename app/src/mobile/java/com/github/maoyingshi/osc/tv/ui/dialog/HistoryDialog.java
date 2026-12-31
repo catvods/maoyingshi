@@ -25,6 +25,8 @@ import com.github.maoyingshi.osc.tv.impl.ConfigListener;
 import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.ui.adapter.ConfigAdapter;
 import com.github.maoyingshi.osc.tv.ui.custom.SpaceItemDecoration;
+import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.ui.helper.SiteDialogTheme;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -97,8 +99,23 @@ public class HistoryDialog extends BaseAlertDialog implements ConfigAdapter.OnCl
         return new WebHtvAlertDialogBuilder(requireActivity(), R.style.ThemeOverlay_WebHTV_Dialog).setView(getBinding().getRoot());
     }
 
+    /** 文字密集弹窗与站源面板同口径：面板 alpha 地板 0.94，
+     *  通透度拉满也不透出底下首页文字叠字（只此面，不改全局语义）。 */
+    private void applyPanelFloor() {
+        if (binding == null) return;
+        binding.getRoot().setBackground(SiteDialogTheme.resolve(
+                binding.getRoot().getContext(), Setting.getDynamicColor())
+                .panelBackground());
+    }
+
+    @Override
+    protected void onThemeChanged() {
+        applyPanelFloor();
+    }
+
     @Override
     protected void initView() {
+        applyPanelFloor();
         adapter = new ConfigAdapter(this);
         binding.recycler.setItemAnimator(null);
         binding.recycler.setHasFixedSize(false);

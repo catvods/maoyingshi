@@ -6,8 +6,6 @@ import android.os.Looper;
 import android.text.TextUtils;
 
 import androidx.fragment.app.FragmentActivity;
-import androidx.lifecycle.Observer;
-import androidx.lifecycle.ViewModelProvider;
 
 import com.bumptech.glide.load.model.GlideUrl;
 import com.github.maoyingshi.osc.tv.App;
@@ -20,7 +18,6 @@ import com.github.maoyingshi.osc.tv.bean.Site;
 import com.github.maoyingshi.osc.tv.bean.TmdbItem;
 import com.github.maoyingshi.osc.tv.bean.Vod;
 import com.github.maoyingshi.osc.tv.content.ActionCardHelper;
-import com.github.maoyingshi.osc.tv.model.SiteViewModel;
 import com.github.maoyingshi.osc.tv.service.AiRecommendationService;
 import com.github.maoyingshi.osc.tv.service.PersonalRecommendationService;
 import com.github.maoyingshi.osc.tv.setting.Setting;
@@ -36,7 +33,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * B8 B12: native side of the B12 Pigeon contract (mobile home blocks A:
@@ -53,14 +49,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * resources and the beans, so Dart never hard-codes locale strings,
  * cleans display names, or computes progress.
  *
- * <p>Banner data comes from the B11 shell's homeContent load: this class
- * NEVER calls {@code SiteViewModel.init()} or {@code homeContent()}
- * itself. {@code SiteViewModel.execute()} cancels the previous in-flight
- * {@code TaskType.RESULT} future, so a second homeContent() call would
- * cancel the B11 shell load (or be cancelled by it). {@link #getBanner}
- * only observes the shared activity-scoped {@code getResult()} LiveData
- * (value already present, or the next non-null value while a B11 refetch
- * is in flight). Continue watching is purely local
+ * <p>Banner data comes from the B11 shell task's homeContent result,
+ * cached per site-identity fingerprint in {@link #cacheBanner}:
+ * switching back serves it at once, a fast switch never shows the
+ * previous site's banner, and concurrent callers queue on the cache
+ * fill instead of erroring. Continue watching is purely local
  * ({@code History.getForDisplay()}), so it is a synchronous call that
  * never waits on the network — the row shows immediately, like native
  * {@code VodFragment.initView()} does.
@@ -82,17 +75,27 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class B12HostApiImpl implements B12Messages.B12HostApi {
 
-    /** AI recommend watchdog: every @async method must complete on all paths. */
-    private static final long LOAD_TIMEOUT_MS = 35_000L;
+    /** AI recommend 纳入整页预算：12s，不再 35s 看门狗拖页。 */
+    private static final long LOAD_TIMEOUT_MS = B11HostApiImpl.PAGE_BUDGET_MS;
 
     /** Banner wait cap: ~6s, then an empty banner — never drag the page. */
     private static final long BANNER_TIMEOUT_MS = 6_000L;
 
-    /** Last accepted home banner list, for openBannerItem after a
-     *  category result has overwritten the shared LiveData value. */
-    private static List<Vod> lastBannerVods;
-    private static String lastBannerKey = "";
-    private static B12Messages.B12BannerScreen lastBannerScreen;
+    /** 横幅缓存按站身份指纹分格：切回秒显、快切不串站。 */
+    private static final class BannerEntry {
+        final B12Messages.B12BannerScreen screen;
+        final List<Vod> vods;
+        BannerEntry(B12Messages.B12BannerScreen screen, List<Vod> vods) {
+            this.screen = screen;
+            this.vods = vods;
+        }
+    }
+
+    private static final Map<String, BannerEntry> BANNER_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String,
+            List<java.util.function.Consumer<B12Messages.B12BannerScreen>>> BANNER_WAITERS =
+            new java.util.HashMap<>();
 
     /** Native continue row cap (VodFragment.refreshContinue). */
     private static final int CONTINUE_MAX_ITEMS = 10;
@@ -100,11 +103,11 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
     private final FragmentActivity activity;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
-    /** True while a getBanner one-shot observation is in flight (B11: single subscription). */
-    private boolean bannerLoading;
-
-    /** True while a getAiRecommend background load is in flight. */
+    /** True while a getAiRecommend background load is in flight;
+     *  concurrent callers queue on it instead of erroring. */
     private boolean aiRecommendLoading;
+    private final List<B12Messages.Result<B12Messages.B12AiRecommendScreen>>
+            aiRecommendWaiters = new ArrayList<>();
 
     /** Last AI page, kept across calls so a failed refresh keeps the old row. */
     private PersonalRecommendationService.RecommendationPage cachedAiPage;
@@ -120,100 +123,90 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
     @Override
     public void getBanner(B12Messages.Result<B12Messages.B12BannerScreen> result) {
         if (!(activity instanceof C1ScreenActivity)) {
-            // C0 engine: only the flag methods are ever called here, and
-            // this engine's SiteViewModel never loads home content, so a
-            // wait would always hit the watchdog. Complete empty at once.
             result.success(emptyBanner());
             return;
         }
-        if (bannerLoading) {
-            result.error(new IllegalStateException("banner load already in progress"));
+        // 横幅缓存带站身份（指纹键）：切回已看过的站秒显，不占位
+        // 等 6s 再消失；快切时旧站横幅绝不冒充新站。
+        String identity = B11HostApiImpl.homeIdentityKey();
+        BannerEntry cached = BANNER_CACHE.get(identity);
+        if (cached != null) {
+            result.success(cached.screen);
             return;
         }
-        bannerLoading = true;
-        SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
-        // The B11 shell already loaded (or is loading) this value: take
-        // it now when present instead of waiting for the next post.
-        Result current = viewModel.getResult().getValue();
-        if (isHomeResult(current)) {
-            bannerLoading = false;
-            result.success(buildBanner(current));
-            return;
-        }
-        // Shell served from cache posts no home result: serve this
-        // site's last banner at once instead of waiting out the cap.
-        if (lastBannerScreen != null && bannerKey().equals(lastBannerKey)) {
-            bannerLoading = false;
-            result.success(lastBannerScreen);
-            return;
-        }
-        // Current value is a category result (types empty, list is the
-        // grid's page) or nothing yet: wait for the next home result,
-        // bounded by BANNER_TIMEOUT_MS, instead of showing the
-        // category list as the banner.
-        boolean[] completed = new boolean[1];
-        AtomicReference<Observer<Result>> observerRef = new AtomicReference<>();
+        // 未命中：排队等 shell 任务写缓存（并发不拒绝、不进错误态），
+        // 预算 = min(6s, 整页剩余)；超时回空横幅，Dart 会重试一次，
+        // 后台 shell 完成写缓存后重试秒显。
+        long remaining = B11HostApiImpl.pageRemainingMs(identity);
+        long budgetMs = remaining > 0
+                ? Math.min(BANNER_TIMEOUT_MS, remaining) : BANNER_TIMEOUT_MS;
+        boolean[] settled = new boolean[1];
+        Runnable[] timeoutRef = new Runnable[1];
+        java.util.function.Consumer<B12Messages.B12BannerScreen> waiter = screen -> {
+            synchronized (settled) {
+                if (settled[0]) return;
+                settled[0] = true;
+            }
+            if (timeoutRef[0] != null) handler.removeCallbacks(timeoutRef[0]);
+            result.success(screen);
+        };
         Runnable timeout = () -> {
-            if (completed[0]) return;
-            completed[0] = true;
-            bannerLoading = false;
-            Observer<Result> observer = observerRef.get();
-            if (observer != null) viewModel.getResult().removeObserver(observer);
-            result.success(emptyBanner());
+            synchronized (BANNER_WAITERS) {
+                List<java.util.function.Consumer<B12Messages.B12BannerScreen>> waiters =
+                        BANNER_WAITERS.get(identity);
+                if (waiters != null) waiters.remove(waiter);
+            }
+            BannerEntry late = BANNER_CACHE.get(identity);
+            waiter.accept(late == null ? emptyBanner() : late.screen);
         };
-        handler.postDelayed(timeout, BANNER_TIMEOUT_MS);
-        Observer<Result> observer = loaded -> {
-            if (loaded == null || completed[0]) return;
-            // Category results share this LiveData: not banner data,
-            // keep waiting for the home result (timeout bounds it).
-            if (!isHomeResult(loaded) && loaded.getMsg().isEmpty()) return;
-            completed[0] = true;
-            bannerLoading = false;
-            handler.removeCallbacks(timeout);
-            viewModel.getResult().removeObserver(observerRef.get());
-            result.success(buildBanner(loaded));
-        };
-        observerRef.set(observer);
-        viewModel.getResult().observeForever(observer);
+        timeoutRef[0] = timeout;
+        synchronized (BANNER_WAITERS) {
+            BANNER_WAITERS.computeIfAbsent(identity, k -> new ArrayList<>()).add(waiter);
+        }
+        handler.postDelayed(timeout, budgetMs);
+        // 注册等待期间缓存可能刚写好：再查一次，命中立即交付。
+        BannerEntry ready = BANNER_CACHE.get(identity);
+        if (ready != null) {
+            synchronized (BANNER_WAITERS) {
+                List<java.util.function.Consumer<B12Messages.B12BannerScreen>> waiters =
+                        BANNER_WAITERS.get(identity);
+                if (waiters != null) waiters.remove(waiter);
+            }
+            waiter.accept(ready.screen);
+        }
+    }
+
+    /** B11 shell 任务完成（前台/后台/超时后迟到）时写横幅缓存，
+     *  并唤醒该身份的等待者。空 list 也缓存为已知空，切回不占位。 */
+    static void cacheBanner(String identity, Result loaded) {
+        if (loaded == null) return;
+        boolean hasTypes = loaded.getTypes() != null && !loaded.getTypes().isEmpty();
+        boolean hasList = loaded.getList() != null && !loaded.getList().isEmpty();
+        if (!hasTypes && !hasList) return;
+        List<Vod> vods = loaded.getList() == null
+                ? new ArrayList<>() : new ArrayList<>(loaded.getList());
+        List<B12Messages.B12BannerItem> items = new ArrayList<>();
+        int index = 0;
+        for (Vod vod : vods) items.add(toBannerItem(vod, index++));
+        B12Messages.B12BannerScreen screen =
+                new B12Messages.B12BannerScreen.Builder().setItems(items).build();
+        BANNER_CACHE.put(identity, new BannerEntry(screen, vods));
+        List<java.util.function.Consumer<B12Messages.B12BannerScreen>> waiters;
+        synchronized (BANNER_WAITERS) {
+            waiters = BANNER_WAITERS.remove(identity);
+        }
+        if (waiters == null || waiters.isEmpty()) return;
+        new Handler(Looper.getMainLooper()).post(() -> {
+            for (java.util.function.Consumer<B12Messages.B12BannerScreen> waiter : waiters) {
+                waiter.accept(screen);
+            }
+        });
     }
 
     private static B12Messages.B12BannerScreen emptyBanner() {
         return new B12Messages.B12BannerScreen.Builder()
                 .setItems(new ArrayList<>())
                 .build();
-    }
-
-    /** Home results carry types; category results do not. An error
-     *  result (msg set) also completes the banner, as an empty one. */
-    private static boolean isHomeResult(Result result) {
-        return result != null && result.getTypes() != null
-                && !result.getTypes().isEmpty();
-    }
-
-    private static String bannerKey() {
-        Site home = VodConfig.get().getHome();
-        String configUrl = VodConfig.get().getConfig() == null
-                ? "" : text(VodConfig.get().getConfig().getUrl());
-        return configUrl + "|" + (home == null ? "" : text(home.getKey()));
-    }
-
-    /** Builds the banner snapshot from one home Result (error results carry an empty list). */
-    private static B12Messages.B12BannerScreen buildBanner(Result loaded) {
-        List<B12Messages.B12BannerItem> items = new ArrayList<>();
-        if (isHomeResult(loaded) && loaded.getList() != null) {
-            lastBannerVods = new ArrayList<>(loaded.getList());
-            int index = 0;
-            for (Vod vod : loaded.getList()) {
-                items.add(toBannerItem(vod, index++));
-            }
-        }
-        B12Messages.B12BannerScreen screen =
-                new B12Messages.B12BannerScreen.Builder().setItems(items).build();
-        if (isHomeResult(loaded)) {
-            lastBannerKey = bannerKey();
-            lastBannerScreen = screen;
-        }
-        return screen;
     }
 
     /** Flattens one banner Vod the way BannerAdapter binds it. Null-safe: Pigeon fields are non-null. */
@@ -245,13 +238,10 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
     @Override
     public void openBannerItem(Long index) {
         if (index == null) return;
-        SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
-        Result current = viewModel.getResult().getValue();
-        // The shared value may since have been overwritten by a
-        // category result; the accepted banner list is the truth.
-        List<Vod> bannerVods = isHomeResult(current) && current.getList() != null
-                ? current.getList() : lastBannerVods;
-        if (bannerVods == null) return;
+        // 只认当前站身份的横幅缓存：快切后旧站条目绝不串站打开。
+        BannerEntry entry = BANNER_CACHE.get(B11HostApiImpl.homeIdentityKey());
+        if (entry == null) return;
+        List<Vod> bannerVods = entry.vods;
         int position = index.intValue();
         if (position < 0 || position >= bannerVods.size()) return;
         Vod item = bannerVods.get(position);
@@ -286,17 +276,25 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
             return;
         }
         if (aiRecommendLoading) {
-            result.error(new IllegalStateException("ai recommend load already in progress"));
+            // 并发排队等同一份结果，不进错误态。
+            aiRecommendWaiters.add(result);
             return;
         }
         aiRecommendLoading = true;
+        aiRecommendWaiters.add(result);
         boolean[] completed = new boolean[1];
         Runnable timeout = () -> {
             if (completed[0]) return;
             completed[0] = true;
             aiRecommendLoading = false;
-            // Watchdog: keep the old page if there is one, else an empty screen.
-            result.success(cachedAiPage == null ? emptyAiRecommend() : toAiRecommendScreen(cachedAiPage));
+            B12Messages.B12AiRecommendScreen screen = cachedAiPage == null
+                    ? emptyAiRecommend() : toAiRecommendScreen(cachedAiPage);
+            List<B12Messages.Result<B12Messages.B12AiRecommendScreen>> waiters =
+                    new ArrayList<>(aiRecommendWaiters);
+            aiRecommendWaiters.clear();
+            for (B12Messages.Result<B12Messages.B12AiRecommendScreen> waiter : waiters) {
+                waiter.success(screen);
+            }
         };
         handler.postDelayed(timeout, LOAD_TIMEOUT_MS);
         new Thread(() -> {
@@ -317,12 +315,21 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
             }
             PersonalRecommendationService.RecommendationPage done = page;
             App.post(() -> {
+                // 预算超时后迟到也写缓存（后台刷新不丢弃），
+                // 只是不再交付已收尾的等待者。
+                if (done != null && !done.getItems().isEmpty()) cachedAiPage = done;
                 if (completed[0]) return;
                 completed[0] = true;
                 aiRecommendLoading = false;
                 handler.removeCallbacks(timeout);
-                if (done != null && !done.getItems().isEmpty()) cachedAiPage = done;
-                result.success(cachedAiPage == null ? emptyAiRecommend() : toAiRecommendScreen(cachedAiPage));
+                B12Messages.B12AiRecommendScreen screen = cachedAiPage == null
+                        ? emptyAiRecommend() : toAiRecommendScreen(cachedAiPage);
+                List<B12Messages.Result<B12Messages.B12AiRecommendScreen>> waiters =
+                        new ArrayList<>(aiRecommendWaiters);
+                aiRecommendWaiters.clear();
+                for (B12Messages.Result<B12Messages.B12AiRecommendScreen> waiter : waiters) {
+                    waiter.success(screen);
+                }
             });
         }).start();
     }

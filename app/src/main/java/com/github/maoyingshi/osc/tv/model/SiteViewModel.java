@@ -262,7 +262,7 @@ public class SiteViewModel extends ViewModel {
             return com.github.maoyingshi.osc.tv.api.loader.SpiderLoadErrors
                     .userText(ext.getMessage());
         }
-        if (error instanceof java.util.concurrent.TimeoutException) return "加载超时，站源无响应";
+        if (error instanceof java.util.concurrent.TimeoutException) return "加载超时，站源无响应，请重试";
         String message = error.getMessage();
         if (message != null && (message.startsWith("站源加载失败")
                 || message.startsWith("该站源") || message.startsWith("站源返回为空"))) return message;
@@ -823,7 +823,7 @@ public class SiteViewModel extends ViewModel {
                             // 二次调用会重复弹对话框。
                             String reason = missing != null ? missing.getMessage()
                                     : error instanceof java.util.concurrent.TimeoutException
-                                            ? "加载超时，站源无响应"
+                                            ? "加载超时，站源无响应，请重试"
                                             : error.getMessage() != null
                                                     && error.getMessage().startsWith("站源")
                                                     ? error.getMessage()

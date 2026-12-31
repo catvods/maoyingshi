@@ -25,11 +25,10 @@ import androidx.core.graphics.drawable.IconCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.fragment.app.FragmentManager;
-import androidx.lifecycle.Observer;
-import androidx.lifecycle.ViewModelProvider;
 
 import com.bumptech.glide.load.model.GlideUrl;
 import com.github.maoyingshi.osc.tv.App;
+import com.github.maoyingshi.osc.tv.api.SiteApi;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.LiveConfig;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
@@ -60,6 +59,7 @@ import com.github.maoyingshi.osc.tv.utils.ColorGenerator;
 import com.github.maoyingshi.osc.tv.utils.FileUtil;
 import com.github.maoyingshi.osc.tv.utils.ImgUtil;
 import com.github.maoyingshi.osc.tv.utils.Notify;
+import com.github.maoyingshi.osc.tv.utils.Task;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.maoyingshi.osc.tv.utils.TmdbProxy;
 import com.github.maoyingshi.osc.tv.utils.Util;
@@ -76,7 +76,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * B8 B11: native side of the B11 Pigeon contract (mobile home shell,
@@ -100,13 +102,14 @@ import java.util.concurrent.atomic.AtomicReference;
  * drill down into the B8 {@code /category} screen; every other card tap
  * goes through the B8 host chain from Dart.
  *
- * <p>Home-screen data comes from one-shot {@link SiteViewModel}
- * subscriptions (B8 pattern: {@code init()} clears stale values,
- * {@code observeForever} on {@code getResult()}, 35s watchdog, observer
- * removed on every path). The shell load and the grid load share one
- * activity-scoped ViewModel, so a single serial guard covers both: a
- * second load while either is in flight completes with an error
- * immediately. The native home underneath stays alive while the
+ * <p>Home-screen data loads run directly on {@link Task#executor()}
+ * (shell / grid / immersive sections in parallel, identical in-flight
+ * requests coalesced by cache key) under one shared 12s page budget:
+ * the shell, the first grid page and the banner share a single
+ * deadline instead of stacking 12+12+6 serially. A caller that hits
+ * the budget falls back to cache or a reason; the underlying crawl
+ * keeps running once per key as a background cache filler and is
+ * cancelled at a 20s hard cap so slow spiders never pile up. The native home underneath stays alive while the
  * Flutter home is on top (see HomeActivity.change(0) / handleNavItem
  * diversion): HomeActivity.onDestroy() stops the server and clears
  * VodConfig, so it must NOT be finished, and back from the Flutter home
@@ -129,14 +132,18 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class B11HostApiImpl implements B11Messages.B11HostApi {
 
-    /** Home load watchdog: every @async method must complete on all paths. */
-    private static final long LOAD_TIMEOUT_MS = 35_000L;
-    // 硬预算：切换站源绝不整页等满半分钟。分类 shell 12s、首屏网格 12s、
-    // 横幅 6s（B12），各路并行先到先显；超时回落缓存或显因可重试，
-    // 慢的那路后台继续写缓存，下次切回秒显。
-    private static final long SHELL_TIMEOUT_MS = 12_000L;
-    private static final long TAB_TIMEOUT_MS = 12_000L;
-    private static final long BACKGROUND_TIMEOUT_MS = 20_000L;
+    // 硬预算：整页总预算 12s（shell+首屏网格+横幅共享同一截止，
+    // 不是各 12s 串行叠加）；各路真并行先到先显，超时回落缓存或
+    // 显因可重试。底层爬虫同键只跑一份、后台继续写缓存，20s 硬
+    // 上限取消隔离，绝不堆积、绝不整页等半分钟。
+    static final long PAGE_BUDGET_MS = 12_000L;
+    private static final long HARD_CANCEL_MS = 20_000L;
+    /** 配置重载也纳入整页预算，不再 35s 看门狗拖页。 */
+    private static final long LOAD_TIMEOUT_MS = PAGE_BUDGET_MS;
+    /** 全站统一超时文案（与 SiteViewModel.userMessage 同口径）。 */
+    static final String TIMEOUT_TEXT = "加载超时，站源无响应，请重试";
+    /** 只有推荐 list、无分类的站合成的推荐 tab。 */
+    static final String RECOMMEND_TAB_ID = "__home_recommend__";
 
     /** Headless fragment tag (B7 pattern). */
     private static final String TAG_HOME_HOST = "b8_b11_home_host";
@@ -182,19 +189,11 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
     /** Wall index the files-dir design snapshot was rendered for; re-rendered only on change. */
     private int lastWallpaperWall = -1;
 
-    /** True while a getHomeShell one-shot load is in flight (B8: single subscription). */
-    private boolean loading;
-
-    /** Results of getHomeShell calls that arrived while a load was already in flight (the shell-resident glass bar refreshes the same snapshot as the home page). All of them are answered from the in-flight load instead of failing with "already in progress". */
-    private final List<B11Messages.Result<B11Messages.B11HomeScreen>> pendingShellResults = new ArrayList<>();
-
-    /** True while a getTabVideos one-shot load is in flight. The shell and grid loads share one activity-scoped ViewModel, so each method refuses to start while the other is in flight. */
-    private boolean loadingTab;
-
     // 首页切换加速：每站源首页数据（分类 tabs + 首屏推荐）缓存一份，
     // stale-while-revalidate：24 小时内先立刻显示缓存、后台刷新写回，
-    // 不再 10 分钟硬过期逼前台等网络；缓存键带配置身份（配置地址+
-    // 站源 key），换配置不串站数据。失败不覆盖缓存，不白屏。
+    // 不再 10 分钟硬过期逼前台等网络。缓存键带站定义指纹（配置地址+
+    // 站 key+api/ext/jar/type 等的哈希），同 key 改定义不串旧缓存；
+    // 指纹只进键、不打日志（ext 可能带凭据）。失败不覆盖缓存，不白屏。
     private static final long HOME_CACHE_TTL_MS = 24 * 60 * 60_000L;
     private static final long HOME_REFRESH_AFTER_MS = 60_000L;
 
@@ -210,67 +209,218 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
         TabCache(B11Messages.B11TabVideos videos, long time) { this.videos = videos; this.time = time; }
     }
 
-    private static final Map<String, ShellCache> SHELL_CACHE = new HashMap<>();
-    private static final Map<String, TabCache> TAB_CACHE = new HashMap<>();
-    private static Observer<Result> backgroundObserver;
-    private static SiteViewModel backgroundViewModel;
-    private static boolean backgroundRefreshing;
+    private static final Map<String, ShellCache> SHELL_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, TabCache> TAB_CACHE = new ConcurrentHashMap<>();
+
+    /** One in-flight crawl per cache key: foreground, background refresh
+     *  and budget-timed-out callers all share it instead of stacking
+     *  duplicate spider calls or discarding the background result. */
+    private static final class InFlight {
+        final long startedAt = System.currentTimeMillis();
+        volatile com.google.common.util.concurrent.ListenableFuture<Result> future;
+        final List<Consumer<Result>> waiters = new ArrayList<>();
+        boolean done;
+    }
+
+    private static final Map<String, InFlight> IN_FLIGHT = new ConcurrentHashMap<>();
+
+    /** Shared page-budget anchor: shell + first grid + banner + immersive
+     *  sections of one page load share a single 12s deadline. */
+    private static String pageAnchorIdentity = "";
+    private static long pageAnchorAt = 0L;
+
+    /** 站身份键：配置地址 + 站 key + 站定义指纹。B12 横幅缓存共用。 */
+    static String homeIdentityKey() {
+        Config config = VodConfig.get().getConfig();
+        Site home = VodConfig.get().getHome();
+        return text(config == null ? "" : config.getUrl()) + "|"
+                + (home == null ? "" : text(home.getKey())) + "|" + siteFingerprint(home);
+    }
 
     private String homeCacheKey() {
-        Config config = VodConfig.get().getConfig();
-        return text(config == null ? "" : config.getUrl()) + "|" + homeKey();
+        return homeIdentityKey();
     }
 
-    /** 前台加载开始前取消后台刷新，避免共享 ViewModel 结果串话。 */
-    private void cancelBackgroundRefresh() {
-        if (backgroundObserver != null && backgroundViewModel != null) {
-            backgroundViewModel.getResult().removeObserver(backgroundObserver);
+    /** 站定义指纹（SHA-256 前 16 位）：api/ext/jar/type/name/timeout
+     *  任一变化都换键，旧缓存自然失效；只哈希不落明文。 */
+    static String siteFingerprint(Site site) {
+        if (site == null) return "none";
+        String raw = text(site.getKey()) + "\n" + text(site.getName()) + "\n"
+                + text(site.getApi()) + "\n" + text(site.getExt()) + "\n"
+                + text(site.getJar()) + "\n" + site.getType() + "\n" + site.getTimeout();
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder out = new StringBuilder();
+            for (int i = 0; i < 8 && i < digest.length; i++) {
+                out.append(String.format("%02x", digest[i]));
+            }
+            return out.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(raw.hashCode());
         }
-        backgroundObserver = null;
-        backgroundViewModel = null;
-        backgroundRefreshing = false;
     }
 
-    private void refreshShellInBackground(String cacheKey) {
-        if (backgroundRefreshing || loading || loadingTab) return;
-        backgroundRefreshing = true;
-        SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
-        viewModel.init();
-        backgroundViewModel = viewModel;
-        Observer<Result> observer = loaded -> {
-            if (loaded == null) return;
-            cancelBackgroundRefresh();
-            if (cacheKey.equals(homeCacheKey()) && TextUtils.isEmpty(loaded.getMsg())
-                    && loaded.getTypes() != null && !loaded.getTypes().isEmpty()) {
-                SHELL_CACHE.put(cacheKey, new ShellCache(loaded, System.currentTimeMillis()));
+    static String fingerprintOf(String raw) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text(raw).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder out = new StringBuilder();
+            for (int i = 0; i < 8 && i < digest.length; i++) {
+                out.append(String.format("%02x", digest[i]));
             }
-        };
-        backgroundObserver = observer;
-        viewModel.getResult().observeForever(observer);
-        handler.postDelayed(this::cancelBackgroundRefresh, BACKGROUND_TIMEOUT_MS);
-        viewModel.homeContent();
+            return out.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(text(raw).hashCode());
+        }
     }
 
-    private void refreshTabInBackground(String cacheKey, String typeId, Class clazz,
-            Style baseStyle, LinkedHashMap<String, String> extend, String key) {
-        if (backgroundRefreshing || loading || loadingTab) return;
-        backgroundRefreshing = true;
-        SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
-        viewModel.init();
-        backgroundViewModel = viewModel;
-        Observer<Result> observer = loaded -> {
-            if (loaded == null) return;
-            cancelBackgroundRefresh();
-            if (!cacheKey.startsWith(homeCacheKey() + "|")) return;
-            B11Messages.B11TabVideos videos = buildVideos(loaded, clazz, baseStyle, extend, 1, key);
-            if (TextUtils.isEmpty(videos.getErrorMessage())) {
-                TAB_CACHE.put(cacheKey, new TabCache(videos, System.currentTimeMillis()));
+    /** 进入一次整页加载（切站/刷新）：锚定共享截止。 */
+    private static synchronized void anchorPageBudget(String identity) {
+        pageAnchorIdentity = identity;
+        pageAnchorAt = System.currentTimeMillis();
+    }
+
+    /** 本页剩余预算 ms；锚点不属于该站或已过期返回 -1（调用方自起预算）。 */
+    static synchronized long pageRemainingMs(String identity) {
+        if (!identity.equals(pageAnchorIdentity) || pageAnchorAt == 0L) return -1L;
+        long remaining = PAGE_BUDGET_MS - (System.currentTimeMillis() - pageAnchorAt);
+        return remaining;
+    }
+
+    /** 首屏类调用的预算：共享锚点内用剩余，锚点过期/异站则重置锚点
+     *  并给满 12s（切 tab、沉浸分区后开都算新一页）。 */
+    private static synchronized long budgetForPageLoad(String identity) {
+        long remaining = pageRemainingMs(identity);
+        if (remaining > 0) return remaining;
+        anchorPageBudget(identity);
+        return PAGE_BUDGET_MS;
+    }
+
+    /**
+     * 同键合并的并行爬取：已有在途任务直接加入等待（并发被拒排队，
+     * 不进错误页）；新任务在 Task 池并行跑，成功先写缓存（onSuccess
+     * 在任务线程、future 完成前执行，等待者醒来时缓存/横幅已就绪），
+     * 再通知等待者。等待者各自带预算超时，超时只结束自己这一路，
+     * 底层任务继续后台写缓存，20s 硬上限取消隔离不堆积。
+     * onDone 收到 Result（失败为带 msg 的 Result.error），主线程回调。
+     */
+    private void joinOrStart(String taskKey, Callable<Result> crawl,
+            Consumer<Result> onSuccess, long budgetMs, Consumer<Result> onDone,
+            Runnable onBudgetTimeout) {
+        boolean[] settled = new boolean[1];
+        Runnable timeout = () -> {
+            synchronized (settled) {
+                if (settled[0]) return;
+                settled[0] = true;
             }
+            if (onBudgetTimeout != null) onBudgetTimeout.run();
         };
-        backgroundObserver = observer;
-        viewModel.getResult().observeForever(observer);
-        handler.postDelayed(this::cancelBackgroundRefresh, BACKGROUND_TIMEOUT_MS);
-        viewModel.categoryContent(key, typeId, "1", true, extend);
+        InFlight flight;
+        boolean starter;
+        synchronized (IN_FLIGHT) {
+            flight = IN_FLIGHT.get(taskKey);
+            if (flight == null || flight.done) {
+                flight = new InFlight();
+                IN_FLIGHT.put(taskKey, flight);
+                starter = true;
+            } else {
+                starter = false;
+            }
+            if (onDone != null) {
+                // 等待者包装与入队同一临界区：预算内完成走 onDone，
+                // 超时后迟到结果只写缓存、不再打扰已回落的调用方；
+                // 任务恰在注册瞬间完成也不会漏交付。
+                Consumer<Result> waiter = onDone;
+                flight.waiters.add(loaded -> {
+                    synchronized (settled) {
+                        if (settled[0]) return;
+                        settled[0] = true;
+                    }
+                    handler.removeCallbacks(timeout);
+                    waiter.accept(loaded);
+                });
+            }
+        }
+        if (onDone != null) {
+            if (budgetMs <= 0) {
+                handler.post(timeout);
+            } else {
+                handler.postDelayed(timeout, budgetMs);
+            }
+        }
+        if (!starter) return;
+        InFlight mine = flight;
+        try {
+            mine.future = Task.executor().submit(() -> {
+                Result loaded;
+                try {
+                    loaded = crawl.call();
+                    if (loaded == null) loaded = Result.empty();
+                } catch (Throwable e) {
+                    if (e instanceof InterruptedException) throw (InterruptedException) e;
+                    String message = SiteViewModel.userMessage(
+                            e instanceof Exception ? (Exception) e : new Exception(e));
+                    loaded = Result.error(message == null || message.isEmpty()
+                            ? "加载失败" : message);
+                }
+                if (TextUtils.isEmpty(loaded.getMsg()) && onSuccess != null) {
+                    try {
+                        onSuccess.accept(loaded);
+                    } catch (Throwable ignored) {
+                        // 缓存写失败不拖死前台结果。
+                    }
+                }
+                return loaded;
+            });
+        } catch (Throwable rejected) {
+            finishFlight(taskKey, mine, Result.error(TIMEOUT_TEXT));
+            return;
+        }
+        // 硬上限：20s 还没回来就取消隔离（中断爬虫线程），等待者按
+        // 超时文案收尾；同键下一次调用重新起任务，不堆积僵尸爬虫。
+        handler.postDelayed(() -> {
+            com.google.common.util.concurrent.ListenableFuture<Result> future = mine.future;
+            if (future != null && !future.isDone()) {
+                future.cancel(true);
+                finishFlight(taskKey, mine, Result.error(TIMEOUT_TEXT));
+            }
+        }, HARD_CANCEL_MS);
+        mine.future.addCallback(Task.callback(
+                loaded -> finishFlight(taskKey, mine, loaded),
+                error -> finishFlight(taskKey, mine, Result.error(TIMEOUT_TEXT))),
+                com.google.common.util.concurrent.MoreExecutors.directExecutor());
+    }
+
+    private void finishFlight(String taskKey, InFlight flight, Result loaded) {
+        List<Consumer<Result>> waiters;
+        synchronized (IN_FLIGHT) {
+            if (flight.done) return;
+            flight.done = true;
+            IN_FLIGHT.remove(taskKey, flight);
+            waiters = new ArrayList<>(flight.waiters);
+            flight.waiters.clear();
+        }
+        if (waiters.isEmpty()) return;
+        handler.post(() -> {
+            for (Consumer<Result> waiter : waiters) waiter.accept(loaded);
+        });
+    }
+
+    /** 后台刷新 shell：与前台同键合并，完成后写缓存+横幅，永不丢弃；
+     *  切站后完成也只写它自己身份的缓存，不串站。 */
+    private void refreshShellInBackground(String identity, Site site) {
+        if (site == null) return;
+        joinOrStart("shell|" + identity, () -> SiteApi.homeContent(site),
+                loaded -> cacheShellResult(identity, loaded), 0L, null, null);
+    }
+
+    private void cacheShellResult(String identity, Result loaded) {
+        boolean hasTypes = loaded.getTypes() != null && !loaded.getTypes().isEmpty();
+        boolean hasList = loaded.getList() != null && !loaded.getList().isEmpty();
+        if (!hasTypes && !hasList) return;
+        SHELL_CACHE.put(identity, new ShellCache(loaded, System.currentTimeMillis()));
+        B12HostApiImpl.cacheBanner(identity, loaded);
     }
 
     /** True when the currently open SiteDialog picked a site (read by completeSiteDialog). */
@@ -297,132 +447,131 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
 
     @Override
     public void getHomeShell(B11Messages.Result<B11Messages.B11HomeScreen> result) {
-        if (loading) {
-            // A shell load is already in flight (the home page and the
-            // shell-resident glass bar both refresh this snapshot):
-            // answer this caller from that load instead of failing it.
-            pendingShellResults.add(result);
+        // 整页预算从 shell 入口锚定：网格/横幅/分区共享同一 12s 截止。
+        String identity = homeIdentityKey();
+        long budgetMs = budgetForPageLoad(identity);
+        // B8 crash fix: config 还在加载且无站表时等它落地再取站，
+        // 等待时间计入整页预算（锚点不重置，只改指向新身份）。
+        if (VodConfig.get().getSites().isEmpty() && C1ScreenActivity.isConfigLoadPending()) {
+            long deadline = System.currentTimeMillis() + budgetMs;
+            C1ScreenActivity.runAfterConfigLoad(() -> handler.post(() -> {
+                String readyIdentity = homeIdentityKey();
+                synchronized (B11HostApiImpl.class) {
+                    pageAnchorIdentity = readyIdentity;
+                }
+                long remaining = deadline - System.currentTimeMillis();
+                startShellLoad(result, readyIdentity, remaining);
+            }));
             return;
         }
-        if (loadingTab) {
-            // A tab load owns the shared ViewModel only briefly; retry
-            // in a moment instead of failing the caller.
-            handler.postDelayed(() -> getHomeShell(result), 150);
-            return;
-        }
-        cancelBackgroundRefresh();
-        String shellCacheKey = homeCacheKey();
-        ShellCache cachedShell = SHELL_CACHE.get(shellCacheKey);
+        startShellLoad(result, identity, budgetMs);
+    }
+
+    private void startShellLoad(B11Messages.Result<B11Messages.B11HomeScreen> result,
+            String identity, long budgetMs) {
+        Site site = VodConfig.get().getHome();
+        String configName = text(VodConfig.get().getConfig() == null
+                ? "" : VodConfig.get().getConfig().getName());
+        ShellCache cachedShell = SHELL_CACHE.get(identity);
         long now = System.currentTimeMillis();
         if (cachedShell != null && now - cachedShell.time < HOME_CACHE_TTL_MS
                 && !VodConfig.get().getSites().isEmpty()) {
-            completeShell(result, buildScreen(cachedShell.result, ""));
+            B12HostApiImpl.cacheBanner(identity, cachedShell.result);
+            result.success(buildScreen(cachedShell.result, "", identity, site, configName));
             if (now - cachedShell.time > HOME_REFRESH_AFTER_MS) {
-                handler.postDelayed(() -> refreshShellInBackground(shellCacheKey), 300);
+                // 后台刷新与前台网格并行、同键合并，完成后写缓存，
+                // 不再被前台加载取消丢弃。
+                handler.postDelayed(() -> refreshShellInBackground(identity, site), 300);
             }
             return;
         }
-        loading = true;
-        SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
-        viewModel.init();
-        boolean[] completed = new boolean[1];
-        AtomicReference<Observer<Result>> observerRef = new AtomicReference<>();
-        Runnable timeout = () -> {
-            if (completed[0]) return;
-            completed[0] = true;
-            loading = false;
-            Observer<Result> observer = observerRef.get();
-            if (observer != null) viewModel.getResult().removeObserver(observer);
-            // 超时但有旧缓存（哪怕超 24h）：先呈现旧首页，不白屏。
-            ShellCache stale = SHELL_CACHE.get(shellCacheKey);
-            if (stale != null && shellCacheKey.equals(homeCacheKey())) {
-                completeShell(result, buildScreen(stale.result,
-                        activity.getString(R.string.error_play_timeout)));
-            } else {
-                completeShell(result, buildScreen(null, activity.getString(R.string.error_play_timeout)));
-            }
-        };
-        handler.postDelayed(timeout, SHELL_TIMEOUT_MS);
-        // B8 crash fix (docs/b8-crash-singletop-fix.md, root cause B):
-        // when the process config load is still in flight and VodConfig
-        // holds no sites yet, homeContent() would read an empty home
-        // Site and answer an empty screen — and no signal ever tells
-        // Dart to re-fetch. Wait for that one load instead; the
-        // watchdog above still bounds the total wait, and a late
-        // runnable no-ops via completed[0]. When the config is already
-        // loaded, no load is running, or the load ended with no config
-        // (a legal empty state), start immediately.
-        Runnable startLoad = () -> {
-            if (completed[0]) return;
-            Observer<Result> observer = loaded -> {
-                if (loaded == null || completed[0]) return;
-                completed[0] = true;
-                loading = false;
-                handler.removeCallbacks(timeout);
-                viewModel.getResult().removeObserver(observerRef.get());
-                if (TextUtils.isEmpty(loaded.getMsg()) && loaded.getTypes() != null
-                        && !loaded.getTypes().isEmpty() && shellCacheKey.equals(homeCacheKey())) {
-                    SHELL_CACHE.put(shellCacheKey, new ShellCache(loaded, System.currentTimeMillis()));
-                }
-                completeShell(result, buildScreen(loaded, ""));
-            };
-            observerRef.set(observer);
-            viewModel.getResult().observeForever(observer);
-            viewModel.homeContent();
-        };
-        if (VodConfig.get().getSites().isEmpty() && C1ScreenActivity.isConfigLoadPending()) {
-            // The config callback may fire off the main thread; hop
-            // back so the observer registration and homeContent() run
-            // on it, like the immediate path below.
-            C1ScreenActivity.runAfterConfigLoad(() -> handler.post(startLoad));
-        } else {
-            startLoad.run();
+        if (site == null || site.isEmpty()) {
+            result.success(buildScreen(null, "", identity, site, configName));
+            return;
         }
+        joinOrStart("shell|" + identity, () -> SiteApi.homeContent(site),
+                loaded -> cacheShellResult(identity, loaded),
+                budgetMs,
+                loaded -> {
+                    if (!TextUtils.isEmpty(loaded.getMsg())) {
+                        ShellCache stale = SHELL_CACHE.get(identity);
+                        if (stale != null) {
+                            B12HostApiImpl.cacheBanner(identity, stale.result);
+                            result.success(buildScreen(stale.result, loaded.getMsg(),
+                                    identity, site, configName));
+                            return;
+                        }
+                    }
+                    result.success(buildScreen(loaded, "", identity, site, configName));
+                },
+                () -> {
+                    // 预算超时：有旧缓存（哪怕超 24h）先呈现旧首页，
+                    // 没有就显因可重试；底层任务后台继续写缓存，
+                    // 下次切回秒显。快切时本屏按捕获身份标注，
+                    // Dart serial 守卫丢弃旧站结果，不串站。
+                    ShellCache stale = SHELL_CACHE.get(identity);
+                    if (stale != null) {
+                        B12HostApiImpl.cacheBanner(identity, stale.result);
+                        result.success(buildScreen(stale.result, TIMEOUT_TEXT,
+                                identity, site, configName));
+                    } else {
+                        result.success(buildScreen(null, TIMEOUT_TEXT,
+                                identity, site, configName));
+                    }
+                });
     }
 
-    /** Answers the primary caller and every queued concurrent caller with the same screen. */
-    private void completeShell(B11Messages.Result<B11Messages.B11HomeScreen> result, B11Messages.B11HomeScreen screen) {
-        result.success(screen);
-        if (pendingShellResults.isEmpty()) return;
-        List<B11Messages.Result<B11Messages.B11HomeScreen>> pending = new ArrayList<>(pendingShellResults);
-        pendingShellResults.clear();
-        for (B11Messages.Result<B11Messages.B11HomeScreen> queued : pending) queued.success(screen);
-    }
-
-    /** Builds the shell snapshot. {@code loaded == null} means the watchdog fired. */
-    private B11Messages.B11HomeScreen buildScreen(Result loaded, String errorToast) {
-        Site home = VodConfig.get().getHome();
-        String title = AppBranding.getDisplayName(activity, home.getDisplayName(),
-                VodConfig.get().getConfig().getName());
+    /** Builds the shell snapshot for the captured site identity.
+     *  {@code loaded == null} means the page budget fired. */
+    private B11Messages.B11HomeScreen buildScreen(Result loaded, String errorToast,
+            String identity, Site home, String configName) {
+        Site safeHome = home == null ? new Site() : home;
+        String title = AppBranding.getDisplayName(activity, safeHome.getDisplayName(),
+                configName);
         List<B11Messages.B11HomeTab> tabs = new ArrayList<>();
         String toast = errorToast == null ? "" : errorToast;
         boolean empty = false;
         if (loaded != null) {
-            if (!TextUtils.isEmpty(loaded.getMsg())) toast = loaded.getMsg();
-            if (loaded.getTypes() != null) {
-                // Fresh Result: the TypeFilterDialog's items + filter
-                // source, and filter overrides reset (native page
-                // recreation resets filter state).
-                homeTypes = new ArrayList<>(loaded.getTypes());
-                filterOverrides.clear();
-                for (Class clazz : loaded.getTypes()) {
-                    tabs.add(new B11Messages.B11HomeTab.Builder()
-                            .setTypeId(clazz.getTypeId())
-                            .setTypeName(clazz.getTypeName())
-                            .setTypeJson(App.gson().toJson(clazz))
-                            .build());
-                }
+            if (!TextUtils.isEmpty(loaded.getMsg()) && toast.isEmpty()) {
+                toast = loaded.getMsg();
             }
-            // Native VodFragment shows the empty view when the load
-            // succeeded but produced no tabs and no list. A failure
-            // message with no tabs/list also shows the empty view, but
-            // with the concrete reason as its description instead of
-            // the generic "no content" text (and no duplicate toast).
-            empty = tabs.isEmpty()
-                    && (loaded.getList() == null || loaded.getList().isEmpty());
-            if (empty && !TextUtils.isEmpty(loaded.getMsg())) toast = "";
+            List<Class> types = loaded.getTypes() == null
+                    ? new ArrayList<>() : new ArrayList<>(loaded.getTypes());
+            boolean hasList = loaded.getList() != null && !loaded.getList().isEmpty();
+            if (types.isEmpty() && hasList) {
+                // 列表-only 站（只有推荐 list、无分类）：合成「推荐」
+                // tab，网格直接吃 shell 缓存的 list，可缓存秒显，
+                // 不再整页空态。
+                Class recommend = new Class();
+                recommend.setTypeId(RECOMMEND_TAB_ID);
+                recommend.setTypeName("推荐");
+                types.add(recommend);
+            }
+            // 筛选状态只认当前站的 shell：快切时旧站结果迟到不能
+            // 覆盖新站的 homeTypes/filterOverrides。
+            if (identity.equals(homeIdentityKey())) {
+                homeTypes = new ArrayList<>(types);
+                filterOverrides.clear();
+            }
+            for (Class clazz : types) {
+                tabs.add(new B11Messages.B11HomeTab.Builder()
+                        .setTypeId(clazz.getTypeId())
+                        .setTypeName(clazz.getTypeName())
+                        .setTypeJson(App.gson().toJson(clazz))
+                        .build());
+            }
+            empty = tabs.isEmpty() && !hasList;
+            if (empty && loaded.getMsg() != null && !loaded.getMsg().isEmpty()) {
+                toast = "";
+            }
+        } else {
+            empty = true;
         }
         Wallpaper wallpaper = resolveWallpaper();
+        String emptyReason = loaded != null && !TextUtils.isEmpty(loaded.getMsg())
+                ? loaded.getMsg()
+                : !toast.isEmpty() ? toast
+                : activity.getString(R.string.home_empty_description);
         return new B11Messages.B11HomeScreen.Builder()
                 .setTitle(title)
                 .setSearchHint(mobileString("menu_search", R.string.danmaku_search_title))
@@ -432,11 +581,10 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 .setTabs(tabs)
                 .setErrorToast(toast)
                 .setEmptyTitle(empty ? activity.getString(R.string.home_empty_title) : "")
-                .setEmptyDescription(empty ? (loaded != null && !TextUtils.isEmpty(loaded.getMsg())
-                        ? loaded.getMsg() : activity.getString(R.string.home_empty_description)) : "")
+                .setEmptyDescription(empty ? emptyReason : "")
                 .setEmptyActionLabel(empty ? activity.getString(R.string.home_empty_action) : "")
-                .setIsHkHome(isMiniapp(home))
-                .setIsWebHome(WebHomeTarget.canLoad(home))
+                .setIsHkHome(isMiniapp(safeHome))
+                .setIsWebHome(WebHomeTarget.canLoad(safeHome))
                 .setNavItems(navItems())
                 .setSelectedNavToken("vod")
                 .setGlassEnabled(Setting.isLiquidGlass())
@@ -450,8 +598,8 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 .setTabPlaceholderEmptyText(activity.getString(R.string.widget_empty))
                 .setWallpaperPath(wallpaper.path)
                 .setWallpaperColor((long) wallpaper.color)
-                .setConfigName(text(VodConfig.get().getConfig().getName()))
-                .setSiteName(text(home.getDisplayName()) + " " + text(home.getKey()))
+                .setConfigName(configName)
+                .setSiteName(text(safeHome.getDisplayName()) + " " + text(safeHome.getKey()))
                 .build();
     }
 
@@ -650,99 +798,164 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
     @Override
     public void getTabVideos(String typeId, String typeJson, Long page,
             B11Messages.Result<B11Messages.B11TabVideos> result) {
-        if (loading || loadingTab) {
-            result.error(new IllegalStateException("home load already in progress"));
-            return;
-        }
-        cancelBackgroundRefresh();
+        // 并发不拒绝：shell/网格/沉浸分区真并行，同键合并等待，
+        // 不再 "already in progress" 进错误页。
         int pageInt = page == null || page < 1 ? 1 : page.intValue();
+        String safeTypeId = text(typeId);
         Class parsed;
         try {
-            // objectFrom() is a bare Gson parse (no try/catch inside).
             parsed = Class.objectFrom(typeJson);
         } catch (Throwable e) {
             e.printStackTrace();
             parsed = null;
         }
         if (parsed == null) {
-            loadingTab = false;
-            result.success(errorVideos(homeKey(), "", pageInt, ""));
+            result.success(errorVideos(homeKey(), "", pageInt,
+                    "分类数据损坏，请重试"));
             return;
         }
-        // Single assignment so the lambdas below can capture it.
         final Class clazz = parsed;
-        // The effective filter map: the home grid sends no filter map,
-        // so the Class filters' init values always apply, exactly like
-        // B8's first load (and like FolderFragment.getExtend()). The
-        // map is constant per Class, so every page uses the same one.
-        // categoryContent() takes a HashMap, not a Map.
         LinkedHashMap<String, String> extend = new LinkedHashMap<>();
         for (Filter filter : clazz.getFilters()) {
             if (filter.getInit() != null) extend.put(filter.getKey(), filter.setSelected(filter.getInit()));
         }
-        // b8-home-fabs: dialog-picked overrides win over init values
-        // (native: the page fragment's extend map after setFilter).
-        Map<String, String> overrides = filterOverrides.get(typeId);
+        Map<String, String> overrides = filterOverrides.get(safeTypeId);
         if (overrides != null) extend.putAll(overrides);
+        String identity = homeIdentityKey();
         String key = homeKey();
         Site site = VodConfig.get().getSite(key);
         Style baseStyle = clazz.isFolder() ? Style.list()
                 : site == null ? (clazz.getStyle() != null ? clazz.getStyle() : Style.rect())
                 : site.getStyle(clazz.getStyle());
-        String tabCacheKey = homeCacheKey() + "|" + typeId + "|" + App.gson().toJson(extend);
+        String extendJson = App.gson().toJson(extend);
+        // 缓存键：站身份指纹 + tab 定义指纹 + 筛选，改定义不串旧缓存。
+        String tabCacheKey = identity + "|" + safeTypeId + "|"
+                + fingerprintOf(text(typeJson)) + "|" + extendJson;
+        long budgetMs = pageInt == 1 ? budgetForPageLoad(identity) : PAGE_BUDGET_MS;
         if (pageInt == 1) {
             TabCache cachedTab = TAB_CACHE.get(tabCacheKey);
             long now = System.currentTimeMillis();
             if (cachedTab != null && now - cachedTab.time < HOME_CACHE_TTL_MS) {
                 result.success(cachedTab.videos);
                 if (now - cachedTab.time > HOME_REFRESH_AFTER_MS) {
-                    LinkedHashMap<String, String> extendCopy = new LinkedHashMap<>(extend);
-                    handler.postDelayed(() -> refreshTabInBackground(
-                            tabCacheKey, typeId, clazz, baseStyle, extendCopy, key), 300);
+                    handler.postDelayed(() -> refreshTabInBackground(tabCacheKey,
+                            identity, safeTypeId, clazz, baseStyle,
+                            new LinkedHashMap<>(extend), extendJson, key, site), 300);
                 }
                 return;
             }
         }
-        loadingTab = true;
-        // One-shot SiteViewModel subscription, the same call B8 makes
-        // (categoryContent for the home site). The ViewModel is
-        // activity-scoped; onCleared() cancels the pending load, and
-        // the timeout below still completes this call.
-        SiteViewModel viewModel = new ViewModelProvider(activity).get(SiteViewModel.class);
-        viewModel.init();
-        boolean[] completed = new boolean[1];
-        AtomicReference<Observer<Result>> observerRef = new AtomicReference<>();
-        Runnable timeout = () -> {
-            if (completed[0]) return;
-            completed[0] = true;
-            loadingTab = false;
-            Observer<Result> observer = observerRef.get();
-            if (observer != null) viewModel.getResult().removeObserver(observer);
-            TabCache stale = pageInt == 1 ? TAB_CACHE.get(tabCacheKey) : null;
-            if (stale != null && tabCacheKey.startsWith(homeCacheKey() + "|")) {
-                result.success(stale.videos);
-            } else {
-                result.success(errorVideos(key, App.gson().toJson(extend), pageInt,
-                        activity.getString(R.string.error_play_timeout)));
-            }
-        };
-        handler.postDelayed(timeout, TAB_TIMEOUT_MS);
-        Observer<Result> observer = loaded -> {
-            if (loaded == null || completed[0]) return;
-            completed[0] = true;
-            loadingTab = false;
-            handler.removeCallbacks(timeout);
-            viewModel.getResult().removeObserver(observerRef.get());
-            B11Messages.B11TabVideos videos = buildVideos(loaded, clazz, baseStyle, extend, pageInt, key);
-            if (pageInt == 1 && TextUtils.isEmpty(videos.getErrorMessage())
-                    && tabCacheKey.startsWith(homeCacheKey() + "|")) {
-                TAB_CACHE.put(tabCacheKey, new TabCache(videos, System.currentTimeMillis()));
-            }
+        if (RECOMMEND_TAB_ID.equals(safeTypeId)) {
+            loadRecommendTab(result, identity, site, clazz, baseStyle,
+                    extend, extendJson, key, tabCacheKey, budgetMs);
+            return;
+        }
+        joinOrStart("tab|" + tabCacheKey + "|" + pageInt,
+                () -> SiteApi.categoryContent(key, safeTypeId,
+                        String.valueOf(pageInt), true, new LinkedHashMap<>(extend)),
+                loaded -> {
+                    if (pageInt != 1) return;
+                    B11Messages.B11TabVideos videos = buildVideos(loaded, clazz,
+                            baseStyle, extend, pageInt, key);
+                    if (TextUtils.isEmpty(videos.getErrorMessage())
+                            && !videos.getItems().isEmpty()) {
+                        TAB_CACHE.put(tabCacheKey,
+                                new TabCache(videos, System.currentTimeMillis()));
+                    }
+                },
+                budgetMs,
+                loaded -> {
+                    TabCache fresh = pageInt == 1 ? TAB_CACHE.get(tabCacheKey) : null;
+                    if (fresh != null && System.currentTimeMillis() - fresh.time < 5_000L
+                            && TextUtils.isEmpty(loaded.getMsg())) {
+                        result.success(fresh.videos);
+                    } else {
+                        result.success(buildVideos(loaded, clazz, baseStyle,
+                                extend, pageInt, key));
+                    }
+                },
+                () -> {
+                    TabCache stale = pageInt == 1 ? TAB_CACHE.get(tabCacheKey) : null;
+                    if (stale != null) {
+                        result.success(stale.videos);
+                    } else {
+                        result.success(errorVideos(key, extendJson, pageInt, TIMEOUT_TEXT));
+                    }
+                });
+    }
+
+    /** 合成推荐 tab：吃 shell 的 list；shell 缓存命中秒显，未命中与
+     *  shell 同键合并等待，空 list 显因不空白。 */
+    private void loadRecommendTab(B11Messages.Result<B11Messages.B11TabVideos> result,
+            String identity, Site site, Class clazz, Style baseStyle,
+            LinkedHashMap<String, String> extend, String extendJson, String key,
+            String tabCacheKey, long budgetMs) {
+        ShellCache cachedShell = SHELL_CACHE.get(identity);
+        if (cachedShell != null && cachedShell.result.getList() != null
+                && !cachedShell.result.getList().isEmpty()) {
+            B11Messages.B11TabVideos videos = buildVideos(cachedShell.result,
+                    clazz, baseStyle, extend, 1, key, true);
+            TAB_CACHE.put(tabCacheKey, new TabCache(videos, System.currentTimeMillis()));
             result.success(videos);
-        };
-        observerRef.set(observer);
-        viewModel.getResult().observeForever(observer);
-        viewModel.categoryContent(key, typeId, String.valueOf(pageInt), true, extend);
+            return;
+        }
+        if (site == null || site.isEmpty()) {
+            result.success(errorVideos(key, extendJson, 1,
+                    activity.getString(R.string.home_empty_description)));
+            return;
+        }
+        joinOrStart("shell|" + identity, () -> SiteApi.homeContent(site),
+                loaded -> cacheShellResult(identity, loaded),
+                budgetMs,
+                loaded -> {
+                    if (loaded.getList() == null || loaded.getList().isEmpty()) {
+                        result.success(errorVideos(key, extendJson, 1,
+                                TextUtils.isEmpty(loaded.getMsg())
+                                        ? activity.getString(R.string.home_empty_description)
+                                        : loaded.getMsg()));
+                        return;
+                    }
+                    B11Messages.B11TabVideos videos = buildVideos(loaded, clazz,
+                            baseStyle, extend, 1, key, true);
+                    TAB_CACHE.put(tabCacheKey,
+                            new TabCache(videos, System.currentTimeMillis()));
+                    result.success(videos);
+                },
+                () -> {
+                    ShellCache stale = SHELL_CACHE.get(identity);
+                    if (stale != null && stale.result.getList() != null
+                            && !stale.result.getList().isEmpty()) {
+                        result.success(buildVideos(stale.result, clazz, baseStyle,
+                                extend, 1, key, true));
+                    } else {
+                        result.success(errorVideos(key, extendJson, 1, TIMEOUT_TEXT));
+                    }
+                });
+    }
+
+    /** 后台刷新 tab：与前台同键合并、并行于其它 tab，完成后写缓存
+     *  永不丢弃（切站后也只写自己身份的键）。 */
+    private void refreshTabInBackground(String tabCacheKey, String identity,
+            String typeId, Class clazz, Style baseStyle,
+            LinkedHashMap<String, String> extend, String extendJson,
+            String key, Site site) {
+        if (RECOMMEND_TAB_ID.equals(typeId)) {
+            refreshShellInBackground(identity, site);
+            return;
+        }
+        joinOrStart("tab|" + tabCacheKey + "|1",
+                () -> SiteApi.categoryContent(key, typeId, "1", true,
+                        new LinkedHashMap<>(extend)),
+                loaded -> {
+                    B11Messages.B11TabVideos videos = buildVideos(loaded, clazz,
+                            baseStyle, extend, 1, key);
+                    if (TextUtils.isEmpty(videos.getErrorMessage())
+                            && !videos.getItems().isEmpty()) {
+                        TAB_CACHE.put(tabCacheKey,
+                                new TabCache(videos, System.currentTimeMillis()));
+                    }
+                },
+                0L, null, null);
     }
 
     // ------------------------------------------------------------------
@@ -803,6 +1016,11 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
     /** Builds the success snapshot for one loaded page (B8 buildScreen minus title/filters). */
     private B11Messages.B11TabVideos buildVideos(Result loaded, Class clazz, Style baseStyle,
             Map<String, String> extend, int pageInt, String key) {
+        return buildVideos(loaded, clazz, baseStyle, extend, pageInt, key, false);
+    }
+
+    private B11Messages.B11TabVideos buildVideos(Result loaded, Class clazz, Style baseStyle,
+            Map<String, String> extend, int pageInt, String key, boolean forceNoMore) {
         String extendJson = App.gson().toJson(extend);
         String msg = loaded.getMsg();
         if (!TextUtils.isEmpty(msg)) {
@@ -830,8 +1048,12 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
             imageHeightPx = spec[1];
         }
         int pageCount = loaded.getPageCount();
-        boolean hasMore = pageInt < pageCount || pageCount == 0;
+        // 空页不再 hasMore 自旋重试；pageCount 未知且有内容才假定有下一页。
+        boolean hasMore = !forceNoMore && !items.isEmpty()
+                && (pageInt < pageCount || pageCount == 0);
         int nextPage = items.isEmpty() ? pageInt : pageInt + 1;
+        // 首屏空态显因：无内容时带具体原因+重试，不只剩通用空文案。
+        boolean emptyFirstPage = items.isEmpty() && pageInt == 1;
         return new B11Messages.B11TabVideos.Builder()
                 .setSiteKey(key)
                 .setStyleType(effective.getType())
@@ -844,8 +1066,10 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 .setPageCount((long) pageCount)
                 .setNextPage((long) nextPage)
                 .setExtendJson(extendJson)
-                .setErrorTitle(activity.getString(R.string.error_config_load))
-                .setErrorMessage("")
+                .setErrorTitle(activity.getString(emptyFirstPage
+                        ? R.string.home_empty_title : R.string.error_config_load))
+                .setErrorMessage(emptyFirstPage
+                        ? activity.getString(R.string.home_empty_description) : "")
                 .setRetryLabel(activity.getString(R.string.error_retry))
                 .build();
     }

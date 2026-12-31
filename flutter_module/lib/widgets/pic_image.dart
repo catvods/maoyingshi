@@ -57,6 +57,8 @@ class _PicImageState extends State<PicImage> {
   bool _retryScheduled = false;
   int _retries = 0;
   int _attempt = 0;
+  int _errorAttempt = -1;
+  int _lastCacheWidth = 0;
   Timer? _timeoutTimer;
 
   String get _rawUrl =>
@@ -84,12 +86,16 @@ class _PicImageState extends State<PicImage> {
         oldWidget.picUserAgent != widget.picUserAgent ||
         oldWidget.picExtraHeadersJson != widget.picExtraHeadersJson) {
       // Recycled card, new poster: reset every attempt state so the
-      // previous item's failure/fallback never sticks to this one.
+      // previous item's failure/fallback/loaded poster never sticks
+      // to this one (including _everLoaded, which kept the old
+      // poster on screen through gapless playback).
       _triedFallback = false;
       _failed = false;
       _loaded = false;
+      _everLoaded = false;
       _retryScheduled = false;
       _retries = 0;
+      _errorAttempt = -1;
       _attempt++;
       _armTimeout();
     }
@@ -113,17 +119,28 @@ class _PicImageState extends State<PicImage> {
   }
 
   void _retryOrGiveUp() {
-    if (_retryScheduled || !mounted) return;
+    if (_retryScheduled || !mounted || _loaded || _failed) return;
+    if (_errorAttempt == _attempt && _retries > 0) return;
     _retryScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       _retryScheduled = false;
       if (!mounted || _loaded || _failed) return;
       if (_retries < 1) {
         _retries++;
-        unawaited(NetworkImage(_url, headers: _headers()).evict());
+        _errorAttempt = _attempt;
+        // 真重发：Image.network 带 cacheWidth 时缓存键是
+        // ResizeImage，只驱逐 NetworkImage 驱不掉失败缓存，
+        // 重试会立刻吃同一份失败。按同一键驱逐并等它完成。
+        final NetworkImage provider = NetworkImage(_url, headers: _headers());
+        if (_lastCacheWidth > 0) {
+          await ResizeImage(provider, width: _lastCacheWidth).evict();
+        }
+        await provider.evict();
+        if (!mounted || _loaded || _failed) return;
         setState(() {
           _attempt++;
           _loaded = false;
+          _everLoaded = false;
         });
         _armTimeout();
       } else if (!_triedFallback && widget.fallbackPicUrl.isNotEmpty) {
@@ -166,16 +183,28 @@ class _PicImageState extends State<PicImage> {
   }
 
   Widget _placeholder() {
+    // 占位字清晰：字号随卡高缩放（小行不溢出、大卡不发虚），
+    // 粗体+阴影压住饱和底色，浅色占位底上也读得清。
+    final double fontSize = (widget.height * 0.36).clamp(14.0, 44.0);
     return Container(
       width: double.infinity,
       height: widget.height,
       color: Color(widget.placeholderColor),
       alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Text(
         widget.placeholderText,
-        style: const TextStyle(color: Colors.white, fontSize: 32),
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w700,
+          height: 1.1,
+          shadows: const <Shadow>[
+            Shadow(color: Color(0x66000000), blurRadius: 4, offset: Offset(0, 1)),
+          ],
+        ),
         textAlign: TextAlign.center,
-        maxLines: 1,
+        maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
     );
@@ -201,6 +230,7 @@ class _PicImageState extends State<PicImage> {
               : widget.height * 2;
           final int cacheWidth =
               (displayWidth * ratio).round().clamp(120, 1080);
+          _lastCacheWidth = cacheWidth;
           return Image.network(
             url,
             key: ValueKey<String>('$url#$_attempt'),

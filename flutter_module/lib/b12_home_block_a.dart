@@ -86,10 +86,19 @@ double _rowCardRadius(CustomHomeDefinition? custom) =>
 /// is more than one page. New data resets to page 0 without animation,
 /// like native setCurrentItem(0, false).
 class B12BannerWidget extends StatefulWidget {
-  const B12BannerWidget({super.key, required this.epoch});
+  const B12BannerWidget({
+    super.key,
+    required this.epoch,
+    required this.siteName,
+  });
 
   /// B11 shell load generation; reload when it changes.
   final int epoch;
+
+  /// Owning site identity (display name + key): the banner cache
+  /// is keyed by it, so switching back shows instantly and a fast
+  /// switch never shows the previous site's banner.
+  final String siteName;
 
   @override
   State<B12BannerWidget> createState() => _B12BannerWidgetState();
@@ -103,6 +112,12 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
   List<B12BannerItem>? _items;
   int _page = 0;
 
+  /// Per-site banner cache (host cache is the other layer): a
+  /// switch back renders the known banner on the first frame
+  /// instead of a placeholder that vanishes seconds later.
+  static final Map<String, List<B12BannerItem>> _cacheBySite =
+      <String, List<B12BannerItem>>{};
+
   /// Load generation: a stale banner result (previous site) is
   /// discarded instead of overwriting the current site's banner.
   int _loadSerial = 0;
@@ -114,15 +129,17 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _items = _cacheBySite[widget.siteName];
     _loadBanner();
   }
 
   @override
   void didUpdateWidget(B12BannerWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.epoch != oldWidget.epoch) {
-      // 切站/刷新：旧横幅立刻撤下占位，不串站显示。
-      _items = null;
+    if (widget.epoch != oldWidget.epoch ||
+        widget.siteName != oldWidget.siteName) {
+      // 切站：只显本站缓存（切回秒显），无缓存才占位，不串站。
+      _items = _cacheBySite[widget.siteName];
       _page = 0;
       _loadBanner();
     }
@@ -149,22 +166,39 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
 
   Future<void> _loadBanner() async {
     final int serial = ++_loadSerial;
-    try {
-      final B12BannerScreen screen = await _api.getBanner();
-      if (!mounted || serial != _loadSerial) return;
-      setState(() {
-        _items = screen.items;
-        _page = 0;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _controller.hasClients) _controller.jumpToPage(0);
-      });
-      _restartAutoPlay();
-    } catch (_) {
-      if (!mounted || serial != _loadSerial) return;
-      // Keep the previous items (or the placeholder); the banner is
-      // hidden, never an error view, like native.
-      _stopAutoPlay();
+    final String siteName = widget.siteName;
+    // 预算内没等到先回空：后台 shell 写缓存后重试一次秒显，
+    // 占位不几秒就消失；已知空（缓存空表）不重试。
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        final B12BannerScreen screen = await _api.getBanner();
+        if (!mounted || serial != _loadSerial) return;
+        if (screen.items.isEmpty &&
+            attempt == 0 &&
+            !_cacheBySite.containsKey(siteName)) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          if (!mounted || serial != _loadSerial) return;
+          continue;
+        }
+        _cacheBySite[siteName] = screen.items;
+        setState(() {
+          _items = screen.items;
+          _page = 0;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _controller.hasClients) _controller.jumpToPage(0);
+        });
+        _restartAutoPlay();
+        return;
+      } catch (_) {
+        if (!mounted || serial != _loadSerial) return;
+        if (attempt == 1) {
+          _stopAutoPlay();
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        if (!mounted || serial != _loadSerial) return;
+      }
     }
   }
 

@@ -74,8 +74,8 @@ import java.util.Map;
  */
 public class B13HostApiImpl implements B13Messages.B13HostApi {
 
-    /** Widget load watchdog: every @async method must complete on all paths. */
-    private static final long LOAD_TIMEOUT_MS = 35_000L;
+    /** 首页小部件纳入整页预算：12s，不再 35s 看门狗拖页。 */
+    private static final long LOAD_TIMEOUT_MS = B11HostApiImpl.PAGE_BUDGET_MS;
 
     /** Grace after all four builtins delivered a first outcome, to let
      * cache-only sections catch their fresh result before the snapshot
@@ -97,8 +97,10 @@ public class B13HostApiImpl implements B13Messages.B13HostApi {
     /** Per-builtin outcome of the current load: true once fresh or failed (final). */
     private final Map<String, Boolean> pendingFinal = new LinkedHashMap<>();
 
-    /** Pending @async result, completed by the load or by disposeWidgets(). */
-    private B13Messages.Result<B13Messages.B13WidgetScreen> pendingResult;
+    /** Pending @async results (concurrent callers queue on the same
+     *  load instead of erroring), completed by the load/dispose. */
+    private final List<B13Messages.Result<B13Messages.B13WidgetScreen>>
+            pendingResults = new ArrayList<>();
 
     /** True once a completion has been sent for the current load. */
     private boolean[] pendingCompleted;
@@ -130,13 +132,13 @@ public class B13HostApiImpl implements B13Messages.B13HostApi {
             return;
         }
         if (widgetsLoading) {
-            result.error(new IllegalStateException("widgets load already in progress"));
+            pendingResults.add(result);
             return;
         }
         widgetsLoading = true;
         pendingSections.clear();
         pendingFinal.clear();
-        pendingResult = result;
+        pendingResults.add(result);
         pendingCompleted = new boolean[1];
         if (widgetManager == null) widgetManager = new WidgetManager();
         pendingTimeout = () -> completeWithBest();
@@ -189,13 +191,17 @@ public class B13HostApiImpl implements B13Messages.B13HostApi {
         if (pendingGrace != null) handler.removeCallbacks(pendingGrace);
         pendingTimeout = null;
         pendingGrace = null;
-        B13Messages.Result<B13Messages.B13WidgetScreen> result = pendingResult;
-        pendingResult = null;
+        List<B13Messages.Result<B13Messages.B13WidgetScreen>> results =
+                new ArrayList<>(pendingResults);
+        pendingResults.clear();
         List<WidgetManager.Section> sections = new ArrayList<>(pendingSections.values());
         sections.sort((a, b) -> Integer.compare(
                 WidgetManager.builtinOrder(text(a.metadata.getId())),
                 WidgetManager.builtinOrder(text(b.metadata.getId()))));
-        if (result != null) result.success(buildScreen(sections));
+        B13Messages.B13WidgetScreen screen = buildScreen(sections);
+        for (B13Messages.Result<B13Messages.B13WidgetScreen> result : results) {
+            result.success(screen);
+        }
     }
 
     private static B13Messages.B13WidgetScreen emptyScreen() {

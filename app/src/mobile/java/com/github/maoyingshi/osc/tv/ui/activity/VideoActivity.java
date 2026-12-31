@@ -5483,7 +5483,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
 
     private void onSetting() {
         setTrackVisible();
-        ControlDialog.create().parent(mBinding).history(mHistory).parse(isUseParse()).player(player()).show(this);
+        ControlDialog.create().shortDrama(isShortDramaSession()).parent(mBinding).history(mHistory).parse(isUseParse()).player(player()).show(this);
     }
 
     private void onLock() {
@@ -6933,6 +6933,7 @@ private final Task.Scope mPersonalRecommendationTasks = new Task.Scope(Task.reco
         // 播放面板自带 2 列网格，不借详情横排/网格开关：详情是横排
         // 小格时面板也要出剧照大卡（有兜底图即可，不必等 TMDB 匹配）。
         EpisodeListDialog.create().flags(mFlagAdapter.getItems()).reverse(mHistory.isRevSort())
+                .shortDrama(isShortDramaSession())
                 .tmdbCard(EpisodeDisplayPolicy.shouldUseTmdbEpisodeCards(isTmdbSourceEnabled(),
                         flag.getEpisodes(), true,
                         !TextUtils.isEmpty(getEpisodeFallbackStillUrl())))

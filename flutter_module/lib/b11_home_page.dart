@@ -1106,7 +1106,8 @@ class _B11HomePageState extends State<B11HomePage>
           return SliverToBoxAdapter(child: _buildSearchPill(screen));
         case 'banner':
           return SliverToBoxAdapter(
-              child: B12BannerWidget(epoch: _homeLoadEpoch));
+              child: B12BannerWidget(
+                  epoch: _homeLoadEpoch, siteName: screen.siteName));
         case 'continue':
           return SliverToBoxAdapter(
               child: B12ContinueWidget(epoch: _homeLoadEpoch));
@@ -1854,12 +1855,21 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
       if (page > 1) _loadingMore = true;
     });
     B11TabVideos? videos;
-    try {
-      videos = await _b11Api.getTabVideos(tab.typeId, tab.typeJson, page);
-    } catch (_) {
-      // The channel itself broke; handled below (the host always
-      // completes getTabVideos exactly once, including its timeout).
-      videos = null;
+    // 并发被拒/通道瞬断先排队重试，不直接进错误页；宿主已并行
+    // 合并同键请求，这里只是兜底。
+    for (int attempt = 0; attempt < 3; attempt++) {
+      try {
+        videos = await _b11Api.getTabVideos(tab.typeId, tab.typeJson, page);
+        break;
+      } catch (e) {
+        videos = null;
+        if (attempt == 2 ||
+            !e.toString().contains('already in progress')) {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        if (!mounted) return;
+      }
     }
     if (!mounted) return;
     final bool stale = widget.siteName != siteName ||

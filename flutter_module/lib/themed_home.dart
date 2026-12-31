@@ -137,27 +137,23 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   Timer? _heroTimer;
   int _loadSerial = 0;
   bool _immersiveCategoryMode = false;
-  Future<void> _tabQueue = Future<void>.value();
 
-  /// Host getTabVideos refuses concurrent calls (shared ViewModel):
-  /// grid + section rows racing it got every call rejected and the
-  /// immersive home rendered blank with no error. Serialize all
-  /// tab loads through one queue and retry the in-progress error
-  /// (shell load may still own the ViewModel).
-  Future<B11TabVideos?> _queuedTabVideos(String typeId, String typeJson, int page) {
-    final Future<B11TabVideos?> run = _tabQueue.then((_) async {
-      for (int attempt = 0; attempt < 40; attempt++) {
-        try {
-          return await _b11Api.getTabVideos(typeId, typeJson, page);
-        } catch (e) {
-          if (!e.toString().contains('already in progress')) rethrow;
-          await Future<void>.delayed(const Duration(milliseconds: 300));
-        }
+  /// Host getTabVideos runs shell/grid/sections in parallel and
+  /// coalesces identical in-flight calls, so tab loads fire
+  /// concurrently under the shared 12s page budget. The retry is
+  /// only a safety net for a transient channel refusal: queue and
+  /// retry briefly instead of landing on the error page.
+  Future<B11TabVideos?> _queuedTabVideos(
+      String typeId, String typeJson, int page) async {
+    for (int attempt = 0; attempt < 4; attempt++) {
+      try {
+        return await _b11Api.getTabVideos(typeId, typeJson, page);
+      } catch (e) {
+        if (!e.toString().contains('already in progress')) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
       }
-      throw StateError('首页数据加载繁忙，请重试');
-    });
-    _tabQueue = run.then((_) {}, onError: (_) {});
-    return run;
+    }
+    throw StateError('加载超时，站源无响应，请重试');
   }
 
   /// Immersive palette extracted from the current recommend
@@ -358,27 +354,41 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     setState(() {
       _loading = true;
       _errorMessage = '';
+      // 快切不串站：旧站横幅/网格立刻撤下，新站缓存命中则秒回。
+      _recommend = <B12BannerItem>[];
+      _items = <B11TabVideoItem>[];
     });
-    // Banner 与分类数据并行：getBanner 挂在宿主 LiveData 上、最长等
-    // 35 秒看门狗，串行等它会让沉浸首页长时间只有胶囊、轮播与分区
-    // 全空白。分类先上屏，轮播到达后 setState 补上。
+    // Banner、网格、沉浸分区全部并行，共享宿主整页 12s 预算：
+    // 谁先到谁先上屏，不再串行叠加等半分钟。
     unawaited(() async {
-      try {
-        final B12BannerScreen banner = await _b12Api.getBanner();
+      // 横幅预算内没等到先回空：后台 shell 写缓存后重试一次秒显，
+      // 不占位几秒就消失。切回已看过的站宿主缓存直接秒回。
+      for (int attempt = 0; attempt < 2; attempt++) {
+        try {
+          final B12BannerScreen banner = await _b12Api.getBanner();
+          if (!mounted || serial != _loadSerial) return;
+          if (banner.items.isNotEmpty || attempt == 1) {
+            setState(() {
+              _recommend = banner.items;
+              _immersiveIndex = 0;
+            });
+            break;
+          }
+        } catch (_) {
+          if (!mounted || serial != _loadSerial) return;
+          if (attempt == 1) {
+            setState(() => _recommend = <B12BannerItem>[]);
+            break;
+          }
+        }
+        await Future<void>.delayed(const Duration(seconds: 2));
         if (!mounted || serial != _loadSerial) return;
-        setState(() {
-          _recommend = banner.items;
-          _immersiveIndex = 0;
-        });
-      } catch (_) {
-        if (!mounted || serial != _loadSerial) return;
-        setState(() => _recommend = <B12BannerItem>[]);
       }
       _syncImmersivePalette();
       _pushData();
     }());
-    await _loadPage(1, serial);
     if (_wantsSections) unawaited(_loadSections());
+    await _loadPage(1, serial);
   }
 
   /// Only the immersive-home design (the imported 沉浸轮播
@@ -398,48 +408,66 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       _wantsSections && _sections.isNotEmpty && _displayStyle == 'grid';
 
   /// First page of each of the first few category tabs, as
-  /// horizontal section rows in tab order (the reference home's
-  /// 内地/电影/动漫/综艺 rows are simply the site's own
-  /// categories). Sequential on purpose: getTabVideos is the
-  /// same host call the grid makes, and firing it for several
-  /// tabs at once would race the host's per-tab state. Folder /
-  /// action cards are dropped (a row poster must open detail);
-  /// empty categories drop out. A stale serial (site switch /
-  /// reload mid-load) discards the result.
+  /// horizontal section rows in tab order. All sections fire in
+  /// parallel with the grid under the shared page budget and
+  /// publish progressively in tab order as each lands. A failed
+  /// section drops out with its reason kept aside: it never puts
+  /// the whole home on the error page while other rows/grid load.
+  /// Folder / action cards are dropped; a stale serial (site
+  /// switch / reload mid-load) discards every late result.
   Future<void> _loadSections() async {
     final int serial = ++_sectionsSerial;
     final List<B11HomeTab> tabs = widget.screen.tabs;
-    final List<_HomeSection> loaded = <_HomeSection>[];
     final int count = tabs.length < 6 ? tabs.length : 6;
-    for (int i = 0; i < count; i++) {
+    final Map<int, _HomeSection> byIndex = <int, _HomeSection>{};
+    String firstReason = '';
+    Future<void> loadOne(int i) async {
       B11TabVideos? videos;
       try {
         videos = await _queuedTabVideos(tabs[i].typeId, tabs[i].typeJson, 1);
       } catch (e) {
         videos = null;
-        if (_errorMessage.isEmpty) _errorMessage = '$e';
+        if (firstReason.isEmpty) firstReason = '$e';
       }
       if (!mounted || serial != _sectionsSerial) return;
-      if (videos == null || videos.errorMessage.isNotEmpty) continue;
+      if (videos == null || videos.errorMessage.isNotEmpty) {
+        if (firstReason.isEmpty && (videos?.errorMessage.isNotEmpty ?? false)) {
+          firstReason = videos!.errorMessage;
+        }
+        return;
+      }
       final List<B11TabVideoItem> items = <B11TabVideoItem>[
         for (final B11TabVideoItem item in videos.items)
           if (!item.isFolder && !item.isAction) item,
       ].take(12).toList();
-      if (items.isEmpty) continue;
-      loaded.add(
-        _HomeSection(
-          tabIndex: i,
-          typeId: tabs[i].typeId,
-          title: tabs[i].typeName,
-          siteKey: videos.siteKey,
-          items: items,
-        ),
+      if (items.isEmpty) return;
+      byIndex[i] = _HomeSection(
+        tabIndex: i,
+        typeId: tabs[i].typeId,
+        title: tabs[i].typeName,
+        siteKey: videos.siteKey,
+        items: items,
       );
-      // Publish progressively: the first row replaces the plain
-      // grid as soon as it lands instead of waiting for all tabs.
+      final List<_HomeSection> ordered = <_HomeSection>[
+        for (int j = 0; j < count; j++)
+          if (byIndex.containsKey(j)) byIndex[j]!,
+      ];
       // 原生沉浸渲染直接读字段，_pushData 只喂 RFW 数据、不触发重建：
       // 分区到达必须 setState，否则屏上一直空白。
-      setState(() => _sections = List<_HomeSection>.of(loaded));
+      setState(() => _sections = ordered);
+      _pushData();
+    }
+
+    await Future.wait<void>(<Future<void>>[
+      for (int i = 0; i < count; i++) loadOne(i),
+    ]);
+    if (!mounted || serial != _sectionsSerial) return;
+    // 全部分区失败且网格也空：空态显因；有任一内容则不打扰。
+    if (_sections.isEmpty && _items.isEmpty && firstReason.isNotEmpty) {
+      setState(() {
+        _loading = false;
+        if (_errorMessage.isEmpty) _errorMessage = firstReason;
+      });
       _pushData();
     }
   }
@@ -478,6 +506,10 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
         setState(() {
           _loading = false;
           _items = <B11TabVideoItem>[];
+          // 空态显因：shell 带回的具体原因优先于通用空文案。
+          _errorMessage = screen.emptyDescription.isNotEmpty
+              ? screen.emptyDescription
+              : screen.errorToast;
         });
         _pushData();
       }

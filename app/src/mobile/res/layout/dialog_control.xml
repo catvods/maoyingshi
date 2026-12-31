@@ -206,6 +206,12 @@
 
             </androidx.appcompat.widget.LinearLayoutCompat>
 
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:id="@+id/speedPresets"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/speedText"
                 style="@style/ControlSheetTitle"
@@ -283,6 +289,8 @@
                     style="@style/ControlSheetButton"
                     android:tag="5"
                     android:text="5.0" />
+
+            </androidx.appcompat.widget.LinearLayoutCompat>
 
             </androidx.appcompat.widget.LinearLayoutCompat>
 

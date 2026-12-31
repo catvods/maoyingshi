@@ -30,6 +30,8 @@ import com.github.maoyingshi.osc.tv.theme.WebHtvAlertDialogBuilder;
 import com.github.maoyingshi.osc.tv.playback.PlaybackIdentityResolver;
 import com.github.maoyingshi.osc.tv.ui.custom.CustomTextListener;
 import com.github.maoyingshi.osc.tv.utils.FileChooser;
+import com.github.maoyingshi.osc.tv.setting.Setting;
+import com.github.maoyingshi.osc.tv.ui.helper.SiteDialogTheme;
 import com.github.maoyingshi.osc.tv.utils.Notify;
 import com.github.maoyingshi.osc.tv.utils.ResUtil;
 import com.github.catvod.utils.Path;
@@ -97,8 +99,23 @@ public class ConfigDialog extends BaseAlertDialog {
         return new WebHtvAlertDialogBuilder(requireActivity(), R.style.ThemeOverlay_WebHTV_Dialog).setView(getBinding().getRoot());
     }
 
+    /** 文字密集弹窗与站源面板同口径：面板 alpha 地板 0.94，
+     *  通透度拉满也不透出底下首页文字叠字（只此面，不改全局语义）。 */
+    private void applyPanelFloor() {
+        if (binding == null) return;
+        binding.getRoot().setBackground(SiteDialogTheme.resolve(
+                binding.getRoot().getContext(), Setting.getDynamicColor())
+                .panelBackground());
+    }
+
+    @Override
+    protected void onThemeChanged() {
+        applyPanelFloor();
+    }
+
     @Override
     protected void initView() {
+        applyPanelFloor();
         // 输入盒底/描边/字/提示成对走主题 token（布局盒底已换角色阶
         // surfaceContainerHigh 作兜底）；图标 tint 同步，避免静态 selector
         // 在自定义主题与系统明暗相反时压在盒底上看不见。

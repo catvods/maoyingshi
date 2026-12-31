@@ -522,7 +522,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 icon,
-                const SizedBox(height: 2),
+                // 拉链: the teeth track runs between icon and
+                // label, so the gap widens to clear the tape
+                // (icon above the teeth, name below them).
+                SizedBox(
+                    height: spec.shape == BottomNavShape.zipper ? 17 : 2),
                 label,
                 // 简洁通栏 has no pill: the selection is the accent
                 // icon/label plus a short accent underline. The
@@ -3230,82 +3234,129 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         );
       case BottomNavShape.zipper:
-        // 拉链: metal slider body with a pull ring hanging
-        // below it; icon + label ride on the slider.
+        // 拉链: the slider is a tall vertical capsule （the
+        // reference shot's blue 拉链头） riding over the teeth
+        // track, protruding above the bar face, icon + name
+        // inside it and the pull ring hanging below. Width
+        // fits inside the bar at the first/last cell
+        // (fitWidth) so it never shears on the bar edge or
+        // covers a neighbour's glyph.
         final double sliderWidth =
-            fitWidth(math.min(58, cellWidth + 12));
+            fitWidth(math.min(50, cellWidth + 6), floor: 40);
+        final double sliderAlpha = useGlass
+            ? GlassParams.alphaAt(GlassParams.selectedFullAlpha,
+                uiConfig.value.glassTranslucency)
+            : 1;
+        final Color metal =
+            dark ? const Color(0xFFC9CDD6) : const Color(0xFF8A8F9C);
         return Positioned(
           left: clampLeft(sliderWidth),
-          top: lift + 6,
+          top: lift - 12,
           width: sliderWidth,
-          height: 54,
+          height: 78,
           child: IgnorePointer(
             child: Stack(clipBehavior: Clip.none, children: [
               Container(
-                height: 46,
+                height: 62,
                 decoration: BoxDecoration(
-                  color: sel.withValues(
-                      alpha: useGlass
-                          ? GlassParams.alphaAt(
-                              GlassParams.selectedFullAlpha,
-                              uiConfig.value.glassTranslucency)
-                          : 1),
-                  borderRadius: BorderRadius.circular(12),
+                  color: sel.withValues(alpha: sliderAlpha),
+                  borderRadius:
+                      BorderRadius.circular(sliderWidth / 2),
                   border: Border.all(
-                      color: onSel.withAlpha(useGlass
-                          ? (90 *
-                                  GlassParams.alphaAt(
-                                      GlassParams.selectedFullAlpha,
-                                      uiConfig
-                                          .value.glassTranslucency))
-                              .round()
-                          : 90),
-                      width: 1),
+                      color: onSel.withAlpha(
+                          (110 * sliderAlpha).round()),
+                      width: 1.5),
                   boxShadow: [
                     BoxShadow(
-                        color: Colors.black.withAlpha(90),
+                        color: Colors.black.withAlpha(95),
                         blurRadius: 10,
                         offset: const Offset(0, 4)),
                   ],
                 ),
-                child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      glyph,
-                      const SizedBox(height: 1),
-                      // Label rides ON the accent slider, so
-                      // it takes the paired on-colour; the
-                      // shared label is accent-on-accent and
-                      // was invisible.
-                      Padding(
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 3),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(item.label,
-                              maxLines: 1,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  height: 1.0,
-                                  fontWeight: FontWeight.w600,
-                                  color: onSel)),
+                child: Stack(children: [
+                  // Slider-body sheen + the groove the teeth
+                  // feed through near the capsule's foot.
+                  Positioned(
+                    left: 5,
+                    right: 5,
+                    top: 4,
+                    height: 20,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.white.withAlpha(
+                                (70 * sliderAlpha).round()),
+                            Colors.white.withAlpha(0),
+                          ],
                         ),
+                        borderRadius: BorderRadius.circular(999),
                       ),
-                    ]),
+                    ),
+                  ),
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: 7,
+                    height: 2,
+                    child: Container(
+                      color: onSel.withAlpha(
+                          (80 * sliderAlpha).round()),
+                    ),
+                  ),
+                  Center(
+                    child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          glyph,
+                          const SizedBox(height: 2),
+                          // Label rides ON the accent slider,
+                          // so it takes the paired on-colour.
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 3),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(item.label,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      height: 1.0,
+                                      fontWeight: FontWeight.w600,
+                                      color: onSel)),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                        ]),
+                  ),
+                ]),
+              ),
+              // Pull tab: connector stub + hanging ring below
+              // the capsule, over the bar's bottom edge.
+              Positioned(
+                left: sliderWidth / 2 - 3,
+                top: 58,
+                width: 6,
+                height: 8,
+                child: Container(color: metal),
               ),
               Positioned(
-                left: sliderWidth / 2 - 7,
-                top: 42,
-                width: 14,
-                height: 14,
+                left: sliderWidth / 2 - 8,
+                top: 62,
+                width: 16,
+                height: 16,
                 child: Container(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(
-                        color: dark
-                            ? const Color(0xFFC9CDD6)
-                            : const Color(0xFF8A8F9C),
-                        width: 2.5),
+                    border: Border.all(color: metal, width: 3),
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withAlpha(60),
+                          blurRadius: 4,
+                          offset: const Offset(0, 2)),
+                    ],
                   ),
                 ),
               ),
@@ -5363,9 +5414,12 @@ class _ClipShadowPainter extends CustomPainter {
       old.clipper != clipper || old.dark != dark;
 }
 
-/// 拉链 face: two tape strips and metal teeth along the
-/// centre line; teeth splay open behind the slider (left
-/// of cx) and stay closed ahead of it.
+/// 拉链 face: a real zipper track across the bar — two fabric
+/// tapes with stitching, two rows of metal teeth interlocking
+/// on the centre line ahead of the slider (right of cx) and
+/// splayed open behind it (left of cx, the tapes diverging in
+/// a V), metal end stops at both ends. Icons ride above the
+/// track, labels below it (see the row-content spacer).
 class _ZipperPainter extends CustomPainter {
   const _ZipperPainter(
       this.cx, this.top, this.dark, this.active, this.t);
@@ -5379,30 +5433,84 @@ class _ZipperPainter extends CustomPainter {
 
   /// Liquid-glass translucency (tape fades with it).
   final double t;
+
+  /// How far the teeth have parted at [x]: 0 at and ahead of
+  /// the slider, widening behind it to a capped V.
+  double _openAt(double x) => active && x < cx - 26
+      ? ((cx - 26 - x) / 60).clamp(0.0, 1.0).toDouble() * 4.5
+      : 0;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final double midY = top + 32;
+    final double midY = top + 36;
+    final double left = 10;
+    final double right = size.width - 10;
+    // Fabric tapes: strips above/below the teeth whose inner
+    // edges follow the opening V behind the slider.
     final Paint tape = Paint()
       ..color = (dark ? Colors.white : Colors.black)
-          .withAlpha((28 - 14 * t).round());
-    canvas.drawRect(Rect.fromLTRB(10, midY - 9, size.width - 10, midY - 3), tape);
-    canvas.drawRect(Rect.fromLTRB(10, midY + 3, size.width - 10, midY + 9), tape);
-    final Paint tooth = Paint()
-      ..color = dark ? const Color(0xFFC9CDD6) : const Color(0xFF8A8F9C);
-    for (double x = 14; x < size.width - 14; x += 9) {
-      final double open = active && x < cx - 24
-          ? ((cx - 24 - x) / 90).clamp(0.0, 1.0).toDouble() * 7
-          : 0;
+          .withAlpha((34 - 16 * t).round());
+    for (final double sign in <double>[-1, 1]) {
+      final Path path = Path();
+      for (double x = left; x <= right; x += 8) {
+        final double y = midY + sign * (4.5 + _openAt(x));
+        if (x == left) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      for (double x = right; x >= left; x -= 8) {
+        path.lineTo(x, midY + sign * (13 + _openAt(x)));
+      }
+      path.close();
+      canvas.drawPath(path, tape);
+      // Stitching along the tape's outer edge.
+      final Paint stitch = Paint()
+        ..color = (dark ? Colors.white : Colors.black)
+            .withAlpha((70 - 30 * t).round())
+        ..strokeWidth = 1.2
+        ..strokeCap = StrokeCap.round;
+      for (double x = left + 3; x < right - 4; x += 9) {
+        final double y0 = midY + sign * (10.5 + _openAt(x));
+        final double y1 = midY + sign * (10.5 + _openAt(x + 4.5));
+        canvas.drawLine(Offset(x, y0), Offset(x + 4.5, y1), stitch);
+      }
+    }
+    // Teeth: upper row pointing down, lower row pointing up,
+    // offset half a pitch so the closed side interlocks.
+    // Each tooth gets a shadow pass and a top highlight so it
+    // reads as metal, not a dot.
+    final Color toothColor =
+        dark ? const Color(0xFFC9CDD6) : const Color(0xFF7A8194);
+    final Paint tooth = Paint()..color = toothColor;
+    final Paint toothShadow = Paint()
+      ..color = Colors.black.withAlpha(dark ? 110 : 70);
+    final Paint toothLight = Paint()
+      ..color = Colors.white.withAlpha(dark ? 150 : 170);
+    void drawTooth(double x, double y) {
+      final RRect body = RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, y, 7, 6.5), const Radius.circular(2));
+      canvas.drawRRect(body.shift(const Offset(0, 1)), toothShadow);
+      canvas.drawRRect(body, tooth);
       canvas.drawRRect(
-          RRect.fromRectAndRadius(
-              Rect.fromLTWH(x, midY - 5 - open, 6, 4),
-              const Radius.circular(1.5)),
-          tooth);
-      canvas.drawRRect(
-          RRect.fromRectAndRadius(
-              Rect.fromLTWH(x + 4.5, midY + 1 + open, 6, 4),
-              const Radius.circular(1.5)),
-          tooth);
+          RRect.fromRectAndRadius(Rect.fromLTWH(x + 1, y + 0.8, 5, 1.6),
+              const Radius.circular(0.8)),
+          toothLight);
+    }
+
+    for (double x = left + 4; x < right - 8; x += 10) {
+      drawTooth(x, midY - 5.5 - _openAt(x + 3.5));
+      drawTooth(x + 5, midY - 1 + _openAt(x + 8.5));
+    }
+    // End stops: the metal blocks a real zipper ends in.
+    for (final double x in <double>[left, right - 7]) {
+      final RRect stop = RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, midY - 7 - _openAt(x + 3.5), 7,
+              14 + 2 * _openAt(x + 3.5)),
+          const Radius.circular(2));
+      canvas.drawRRect(stop.shift(const Offset(0, 1)), toothShadow);
+      canvas.drawRRect(stop, tooth);
     }
   }
 

@@ -2016,7 +2016,7 @@ _FloatingChromeFace _navPresetFace(
       // page) never round into a circle/pill.
       BottomNavStyle.simple || BottomNavStyle.flat => 4,
       BottomNavStyle.film => 10,
-      BottomNavStyle.zipper => 12,
+      BottomNavStyle.zipper => 999,
       BottomNavStyle.domino => 8,
       BottomNavStyle.stack || BottomNavStyle.origami => 14,
       BottomNavStyle.cardFan => 11,
@@ -2086,7 +2086,7 @@ _FloatingChromeFace _navPresetFace(
       BottomNavStyle.ribbon => pill ? null : 52,
       BottomNavStyle.origami => pill ? null : 50,
       BottomNavStyle.dots => pill ? null : 46,
-      BottomNavStyle.zipper => pill ? null : 46,
+      BottomNavStyle.zipper => pill ? null : 50,
       BottomNavStyle.domino => pill ? null : 54,
       BottomNavStyle.curtain => pill ? null : 52,
       BottomNavStyle.fan => pill ? null : 50,

@@ -44,7 +44,7 @@ enum BottomNavStyle {
   ribbon('ribbon', '垂带书签', '选中垂下一条带'),
   origami('origami', '折纸底栏', '两端向内折起'),
   dots('dots', '圆点指示', '无栏面，圆点变胶囊'),
-  zipper('zipper', '拉链', '拉链头滑到选中项，齿口开合'),
+  zipper('zipper', '拉链', '双排齿咬合横贯，竖胶囊拉链头带拉环，拖动开合'),
   domino('domino', '多米诺', '骨牌逐格，选中倾倒抬起'),
   curtain('curtain', '剧场幕布', '红幕金边，选中在聚光灯下'),
   fan('fan', '折扇', '扇骨展开，选中扇面高亮'),

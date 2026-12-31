@@ -126,8 +126,9 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
   /// 随机主题： reload the stored state first (a tap before the
   /// initState loads land must still find the dedicated random
   /// record instead of creating a second one), resolve the live
-  /// theme as the base so its home structure carries over, then
-  /// roll everything (see random_theme.dart).
+  /// theme as the base (its structure is a face the dice
+  /// avoids), then roll everything including the home
+  /// structure (see random_theme.dart).
   Future<void> _random() async {
     if (_randomizing) return;
     setState(() => _randomizing = true);
@@ -1528,7 +1529,8 @@ Color _flooredGlassColor(Color base) {
 /// glass repaints its face even while this page stays alive
 /// underneath, like CategoryPillChip does.
 /// 随机主题 button at the top of the theme page: one tap rolls
-/// palette/style/bar/glass/components and applies immediately
+/// home structure/palette/style/bar/glass/components and
+/// applies immediately
 /// (random_theme.dart). A real FilledButton with autofocus, so
 /// TV D-pad focus lands on it and can reach it like any row.
 class _RandomThemeButton extends StatelessWidget {

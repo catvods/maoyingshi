@@ -1490,43 +1490,64 @@ class _StylePreview extends StatelessWidget {
                     ),
                   ];
                 case BottomNavStyle.zipper:
-                  // Teeth ticks along the centre line and the
-                  // pull ring under the slider, like the bar.
+                  // Real zipper track: two rows of interlocking
+                  // teeth (splayed open left of the slider),
+                  // icons above the track, names below it, and
+                  // the tall vertical-capsule slider with its
+                  // pull ring — same shapes as the bar.
                   children = [
-                    face(top: 22, height: 36, radius: 18),
-                    for (int i = 0; i < 16; i++)
+                    face(top: 24, height: 36, radius: 18),
+                    for (int i = 0; i < 22; i++) ...[
                       Positioned(
-                        left: 8 + i * (w - 16) / 15 - 1.5,
-                        top: i.isEven ? 37 : 40,
-                        width: 3,
-                        height: 2,
+                        left: 8 + i * (w - 16) / 21 - 2,
+                        top: 39 -
+                            (8 + i * (w - 16) / 21 < cx - 14
+                                ? 2.5
+                                : 0),
+                        width: 4,
+                        height: 3.5,
                         child: Container(
-                            color: iconColor.withAlpha(140)),
-                      ),
-                    rowIcons(top: 22, height: 36, hide: sel),
-                    Positioned(
-                      left: cx - 4,
-                      top: 52,
-                      width: 8,
-                      height: 8,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                              color: iconColor.withAlpha(170),
-                              width: 1.5),
+                          decoration: BoxDecoration(
+                            color: iconColor.withAlpha(165),
+                            borderRadius: BorderRadius.circular(1),
+                          ),
                         ),
                       ),
-                    ),
+                      Positioned(
+                        left: 10 + i * (w - 16) / 21 - 2,
+                        top: 42.5 +
+                            (10 + i * (w - 16) / 21 < cx - 14
+                                ? 2.5
+                                : 0),
+                        width: 4,
+                        height: 3.5,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: iconColor.withAlpha(165),
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                        ),
+                      ),
+                    ],
+                    rowIcons(top: 15, height: 28, hide: sel),
                     Positioned(
                       left: cx - 13,
-                      top: 24,
+                      top: 14,
                       width: 26,
-                      height: 30,
+                      height: 40,
                       child: Container(
                         decoration: BoxDecoration(
                           color: accent,
-                          borderRadius: BorderRadius.circular(7),
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                              color: Colors.white.withAlpha(110),
+                              width: 1),
+                          boxShadow: [
+                            BoxShadow(
+                                color: Colors.black.withAlpha(70),
+                                blurRadius: 6,
+                                offset: const Offset(0, 3)),
+                          ],
                         ),
                         child: Column(
                           mainAxisAlignment:
@@ -1534,7 +1555,7 @@ class _StylePreview extends StatelessWidget {
                           children: [
                             glyph(sel,
                                 selected: true,
-                                size: 10,
+                                size: 11,
                                 color: Colors.white),
                             Text(labels[sel],
                                 maxLines: 1,
@@ -1542,7 +1563,22 @@ class _StylePreview extends StatelessWidget {
                                     fontSize: 6,
                                     fontWeight: FontWeight.w600,
                                     color: Colors.white)),
+                            const SizedBox(height: 4),
                           ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: cx - 5,
+                      top: 52,
+                      width: 10,
+                      height: 10,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color: iconColor.withAlpha(190),
+                              width: 2),
                         ),
                       ),
                     ),

@@ -9438,6 +9438,9 @@ public void resetTrack(int type) {
                 timing.contentFrameRate(), timing.displayFrameRate());
         if (action == MpvDv5PlaybackPolicy.Action.CATCH_UP) {
             boolean applied = nativeMpv.tryDv5DecoderCatchUp();
+            // Refused (seek/pause/manual options) does not consume the
+            // chance; applied re-arms after cooldown for later drift.
+            mpvDv5Playback.onCatchUpResult(applied, SystemClock.elapsedRealtime());
             PlaybackTrace.log("dv5-output", playbackTrace.current(),
                     "software catch-up result=%s vo=%s outputDrops=%d avSyncMs=%d",
                     applied ? "applied" : "not-applied", vo, timing.outputDroppedFrames(),
@@ -9446,6 +9449,7 @@ public void resetTrack(int type) {
             PlaybackTrace.log("dv5-output", playbackTrace.current(),
                     "software overload continuing vo=%s outputDrops=%d avSyncMs=%d", vo,
                     timing.outputDroppedFrames(), Math.round(timing.avSyncSeconds() * 1000));
+            Notify.show(R.string.play_dv5_drift);
         } else if (action == MpvDv5PlaybackPolicy.Action.WARN_DROPS) {
             PlaybackTrace.log("dv5-output", playbackTrace.current(),
                     "heavy drops vo=%s outputDrops=%d avSyncMs=%d", vo,

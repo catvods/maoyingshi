@@ -905,8 +905,15 @@ public final class MetadataRepository {
             return new CandidateMatch(null, false);
         }
         String title = normalizedTitle(query.title());
+        // Tiered matching (2026.12.31 sweep): exact title + exact year
+        // beats alias-only; an alias hit and a relaxed-year exact-title
+        // hit naming different films is ambiguous, never silently pick
+        // the alias (same-name cross-match). Within a tier, two
+        // different identities are ambiguous as before.
         Identity match = null;
         boolean ambiguous = false;
+        Identity aliasMatch = null;
+        boolean aliasAmbiguous = false;
         Identity relaxedMatch = null;
         boolean relaxedAmbiguous = false;
         for (Candidate candidate : candidates) {
@@ -924,8 +931,13 @@ public final class MetadataRepository {
                     || candidate.year() != query.year() || query.year() == 0
                     || !matchesMovieAlias(candidate, title))) continue;
             if (candidate.year() == query.year() && query.year() != 0) {
-                if (match != null && !match.equals(identity)) ambiguous = true;
-                match = identity;
+                if (exactTitle) {
+                    if (match != null && !match.equals(identity)) ambiguous = true;
+                    match = identity;
+                } else {
+                    if (aliasMatch != null && !aliasMatch.equals(identity)) aliasAmbiguous = true;
+                    aliasMatch = identity;
+                }
             } else if (exactTitle && relaxYear && (query.year() == 0 || candidate.year() == 0
                     || Math.abs(candidate.year() - query.year()) <= 1)) {
                 // Release-year drift / missing year: only a unique
@@ -935,6 +947,13 @@ public final class MetadataRepository {
             }
         }
         if (match != null || ambiguous) return new CandidateMatch(ambiguous ? null : match, ambiguous);
+        if (aliasMatch != null || aliasAmbiguous) {
+            if (aliasAmbiguous) return new CandidateMatch(null, true);
+            if (relaxedMatch != null && !relaxedMatch.equals(aliasMatch)) {
+                return new CandidateMatch(null, true);
+            }
+            return new CandidateMatch(aliasMatch, false);
+        }
         return new CandidateMatch(relaxedAmbiguous ? null : relaxedMatch, relaxedAmbiguous);
     }
 

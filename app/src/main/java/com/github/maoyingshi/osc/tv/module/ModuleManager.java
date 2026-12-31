@@ -540,6 +540,23 @@ public final class ModuleManager {
     }
 
     /**
+     * 已装组件是否有新版内容可更新：完好安装（INSTALLED）但已装清单
+     * 的内容版本低于本版期望（ModuleDefinition.contentVersion）。
+     * 旧组件照常可用、不判过期/损坏，只在组件页提示一键更新；
+     * 未安装/损坏/过期走原有下载/重新下载，不叠加更新提示。
+     * 无 contentVersion 字段的旧已装包按 1 算，只有内容真换代的
+     * 组件（期望 >1）才提示，其余不误报。
+     */
+    public boolean hasContentUpdate(String moduleId) {
+        ModuleDefinition definition = ModuleDefinition.byId(moduleId);
+        if (definition == null || definition.contentVersion <= 1) return false;
+        if (getStatus(moduleId) != ModuleStatus.INSTALLED) return false;
+        ModuleManifest manifest = installedManifest(moduleId);
+        return manifest != null
+                && manifest.effectiveContentVersion() < definition.contentVersion;
+    }
+
+    /**
      * 损坏/过期的具体原因（完好或未安装返回 null）：此前弹窗只说
      * 「组件已损坏」，用户与排查都不知道是旧包缺 SONAME、文件缺失
      * 还是 ABI 不符。判定顺序与 getStatus 一致。
@@ -850,13 +867,13 @@ public final class ModuleManager {
             callback.onFinished(results, null);
             return;
         }
-        // 只对两类失败直连重下一次：旧包缺 SONAME 被拒收（镜像
+        // 只对几类失败直连重下一次：旧包被拒收（缺 SONAME/内容版本过旧，镜像
         // 缓存），或下载内容校验不符（镜像喂了坏包）。ABI/版本/
         // 清单等确定性失败重下多少次都一样，不再白费流量。
         // 已经是直连首下时也不再重下同一地址。
         if (!directFirst && retryDirectWorthwhile(definition, results)
                 && (cancel == null || !cancel.isCancelled())) {
-            if (hasStaleSoname(results)) {
+            if (hasStalePackage(results)) {
                 rememberStaleDirect(definition.id, tag, true);
             }
             String retryError = ModuleDownloader.downloadWithFallback(
@@ -867,14 +884,14 @@ public final class ModuleManager {
                 target.delete();
                 if (installUsable(definition, results)) {
                     rememberStaleDirect(definition.id, tag, false);
-                } else if (hasStaleSoname(results)) {
+                } else if (hasStalePackage(results)) {
                     results = annotateStaleDirect(results);
                 }
             } else {
                 // 直连重试的失败原因不能吞：与首次拒收原因一起上报。
                 results = appendRetryError(results, retryError);
             }
-        } else if (directFirst && hasStaleSoname(results)) {
+        } else if (directFirst && hasStalePackage(results)) {
             results = annotateStaleDirect(results);
         }
         // 装成功但状态仍损坏时不能报成功：组件页会说「安装成功」
@@ -901,7 +918,8 @@ public final class ModuleManager {
         for (ModuleInstaller.InstallResult result : results) {
             if (definition.id.equals(result.moduleId)) {
                 return result.success
-                        && getStatus(definition.id) == ModuleStatus.INSTALLED;
+                        && getStatus(definition.id) == ModuleStatus.INSTALLED
+                        && !hasContentUpdate(definition.id);
             }
         }
         return false;
@@ -916,6 +934,22 @@ public final class ModuleManager {
             }
         }
         return false;
+    }
+
+    /** 结果里是否有内容版本过旧的旧包被拒收（镜像缓存喂回旧包）。 */
+    static boolean hasStaleContent(List<ModuleInstaller.InstallResult> results) {
+        for (ModuleInstaller.InstallResult result : results) {
+            if (!result.success && result.error != null
+                    && result.error.contains("旧版组件包（内容版本")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 旧包被拒收（缺 SONAME 或内容版本过旧）：绕镜像直连重下值得。 */
+    static boolean hasStalePackage(List<ModuleInstaller.InstallResult> results) {
+        return hasStaleSoname(results) || hasStaleContent(results);
     }
 
     /**
@@ -934,6 +968,7 @@ public final class ModuleManager {
             }
             String error = result.error == null ? "" : result.error;
             return error.contains("缺 SONAME")
+                    || error.contains("旧版组件包（内容版本")
                     || error.contains("sha256 不符")
                     || error.contains("文件大小不符");
         }
@@ -946,7 +981,8 @@ public final class ModuleManager {
         List<ModuleInstaller.InstallResult> out = new ArrayList<>();
         for (ModuleInstaller.InstallResult result : results) {
             if (!result.success && result.error != null
-                    && result.error.contains("缺 SONAME")) {
+                    && (result.error.contains("缺 SONAME")
+                    || result.error.contains("旧版组件包（内容版本"))) {
                 out.add(ModuleInstaller.InstallResult.fail(result.moduleId,
                         result.error + "；已绕开镜像直连下载，拿到的仍是旧包，"
                                 + "反复重新下载不会变新，请等新版组件或换网络后再试"));
@@ -1021,7 +1057,8 @@ public final class ModuleManager {
         List<ModuleDefinition> stale = new ArrayList<>();
         for (ModuleInstaller.InstallResult result : results) {
             if (!result.success && result.error != null
-                    && result.error.contains("缺 SONAME")) {
+                    && (result.error.contains("缺 SONAME")
+                    || result.error.contains("旧版组件包（内容版本"))) {
                 ModuleDefinition definition =
                         ModuleDefinition.byId(result.moduleId);
                 if (definition != null && !stale.contains(definition)) {
@@ -1040,7 +1077,7 @@ public final class ModuleManager {
             if (retryError != null) {
                 results = replaceResult(results, ModuleInstaller.InstallResult.fail(
                         definition.id,
-                        "旧版组件包缺 SONAME 已拒绝安装；绕开镜像直连重下也失败："
+                        "旧版组件包已拒绝安装（现有组件保留可用）；绕开镜像直连重下也失败："
                                 + retryError));
                 continue;
             }
@@ -1049,10 +1086,11 @@ public final class ModuleManager {
             for (ModuleInstaller.InstallResult singleResult : singleResults) {
                 if (definition.id.equals(singleResult.moduleId)) {
                     if (singleResult.success
-                            && getStatus(definition.id) == ModuleStatus.INSTALLED) {
+                            && getStatus(definition.id) == ModuleStatus.INSTALLED
+                            && !hasContentUpdate(definition.id)) {
                         rememberStaleDirect(definition.id, tag, false);
                         results = replaceResult(results, singleResult);
-                    } else if (hasStaleSoname(singleResults)) {
+                    } else if (hasStalePackage(singleResults)) {
                         results = replaceResult(results,
                                 annotateStaleDirect(singleResults).get(0));
                     } else {

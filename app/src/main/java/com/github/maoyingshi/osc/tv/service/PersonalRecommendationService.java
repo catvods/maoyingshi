@@ -66,6 +66,7 @@ public class PersonalRecommendationService {
     private static final long DOUBAN_CACHE_TTL = DAY * 7;
     private static final long DOUBAN_REQUEST_COOLDOWN = TimeUnit.MINUTES.toMillis(30);
     private static final long DOUBAN_REQUEST_MIN_INTERVAL = 750L;
+    private static final long DOUBAN_FALLBACK_MIN_INTERVAL = 250L;
     private static final long TMDB_SEED_CACHE_TTL = DAY * 7;
     private static final String DOUBAN_SUGGEST_URL = "https://movie.douban.com/j/subject_suggest";
     private static final String DOUBAN_SEARCH_PAGE_URL = "https://search.douban.com/movie/subject_search";
@@ -113,6 +114,7 @@ public class PersonalRecommendationService {
     private static final Object DOUBAN_REQUEST_LOCK = new Object();
     private static volatile long doubanRequestBlockedUntil;
     private static volatile long doubanLastRequestAt;
+    private static volatile String doubanLastRequestType;
     private static volatile boolean doubanCooldownLoaded;
 
     public PersonalRecommendationService() {
@@ -1325,7 +1327,7 @@ public class PersonalRecommendationService {
                 if (strict) throw new DoubanRateLimitException();
                 return staleDoubanCache(file, cacheType, subjectId);
             }
-            if (!awaitDoubanRequestSlot()) {
+            if (!awaitDoubanRequestSlot(cacheType)) {
                 if (strict) throw new InterruptedException("Comments cancelled");
                 return staleDoubanCache(file, cacheType, subjectId);
             }
@@ -1414,11 +1416,19 @@ public class PersonalRecommendationService {
         return Math.max(0L, lastRequestAt + minInterval - now);
     }
 
-    private static boolean awaitDoubanRequestSlot() {
-        long delay = doubanRequestDelay(System.currentTimeMillis(), doubanLastRequestAt, DOUBAN_REQUEST_MIN_INTERVAL);
+    private static boolean awaitDoubanRequestSlot(String cacheType) {
+        // Cold titles pay suggest + search-page serially; the fallback
+        // page right after a suggest miss uses a shorter slot interval
+        // (still spaced, still under the global lock and cooldown) so
+        // the pair does not wait a full interval between the two.
+        long interval = "search_page".equals(cacheType)
+                && "suggest".equals(doubanLastRequestType)
+                ? DOUBAN_FALLBACK_MIN_INTERVAL : DOUBAN_REQUEST_MIN_INTERVAL;
+        long delay = doubanRequestDelay(System.currentTimeMillis(), doubanLastRequestAt, interval);
         try {
             if (delay > 0) Thread.sleep(delay);
             doubanLastRequestAt = System.currentTimeMillis();
+            doubanLastRequestType = cacheType;
             return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

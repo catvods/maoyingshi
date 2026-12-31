@@ -92,11 +92,11 @@ public class ModuleDefinitionTest {
         // 2026.12.23-6 release asset 实测（560）：旧 approxSizeBytes 是解压口径，
         // 模块页虚报 52%–109%（如 Python 23MB vs zip 实际 15.1MB）。
         // 合并包兜底大小为旧运行时包与旧扩展包实测之和。
-        assertEquals(27_398_650L, ModuleDefinition.PYTHON.downloadSizeBytes("arm64-v8a"));
-        assertEquals(26_076_889L, ModuleDefinition.PYTHON.downloadSizeBytes("armeabi-v7a"));
+        assertEquals(27_398_478L, ModuleDefinition.PYTHON.downloadSizeBytes("arm64-v8a"));
+        assertEquals(26_076_871L, ModuleDefinition.PYTHON.downloadSizeBytes("armeabi-v7a"));
         assertEquals(18_144_000L, ModuleDefinition.NODE.downloadSizeBytes("arm64-v8a"));
         assertEquals(17_872_786L, ModuleDefinition.NODE.downloadSizeBytes("armeabi-v7a"));
-        assertEquals(21_282_473L, ModuleDefinition.MPV.downloadSizeBytes("arm64-v8a"));
+        assertEquals(20_543_562L, ModuleDefinition.MPV.downloadSizeBytes("arm64-v8a"));
         assertEquals(23_687_983L, ModuleDefinition.FONTS.downloadSizeBytes("arm64-v8a"));
         for (ModuleDefinition definition : ModuleDefinition.ALL) {
             assertTrue(definition.id + " arm64 size", definition.downloadSizeBytes("arm64-v8a") > 0);
@@ -148,5 +148,17 @@ public class ModuleDefinitionTest {
         assertEquals("modules-all-arm64-v8a-560.zip",
                 ModuleDefinition.totalBundleName("arm64-v8a", 560));
         assertNull(ModuleDefinition.byId("no-such-module"));
+    }
+
+    @Test
+    public void contentVersionsOnlyMpvAdvanced() {
+        // 只有 MPV 内容换代（HEVC 新库）递增到 2，其余保持 1：
+        // 老已装包无 contentVersion 按 1 算，只有 MPV 提示可更新。
+        assertEquals(2, ModuleDefinition.MPV.contentVersion);
+        for (ModuleDefinition definition : ModuleDefinition.ALL) {
+            if (definition != ModuleDefinition.MPV) {
+                assertEquals(definition.id, 1, definition.contentVersion);
+            }
+        }
     }
 }

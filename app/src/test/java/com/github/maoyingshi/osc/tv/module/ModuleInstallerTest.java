@@ -50,6 +50,29 @@ public class ModuleInstallerTest {
     }
 
     @Test
+    public void installRejectsStaleContentVersionAndKeepsOldModule() throws Exception {
+        // 已装 MPV 第 2 代时，镜像/本地旧包（内容版本 1、无字段旧包
+        // 同理）必须拒收且保留已装新组件，不能装回旧内容。
+        File good = moduleZip("mpv", "arm64-v8a", 560, 560,
+                Map.of("libmpv.so", "new".getBytes(StandardCharsets.UTF_8)));
+        assertTrue(ModuleInstaller.installZip(good, modulesRoot, "arm64-v8a", 560)
+                .get(0).success);
+        Map<String, byte[]> files =
+                Map.of("libmpv.so", "old".getBytes(StandardCharsets.UTF_8));
+        ModuleManifest staleManifest =
+                manifestWithFiles("mpv", "arm64-v8a", 560, 560, files);
+        staleManifest.contentVersion = 1;
+        File stale = writeModuleZip(new File(tempRoot, "module-mpv-stale.zip"),
+                staleManifest, files);
+        List<ModuleInstaller.InstallResult> results =
+                ModuleInstaller.installZip(stale, modulesRoot, "arm64-v8a", 560);
+        assertFalse(results.get(0).success);
+        assertTrue(results.get(0).error.contains("内容版本"));
+        assertEquals("new", Files.readString(
+                new File(modulesRoot, "mpv/libmpv.so").toPath(), StandardCharsets.UTF_8));
+    }
+
+    @Test
     public void installRejectsShaMismatchAndKeepsOldModule() throws Exception {
         // 先装一个好的，再用 sha 错的包覆盖安装：旧模块必须原样保留。
         File good = moduleZip("mpv", "arm64-v8a", 560, 560,
@@ -352,6 +375,8 @@ public class ModuleInstallerTest {
         ModuleManifest manifest = new ModuleManifest();
         manifest.module = moduleId;
         manifest.moduleVersion = String.valueOf(max);
+        ModuleDefinition definition = ModuleDefinition.byId(moduleId);
+        manifest.contentVersion = definition != null ? definition.contentVersion : 1;
         manifest.appVersionCodeMin = min;
         manifest.appVersionCodeMax = max;
         manifest.abi = abi;

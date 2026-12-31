@@ -230,6 +230,17 @@ public final class ModuleInstaller {
         // 在这里被明确拒收（保留已装合并组件），不装成半成品。
         String keyError = ModuleVerifier.keyFilesError(definition, manifest);
         if (keyError != null) return InstallResult.fail(moduleId, keyError);
+        // 内容版本低于本版期望的旧包（镜像缓存/本地旧文件）：文件与
+        // sha256 都对，装上却仍是旧内容，组件页会一直提示可更新、
+        // 点更新无限循环。与缺 SONAME 旧包同口径在替换已装组件之前
+        // 拒收、保留现有已装组件可用；下载路径据此绕镜像直连重下
+        // （见 ModuleManager）。无 contentVersion 字段的旧包按 1 算。
+        if (manifest.effectiveContentVersion() < definition.contentVersion) {
+            return InstallResult.fail(moduleId,
+                    "旧版组件包（内容版本 " + manifest.effectiveContentVersion()
+                            + "，本版需要 " + definition.contentVersion
+                            + "），已拒绝安装旧版组件包");
+        }
 
         File staging = stagingDir(modulesRoot);
         try {

@@ -1980,6 +1980,7 @@
     <string name="error_play_mpv_network_failed">MPV network loading failed. Check the network, headers, or choose another line.</string>
     <string name="error_play_dv5_unsupported">This player cannot display Dolby Vision Profile 5 correctly. Try MPV, an HDR10 or SDR source, or an external player.</string>
     <string name="play_dv5_heavy_drops">Dolby Vision playback is dropping many frames. Try a lower resolution or an HDR10 or SDR source.</string>
+    <string name="play_dv5_drift">Dolby Vision software decoding cannot keep up and audio/video are drifting apart; catch-up was attempted, try a lower resolution or an HDR10 or SDR source.</string>
     <string name="error_play_dv5_overload">This device cannot keep Dolby Vision Profile 5 in sync. Try a lower resolution, an HDR10 or SDR source, or an external player.</string>
     <string name="error_play_mpv_drm_unsupported">MPV does not support this DRM protected media. Switch player manually or choose another line.</string>
     <string name="error_play_mpv_unexpected_image">MPV loaded an image instead of video. Choose another line.</string>
@@ -3547,6 +3548,9 @@
     <string name="module_status_installed">Installed</string>
     <string name="module_status_outdated">Outdated</string>
     <string name="module_status_corrupt">Corrupted</string>
+    <string name="module_status_update_available">Update available</string>
+    <string name="module_update">Update component</string>
+    <string name="module_update_available_hint">A newer component is available, tap to update</string>
     <string name="module_disabled_hint">Component is off. Turn the switch on to use it.</string>
     <string name="module_disabled_prompt">%1$s component is off. Go to Components to turn the %1$s switch on</string>
     <string name="module_corrupt_prompt">%1$s component is corrupted. Go to Components to re-download %1$s</string>

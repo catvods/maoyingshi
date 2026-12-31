@@ -10,8 +10,15 @@ public final class MpvDv5PlaybackPolicy {
     private boolean droppingHeavily;
     private boolean videoLagging;
     private boolean catchUpRequested;
+    private long catchUpAppliedAtMs = -1;
+    private long catchUpRetryNotBeforeMs;
     private boolean warned;
     private boolean driftReported;
+
+    /** Applied catch-up may be re-armed after this cooldown if drift returns. */
+    static final long CATCH_UP_COOLDOWN_MS = 60_000;
+    /** A refused catch-up (seek/pause/manual options) retries after this backoff. */
+    static final long CATCH_UP_RETRY_BACKOFF_MS = 15_000;
 
     public static boolean isSoftwareProfile5(int profile, String hwdec, String decoder) {
         if (profile != 5) return false;
@@ -30,6 +37,26 @@ public final class MpvDv5PlaybackPolicy {
         warned = false;
         driftReported = false;
         catchUpRequested = false;
+        catchUpAppliedAtMs = -1;
+        catchUpRetryNotBeforeMs = 0;
+    }
+
+    /**
+     * Report whether the CATCH_UP action actually applied. A refusal
+     * (seeking, paused, manual performance options) does not consume
+     * the episode's chance: it re-arms after a short backoff and fresh
+     * lag evidence. An applied catch-up re-arms after the cooldown so
+     * drift returning later in the episode can be rescued again, and
+     * the drift advisory is renewed so renewed drift is surfaced.
+     */
+    public void onCatchUpResult(boolean applied, long nowMs) {
+        if (applied) {
+            catchUpAppliedAtMs = nowMs;
+            driftReported = false;
+        } else {
+            catchUpRequested = false;
+            catchUpRetryNotBeforeMs = nowMs + CATCH_UP_RETRY_BACKOFF_MS;
+        }
     }
 
     public void reset() {
@@ -53,7 +80,10 @@ public final class MpvDv5PlaybackPolicy {
         boolean dropEvidence = eligible && dropped - last.dropped >= 50;
         boolean drift = lag || (dropEvidence && current.divergingFrom(last));
         boolean drops = dropEvidence && !warned && current.droppingHeavilyFrom(last, displayFps);
-        boolean catchUp = lag && videoLagging && !catchUpRequested;
+        boolean catchUp = lag && videoLagging && nowMs >= catchUpRetryNotBeforeMs
+                && (!catchUpRequested
+                || (catchUpAppliedAtMs >= 0
+                && nowMs - catchUpAppliedAtMs >= CATCH_UP_COOLDOWN_MS));
         boolean reportDrift = drift && fallingBehind && !driftReported;
         boolean warn = drops && droppingHeavily;
         videoLagging = lag;
@@ -91,7 +121,13 @@ public final class MpvDv5PlaybackPolicy {
             long elapsed = time - last.time;
             long lostMs = elapsed - (position - last.position);
             double growthMs = (skew - last.skew) * 1000;
-            return last.skew >= 0 && skew >= 1.5 && lostMs >= elapsed / 5
+            // Threshold widened 1.5s -> 1.0s (2026.12.31 sweep): caller
+            // already gates speed==1, VOD only, software profile 5 and
+            // gpu/gpu-next, so a lower skew floor cannot misfire on
+            // speed playback, live, hardware decode, P7/P8 or EXO.
+            // A fixed offset still does not qualify: skew must be
+            // growing by roughly the video time lost in this window.
+            return last.skew >= -0.25 && skew >= 1.0 && lostMs >= elapsed / 5
                     && Math.abs(lostMs - growthMs) <= lostMs / 3.0;
         }
 

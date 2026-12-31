@@ -1932,6 +1932,7 @@
     <string name="error_play_mpv_network_failed">MPV 网络加载失败，请检查网络、请求头或更换线路</string>
     <string name="error_play_dv5_unsupported">当前播放器无法正确显示杜比视界 Profile 5，请切换至 MPV、选择 HDR10 或 SDR 片源，或使用外部播放器。</string>
     <string name="play_dv5_heavy_drops">杜比视界播放持续掉帧，建议降低清晰度或改用 HDR10、SDR 片源。</string>
+    <string name="play_dv5_drift">杜比视界软解跟不上，音画正在逐渐不同步；已尝试追赶，建议降低清晰度或改用 HDR10、SDR 片源。</string>
     <string name="error_play_dv5_overload">当前设备播放杜比视界 Profile 5 持续掉帧、音画不同步。请选择较低清晰度、HDR10 或 SDR 片源，或使用外部播放器。</string>
     <string name="error_play_mpv_drm_unsupported">MPV 不支持此 DRM 保护媒体，请手动切换播放器或更换线路</string>
     <string name="error_play_mpv_unexpected_image">MPV 加载到了图片而不是视频，请更换线路</string>
@@ -3538,6 +3539,9 @@
     <string name="module_status_installed">已安装</string>
     <string name="module_status_outdated">已过期</string>
     <string name="module_status_corrupt">已损坏</string>
+    <string name="module_status_update_available">可更新</string>
+    <string name="module_update">更新组件</string>
+    <string name="module_update_available_hint">有新版组件可更新，点此更新</string>
     <string name="module_disabled_hint">组件已关闭，打开开关后可用</string>
     <string name="module_disabled_prompt">%1$s 组件已关闭，请到组件里面打开 %1$s 开关</string>
     <string name="module_corrupt_prompt">%1$s 组件已损坏，请到组件里面重新下载 %1$s</string>

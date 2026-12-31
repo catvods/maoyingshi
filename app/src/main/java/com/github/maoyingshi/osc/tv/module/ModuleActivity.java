@@ -82,7 +82,8 @@ public class ModuleActivity extends AppCompatActivity {
     private volatile int refreshSeq;
 
     private record BaseRow(ModuleDefinition definition, ModuleStatus status,
-                           ModuleManifest manifest, long sizeBytes, boolean enabled) {
+                           ModuleManifest manifest, long sizeBytes, boolean enabled,
+                           boolean updateAvailable) {
     }
 
     /** 进行中的下载状态：应用级单例（见 ModuleDownloadState），Activity 重建不丢进度。 */
@@ -190,7 +191,7 @@ public class ModuleActivity extends AppCompatActivity {
             if (state == null) state = downloadState.snapshot("all");
             rows.add(new Row(row.definition(), row.status(), row.manifest(),
                     row.sizeBytes(), state, row.enabled(),
-                    !downloadState.isEmpty()));
+                    !downloadState.isEmpty(), row.updateAvailable()));
         }
         adapter.setRows(rows);
     }
@@ -220,7 +221,8 @@ public class ModuleActivity extends AppCompatActivity {
                     ? modules.downloadSizeBytes(definition)
                     : modules.installedSizeBytes(definition.id);
             rows.add(new BaseRow(definition, status, manifest, size,
-                    modules.isEnabled(definition.id)));
+                    modules.isEnabled(definition.id),
+                    modules.hasContentUpdate(definition.id)));
         }
         return rows;
     }
@@ -237,10 +239,12 @@ public class ModuleActivity extends AppCompatActivity {
         final boolean enabled;
         /** 有下载/导入在跑：开关禁用，行操作由各入口忙碌守卫拦。 */
         final boolean busy;
+        /** 已装内容版本低于本版期望：状态显示「可更新」，点行一键更新。 */
+        final boolean updateAvailable;
 
         Row(ModuleDefinition definition, ModuleStatus status, ModuleManifest manifest,
             long sizeBytes, ModuleDownloadState.State state, boolean enabled,
-            boolean busy) {
+            boolean busy, boolean updateAvailable) {
             this.definition = definition;
             this.status = status;
             this.manifest = manifest;
@@ -251,6 +255,7 @@ public class ModuleActivity extends AppCompatActivity {
             this.downloadStage = state == null ? null : state.stage;
             this.enabled = enabled;
             this.busy = busy;
+            this.updateAvailable = updateAvailable;
         }
     }
 
@@ -275,7 +280,8 @@ public class ModuleActivity extends AppCompatActivity {
         // （ModulePrompt）也按损坏/过期优先于开关引导「去重新下载」直达此行，
         // 若这里再以开关关着拦下，用户不自己先拨开关就走不通重新下载。
         // 只有完好安装（INSTALLED）被关掉的才提示先打开开关，行为不变。
-        if (!row.enabled && row.status == ModuleStatus.INSTALLED) {
+        if (!row.enabled && row.status == ModuleStatus.INSTALLED
+                && !row.updateAvailable) {
             Notify.show(R.string.module_disabled_hint);
             return;
         }
@@ -288,7 +294,9 @@ public class ModuleActivity extends AppCompatActivity {
             // 损坏/过期与完好安装一样是「重新下载」，与入口弹窗文案一致；
             // 只有未安装是「下载」。
             boolean hasExisting = row.status != ModuleStatus.NOT_INSTALLED;
-            actions.add(getString(hasExisting
+            actions.add(getString(row.updateAvailable
+                    ? R.string.module_update
+                    : hasExisting
                     ? R.string.module_redownload : R.string.module_download));
             // 关着的损坏/过期模块点重新下载即修复意图：下载真正开始时
             // 自动打开开关，装好直接可用，不用再回来拨一次（见
@@ -329,7 +337,7 @@ public class ModuleActivity extends AppCompatActivity {
             for (BaseRow row : base) {
                 updated.add(row.definition().id.equals(definition.id)
                         ? new BaseRow(row.definition(), row.status(), row.manifest(),
-                                row.sizeBytes(), enabled)
+                                row.sizeBytes(), enabled, row.updateAvailable())
                         : row);
             }
             baseRows = updated;
@@ -728,6 +736,9 @@ public class ModuleActivity extends AppCompatActivity {
             if (row.manifest != null && row.manifest.moduleVersion != null) {
                 subtitle += " · " + row.manifest.moduleVersion;
             }
+            if (row.updateAvailable) {
+                subtitle += " · " + getString(R.string.module_update_available_hint);
+            }
             if (row.downloadingPercent != null) {
                 subtitle = getString(R.string.module_downloading,
                         Math.max(0, row.downloadingPercent));
@@ -743,7 +754,9 @@ public class ModuleActivity extends AppCompatActivity {
                 }
             }
             holder.binding.subtitle.setText(subtitle);
-            holder.binding.status.setText(statusText(row.status));
+            holder.binding.status.setText(row.updateAvailable
+                    ? getString(R.string.module_status_update_available)
+                    : statusText(row.status));
             boolean notInstalled = row.status == ModuleStatus.NOT_INSTALLED;
             boolean needsRepair = row.status == ModuleStatus.CORRUPT
                     || row.status == ModuleStatus.OUTDATED;
@@ -755,6 +768,7 @@ public class ModuleActivity extends AppCompatActivity {
             // 缺失的 Python/杜比模块关着时即此情形）。开关本身仍显示关、
             // 可拨，图形样式不变；完好安装被关掉的显示不变。
             int restVisibility = row.enabled || notInstalled || needsRepair
+                    || row.updateAvailable
                     ? View.VISIBLE : View.GONE;
             holder.binding.icon.setVisibility(restVisibility);
             holder.binding.subtitle.setVisibility(restVisibility);

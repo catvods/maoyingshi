@@ -1094,9 +1094,13 @@ def packageModulesAction = { String abi, String flavor ->
             }
             fileInfos << [name: name, size: target.length(), sha256: sha256Hex(target)]
         }
+        // 内容版本与 ModuleDefinition.contentVersion 必须一致（单测守）：
+        // 同一 versionCode 下内容换代的组件递增，已装旧包据此提示更新。
+        def moduleContentVersions = [mpv: 2]
         def manifest = [
                 module           : moduleId,
                 moduleVersion    : versionCode.toString(),
+                contentVersion   : (moduleContentVersions[moduleId] ?: 1),
                 appVersionCodeMin: versionCode,
                 appVersionCodeMax: versionCode,
                 abi              : abi,
@@ -1111,7 +1115,7 @@ def packageModulesAction = { String abi, String flavor ->
         def entries = [[name: "manifest.json", file: new File(moduleStage, "manifest.json")]]
         names.each { n -> entries << [name: n, file: new File(moduleStage, n)] }
         writeDeterministicZip(zipFile, entries)
-        subZips << [file: zipName, module: moduleId, size: zipFile.length(), sha256: sha256Hex(zipFile)]
+        subZips << [file: zipName, module: moduleId, contentVersion: (moduleContentVersions[moduleId] ?: 1), size: zipFile.length(), sha256: sha256Hex(zipFile)]
         logger.lifecycle("模块分包：${zipFile} (${zipFile.length()} 字节)")
     }
 

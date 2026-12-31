@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 弹幕开关状态由文字颜色表示，边框仅用于遥控器焦点。 -->
+<!-- 弹幕开关与同排开关一致：开启（selected，金字）显示 activated 边框，
+     遥控器焦点显示焦点环（shape_chip_focused 的 tvPlayerRing 在玻璃/浅色
+     宿主上已夹取到可读对比度），未开启无边框。此前只有焦点边框，
+     金字无边框与同排开关不一致（2026.12.31 扫尾）。 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@drawable/shape_chip_focused" android:state_focused="true" />
+    <item android:drawable="@drawable/shape_chip_activated" android:state_selected="true" />
     <item android:drawable="@drawable/shape_chip_normal" />
 </selector>

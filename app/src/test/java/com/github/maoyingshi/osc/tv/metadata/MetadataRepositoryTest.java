@@ -158,6 +158,32 @@ public class MetadataRepositoryTest {
         assertEquals(0, douban.details);
     }
 
+    @Test public void exactTitleBeatsAliasOnlySameYear() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        // Exact title + exact year wins over another film whose alias
+        // also equals the query; previously this was ambiguous and
+        // nothing matched.
+        douban.candidates = List.of(
+                douban.candidate("22", "另一部 Shared Film", 2026, MediaType.MOVIE),
+                douban.candidate("21", "Shared Film", 2026, MediaType.MOVIE));
+        DetailMetadata result = repository.resolve(ONE,
+                new Query("Shared Film", 2026, MediaType.MOVIE, "zh-CN"), RAW, null);
+        assertEquals("DOUBAN summary", result.overview());
+        assertEquals("21", douban.loaded.id());
+    }
+
+    @Test public void aliasVersusRelaxedExactTitleDifferentFilmsIsAmbiguous() {
+        enabled.retainAll(EnumSet.of(Source.DOUBAN));
+        // Alias exact-year film vs exact-title film one year off:
+        // different identities must not silently pick the alias.
+        douban.candidates = List.of(
+                douban.candidate("22", "另一部 Shared Film", 2026, MediaType.MOVIE),
+                douban.candidate("21", "Shared Film", 2025, MediaType.MOVIE));
+        assertEquals(RAW, repository.resolve(ONE,
+                new Query("Shared Film", 2026, MediaType.MOVIE, "zh-CN"), RAW, null));
+        assertEquals(0, douban.details);
+    }
+
     @Test public void metadataFallbackUnderstandsCopiedDoubanYearWithoutTreatingTheDirectionMarkAsPartOfTheName() {
         enabled.retainAll(EnumSet.of(Source.DOUBAN));
         String combined = "克里夫·布斯的惊险再冒险 The Further Mis-Adventures of Cliff Booth";

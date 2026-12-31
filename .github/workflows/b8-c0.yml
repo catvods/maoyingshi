@@ -305,8 +305,19 @@ jobs:
         run: |
           TAG="$RELEASE_TAG"
           NOTES="陌奥影视 $TAG. Commit $GITHUB_SHA. Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}. Phone install: mobile-arm64_v8a-$TAG.apk."
+          # 更新日志进 release 正文：docs/release-notes-$TAG.md 存在时
+          # 以它为正文（按 tag 命名，旧版日志不会被新版误用）。
+          NOTES_FILE="docs/release-notes-$TAG.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.apk dist/*.zip dist/sizes.txt --clobber
+            if [ -f "$NOTES_FILE" ]; then gh release edit "$TAG" --notes-file "$NOTES_FILE"; fi
+          elif [ -f "$NOTES_FILE" ]; then
+            gh release create "$TAG" \
+              --target "$GITHUB_SHA" \
+              --title "陌奥影视 $TAG" \
+              --notes-file "$NOTES_FILE" \
+              --prerelease \
+              dist/*.apk dist/*.zip dist/sizes.txt
           else
             gh release create "$TAG" \
               --target "$GITHUB_SHA" \
@@ -388,8 +399,38 @@ jobs:
         run: |
           chmod +x ./gradlew
           set +e
-          ./gradlew :app:testMobileArm64_v8aDebugUnitTest --tests "com.github.maoyingshi.osc.tv.module.*" --no-daemon 2>&1 | tee /tmp/module-tests.log
+          # 过滤集含模块包 + 近期新增单测（DV 策略、豆瓣回退/别名、
+          # 推荐服务）；TV 主题描边测试在 leanback 源集，单独跑。
+          ./gradlew :app:testMobileArm64_v8aDebugUnitTest \
+            --tests "com.github.maoyingshi.osc.tv.module.*" \
+            --tests "com.github.maoyingshi.osc.tv.player.mpv.MpvDv5PlaybackPolicyTest" \
+            --tests "com.github.maoyingshi.osc.tv.metadata.MetadataRepositoryTest" \
+            --tests "com.github.maoyingshi.osc.tv.metadata.provider.DoubanMetadataProviderTest" \
+            --tests "com.github.maoyingshi.osc.tv.service.PersonalRecommendationServiceTest" \
+            --no-daemon 2>&1 | tee /tmp/module-tests.log
           code=${PIPESTATUS[0]}
+          if [ "$code" -eq 0 ]; then
+            ./gradlew :app:testLeanbackArm64_v8aDebugUnitTest \
+              --tests "com.github.maoyingshi.osc.tv.theme.ThemeBinderDrawableBoundsTest" \
+              --no-daemon 2>&1 | tee -a /tmp/module-tests.log
+            code=${PIPESTATUS[0]}
+          fi
+          # 汇总列出实际执行的测试类与用例数（读 test-results XML），
+          # 绿不等于跑了：过滤集写错时这里会缺类。
+          {
+            echo "### Executed test classes"
+            echo '```'
+            python3 - <<'PYEOF'
+          import glob, xml.etree.ElementTree as ET
+          total = 0
+          for path in sorted(glob.glob("app/build/test-results/**/TEST-*.xml", recursive=True)):
+              root = ET.parse(path).getroot()
+              tests = int(root.get("tests", 0)); total += tests
+              print(f"{root.get('name')} tests={tests} failures={root.get('failures')} errors={root.get('errors')} skipped={root.get('skipped')}")
+          print(f"TOTAL tests={total}")
+          PYEOF
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           {
             echo "## Module JVM unit tests (exit $code)"
             echo '```'

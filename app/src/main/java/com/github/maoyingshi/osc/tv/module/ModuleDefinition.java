@@ -8,7 +8,7 @@ import java.util.List;
  * 十个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
  * 该文档尚未落盘，见 P6 瘦身报告 ~/workspace/slim40/REPORT.md）。
  *
- * <p>体积为 release 分包 zip 的实际字节数（2026.12.23-6，versionCode 560，
+ * <p>体积为 release 分包 zip 的实际字节数（2026.12.31-2，versionCode 560，
  * GitHub release asset 实测，arm64-v8a / armeabi-v7a 两口径），不是解压后占用；
  * 旧 approxSizeBytes 填的是解压口径，模块页虚报 52%–109%。运行时
  * ModuleManager 还会向当前 release 查询 asset 实际大小覆盖这里的兜底值，
@@ -21,14 +21,14 @@ public final class ModuleDefinition {
     /** mpv 内核：bundle 全部 10 个 .so（含自带的 libc++_shared.so）。 */
     public static final ModuleDefinition MPV = new ModuleDefinition(
             "mpv", "MPV",
-            21_282_473L, 19_788_117L,
+            20_543_562L, 19_788_117L,
             Arrays.asList("libc++_shared.so", "libmvutil.so", "libmwresample.so", "libmwscale.so",
                     "libmvcodec.so", "libmvformat.so", "libmvfilter.so", "libmvdevice.so",
                     "libmpv.so", "libplayer.so"),
             // 与 MPVLib.LOAD_ORDER 同顺序：先 libc++，后 libmpv，最后 JNI 桥 libplayer。
             Arrays.asList("libc++_shared.so", "libmvutil.so", "libmwresample.so", "libmwscale.so",
                     "libmvcodec.so", "libmvformat.so", "libmvfilter.so", "libmvdevice.so",
-                    "libmpv.so", "libplayer.so"));
+                    "libmpv.so", "libplayer.so"), 2);
 
     /** VLC 内核：libvlc.so + libvlcjni.so，另自带一份 libc++_shared.so（见下）。 */
     public static final ModuleDefinition VLC = new ModuleDefinition(
@@ -115,7 +115,7 @@ public final class ModuleDefinition {
      */
     public static final ModuleDefinition PYTHON = new ModuleDefinition(
             "python", "Python",
-            27_398_650L, 26_076_889L,
+            27_398_478L, 26_076_871L,
             Arrays.asList("libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so",
                     "libpython3.10.so", "libchaquopy_java.so",
                     "libcrypto_chaquopy.so", "libssl_chaquopy.so", "libsqlite3_chaquopy.so",
@@ -191,12 +191,33 @@ public final class ModuleDefinition {
     public final List<String> files;
     /** System.load 预载顺序；无原生库的模块为空。 */
     public final List<String> loadOrder;
+    /**
+     * 本版 App 期望的组件内容版本（独立于恒为 560 的 versionCode）：
+     * 组件内容在同一 versionCode 下换代时递增，zip manifest 同步写
+     * contentVersion（app/build.gradle 的 moduleContentVersions 须与
+     * 这里一致，ModuleDefinitionTest 守）。已装清单的内容版本低于
+     * 此值时组件页提示可更新；无字段的旧已装包按 1 算（见
+     * ModuleManifest.effectiveContentVersion），故只有真换代的组件
+     * 提示，其余不误报。MPV 第 2 代 = 2026.12.31-2 的 HEVC Main10
+     * SAO NEON 新 libmvcodec.so（arm64；armv7 库未变但同包递增，
+     * armv7 已装用户更新一次拿到同内容新包，无功能差异）。
+     */
+    public final int contentVersion;
 
     private ModuleDefinition(String id, String displayName,
                              long downloadSizeArm64Bytes, long downloadSizeArmV7Bytes,
                              List<String> files, List<String> loadOrder) {
+        this(id, displayName, downloadSizeArm64Bytes, downloadSizeArmV7Bytes,
+                files, loadOrder, 1);
+    }
+
+    private ModuleDefinition(String id, String displayName,
+                             long downloadSizeArm64Bytes, long downloadSizeArmV7Bytes,
+                             List<String> files, List<String> loadOrder,
+                             int contentVersion) {
         this.id = id;
         this.displayName = displayName;
+        this.contentVersion = contentVersion;
         this.downloadSizeArm64Bytes = downloadSizeArm64Bytes;
         this.downloadSizeArmV7Bytes = downloadSizeArmV7Bytes;
         this.files = Collections.unmodifiableList(files);
@@ -212,7 +233,7 @@ public final class ModuleDefinition {
      * 总包 zip 字节数兜底值：由全部分包大小同源求和，不再单独写死一个
      * 总数——写死时新增模块（Node）只进了分包表、总数还是 10 模块旧数，
      * 模块页少报约 18.6MB 且单测连挂。总包是 zip 套 zip 再压缩，实测
-     * （2026.12.23-6 arm64 139,693,285）比分包之和略小（约 0.5%），
+     * （2026.12.31-2 arm64 138,955,863）比分包之和略小（约 0.5%），
      * 兜底按分包之和报、宁多勿少；运行时 ModuleManager 查到当前
      * release asset 实际大小后覆盖此值。
      */

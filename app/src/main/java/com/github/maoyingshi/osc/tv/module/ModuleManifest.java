@@ -14,6 +14,7 @@ import java.util.Locale;
  * {
  *   "module": "mpv",
  *   "moduleVersion": "560",
+ *   "contentVersion": 2,
  *   "appVersionCodeMin": 560,
  *   "appVersionCodeMax": 560,
  *   "abi": "arm64-v8a",
@@ -32,6 +33,14 @@ public final class ModuleManifest {
 
     @SerializedName("moduleVersion")
     public String moduleVersion;
+
+    /**
+     * 组件内容版本（独立于 App versionCode）：同一 versionCode 下组件
+     * 内容换代时递增（见 ModuleDefinition.contentVersion）。旧包没有
+     * 此字段，解析为 0，按内容版本 1 看待（见 effectiveContentVersion）。
+     */
+    @SerializedName("contentVersion")
+    public int contentVersion;
 
     @SerializedName("appVersionCodeMin")
     public int appVersionCodeMin;
@@ -70,6 +79,16 @@ public final class ModuleManifest {
     }
 
     /**
+     * 已装/待装包的实际内容版本：无字段的旧包（2026.12.31-2 及更早
+     * 打的包）一律是第 1 代内容，按 1 算；这样只有内容真的换代的
+     * 组件（如 MPV 第 2 代 HEVC 新库）会被提示可更新，其余组件
+     * 期望值同为 1，不误报、不让用户白下载。
+     */
+    public int effectiveContentVersion() {
+        return Math.max(1, contentVersion);
+    }
+
+    /**
      * 校验 manifest 自身是否合法且适用于当前设备/App。
      * @return null 表示通过，否则为中文原因（直接展示给用户）。
      */
@@ -88,6 +107,7 @@ public final class ModuleManifest {
             return "组件仅适用于 App 版本 " + appVersionCodeMin + "–" + appVersionCodeMax
                     + "，当前为 " + appVersionCode + "，请更新 App 后重试";
         }
+        if (contentVersion < 0) return "清单内容版本无效";
         if (files == null || files.isEmpty()) return "清单文件列表为空";
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (ModuleFile file : files) {

@@ -63,6 +63,24 @@ public class ModuleManifestTest {
     }
 
     @Test
+    public void legacyManifestWithoutContentVersionCountsAsOne() {
+        ModuleManifest manifest = ModuleManifest.parse(JSON);
+        assertEquals(0, manifest.contentVersion);
+        assertEquals(1, manifest.effectiveContentVersion());
+        assertNull(manifest.validate("mpv", "arm64-v8a", 560));
+    }
+
+    @Test
+    public void contentVersionParsesAndNegativeIsInvalid() {
+        ModuleManifest manifest = ModuleManifest.parse(
+                JSON.replace("\"moduleVersion\":\"560\"",
+                        "\"moduleVersion\":\"560\",\"contentVersion\":2"));
+        assertEquals(2, manifest.effectiveContentVersion());
+        manifest.contentVersion = -1;
+        assertTrue(manifest.validate("mpv", "arm64-v8a", 560).contains("内容版本"));
+    }
+
+    @Test
     public void rejectEmptyFiles() {
         ModuleManifest manifest = ModuleManifest.parse(JSON);
         manifest.files.clear();

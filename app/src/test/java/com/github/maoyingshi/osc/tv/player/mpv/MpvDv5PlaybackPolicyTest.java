@@ -243,6 +243,53 @@ public class MpvDv5PlaybackPolicyTest {
         assertEquals(Action.NONE, policy.evaluate(1, 0, 20000, 8000, 400, -8, 60, 60));
     }
 
+    @Test
+    public void refusedCatchUpDoesNotConsumeTheChanceAndRetriesAfterBackoff() {
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 0, 0, 0, 0, 60, 60));
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 5000, 3000, 0, 2, 60, 60));
+        assertEquals(Action.CATCH_UP, policy.evaluate(1, 0, 10000, 6000, 0, 4, 60, 60));
+        // Seek/pause/manual options refused it: chance kept, short backoff.
+        policy.onCatchUpResult(false, 10000);
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 15000, 9000, 0, 6, 60, 60));
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 20000, 12000, 0, 8, 60, 60));
+        assertEquals(Action.CATCH_UP, policy.evaluate(1, 0, 25000, 15000, 0, 10, 60, 60));
+    }
+
+    @Test
+    public void appliedCatchUpRearmsAfterCooldownAndRenewsDriftAdvisory() {
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 0, 0, 0, 0, 60, 60));
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 5000, 3000, 0, 2, 60, 60));
+        assertEquals(Action.CATCH_UP, policy.evaluate(1, 0, 10000, 6000, 0, 4, 60, 60));
+        policy.onCatchUpResult(true, 10000);
+        // Drift returns in the second half: advisory fires again...
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 15000, 9000, 0, 6, 60, 60));
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 20000, 12000, 0, 8, 60, 60));
+        assertEquals(Action.WARN_DRIFT, policy.evaluate(1, 0, 25000, 15000, 0, 10, 60, 60));
+        // ...and after the cooldown the rescue itself re-arms.
+        Action last = Action.NONE;
+        for (long t = 30000; t <= 70000; t += 5000) {
+            long pos = 15000 + (t - 25000) * 3 / 5;
+            double skew = 10 + (t - 25000) / 2500d;
+            last = policy.evaluate(1, 0, t, pos, 0, skew, 60, 60);
+            if (t < 70000) assertEquals("t=" + t, Action.NONE, last);
+        }
+        assertEquals(Action.CATCH_UP, last);
+    }
+
+    @Test
+    public void widenedLagThresholdCatchesOneSecondSkewButNotFixedOffset() {
+        // Skew reaching 1.0s while growing by the lost video time now
+        // qualifies (was 1.5s); caller gates speed/live/hardware/P7P8.
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 0, 0, 0, 0, 60, 60));
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 5000, 4000, 0, 1.0, 60, 60));
+        assertEquals(Action.CATCH_UP, policy.evaluate(1, 0, 10000, 8000, 0, 2.0, 60, 60));
+        policy.beginItem();
+        // Fixed 2s offset with normal progress is still not repaired.
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 0, 0, 0, 2, 60, 60));
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 5000, 5000, 0, 2, 60, 60));
+        assertEquals(Action.NONE, policy.evaluate(1, 0, 10000, 10000, 0, 2, 60, 60));
+    }
+
     private static boolean software(int profile, String hwdec, String decoder) {
         return MpvDv5PlaybackPolicy.isSoftwareProfile5(profile, hwdec, decoder);
     }

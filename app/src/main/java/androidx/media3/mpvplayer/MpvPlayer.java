@@ -1844,8 +1844,11 @@ public final class MpvPlayer extends SimpleBasePlayer implements MPVLib.EventObs
                 || !PlaybackPerformanceSetting.isAuto(PlayerSetting.MPV, PlaybackPerformanceCatalog.MPV_SYNC)
                 || !"vo".equals(config.extraOptions().get("framedrop"))
                 || !"audio".equals(config.extraOptions().get("video-sync"))
-                || !"vo".equals(nativeStringProperty("options/framedrop", ""))
                 || !"audio".equals(nativeStringProperty("options/video-sync", ""))) return false;
+        // Already catching up (earlier rescue this file): report applied
+        // so the policy consumes/cools down instead of retrying forever.
+        if ("decoder+vo".equals(nativeStringProperty("options/framedrop", ""))) return true;
+        if (!"vo".equals(nativeStringProperty("options/framedrop", ""))) return false;
         return setRuntimeStringChecked("file-local-options/framedrop", "decoder+vo");
     }
 

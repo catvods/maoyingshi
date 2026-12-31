@@ -69,6 +69,14 @@ public class DoubanMetadataProviderTest {
             return suggestBody;
         }
 
+        String searchPageBody = "[]";
+        int searchPageCalls = 0;
+
+        @Override public com.google.gson.JsonArray loadDoubanMetadataSearchPage(String title) {
+            searchPageCalls++;
+            return com.google.gson.JsonParser.parseString(searchPageBody).getAsJsonArray();
+        }
+
         @Override public String loadDoubanMetadataAbstract(String subjectId) {
             abstractCalls++;
             return abstractBody;
@@ -824,5 +832,28 @@ public class DoubanMetadataProviderTest {
         assertEquals(2019, detail.year());
         assertEquals("https://img.example/poster.jpg", detail.poster());
         assertEquals(9.3, detail.rating().value(), 0.01);
+    }
+
+    @Test public void searchFallsBackToSearchPageOnSuggestionFailureNotOnlyEmpty() {
+        Query query = new Query("影片", 2026, MediaType.MOVIE, "zh-CN");
+        String page = "[{\"id\":\"456\",\"title\":\"影片\",\"type\":\"movie\",\"year\":\"2026\"}]";
+        // Blank (offline), challenge/error payload and explicit empty
+        // suggestions all fall back to the search page.
+        for (String suggest : List.of("", "[]", "{\"code\":403,\"msg\":\"forbidden\"}", "not json")) {
+            FakeService service = new FakeService();
+            service.suggestBody = suggest;
+            service.searchPageBody = page;
+            List<Candidate> result = new DoubanMetadataProvider(service).search(RESOURCE, query);
+            assertEquals("suggest=" + suggest, 1, result.size());
+            assertEquals("456", result.get(0).identity().id());
+            assertEquals(1, service.searchPageCalls);
+        }
+        // Non-empty suggestions do not pay for the search page.
+        FakeService service = new FakeService();
+        service.suggestBody = "[{\"id\":\"123\",\"title\":\"影片\",\"type\":\"movie\",\"year\":\"2026\"}]";
+        service.searchPageBody = page;
+        List<Candidate> result = new DoubanMetadataProvider(service).search(RESOURCE, query);
+        assertEquals("123", result.get(0).identity().id());
+        assertEquals(0, service.searchPageCalls);
     }
 }

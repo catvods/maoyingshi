@@ -56,9 +56,16 @@ public final class DoubanMetadataProvider implements MetadataProvider {
         String title = query.title().replace("\u200e", "").replace("\u200f", "").trim();
         String body = service.loadDoubanMetadataSuggestions(title);
         if (Thread.currentThread().isInterrupted()) return List.of();
-        List<Candidate> candidates = "[]".equals(body)
-                ? parseCandidates(service.loadDoubanMetadataSearchPage(title))
-                : parseCandidates(body);
+        List<Candidate> candidates = parseCandidates(body);
+        if (candidates.isEmpty() && !Thread.currentThread().isInterrupted()) {
+            // Fall back to the search page not only on an explicit empty
+            // suggestion list ("[]") but also when suggestions failed:
+            // offline/rate-limited/challenge/unparseable bodies all parse
+            // to empty here. The search page may still answer (or serve
+            // stale cache); if it also fails the result stays empty and
+            // nothing is cached as a miss (service keeps that rule).
+            candidates = parseCandidates(service.loadDoubanMetadataSearchPage(title));
+        }
         if (Thread.currentThread().isInterrupted()) return List.of();
         rememberCandidates(candidates);
         return candidates;

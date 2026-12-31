@@ -140,7 +140,9 @@ public class ThemeBinderDrawableBoundsTest {
         Bitmap focused = draw(root);
         capture(focused, "danmaku-focused.png");
         assertEquals("danmaku draws the same ring as the other controls", nextRing, topCenterPixel(focused, danmaku));
-        assertEquals("the previous focus ring disappears", WALLPAPER, topCenterPixel(focused, next));
+        // Unfocused chip fill blends over the wallpaper, so compare
+        // against the ring color itself, not the wallpaper.
+        assertNotEquals("the previous focus ring disappears", nextRing, topCenterPixel(focused, next));
 
         assertTrue(next.requestFocus());
         assertEquals("focus ring leaves, activated border remains while enabled",

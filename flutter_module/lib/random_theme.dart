@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'bottom_nav_style.dart';
 import 'home_theme.dart';
 import 'merged_theme.dart';
-import 'theme_code_editor_page.dart' show ThemeSourceError, validateThemeSource;
+import 'theme_code_editor_page.dart' show validateThemeSource;
 import 'ui_glass.dart';
 import 'ui_style.dart';
 

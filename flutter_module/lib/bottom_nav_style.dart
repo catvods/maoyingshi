@@ -46,7 +46,7 @@ enum BottomNavStyle {
   ribbon('ribbon', '垂带书签', '选中垂下一条带'),
   origami('origami', '折纸底栏', '两端向内折起'),
   dots('dots', '圆点指示', '无栏面，圆点变胶囊'),
-  zipper('zipper', '拉链', '双排齿咬合横贯，竖胶囊拉链头带拉环，拖动开合'),
+  zipper('zipper', '拉链', '双排齿咬合横贯，横向金属拉片带拉环，拖动开合'),
   domino('domino', '多米诺', '骨牌逐格，选中倾倒抬起'),
   curtain('curtain', '剧场幕布', '红幕金边，选中在聚光灯下'),
   fan('fan', '折扇', '扇骨展开，选中扇面高亮'),
@@ -108,12 +108,22 @@ enum BottomNavStyle {
 
   /// A theme's declared style id, migrated: removed presets
   /// declare nothing (null) instead of overriding the manual
-  /// pick with a fallback; live ids pass through; unknown ids
-  /// also become null here — strict validation (theme code
-  /// documents) checks [isRemovedId] separately so a typo there
-  /// still reports instead of silently dropping the declaration.
-  static String? normalizeDeclaredId(String? id) =>
-      fromId(id)?.id;
+  /// pick with a fallback; live kind ids pass through; a
+  /// custom copy's own id (a well-formed preset id that is not
+  /// a kind) also passes through — the theme editor offers
+  /// imported copies for declaration, and dropping their id
+  /// here silently discarded the declaration on save. The
+  /// controller resolves the id against imported definitions
+  /// and falls back with the import prompt when it is missing,
+  /// exactly like an unimported external preset. Malformed ids
+  /// become null; strict validation (theme code documents)
+  /// checks [isRemovedId] separately so a typo there still
+  /// reports instead of silently dropping the declaration.
+  static String? normalizeDeclaredId(String? id) {
+    if (id == null || id.isEmpty || isRemovedId(id)) return null;
+    if (fromId(id) != null) return id;
+    return RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id) ? id : null;
+  }
 
   /// The geometry/layout parameters this preset renders with.
   BottomNavStyleSpec get spec => switch (this) {
@@ -704,7 +714,7 @@ List<BottomNavParamDef> bottomNavParamsForKind(String kind) =>
           const BottomNavParamDef('toothPitch', '齿距', 10, 6, 16),
           const BottomNavParamDef('toothHeight', '齿高', 7.6, 4, 10),
           const BottomNavParamDef(
-              'sliderWidth', '拉链头宽', 50, 40, 64),
+              'sliderWidth', '拉链头长', 50, 40, 64),
         ],
       'domino' => <BottomNavParamDef>[
           _corner(8),
@@ -849,6 +859,40 @@ List<String> bottomNavParamClampNotes(
       notes.add('${d.key}（${d.label}）$v 超出 ${d.min}-${d.max}，'
           '已自动夹取为 ${v.toDouble().clamp(d.min, d.max)}');
     }
+  }
+  return notes;
+}
+
+/// Editor-facing notes for parameters whose top end saturates
+/// against the bar geometry (neighbour protection / bar
+/// height): the value still applies below the clamp, and the
+/// editor states the effective range instead of letting the
+/// slider look dead. Empty when nothing saturates.
+List<String> bottomNavParamSaturationNotes(
+    String kind, Map<String, Object?> params) {
+  final List<String> notes = <String>[];
+  double v(String key, double fallback) {
+    final Object? raw = params[key];
+    return raw is num ? raw.toDouble() : fallback;
+  }
+  if (kind == 'separate' && v('circleDiameterMax', 64) > 64) {
+    notes.add('circleDiameterMax（圆钮直径上限）超过栏高 64 后不再变大，'
+        '且每格宽度更窄时按格宽夹取（有效上限 = 栏高与格宽的较小值）');
+  }
+  if (const <String>{'wave', 'stretch', 'pillCabin'}.contains(kind) &&
+      v('capsuleWidth', 84) > 84) {
+    notes.add('capsuleWidth（胶囊宽）超过约一格宽+18 后受邻格保护'
+        '不再变宽（不压邻格图标名称），改小则立即生效');
+  }
+  if (bottomNavParamsForKind(kind)
+          .any((BottomNavParamDef d) => d.key == 'knobDiameter') &&
+      v('knobDiameter', 0) > 56) {
+    notes.add('knobDiameter（圆钮直径）拉满时按邻格与栏高夹取，'
+        '不压邻格、不探出栏面，实际直径可能小于填写值');
+  }
+  if (kind == 'pillCabin' && v('sideInset', 16) > 20) {
+    notes.add('sideInset（舱体侧边距）过大时按首末格位置夹取，'
+        '首末图标与选中胶囊始终留在舱内');
   }
   return notes;
 }
@@ -1137,6 +1181,17 @@ final List<BottomNavPresetDef> builtinPresetDefs =
       ),
 ];
 
+/// Hard cap on stored/imported preset definitions. The old
+/// 200 cap was a data-loss trap: repeated imports accumulated
+/// past it, the stored document then failed to parse, the
+/// loader emptied the whole batch, and the next persist
+/// overwrote the store for good. 2000 is far past any real
+/// catalogue; imports that would cross it are refused whole
+/// (see [BottomNavStyleController.importPresets]) and the
+/// stored document loads through the salvage parser below so
+/// one bad entry never empties the batch.
+const int maxBottomNavPresets = 2000;
+
 /// Parses an import/export file: {format, version, presets:[..]},
 /// a bare list, or a single preset object. Throws
 /// [FormatException] with the reason (bad JSON keeps its
@@ -1170,8 +1225,9 @@ List<BottomNavPresetDef> parseBottomNavPresetFile(String text) {
         '文件里没有 presets 列表，也不是单个预设对象');
   }
   if (items.isEmpty) throw const FormatException('文件里一个预设都没有');
-  if (items.length > 200) {
-    throw FormatException('预设太多（${items.length} 个，上限 200）');
+  if (items.length > maxBottomNavPresets) {
+    throw FormatException(
+        '预设太多（${items.length} 个，上限 $maxBottomNavPresets）');
   }
   final Map<String, BottomNavPresetDef> byId =
       <String, BottomNavPresetDef>{};
@@ -1179,6 +1235,39 @@ List<BottomNavPresetDef> parseBottomNavPresetFile(String text) {
     final BottomNavPresetDef def =
         BottomNavPresetDef.parse(items[i], where: '第 ${i + 1} 个预设');
     byId[def.id] = def;
+  }
+  return byId.values.toList();
+}
+
+/// Salvage parse for the *stored* document: every entry that
+/// parses survives (last same-id wins), bad entries are
+/// skipped, and there is no count cap — a legacy store past
+/// the old limit must load, not vanish. Throws only when the
+/// document itself is not JSON / carries no preset list.
+List<BottomNavPresetDef> parseBottomNavPresetFileSalvage(String text) {
+  final String cleaned = text.trimLeft();
+  final Object? raw = jsonDecode(
+      cleaned.startsWith('\uFEFF') ? cleaned.substring(1) : cleaned);
+  final List<Object?> items;
+  if (raw is Map && raw['presets'] is List) {
+    items = List<Object?>.from(raw['presets'] as List<dynamic>);
+  } else if (raw is List) {
+    items = List<Object?>.from(raw);
+  } else if (raw is Map && raw['id'] != null) {
+    items = <Object?>[raw];
+  } else {
+    throw const FormatException('stored presets: no preset list');
+  }
+  final Map<String, BottomNavPresetDef> byId =
+      <String, BottomNavPresetDef>{};
+  for (int i = 0; i < items.length; i++) {
+    try {
+      final BottomNavPresetDef def =
+          BottomNavPresetDef.parse(items[i], where: '第 ${i + 1} 个预设');
+      byId[def.id] = def;
+    } on FormatException {
+      // Skip the one bad entry; the rest of the batch survives.
+    }
   }
   return byId.values.toList();
 }
@@ -1222,7 +1311,7 @@ class BottomNavStyleController {
   /// been imported (yet) — kept verbatim so importing the
   /// definition later restores the pick automatically.
   String? _manualId;
-  BottomNavStyle? _themeStyle;
+  String? _themeStyleId;
   bool _manualWins = false;
 
   /// Identity (structure id + declared style) of the theme
@@ -1308,8 +1397,15 @@ class BottomNavStyleController {
   String? get manualId => _manualId;
 
   /// The style the current theme declares, or null when the
-  /// theme carries no navigation style.
-  BottomNavStyle? get themeStyle => _themeStyle;
+  /// theme carries no navigation style. A declared custom
+  /// copy resolves to its kind here; [themeStyleId] keeps the
+  /// declared id verbatim.
+  BottomNavStyle? get themeStyle =>
+      defById(_themeStyleId)?.kindStyle ??
+      BottomNavStyle.fromId(_themeStyleId);
+
+  /// Declared preset id verbatim (kind id or custom copy id).
+  String? get themeStyleId => _themeStyleId;
 
   /// Loads the persisted manual pick from the host. Never throws.
   /// Stored form: `id`, or `id\nwins\nthemeKey[\nleft]` (wins/left
@@ -1372,10 +1468,10 @@ class BottomNavStyleController {
   /// the old form must not lose its win to the format change
   /// itself on the first apply after upgrade. The old form is
   /// only trusted while its declared style still matches.
-  bool _isPickTheme(String themeKey, BottomNavStyle? themeStyle) {
+  bool _isPickTheme(String themeKey, String? themeStyleId) {
     if (themeKey == _pickThemeKey) return true;
     final List<String> old = _pickThemeKey.split('|');
-    if (old.length != 3 || themeStyle == null || old[2] != themeStyle.id) {
+    if (old.length != 3 || themeStyleId == null || old[2] != themeStyleId) {
       return false;
     }
     final int bar = themeKey.indexOf('|');
@@ -1394,15 +1490,19 @@ class BottomNavStyleController {
   /// back since picking — while replaying the pick theme
   /// (cold start, short-drama return, restore reload) and
   /// non-declaring themes leave the win exactly as it was.
-  void applyTheme(BottomNavStyle? themeStyle, [String themeKey = '']) {
-    _themeStyle = themeStyle;
-    final bool isPickTheme = _isPickTheme(themeKey, themeStyle);
+  /// [themeStyleId] is the declared preset id verbatim: a kind
+  /// id, or a custom copy's own id (resolved against imported
+  /// definitions in [_recompute]; unimported copies fall back
+  /// to 经典磨砂 with the import prompt, never silently drop).
+  void applyTheme(String? themeStyleId, [String themeKey = '']) {
+    _themeStyleId = BottomNavStyle.normalizeDeclaredId(themeStyleId);
+    final bool isPickTheme = _isPickTheme(themeKey, _themeStyleId);
     if (isPickTheme && themeKey != _pickThemeKey) {
       // Migrate the stored key to the current form in place.
       _pickThemeKey = themeKey;
       if (_manualId != null) _persist();
     }
-    if (themeStyle != null &&
+    if (_themeStyleId != null &&
         _manualWins &&
         (!isPickTheme || _leftPickTheme)) {
       _manualWins = false;
@@ -1452,7 +1552,7 @@ class BottomNavStyleController {
   void _recompute() {
     final String? wantedId = (_manualWins && _manualId != null)
         ? _manualId
-        : (_themeStyle?.id ?? _manualId);
+        : (_themeStyleId ?? _manualId);
     final BottomNavPresetDef? def = defById(wantedId);
     if (def != null) {
       pendingImportId.value = null;
@@ -1480,7 +1580,9 @@ class BottomNavStyleController {
         importedPresets.value = const <BottomNavPresetDef>[];
         return;
       }
-      importedPresets.value = parseBottomNavPresetFile(stored)
+      // Salvage parse: one bad entry (or a legacy store past
+      // the old 200 cap) must not empty the whole batch.
+      importedPresets.value = parseBottomNavPresetFileSalvage(stored)
           .where((BottomNavPresetDef d) => !d.isBuiltin)
           .toList();
     } catch (_) {
@@ -1529,6 +1631,11 @@ class BottomNavStyleController {
       }
       byId[d.id] = d;
     }
+    if (byId.length > maxBottomNavPresets) {
+      throw FormatException('导入后将有 ${byId.length} 个预设，'
+          '超过上限 $maxBottomNavPresets，已整批取消导入'
+          '（先删除一些副本再导入）');
+    }
     importedPresets.value = byId.values.toList();
     await _persistPresets();
     _recompute();
@@ -1539,9 +1646,14 @@ class BottomNavStyleController {
   /// as import; builtin ids refused).
   Future<bool> savePreset(BottomNavPresetDef def) async {
     if (def.isBuiltin) return false;
-    final (int, int, List<String>) r =
-        await importPresets(<BottomNavPresetDef>[def]);
-    return r.$3.isEmpty;
+    try {
+      final (int, int, List<String>) r =
+          await importPresets(<BottomNavPresetDef>[def]);
+      return r.$3.isEmpty;
+    } on FormatException {
+      // Over the storage cap: the editor reports the limit.
+      return false;
+    }
   }
 
   /// Deletes an imported definition. If it was selected, the

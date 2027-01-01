@@ -1237,6 +1237,33 @@ List<String> bottomNavPresetNormalizationNotes(Object? raw) {
     notes.add('separateButtons 与 splitQuickAction 不能同开，'
         '已关 splitQuickAction（分离按钮没有快捷钮位置）');
   }
+  // Geometry clamp notes: an adornment sized past the
+  // neighbour-safe width / bar height is named at import
+  // and code-editor save time with the size it will
+  // actually render at, instead of silently growing over
+  // neighbouring glyphs (renderer clamps; see
+  // bottomNavDrawGeometryNotes).
+  try {
+    final BottomNavDrawProgram? draw = raw['draw'] == null
+        ? null
+        : parseBottomNavDraw(raw['draw'], (String m) =>
+            FormatException(m));
+    if (draw != null && draw.isProgram) {
+      final Object? rawParams = raw['params'];
+      notes.addAll(bottomNavDrawGeometryNotes(
+        draw,
+        effectiveBottomNavParams(
+          kind,
+          rawParams is Map
+              ? rawParams.cast<dynamic, dynamic>()
+              : null,
+          (String m) => FormatException(m),
+        ),
+      ));
+    }
+  } on FormatException {
+    // Parse errors surface through the main parse path.
+  }
   return notes;
 }
 
@@ -1329,7 +1356,11 @@ List<BottomNavPresetDef> parseBottomNavPresetFile(String text) {
 /// skipped, and there is no count cap — a legacy store past
 /// the old limit must load, not vanish. Throws only when the
 /// document itself is not JSON / carries no preset list.
-List<BottomNavPresetDef> parseBottomNavPresetFileSalvage(String text) {
+/// Salvage parse that also reports why each bad entry was
+/// dropped, so the picker can show the reason beside the
+/// classic-fallback banner instead of a silent disappearance.
+(List<BottomNavPresetDef>, List<String>)
+    parseBottomNavPresetFileSalvageWithReasons(String text) {
   final String cleaned = text.trimLeft();
   final Object? raw = jsonDecode(
       cleaned.startsWith('\uFEFF') ? cleaned.substring(1) : cleaned);
@@ -1345,17 +1376,23 @@ List<BottomNavPresetDef> parseBottomNavPresetFileSalvage(String text) {
   }
   final Map<String, BottomNavPresetDef> byId =
       <String, BottomNavPresetDef>{};
+  final List<String> reasons = <String>[];
   for (int i = 0; i < items.length; i++) {
     try {
       final BottomNavPresetDef def =
           BottomNavPresetDef.parse(items[i], where: '第 ${i + 1} 个预设');
       byId[def.id] = def;
-    } on FormatException {
-      // Skip the one bad entry; the rest of the batch survives.
+    } on FormatException catch (e) {
+      // Skip the one bad entry; the rest of the batch
+      // survives, and the reason is surfaced in the picker.
+      reasons.add(e.message);
     }
   }
-  return byId.values.toList();
+  return (byId.values.toList(), reasons);
 }
+
+List<BottomNavPresetDef> parseBottomNavPresetFileSalvage(String text) =>
+    parseBottomNavPresetFileSalvageWithReasons(text).$1;
 
 /// Serialises definitions as an importable file (export).
 String encodeBottomNavPresetFile(List<BottomNavPresetDef> defs) {
@@ -1452,6 +1489,14 @@ class BottomNavStyleController {
   /// Null when everything selected is available.
   final ValueNotifier<String?> pendingImportId =
       ValueNotifier<String?>(null);
+
+  /// Why stored preset definitions failed to load (bad
+  /// entries dropped by the salvage parse, or the whole
+  /// stored document unreadable). The bar falls back to
+  /// 经典磨砂 for a missing selected definition and the
+  /// picker shows these reasons — never a silent vanish.
+  final ValueNotifier<List<String>> presetLoadErrors =
+      ValueNotifier<List<String>>(const <String>[]);
 
   String? _lastStoredPresets;
 
@@ -1663,18 +1708,24 @@ class BottomNavStyleController {
       _lastStoredPresets = stored;
       if (stored == null || stored.isEmpty) {
         importedPresets.value = const <BottomNavPresetDef>[];
+        presetLoadErrors.value = const <String>[];
         return;
       }
       // Salvage parse: one bad entry (or a legacy store past
-      // the old 200 cap) must not empty the whole batch.
-      importedPresets.value = parseBottomNavPresetFileSalvage(stored)
-          .where((BottomNavPresetDef d) => !d.isBuiltin)
-          .toList();
-    } catch (_) {
+      // the old 200 cap) must not empty the whole batch;
+      // dropped entries keep their reasons for the picker.
+      final (List<BottomNavPresetDef> defs, List<String> reasons) =
+          parseBottomNavPresetFileSalvageWithReasons(stored);
+      importedPresets.value =
+          defs.where((BottomNavPresetDef d) => !d.isBuiltin).toList();
+      presetLoadErrors.value = reasons;
+    } catch (e) {
       // A corrupt (or emptied) stored document must not break
-      // the bar: builtins keep working, re-importing
-      // overwrites it.
+      // the bar: builtins keep working, the selected external
+      // preset falls back to 经典磨砂, re-importing overwrites
+      // it — and the picker shows why.
       importedPresets.value = const <BottomNavPresetDef>[];
+      presetLoadErrors.value = <String>['已存底栏预设读取失败：$e'];
     }
   }
 

@@ -1615,3 +1615,177 @@ class BottomNavDrawClipper extends CustomClipper<Path> {
       old.painter.program != painter.program ||
       old.painter.params != painter.params;
 }
+
+/// Anti-regression geometry audit (2027-01-01): fitted
+/// bounds of every selected/each adornment step, computed
+/// with the exact fit functions the painter uses, so tests
+/// and import/save notes assert the same geometry the bar
+/// renders — a morphology cannot silently grow a giant
+/// disc over its icon or spill into neighbours again.
+/// Each entry is (stepIndex, op, fittedRect); each-steps
+/// are evaluated at the selected cell.
+List<(int, String, Rect)> bottomNavDrawAdornmentBounds(
+  BottomNavDrawProgram program, {
+  required Map<String, Object?> params,
+  required int selectedIndex,
+  int itemCount = 6,
+  double barWidth = 360,
+  double lift = 24,
+  double barHeight = 64,
+}) {
+  const BottomNavDrawColors colors = BottomNavDrawColors(
+    surface: Colors.white,
+    face: Colors.white,
+    accent: Colors.blue,
+    selected: Colors.blue,
+    unselected: Colors.grey,
+    rim: Colors.grey,
+    glassPill: Colors.white,
+    dark: false,
+  );
+  final BottomNavDrawPainter painter = BottomNavDrawPainter(
+    program: program,
+    layer: 'over',
+    params: params,
+    colors: colors,
+    selectedPos: selectedIndex.toDouble(),
+    itemCount: itemCount,
+    lift: lift,
+    barHeight: barHeight,
+  );
+  final _Ctx ctx = _Ctx(
+    size: Size(barWidth, lift + barHeight + 16),
+    selectedPos: selectedIndex.toDouble(),
+    itemCount: itemCount,
+    lift: lift,
+    barHeight: barHeight,
+    params: params,
+    i: selectedIndex,
+  );
+  final List<(int, String, Rect)> out = <(int, String, Rect)>[];
+  for (int s = 0; s < program.steps.length; s++) {
+    final Map<String, Object?> step = program.steps[s];
+    if (painter._repeatOf(step) == 'once') continue;
+    final String op = '${step['op']}';
+    switch (op) {
+      case 'rrect':
+      case 'zipperPull':
+        out.add((s, op, painter._fitAdornmentRect(
+          step,
+          ctx,
+          Rect.fromLTWH(ctx.eval(step['x']), ctx.eval(step['y']),
+              ctx.eval(step['w']), ctx.eval(step['h'])),
+        )));
+      case 'circle':
+        final double d = ctx.eval(step['r']) * 2;
+        final (Offset center, double w, double h) =
+            painter._fitAdornmentOval(step, ctx,
+                Offset(ctx.eval(step['cx']), ctx.eval(step['cy'])),
+                d, d);
+        out.add((s, op,
+            Rect.fromCenter(center: center, width: w, height: h)));
+      case 'ellipse':
+        final (Offset center, double w, double h) =
+            painter._fitAdornmentOval(
+                step,
+                ctx,
+                Offset(ctx.eval(step['cx']), ctx.eval(step['cy'])),
+                ctx.eval(step['w']),
+                ctx.eval(step['h']));
+        out.add((s, op,
+            Rect.fromCenter(center: center, width: w, height: h)));
+      case 'polygon':
+        final List<dynamic> points = step['points'] as List;
+        double minX = double.infinity;
+        double maxX = -double.infinity;
+        double minY = double.infinity;
+        double maxY = -double.infinity;
+        for (final Object? point in points) {
+          final List<dynamic> pair = point as List;
+          minX = math.min(minX, ctx.eval(pair[0]));
+          maxX = math.max(maxX, ctx.eval(pair[0]));
+          minY = math.min(minY, ctx.eval(pair[1]));
+          maxY = math.max(maxY, ctx.eval(pair[1]));
+        }
+        final double rawW = math.max(1.0, maxX - minX);
+        final double rawH = math.max(1.0, maxY - minY);
+        final double w = math.min(
+            rawW, painter._capAdornmentW(step, ctx, rawW));
+        final double h = math.min(rawH, barHeight + 16);
+        final double anchor = painter._anchorX(step, ctx);
+        final double left = (anchor - w / 2)
+            .clamp(2.0, math.max(2.0, barWidth - 2 - w))
+            .toDouble();
+        out.add((s, op, Rect.fromLTWH(left, minY, w, h)));
+    }
+  }
+  return out;
+}
+
+/// Human-readable clamp notes for import / code-editor
+/// save: any adornment whose raw geometry would overflow
+/// the neighbour-safe width, the bar height, or the bar
+/// edges is named with its raw size and the fitted size it
+/// will actually render at (the renderer clamps; nothing
+/// covers the icon because adornments paint below the
+/// glyph row). Empty = geometry already in bounds.
+List<String> bottomNavDrawGeometryNotes(
+  BottomNavDrawProgram program,
+  Map<String, Object?> params,
+) {
+  if (!program.isProgram) return const <String>[];
+  final Set<String> notes = <String>{};
+  for (final (int sel, double width, double lift, double barH)
+      in <(int, double, double, double)>[
+    (2, 360, 24, 64),
+    (0, 360, 24, 64),
+    (5, 360, 24, 64),
+    (2, 138, 18, 46),
+  ]) {
+    final List<(int, String, Rect)> bounds =
+        bottomNavDrawAdornmentBounds(
+      program,
+      params: params,
+      selectedIndex: sel,
+      barWidth: width,
+      lift: lift,
+      barHeight: barH,
+    );
+    final double cellW = width / 6;
+    for (final (int index, String op, Rect rect) in bounds) {
+      final Map<String, Object?> step = program.steps[index];
+      final bool each = step['repeat'] == 'each';
+      final double capW = cellW + (each ? 4 : 18);
+      // Raw size re-evaluated at the same scenario: if the
+      // fitted rect is smaller than raw, the step was
+      // clamped and the user should hear about it.
+      final _Ctx ctx = _Ctx(
+        size: Size(width, lift + barH + 16),
+        selectedPos: sel.toDouble(),
+        itemCount: 6,
+        lift: lift,
+        barHeight: barH,
+        params: params,
+        i: sel,
+      );
+      double rawW = rect.width;
+      double rawH = rect.height;
+      if (op == 'rrect' || op == 'zipperPull') {
+        rawW = ctx.eval(step['w']);
+        rawH = ctx.eval(step['h']);
+      } else if (op == 'circle') {
+        rawW = rawH = ctx.eval(step['r']) * 2;
+      } else if (op == 'ellipse') {
+        rawW = ctx.eval(step['w']);
+        rawH = ctx.eval(step['h']);
+      }
+      if (rawW > capW + 0.5 || rawH > barH + 16.5) {
+        notes.add('draw.steps[$index] $op 尺寸 '
+            '${rawW.round()}×${rawH.round()} 超出格宽/栏高安全范围，'
+            '渲染时夹取为 ${rect.width.round()}×'
+            '${rect.height.round()}（不压邻格、不盖图标）');
+      }
+    }
+  }
+  return notes.toList();
+}

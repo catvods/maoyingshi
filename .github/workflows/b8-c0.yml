@@ -207,6 +207,13 @@ jobs:
           cd flutter_module
           flutter analyze
 
+      # 41 种底栏形态几何防退化：饰件尺寸/锚点/溢出断言 +
+      # 拉链仿真图元 + 坏定义回落，见 test/bottom_nav_draw_test.dart。
+      - name: Bottom-nav geometry anti-regression tests
+        run: |
+          cd flutter_module
+          flutter test test/bottom_nav_draw_test.dart
+
       - name: Configure release signing
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}

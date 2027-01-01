@@ -208,6 +208,15 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
               pendingBefore) {
         msg.write('；已恢复之前选的底栏');
       }
+      final List<String> geometryNotes = <String>[
+        for (final BottomNavPresetDef d in defs)
+          if (d.draw != null)
+            ...bottomNavDrawGeometryNotes(d.draw!, d.params),
+      ];
+      if (geometryNotes.isNotEmpty) {
+        msg.write('；${geometryNotes.length} 处饰件尺寸超界已夹取'
+            '（${geometryNotes.first}）');
+      }
       _toast(msg.toString());
     } on FormatException catch (e) {
       await _showError('导入失败', e.message);
@@ -288,6 +297,7 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
           bottomNavStyleController.effectiveDef,
           bottomNavStyleController.importedPresets,
           bottomNavStyleController.pendingImportId,
+          bottomNavStyleController.presetLoadErrors,
           homeThemeId,
           mergedThemeId,
           mergedUserThemes,
@@ -345,6 +355,32 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (bottomNavStyleController
+                    .presetLoadErrors.value.isNotEmpty) ...[
+                  GlassSurface(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Icon(Icons.error_outline,
+                              color:
+                                  Theme.of(context).colorScheme.error),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '有底栏预设定义损坏已跳过，'
+                              '正用的若在其中会回落经典磨砂：'
+                              '${bottomNavStyleController.presetLoadErrors.value.take(3).join('；')}',
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (pending != null) ...[
                   GlassSurface(
                     borderRadius: BorderRadius.circular(16),

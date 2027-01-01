@@ -3,6 +3,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'live_theme.dart';
 import 'shell_glass_bar.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
@@ -90,6 +91,7 @@ Future<void> _reloadAppearanceState() async {
   await loadGlobalThemeId();
   await loadHomeThemeId();
   await loadUiStyle();
+  await loadLiveTheme();
   await loadThemeRules(force: true);
 }
 
@@ -291,6 +293,9 @@ void main() async {
   // the library opens on the right state from the first frame.
   await loadMergedThemeId();
   await loadMergedUserThemes();
+  // The 光影活主题 flagship switch, so the first frame already
+  // carries the live-colour scheme when it was left on.
+  await loadLiveTheme();
   String initialRoute = '/';
   try {
     initialRoute = await C1HostApi().getInitialRoute();
@@ -553,9 +558,27 @@ class _C0ShellAppState extends State<C0ShellApp>
     // the interface style (component skin): the two are
     // orthogonal, so both listenables feed one builder.
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[uiConfig, uiStyle]),
+      listenable: Listenable.merge(<Listenable>[
+        uiConfig,
+        uiStyle,
+        liveThemeEnabled,
+        livePalette,
+      ]),
       builder: (BuildContext context, Widget? _) {
         final UiConfig cfg = uiConfig.value;
+        // 光影活主题： while the flagship is on and a poster
+        // palette has landed, the whole scheme is re-coloured
+        // from the poster (contrast-clamped in liveScheme).
+        // MaterialApp's AnimatedTheme interpolates between
+        // palettes, so carousel flips flow. Off / no sample yet:
+        // the host theme's own scheme, untouched.
+        final LivePalette? live = livePalette.value;
+        final ColorScheme baseScheme = cfg.scheme ??
+            ColorScheme.fromSeed(seedColor: const Color(0xFF0B57D0));
+        final ColorScheme scheme =
+            liveThemeEnabled.value && live != null
+                ? liveScheme(baseScheme, live)
+                : baseScheme;
         return MaterialApp(
           title: '陌奥影视',
           // The glass bottom bar lives at the shell, above the root
@@ -568,11 +591,7 @@ class _C0ShellAppState extends State<C0ShellApp>
             // edge-to-edge), icons keyed to that background. Pages
             // with an AppBar override this from appBarTheme; the
             // home wallpaper overrides it from onWallpaper.
-            value: uiStyleOverlayStyle(
-              uiStyle.value,
-              cfg.scheme ??
-                  ColorScheme.fromSeed(seedColor: const Color(0xFF0B57D0)),
-            ),
+            value: uiStyleOverlayStyle(uiStyle.value, scheme),
             // Fixed page background behind the Navigator: the
             // iOS soft gradient the white glass grouped cards
             // float over (uiStylePageBackground; the iOS
@@ -580,16 +599,21 @@ class _C0ShellAppState extends State<C0ShellApp>
             // other styles their solid scaffold colour. Pages
             // painting their own background cover it.
             child: DecoratedBox(
-              decoration: uiStylePageBackground(
-                uiStyle.value,
-                cfg.scheme ??
-                    ColorScheme.fromSeed(
-                        seedColor: const Color(0xFF0B57D0)),
-              ),
-              child: ShellGlassBarHost(
-                routeListenable: shellRoute,
-                modalListenable: shellModalDepth,
-                child: child ?? const SizedBox.shrink(),
+              decoration: uiStylePageBackground(uiStyle.value, scheme),
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  // Flagship glow behind every page: poster-colour
+                  // orbs breathing + parallaxing with home scroll.
+                  // Gradient paint only, no backdrop filter.
+                  if (liveThemeEnabled.value && live != null)
+                    LiveGlow(palette: live, dark: cfg.darkMode),
+                  ShellGlassBarHost(
+                    routeListenable: shellRoute,
+                    modalListenable: shellModalDepth,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ],
               ),
             ),
           ),
@@ -599,12 +623,22 @@ class _C0ShellAppState extends State<C0ShellApp>
           navigatorObservers: [_shellModalObserver],
           theme: uiStyleTheme(
             uiStyle.value,
-            cfg.scheme ??
-                ColorScheme.fromSeed(seedColor: const Color(0xFF0B57D0)),
+            scheme,
             // Global glass: stock components get glass faces via
             // the component themes, category alphas derived
             // from the panel alpha (0.30 at translucency 100%).
             glassAlpha: cfg.globalGlassActive ? cfg.panelAlpha : 0,
+          ).copyWith(
+            // Flagship depth transition (scale/rise/fade) for
+            // pushed pages; null off = platform default.
+            pageTransitionsTheme: liveThemeEnabled.value
+                ? const PageTransitionsTheme(
+                    builders: <TargetPlatform, PageTransitionsBuilder>{
+                      TargetPlatform.android: LivePageTransitionsBuilder(),
+                      TargetPlatform.iOS: LivePageTransitionsBuilder(),
+                    },
+                  )
+                : null,
           ),
       initialRoute: widget.initialRoute,
       routes: _c0Routes,

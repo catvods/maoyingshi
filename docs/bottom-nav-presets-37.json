@@ -681,7 +681,7 @@
       "id": "zipper",
       "kind": "zipper",
       "name": "拉链",
-      "description": "双排齿咬合横贯，竖胶囊拉链头带拉环，拖动开合",
+      "description": "双排齿咬合横贯，横向金属拉片带拉环，拖动开合",
       "category": "场景主题",
       "spec": {
         "barHeight": 64,

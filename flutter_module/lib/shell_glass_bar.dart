@@ -2396,13 +2396,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     // a bare Icon in the adornment （圆弧桥/透镜/胶片/霓虹）: the
     // row cell is hidden under the adornment, so a bare icon
     // dropped the badge whenever that tab was selected.
-    Widget badgedIcon(double size, Color color) =>
+    Widget badgedIcon(double size, Color color,
+            {List<Shadow>? shadows}) =>
         Stack(clipBehavior: Clip.none, children: [
           Icon(
               uiStyleTabIcon(item.token, skin,
                   selected: true, currentFilled: true),
               size: size,
-              color: color),
+              color: color,
+              shadows: shadows),
           if (item.badgeCount > 0)
             Positioned(
               right: -6,
@@ -3234,21 +3236,30 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         );
       case BottomNavShape.zipper:
-        // 拉链: the slider is a tall vertical capsule （the
-        // reference shot's blue 拉链头） riding over the teeth
-        // track, protruding above the bar face, icon + name
-        // inside it and the pull ring hanging below. Width
-        // fits inside the bar at the first/last cell
-        // (fitWidth) so it never shears on the bar edge or
-        // covers a neighbour's glyph.
+        // 拉链: the selected capsule is a仿真 metal zipper
+        // pull (antique-bronze / gunmetal, user reference
+        // 2027-01-01): a narrow neck with a punched frame
+        // slot at the top, shoulders flaring wide, a stamped
+        // recessed plate carrying icon + name, the slider jaw
+        // slot at its foot and the pull ring hanging below.
+        // Same envelope as the old capsule (top lift-12,
+        // 72 tall, width fitWidth-capped) so first/last
+        // cells, drag open/close and long-press are
+        // unchanged; only the face changed, so an existing
+        // 拉链 pick upgrades in place. The metal is a fixed
+        // bronze in every 界面风格 / light / dark (a real
+        // pull does not take the theme accent); glass
+        // translucency only fades it a little (floor below)
+        // so the ivory foreground keeps its contrast pair
+        // on the dark recess even at translucency 100.
         final double sliderWidth =
             fitWidth(math.min(50, cellWidth + 6), floor: 40);
         final double sliderAlpha = useGlass
             ? GlassParams.alphaAt(GlassParams.selectedFullAlpha,
                 uiConfig.value.glassTranslucency)
             : 1;
-        final Color metal =
-            dark ? const Color(0xFFC9CDD6) : const Color(0xFF8A8F9C);
+        final double metalAlpha = 0.80 + 0.20 * sliderAlpha;
+        const Color ivory = Color(0xFFFFF3DC);
         return Positioned(
           left: clampLeft(sliderWidth),
           top: lift - 12,
@@ -3256,115 +3267,52 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           height: 72,
           child: IgnorePointer(
             child: Stack(clipBehavior: Clip.none, children: [
-              Container(
-                height: 62,
-                decoration: BoxDecoration(
-                  color: sel.withValues(alpha: sliderAlpha),
-                  borderRadius:
-                      BorderRadius.circular(sliderWidth / 2),
-                  border: Border.all(
-                      color: onSel.withAlpha(
-                          (110 * sliderAlpha).round()),
-                      width: 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                        color: Colors.black.withAlpha(95),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4)),
-                  ],
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _ZipperSliderPainter(
+                      dark: dark, alpha: metalAlpha),
                 ),
-                child: Stack(children: [
-                  // Slider-body sheen + the groove the teeth
-                  // feed through near the capsule's foot.
-                  Positioned(
-                    left: 5,
-                    right: 5,
-                    top: 4,
-                    height: 20,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.white.withAlpha(
-                                (70 * sliderAlpha).round()),
-                            Colors.white.withAlpha(0),
-                          ],
+              ),
+              // Foreground sits in the recessed plate, below
+              // the frame slot (slot ends at y13.5, glyph
+              // starts at y15, label ends at y51 inside the
+              // recess's y53 foot), drawn sharp over metal —
+              // never inside a backdrop blur.
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 15,
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      badgedIcon(23, ivory, shadows: const [
+                        Shadow(
+                            color: Color(0x99000000),
+                            offset: Offset(0, 1),
+                            blurRadius: 2),
+                      ]),
+                      const SizedBox(height: 2),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(item.label,
+                              maxLines: 1,
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  height: 1.0,
+                                  fontWeight: FontWeight.w600,
+                                  color: ivory,
+                                  shadows: [
+                                    Shadow(
+                                        color: Color(0x99000000),
+                                        offset: Offset(0, 1),
+                                        blurRadius: 2),
+                                  ])),
                         ),
-                        borderRadius: BorderRadius.circular(999),
                       ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 8,
-                    right: 8,
-                    bottom: 7,
-                    height: 2,
-                    child: Container(
-                      color: onSel.withAlpha(
-                          (80 * sliderAlpha).round()),
-                    ),
-                  ),
-                  Center(
-                    child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          glyph,
-                          const SizedBox(height: 2),
-                          // Label rides ON the accent slider,
-                          // so it takes the paired on-colour.
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 3),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(item.label,
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      height: 1.0,
-                                      fontWeight: FontWeight.w600,
-                                      color: onSel)),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                        ]),
-                  ),
-                ]),
-              ),
-              // Pull tab: connector stub + hanging ring below
-              // the capsule. The ring stays inside the bar
-              // face: adornment top is lift-12 and the bar is
-              // 64 tall, so the ring's bottom (56+14=70, i.e.
-              // lift+58) clears the face's bottom edge by 6 —
-              // it used to reach lift+66, 2dp past the face,
-              // where an edge-to-edge theme on a small-inset
-              // device could clip its lowest line.
-              Positioned(
-                left: sliderWidth / 2 - 3,
-                top: 54,
-                width: 6,
-                height: 8,
-                child: Container(color: metal),
-              ),
-              Positioned(
-                left: sliderWidth / 2 - 7,
-                top: 56,
-                width: 14,
-                height: 14,
-                child: Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: metal, width: 3),
-                    boxShadow: [
-                      BoxShadow(
-                          color: Colors.black.withAlpha(60),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2)),
-                    ],
-                  ),
-                ),
+                    ]),
               ),
             ]),
           ),
@@ -5420,11 +5368,24 @@ class _ClipShadowPainter extends CustomPainter {
       old.clipper != clipper || old.dark != dark;
 }
 
-/// 拉链 face: a real zipper track across the bar — two fabric
-/// tapes with stitching, two rows of metal teeth interlocking
-/// on the centre line ahead of the slider (right of cx) and
-/// splayed open behind it (left of cx, the tapes diverging in
-/// a V), metal end stops at both ends. Icons ride above the
+/// Antique-bronze palette shared by the 拉链 teeth, end
+/// stops and pull plate (user reference: 古铜/枪色 metal on
+/// black tape). Fixed in light and dark — real hardware
+/// does not follow the theme — with the dark recess as the
+/// contrast pair for the ivory icon/label.
+const Color _bronzeEdge = Color(0xFF3A2C1B);
+const Color _bronzeDark = Color(0xFF5C4630);
+const Color _bronzeMid = Color(0xFF8C6F47);
+const Color _bronzeLight = Color(0xFFD9BC8A);
+const Color _bronzePale = Color(0xFFF0DDB4);
+const Color _gunmetal = Color(0xFF45413B);
+
+/// 拉链 face: a real zipper track across the bar — black
+/// woven fabric tapes with gold stitching, two rows of
+/// antique-bronze teeth interlocking on the centre line
+/// ahead of the slider (right of cx) and splayed open
+/// behind it (left of cx, the tapes diverging in a V),
+/// bronze end stops at both ends. Icons ride above the
 /// track, labels below it (see the row-content spacer).
 class _ZipperPainter extends CustomPainter {
   const _ZipperPainter(
@@ -5454,17 +5415,18 @@ class _ZipperPainter extends CustomPainter {
     final double midY = top + 36;
     final double left = 10;
     final double right = size.width - 10;
-    // Fabric tapes: strips above/below the teeth whose inner
-    // edges follow the opening V behind the slider.
+    // Fabric tapes: black woven strips above/below the
+    // teeth whose inner edges follow the opening V behind
+    // the slider. Tape half-height 8: with midY at top+36
+    // the lower tape's outer edge reaches at most top+46
+    // fully splayed — the labels' top edge — and the
+    // stitching at most top+44, so neither lines the name
+    // text behind it. On a light bar the black tape is the
+    // reference's own look and the labels sit below it on
+    // the light face, still readable.
     final Paint tape = Paint()
-      ..color = (dark ? Colors.white : Colors.black)
-          .withAlpha((34 - 16 * t).round());
-    // Tape half-height 8 (was 13): with midY at top+36 the
-    // lower tape's outer edge reaches at most top+46 fully
-    // splayed — the labels' top edge — and the stitching at
-    // most top+44, so neither lines the name text behind it
-    // (the open left segment used to cross it). The upper
-    // tape likewise clears the icon row's ink.
+      ..color = const Color(0xFF17181C)
+          .withValues(alpha: 0.92 - 0.20 * t);
     for (final double sign in <double>[-1, 1]) {
       final Path path = Path();
       for (double x = left; x <= right; x += 8) {
@@ -5480,11 +5442,37 @@ class _ZipperPainter extends CustomPainter {
       }
       path.close();
       canvas.drawPath(path, tape);
-      // Stitching along the tape's outer edge.
+      // Woven texture: fine diagonal cross-hatch clipped
+      // to the tape, plus dark piping on both edges.
+      canvas.save();
+      canvas.clipPath(path);
+      final Paint weave = Paint()
+        ..color = Colors.white.withAlpha(16)
+        ..strokeWidth = 1;
+      for (double x = left - 16; x < right + 16; x += 4) {
+        canvas.drawLine(Offset(x, midY + sign * 2),
+            Offset(x + 8, midY + sign * 10), weave);
+        canvas.drawLine(Offset(x + 8, midY + sign * 2),
+            Offset(x, midY + sign * 10), weave);
+      }
+      canvas.restore();
+      for (final double edge in <double>[4, 8]) {
+        final Paint piping = Paint()
+          ..color = Colors.black.withAlpha(130)
+          ..strokeWidth = 1;
+        for (double x = left; x < right - 8; x += 8) {
+          canvas.drawLine(
+              Offset(x, midY + sign * (edge + _openAt(x))),
+              Offset(x + 8,
+                  midY + sign * (edge + _openAt(x + 8))),
+              piping);
+        }
+      }
+      // Gold stitching along the tape, dashed like thread.
       final Paint stitch = Paint()
-        ..color = (dark ? Colors.white : Colors.black)
-            .withAlpha((70 - 30 * t).round())
-        ..strokeWidth = 1.2
+        ..color = const Color(0xFFC9A25F)
+            .withValues(alpha: 0.85 - 0.25 * t)
+        ..strokeWidth = 1.3
         ..strokeCap = StrokeCap.round;
       for (double x = left + 3; x < right - 4; x += 9) {
         final double y0 = midY + sign * (6 + _openAt(x));
@@ -5492,40 +5480,108 @@ class _ZipperPainter extends CustomPainter {
         canvas.drawLine(Offset(x, y0), Offset(x + 4.5, y1), stitch);
       }
     }
-    // Teeth: upper row pointing down, lower row pointing up,
-    // offset half a pitch so the closed side interlocks.
-    // Each tooth gets a shadow pass and a top highlight so it
-    // reads as metal, not a dot.
-    final Color toothColor =
-        dark ? const Color(0xFFC9CDD6) : const Color(0xFF7A8194);
-    final Paint tooth = Paint()..color = toothColor;
+    // Teeth: one bronze tooth at a time — narrow neck in
+    // the tape, wide rounded head reaching past the centre
+    // line, the two rows offset half a pitch so the closed
+    // side interlocks head-to-neck like the reference.
+    // Each tooth carries a shadow, a dark right facet, a
+    // pale top highlight and a centre groove so it reads
+    // as cast metal, not a dot.
+    final double toothAlpha = 1 - 0.15 * t;
     final Paint toothShadow = Paint()
-      ..color = Colors.black.withAlpha(dark ? 110 : 70);
-    final Paint toothLight = Paint()
-      ..color = Colors.white.withAlpha(dark ? 150 : 170);
-    void drawTooth(double x, double y) {
-      final RRect body = RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, y, 7, 6.5), const Radius.circular(2));
-      canvas.drawRRect(body.shift(const Offset(0, 1)), toothShadow);
-      canvas.drawRRect(body, tooth);
-      canvas.drawRRect(
-          RRect.fromRectAndRadius(Rect.fromLTWH(x + 1, y + 0.8, 5, 1.6),
-              const Radius.circular(0.8)),
-          toothLight);
+      ..color = Colors.black.withAlpha(dark ? 120 : 85);
+    void drawTooth(double xc, double s, double open) {
+      final double neckY = midY - s * 6.2 - s * open;
+      final double headY = midY + s * 1.4 - s * open;
+      final double shoulderY = headY - s * 2.8;
+      Path body(double dx, double dy) => Path()
+        ..moveTo(xc - 2.3 + dx, neckY + dy)
+        ..lineTo(xc + 2.3 + dx, neckY + dy)
+        ..lineTo(xc + 3.8 + dx, shoulderY + dy)
+        ..quadraticBezierTo(xc + 3.8 + dx, headY + dy,
+            xc + 1.8 + dx, headY + dy)
+        ..lineTo(xc - 1.8 + dx, headY + dy)
+        ..quadraticBezierTo(xc - 3.8 + dx, headY + dy,
+            xc - 3.8 + dx, shoulderY + dy)
+        ..close();
+      canvas.drawPath(body(0, 1), toothShadow);
+      canvas.drawPath(
+          body(0, 0),
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                _bronzeLight.withValues(alpha: toothAlpha),
+                _bronzeMid.withValues(alpha: toothAlpha),
+                _bronzeDark.withValues(alpha: toothAlpha),
+              ],
+              stops: const [0, 0.45, 1],
+            ).createShader(Rect.fromLTWH(xc - 3.8,
+                math.min(neckY, headY), 7.6, 7.6)));
+      // Dark right facet + centre groove.
+      canvas.drawPath(
+          Path()
+            ..moveTo(xc + 0.8, neckY)
+            ..lineTo(xc + 2.3, neckY)
+            ..lineTo(xc + 3.8, shoulderY)
+            ..quadraticBezierTo(
+                xc + 3.8, headY, xc + 1.8, headY)
+            ..lineTo(xc + 0.8, headY)
+            ..close(),
+          Paint()
+            ..color = _bronzeEdge
+                .withValues(alpha: 0.45 * toothAlpha));
+      canvas.drawLine(
+          Offset(xc, neckY + s * 1.2),
+          Offset(xc, headY - s * 1.6),
+          Paint()
+            ..color = _bronzeEdge
+                .withValues(alpha: 0.55 * toothAlpha)
+            ..strokeWidth = 1);
+      // Pale highlight on the head's leading edge.
+      canvas.drawLine(
+          Offset(xc - 2.4, headY - s * 1.1),
+          Offset(xc + 0.6, headY - s * 1.1),
+          Paint()
+            ..color = _bronzePale
+                .withValues(alpha: 0.85 * toothAlpha)
+            ..strokeWidth = 1.3
+            ..strokeCap = StrokeCap.round);
     }
 
-    for (double x = left + 4; x < right - 8; x += 10) {
-      drawTooth(x, midY - 5.5 - _openAt(x + 3.5));
-      drawTooth(x + 5, midY - 1 + _openAt(x + 8.5));
+    for (double x = left + 7.5; x < right - 4; x += 10) {
+      drawTooth(x, 1, _openAt(x));
+      if (x + 5 < right - 4) drawTooth(x + 5, -1, _openAt(x + 5));
     }
-    // End stops: the metal blocks a real zipper ends in.
+    // End stops: the bronze blocks a real zipper ends in,
+    // riveted, spanning both tapes.
     for (final double x in <double>[left, right - 7]) {
+      final double open = _openAt(x + 3.5);
       final RRect stop = RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, midY - 7 - _openAt(x + 3.5), 7,
-              14 + 2 * _openAt(x + 3.5)),
+          Rect.fromLTWH(x, midY - 7 - open, 7, 14 + 2 * open),
           const Radius.circular(2));
       canvas.drawRRect(stop.shift(const Offset(0, 1)), toothShadow);
-      canvas.drawRRect(stop, tooth);
+      canvas.drawRRect(
+          stop,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [_bronzeLight, _bronzeMid, _bronzeEdge],
+            ).createShader(stop.outerRect));
+      canvas.drawCircle(
+          Offset(x + 3.5, midY),
+          1.6,
+          Paint()
+            ..color = _bronzeEdge
+                .withValues(alpha: 0.8 * toothAlpha));
+      canvas.drawCircle(
+          Offset(x + 3, midY - 0.6),
+          0.7,
+          Paint()
+            ..color = _bronzePale
+                .withValues(alpha: 0.9 * toothAlpha));
     }
   }
 
@@ -5536,6 +5592,251 @@ class _ZipperPainter extends CustomPainter {
       old.dark != dark ||
       old.active != active ||
       old.t != t;
+}
+
+/// The仿真 pull itself, painted in the adornment's
+/// width×72 envelope: narrow neck with a punched frame
+/// slot, flared shoulders, stamped recessed plate (the
+/// icon/label foreground rides on it), slider jaw slot at
+/// the foot, connector stub and hanging pull ring. No
+/// brand lettering — the plate carries the tab's own
+/// icon and name instead.
+class _ZipperSliderPainter extends CustomPainter {
+  const _ZipperSliderPainter({required this.dark, required this.alpha});
+  final bool dark;
+
+  /// Metal opacity: 1 with glass off, floored under liquid
+  /// glass so the plate never washes out (see the case).
+  final double alpha;
+
+  Color _c(Color color, [double opacity = 1]) =>
+      color.withValues(alpha: (opacity * alpha).clamp(0.0, 1.0));
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final double cx = w / 2;
+    // Pull-plate outline: 上窄下宽 — neck, shoulders,
+    // waist, rounded foot.
+    Path plate(double inset, double top, double bottom) {
+      final double neck = w * 0.30 - inset;
+      final double shoulder = w / 2 - 1 - inset;
+      final double waist = w * 0.46 - inset;
+      final double foot = w * 0.42 - inset;
+      final double shoulderY = top + (bottom - top) * 0.32;
+      final double waistY = top + (bottom - top) * 0.72;
+      return Path()
+        ..moveTo(cx - neck + 5, top)
+        ..lineTo(cx + neck - 5, top)
+        ..quadraticBezierTo(
+            cx + neck, top, cx + neck + 1, top + 6)
+        ..cubicTo(cx + neck + 3, top + 12, cx + shoulder,
+            shoulderY - 7, cx + shoulder, shoulderY)
+        ..cubicTo(cx + shoulder, waistY - 8, cx + waist,
+            waistY - 6, cx + waist, waistY)
+        ..lineTo(cx + foot, bottom - 8)
+        ..quadraticBezierTo(
+            cx + foot, bottom, cx + foot - 7, bottom)
+        ..lineTo(cx - foot + 7, bottom)
+        ..quadraticBezierTo(
+            cx - foot, bottom, cx - foot, bottom - 8)
+        ..lineTo(cx - waist, waistY)
+        ..cubicTo(cx - waist, waistY - 6, cx - shoulder,
+            waistY - 8, cx - shoulder, shoulderY)
+        ..cubicTo(cx - shoulder, shoulderY - 7, cx - neck - 3,
+            top + 12, cx - neck - 1, top + 6)
+        ..quadraticBezierTo(cx - neck, top, cx - neck + 5, top)
+        ..close();
+    }
+
+    final Path body = plate(0, 1.5, 60.5);
+    // Frame slot punched through the neck.
+    final RRect slot = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(cx, 9.75), width: w * 0.36, height: 7.5),
+        const Radius.circular(3.75));
+    final Path punched = Path.combine(
+        PathOperation.difference, body, Path()..addRRect(slot));
+    canvas.drawShadow(punched, Colors.black.withAlpha(dark ? 170 : 120),
+        7, false);
+    // Cast-metal face: horizontal bronze gradient with a
+    // pale sheen band left of centre and gunmetal edges.
+    canvas.drawPath(
+        punched,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              _c(_gunmetal),
+              _c(_bronzeDark),
+              _c(_bronzeLight),
+              _c(_bronzeMid),
+              _c(_bronzeDark),
+              _c(_gunmetal),
+            ],
+            stops: const [0, 0.18, 0.38, 0.58, 0.82, 1],
+          ).createShader(Rect.fromLTWH(0, 0, w, 62)));
+    // Vertical light falloff + brushed streaks, clipped
+    // to the plate (slot included).
+    canvas.save();
+    canvas.clipPath(punched);
+    canvas.drawRect(
+        Rect.fromLTWH(0, 0, w, 62),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.white.withValues(alpha: 0.20 * alpha),
+              Colors.white.withValues(alpha: 0),
+              Colors.black.withValues(alpha: 0.30 * alpha),
+            ],
+            stops: const [0, 0.42, 1],
+          ).createShader(Rect.fromLTWH(0, 0, w, 62)));
+    for (double x = 3; x < w; x += 3) {
+      canvas.drawLine(
+          Offset(x, 2),
+          Offset(x, 60),
+          Paint()
+            ..color = (x % 6 == 0 ? Colors.white : Colors.black)
+                .withValues(alpha: 0.05 * alpha)
+            ..strokeWidth = 1);
+    }
+    canvas.restore();
+    // Stamped recess the foreground rides on: darker
+    // bronze, bevelled (dark top edge, pale bottom edge).
+    final Path recess = plate(4.5, 14.5, 53);
+    canvas.drawPath(
+        recess,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              _c(const Color(0xFF4A3823)),
+              _c(const Color(0xFF654E31)),
+              _c(const Color(0xFF3E2F1E)),
+            ],
+          ).createShader(Rect.fromLTWH(0, 14, w, 40)));
+    canvas.drawPath(
+        recess,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1
+          ..color = _c(_bronzeEdge, 0.85));
+    canvas.drawPath(
+        plate(5.7, 15.7, 51.8),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = _c(_bronzePale, 0.35));
+    // Shoulder rivets.
+    for (final double dx in <double>[-1, 1]) {
+      final Offset rivet = Offset(cx + dx * (w / 2 - 5.5), 22.5);
+      canvas.drawCircle(rivet, 2, Paint()..color = _c(_bronzeDark));
+      canvas.drawCircle(rivet + const Offset(-0.6, -0.6), 0.8,
+          Paint()..color = _c(_bronzePale, 0.9));
+    }
+    // Slider jaw at the foot: dark mouth slot the teeth
+    // feed through, pale lip above, bronze lip below.
+    final RRect mouth = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(cx, 56.8), width: w * 0.66, height: 3.4),
+        const Radius.circular(1.7));
+    canvas.drawRRect(
+        mouth, Paint()..color = _c(const Color(0xFF1D150C), 0.95));
+    canvas.drawLine(
+        Offset(cx - w * 0.33, 54.6),
+        Offset(cx + w * 0.33, 54.6),
+        Paint()
+          ..color = _c(_bronzePale, 0.75)
+          ..strokeWidth = 1.2
+          ..strokeCap = StrokeCap.round);
+    canvas.drawLine(
+        Offset(cx - w * 0.30, 59.2),
+        Offset(cx + w * 0.30, 59.2),
+        Paint()
+          ..color = _c(_bronzeLight, 0.8)
+          ..strokeWidth = 1.4
+          ..strokeCap = StrokeCap.round);
+    // Plate rim: dark outline + pale inner catch-light.
+    canvas.drawPath(
+        body,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = _c(_bronzeEdge, 0.9));
+    canvas.drawPath(
+        plate(1.6, 3.1, 58.9),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = _c(_bronzePale, 0.45));
+    // Slot rim: dark inside edge, pale lower catch-light.
+    canvas.drawRRect(
+        slot,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = _c(_bronzeEdge, 0.9));
+    canvas.drawRRect(
+        slot.shift(const Offset(0, 0.9)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = _c(_bronzePale, 0.5));
+    // Connector stub + hanging pull ring (torus shading:
+    // bronze gradient stroke, shadow below, pale arc on
+    // the upper left). Ring bottom y≈71, i.e. lift+59 —
+    // inside the 64dp face, unclipped at small insets.
+    canvas.drawRect(
+        Rect.fromLTWH(cx - 3, 58, 6, 6),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [_c(_bronzeLight), _c(_bronzeDark)],
+          ).createShader(Rect.fromLTWH(cx - 3, 58, 6, 6)));
+    final Offset ringCentre = Offset(cx, 63.5);
+    canvas.drawCircle(
+        ringCentre + const Offset(0, 1.5),
+        5.8,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.4
+          ..color = Colors.black.withAlpha(dark ? 110 : 70));
+    canvas.drawCircle(
+        ringCentre,
+        5.8,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.4
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              _c(_bronzePale),
+              _c(_bronzeMid),
+              _c(_bronzeEdge),
+            ],
+          ).createShader(
+              Rect.fromCircle(center: ringCentre, radius: 7.5)));
+    canvas.drawArc(
+        Rect.fromCircle(center: ringCentre, radius: 5.8),
+        -2.5,
+        1.5,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..strokeCap = StrokeCap.round
+          ..color = _c(Colors.white, 0.75));
+  }
+
+  @override
+  bool shouldRepaint(_ZipperSliderPainter old) =>
+      old.dark != dark || old.alpha != alpha;
 }
 
 /// 剧场幕布 face: dark stage, red velvet side curtains with

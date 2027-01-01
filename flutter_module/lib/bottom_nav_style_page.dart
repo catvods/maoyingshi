@@ -124,6 +124,8 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
     try {
       final List<BottomNavPresetDef> defs =
           parseBottomNavPresetFile(text);
+      final String? pendingBefore =
+          bottomNavStyleController.pendingImportId.value;
       final (int, int, List<String>) r =
           await bottomNavStyleController.importPresets(defs);
       final StringBuffer msg = StringBuffer(
@@ -132,9 +134,15 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
         msg.write('；本体预设 ${r.$3.join('、')} 不可覆盖，已跳过'
             '（改 id 后可作为副本导入）');
       }
-      if (bottomNavStyleController.pendingImportId.value == null &&
-          defs.any((BottomNavPresetDef d) =>
-              d.id == bottomNavStyleController.manualId)) {
+      // Only claim a restore when the pick/declaration that
+      // was waiting for its definition is the one now in
+      // effect — importing the manual pick's definition while
+      // a declaring theme overrides it restores nothing yet.
+      if (pendingBefore != null &&
+          defs.any(
+              (BottomNavPresetDef d) => d.id == pendingBefore) &&
+          bottomNavStyleController.effectiveDef.value.id ==
+              pendingBefore) {
         msg.write('；已恢复之前选的底栏');
       }
       _toast(msg.toString());
@@ -151,7 +159,12 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
     try {
       final bool ok =
           await exportThemeText(name, encodeBottomNavPresetFile(defs));
-      _toast(ok ? '已导出 $name' : '已取消导出');
+      _toast(!ok
+          ? '已取消导出'
+          : defs.any((BottomNavPresetDef d) => d.isBuiltin)
+              ? '已导出 $name（本体预设导入时会被拒绝，'
+                  '改 id 后可作副本导入）'
+              : '已导出 $name');
     } catch (_) {
       await _showError('导出失败', '无法打开系统保存对话框');
     }
@@ -343,21 +356,24 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
                                 .importedPresets.value,
                             '陌奥影视底栏预设.json'),
                         icon: const Icon(Icons.file_download_outlined),
-                        label: const Text('导出全部'),
+                        label: const Text('导出已导入'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () {
-                          final BottomNavStyleSpec spec =
-                              BottomNavStyle.classic.spec;
+                          // Through parse so the draft carries
+                          // the complete default spec + params
+                          // (the editor's fine-param list used
+                          // to show a row of nulls here).
                           _openEditor(
-                            BottomNavPresetDef(
-                              id: _unusedId('custom'),
-                              kind: 'classic',
-                              name: '我的预设',
-                              description: '在代码编辑器里改 kind 与 spec',
-                              category: '自定义',
-                              spec: spec,
-                            ),
+                            BottomNavPresetDef.parse(
+                                <String, Object?>{
+                              'id': _unusedId('custom'),
+                              'kind': 'classic',
+                              'name': '我的预设',
+                              'description':
+                                  '在代码编辑器里改 kind 与 spec',
+                              'category': '自定义',
+                            }),
                             selectOnSave: true,
                           );
                         },
@@ -372,6 +388,7 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
                   child: Text(
                     '本体只内置经典磨砂、液态玻璃、简洁通栏、分离按钮；'
                     '其余预设在导入文件里，导入后按分类出现在这里。'
+                    '导出只含已导入的预设，本体 4 种不在导出文件里。'
                     '长按或点卡片右上角可看/改定义代码、复制、导出、删除。',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -755,21 +772,50 @@ class _StylePreview extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
-              final double w = constraints.maxWidth;
+              // A splitQuickAction definition of any kind gets
+              // its quick circle beside the bar (the live bar
+              // honours it on shaped kinds too); reserve its
+              // slot so the scene narrows like the real bar.
+              final BottomNavStyleSpec spec = def.spec;
+              final BottomNavStyleSpec base = style.spec;
+              final bool quickReserve = spec.splitQuickAction &&
+                  style != BottomNavStyle.split &&
+                  !spec.separateButtons;
+              // widthFactor narrows the whole live bar (except
+              // beside a split quick action, where the row
+              // takes the space, and for separate buttons,
+              // which have no shared face): scale the whole
+              // scene by the same ratio so face, icons and
+              // adornment narrow together, centred.
+              final double widthRatio = spec.splitQuickAction ||
+                      spec.separateButtons ||
+                      base.widthFactor == 0
+                  ? 1
+                  : (spec.widthFactor / base.widthFactor)
+                      .clamp(0.4, 1.6)
+                      .toDouble();
+              final double avail = constraints.maxWidth -
+                  (quickReserve ? 34 : 0);
+              final double w = avail * widthRatio;
+              final double xOffset = (avail - w) / 2;
               final double cell = w / _previewTokens.length;
               final double cx = (sel + 0.5) * cell;
               // Definition-driven scales: 1.0 at the kind's
               // shipped spec/params, so untouched presets
               // preview exactly as before.
-              final BottomNavStyleSpec spec = def.spec;
-              final BottomNavStyleSpec base = style.spec;
+              // Clamps span the full spec ranges' ratios
+              // (barHeight 40-96 over bases 52-68, iconSize
+              // 14-32 over 20-22) so extreme values preview
+              // at their true proportion instead of a capped
+              // one; the scene may overflow the 64dp box at
+              // the extremes, like the real bar grows.
               final double barScale =
                   (spec.barHeight / base.barHeight)
-                      .clamp(0.65, 1.4)
+                      .clamp(0.58, 1.85)
                       .toDouble();
               final double iconScale =
                   (spec.iconSize / base.iconSize)
-                      .clamp(0.7, 1.45)
+                      .clamp(0.6, 1.65)
                       .toDouble();
               double pv(String key, double fallback) =>
                   spec.param(key, fallback);
@@ -778,12 +824,15 @@ class _StylePreview extends StatelessWidget {
                     bottomNavParamDefault(style.id, key);
                 if (d == null || d == 0) return 1;
                 return (spec.param(key, d) / d)
-                    .clamp(0.45, 1.9)
+                    .clamp(0.3, 2.1)
                     .toDouble();
               }
 
               final bool showLabels =
                   spec.labelMode != BottomNavLabelMode.none;
+              final bool showUnselectedLabels =
+                  spec.labelMode == BottomNavLabelMode.all;
+              final double labelGapPv = pv('labelGap', 2);
 
               Widget glyph(int i,
                   {bool selected = false, double size = 12, Color? color}) {
@@ -853,6 +902,7 @@ class _StylePreview extends StatelessWidget {
                 required double height,
                 double radius = 15,
                 Color? color,
+                bool topOnlyRadius = false,
               }) {
                 // Bar height scales the face around its
                 // centre; widthFactor scales its width around
@@ -861,13 +911,12 @@ class _StylePreview extends StatelessWidget {
                 // scene asked for square corners; forceGlass
                 // thins the face like the live bar.
                 final double h = height * barScale;
-                final double widthScale = base.widthFactor == 0
-                    ? 1
-                    : (spec.widthFactor / base.widthFactor)
-                        .clamp(0.5, 1.6)
-                        .toDouble();
-                final double fw =
-                    ((width ?? w) * widthScale).clamp(8.0, w).toDouble();
+                // widthFactor already scaled the whole scene
+                // (see widthRatio); the face keeps its scene
+                // width inside it.
+                final double fw = (width ?? w)
+                    .clamp(math.min(8.0, w), w)
+                    .toDouble();
                 final double fl = (left + ((width ?? w) - fw) / 2)
                     .clamp(0.0, w - fw)
                     .toDouble();
@@ -894,7 +943,12 @@ class _StylePreview extends StatelessWidget {
                                       .clamp(0.0, 1.0)
                                       .toDouble()
                                   : 1),
-                      borderRadius: BorderRadius.circular(r),
+                      // 简洁通栏/贴底通栏 round only their top
+                      // corners on the live bar.
+                      borderRadius: topOnlyRadius
+                          ? BorderRadius.vertical(
+                              top: Radius.circular(r))
+                          : BorderRadius.circular(r),
                       border: Border.all(color: rim, width: 1),
                     ),
                   ),
@@ -945,7 +999,7 @@ class _StylePreview extends StatelessWidget {
                   left: (cx - labelWidth / 2)
                       .clamp(0.0, math.max(0.0, w - labelWidth))
                       .toDouble(),
-                  top: top,
+                  top: top + (labelGapPv - 2) * 0.5,
                   width: labelWidth,
                   child: Text(
                     labels[sel],
@@ -991,7 +1045,8 @@ class _StylePreview extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         glyph(sel, selected: true, size: 11, color: textColor),
-                        if (showLabels) const SizedBox(width: 3),
+                        if (showLabels)
+                          SizedBox(width: 1 + labelGapPv),
                         if (showLabels)
                           Text(
                             labels[sel],
@@ -1008,7 +1063,18 @@ class _StylePreview extends StatelessWidget {
               }
 
               final List<Widget> children;
-              switch (style) {
+              // separateButtons renders as separate circles
+              // whatever the kind (live bar checks it first);
+              // conversely a separate/split kind with its
+              // defining flag turned off renders as a plain
+              // capsule on the live bar, so preview that.
+              switch (spec.separateButtons
+                  ? BottomNavStyle.separate
+                  : style == BottomNavStyle.separate ||
+                          (style == BottomNavStyle.split &&
+                              !spec.splitQuickAction)
+                      ? BottomNavStyle.classic
+                      : style) {
                 case BottomNavStyle.classic:
                 case BottomNavStyle.liquid:
                   children = [
@@ -1023,7 +1089,7 @@ class _StylePreview extends StatelessWidget {
                   ];
                 case BottomNavStyle.simple:
                   children = [
-                    face(top: 17, height: 30, radius: 0),
+                    face(top: 17, height: 30, radius: 0, topOnlyRadius: true),
                     rowIcons(top: 17, height: 30, selectedIndex: sel),
                     Positioned(
                       left: cx - 5,
@@ -1057,15 +1123,18 @@ class _StylePreview extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             glyph(sel, selected: true, size: 11),
-                            const SizedBox(width: 3),
-                            Text(
-                              labels[sel],
-                              style: TextStyle(
-                                fontSize: 8,
-                                fontWeight: FontWeight.bold,
-                                color: scheme.onSecondaryContainer,
+                            if (showLabels) ...[
+                              SizedBox(width: 1 + labelGapPv),
+                              Text(
+                                labels[sel],
+                                style: TextStyle(
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.bold,
+                                  color:
+                                      scheme.onSecondaryContainer,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
@@ -1243,6 +1312,7 @@ class _StylePreview extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               glyph(sel, selected: true, size: 13, color: accent),
+                              if (showLabels)
                               Text(
                                 labels[sel],
                                 style: TextStyle(
@@ -1343,6 +1413,7 @@ class _StylePreview extends StatelessWidget {
                                 selected: true,
                                 size: 12,
                                 color: const Color(0xFF22252B)),
+                            if (showLabels)
                             Text(
                               labels[sel],
                               style: const TextStyle(
@@ -1360,7 +1431,7 @@ class _StylePreview extends StatelessWidget {
                   // 贴底通栏: flush square strip, selected cell a
                   // calendar page with a binding strip on top.
                   children = [
-                    face(top: 26, height: 38, radius: 0),
+                    face(top: 26, height: 38, radius: 0, topOnlyRadius: true),
                     rowIcons(top: 26, height: 38, hide: sel),
                     Positioned(
                       left: cx - 16,
@@ -1387,6 +1458,7 @@ class _StylePreview extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   glyph(sel, selected: true, size: 12),
+                                  if (showLabels)
                                   Text(
                                     labels[sel],
                                     style: TextStyle(
@@ -1479,6 +1551,7 @@ class _StylePreview extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             glyph(sel, selected: true, size: 12, color: accent),
+                            if (showLabels)
                             Text(
                               labels[sel],
                               style: TextStyle(
@@ -1548,6 +1621,7 @@ class _StylePreview extends StatelessWidget {
                                 selected: true,
                                 size: 10,
                                 color: const Color(0xFFFFB300)),
+                            if (showLabels)
                             Text(
                               labels[sel],
                               style: const TextStyle(
@@ -1729,6 +1803,9 @@ class _StylePreview extends StatelessWidget {
                                           ? scheme.onPrimary
                                           : Colors.white)
                                       : null),
+                              if (i == sel
+                                  ? showLabels
+                                  : showUnselectedLabels)
                               Text(
                                 labels[i],
                                 maxLines: 1,
@@ -1779,6 +1856,7 @@ class _StylePreview extends StatelessWidget {
                               selected: true,
                               size: 11,
                               color: Colors.white),
+                          if (showLabels)
                           Text(
                             labels[sel],
                             maxLines: 1,
@@ -1847,7 +1925,8 @@ class _StylePreview extends StatelessWidget {
                               i < _previewTokens.length;
                               i++)
                             Expanded(
-                              child: i == sel
+                              child: i == sel ||
+                                      !showUnselectedLabels
                                   ? const SizedBox.shrink()
                                   : Text(
                                       labels[i],
@@ -1875,6 +1954,7 @@ class _StylePreview extends StatelessWidget {
                               selected: true,
                               size: 11,
                               color: const Color(0xFFFFF3DC)),
+                          if (showLabels)
                           Text(labels[sel],
                               maxLines: 1,
                               style: const TextStyle(
@@ -1970,6 +2050,9 @@ class _StylePreview extends StatelessWidget {
                                         color: i == sel
                                             ? accent
                                             : null),
+                                    if (i == sel
+                                        ? showLabels
+                                        : showUnselectedLabels)
                                     Text(labels[i],
                                         maxLines: 1,
                                         style: TextStyle(
@@ -2141,6 +2224,7 @@ class _StylePreview extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             glyph(sel, selected: true, size: 10),
+                            if (showLabels)
                             Text(
                               labels[sel],
                               maxLines: 1,
@@ -2209,6 +2293,7 @@ class _StylePreview extends StatelessWidget {
                           children: [
                             glyph(sel, selected: true, size: 14, color: accent),
                             const SizedBox(width: 4),
+                            if (showLabels)
                             Text(labels[sel],
                                 style: TextStyle(
                                     fontSize: 9,
@@ -2348,6 +2433,7 @@ class _StylePreview extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 glyph(sel, selected: true, size: 13, color: accent),
+                                if (showLabels)
                                 Text(labels[sel],
                                     style: TextStyle(
                                         fontSize: 7,
@@ -2455,7 +2541,36 @@ class _StylePreview extends StatelessWidget {
                     ),
                   ];
               }
-              return Stack(clipBehavior: Clip.none, children: children);
+              return Stack(clipBehavior: Clip.none, children: [
+                Positioned(
+                  left: xOffset,
+                  top: 0,
+                  bottom: 0,
+                  width: w,
+                  child: Stack(
+                      clipBehavior: Clip.none, children: children),
+                ),
+                if (quickReserve)
+                  Positioned(
+                    left: xOffset + w + 4,
+                    top: 19,
+                    width: 26 * ratio('quickActionSize'),
+                    height: 26 * ratio('quickActionSize'),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: barSurface,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: rim, width: 1),
+                      ),
+                      child: Icon(
+                        uiStyleTabIcon('search', ui,
+                            selected: true),
+                        size: 12 * iconScale,
+                        color: accent,
+                      ),
+                    ),
+                  ),
+              ]);
             },
           ),
         );
@@ -3285,6 +3400,11 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
           .convert(widget.initial.toJson()),
     );
     _draft = widget.initial;
+    // Say why 保存 is disabled from the first frame, not only
+    // after the first edit triggers a reparse.
+    _error = widget.initial.isBuiltin
+        ? '这是本体预设 id，保存前请把 id 改成新名字（存为副本）'
+        : null;
     _text.addListener(_reparse);
   }
 
@@ -3296,18 +3416,24 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
 
   void _reparse() {
     try {
-      final Object? raw = jsonDecode(_text.text);
+      final String cleaned = _text.text.trimLeft();
+      final Object? raw = jsonDecode(cleaned.startsWith('\uFEFF')
+          ? cleaned.substring(1)
+          : cleaned);
       final BottomNavPresetDef def =
           BottomNavPresetDef.parse(raw, where: '定义');
       final Object? rawParams =
           raw is Map ? raw['params'] : null;
       setState(() {
         _draft = def;
-        _clampNotes = bottomNavParamClampNotes(
-            def.kind,
-            rawParams is Map
-                ? rawParams.cast<dynamic, dynamic>()
-                : null);
+        _clampNotes = <String>[
+          ...bottomNavParamClampNotes(
+              def.kind,
+              rawParams is Map
+                  ? rawParams.cast<dynamic, dynamic>()
+                  : null),
+          ...bottomNavPresetNormalizationNotes(raw),
+        ];
         _error = def.isBuiltin
             ? '这是本体预设 id，保存前请把 id 改成新名字（存为副本）'
             : null;
@@ -3325,17 +3451,25 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
     final BottomNavPresetDef? def = _draft;
     if (def == null || def.isBuiltin || _saving) return;
     setState(() => _saving = true);
-    final bool wasEffective =
-        bottomNavStyleController.effectiveDef.value.id == def.id ||
-            bottomNavStyleController.manualId == def.id;
+    // Saving an edit never changes selection priority: when
+    // the edited preset is the effective one (manual pick or
+    // theme declaration) savePreset's recompute already
+    // follows the new definition in place, and re-picking it
+    // manually would silently demote a declaring theme.
+    // Only the 新建/复制 entry points select on save.
+    final bool idChanged = def.id != widget.initial.id;
     final bool ok = await bottomNavStyleController.savePreset(def);
     if (!mounted) return;
-    if (ok && (widget.selectOnSave || wasEffective)) {
+    if (ok && widget.selectOnSave) {
       await bottomNavStyleController.pickManualDef(def);
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ok ? '已保存「${def.name}」' : '保存失败：本体预设不可覆盖')));
+        content: Text(!ok
+            ? '保存失败：本体预设不可覆盖'
+            : idChanged && !widget.selectOnSave
+                ? '已保存副本「${def.name}」，未自动选中，点卡片可切换'
+                : '已保存「${def.name}」')));
     Navigator.of(context).pop();
   }
 
@@ -3358,7 +3492,7 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
                 (draft == null || draft.isBuiltin || _saving)
                     ? null
                     : _save,
-            child: const Text('保存'),
+            child: Text(_saving ? '保存中…' : '保存'),
           ),
         ],
       ),
@@ -3444,8 +3578,12 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
               '细参数（齿距/齿高、波幅/波长、倾斜、弧深、胶囊宽高、'
               '圆钮直径、圆角、间距等，上方预览随草稿同步），保存即'
               '生效。细参数超出范围会自动夹取并在上方说明；删掉某项'
-              '恢复默认值，未知键原样保留。'
-              '同 id 保存会覆盖已导入的同名预设。',
+              '恢复默认值，未知键（顶层/spec/params）原样保留。'
+              'shape 与 kind 不一致时按 kind 归一（改形态请改 kind）；'
+              'labelMode=none 时饰件与预览都不显名称。'
+              '同 id 保存会覆盖已导入的同名预设，保存不改变'
+              '手动选择与主题声明的优先级；改 id 存为副本、'
+              '不自动选中。',
               style: TextStyle(
                   color: scheme.onSurfaceVariant, fontSize: 12),
             ),

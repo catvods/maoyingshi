@@ -11,7 +11,7 @@ import 'ui_glass.dart';
 import 'ui_style.dart';
 
 /// 随机主题： one tap randomizes everything the theme surface can
-/// change — 主页结构、浅深双套配色、界面风格、底栏预设（41 种）、
+/// change — 主页结构、浅深双套配色、界面风格、底栏预设（随机池 = 本体 4 种 + 已导入外置预设）、
 /// 液态玻璃与全局玻璃（开关/模糊/通透度）、海报形状与组件细调
 /// （圆角/布局/列数/字号/间距/chip 形状/标题字体等）— applies it
 /// immediately and persists it, so a restart keeps the result.
@@ -359,7 +359,11 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
     // Declared bar opacity (wins over the translucency slider
     // while liquid glass is on): kept in the readable band.
     navigationOpacity: _range(random, 0.45, 0.9),
-    navigationStyle: preset.id,
+    // Theme declarations name a kind id only: a custom
+    // copy's own id parses to null in the shell (never takes
+    // effect) while the editor showed the copy's name. The
+    // copy itself still applies via pickManualDef below.
+    navigationStyle: preset.kind,
     customJson: custom.encode(),
     dualJson: dualPalettesToJson(dual.light, dual.dark),
     fineJson: fineTuneToJson(ThemeFineTune(
@@ -492,7 +496,7 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
   // theme's declaration identity, so the manual win persists
   // and a cold-start replay of this theme cannot override it.
   bottomNavStyleController.applyTheme(
-      preset.kindStyle, '$landedStructureId|${preset.id}');
+      preset.kindStyle, '$landedStructureId|${preset.kind}');
   await bottomNavStyleController.pickManualDef(preset);
 
   return '已随机：$structureLabel · ${style.displayName}风格 · '

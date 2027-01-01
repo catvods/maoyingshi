@@ -888,6 +888,8 @@ class BottomNavPresetDef {
     required this.category,
     required this.spec,
     this.params = const <String, Object?>{},
+    this.extraTop = const <String, Object?>{},
+    this.extraSpec = const <String, Object?>{},
   });
 
   /// Stable id (persisted manual pick / dedup key on import).
@@ -908,18 +910,28 @@ class BottomNavPresetDef {
   /// export/edit round-trips show every knob's live value.
   final Map<String, Object?> params;
 
+  /// Unknown top-level / spec keys from the definition file,
+  /// preserved verbatim (like unknown params keys) so a newer
+  /// file round-trips through import -> export / backup /
+  /// editor save without silently losing fields this build
+  /// does not understand yet.
+  final Map<String, Object?> extraTop;
+  final Map<String, Object?> extraSpec;
+
   BottomNavStyle get kindStyle =>
       BottomNavStyle.fromId(kind) ?? BottomNavStyle.classic;
 
   bool get isBuiltin => BottomNavStyle.builtinIds.contains(id);
 
   Map<String, Object?> toJson() => <String, Object?>{
+        ...extraTop,
         'id': id,
         'kind': kind,
         'name': name,
         'description': description,
         'category': category,
         'spec': <String, Object?>{
+          ...extraSpec,
           'barHeight': _num(spec.barHeight),
           'iconSize': _num(spec.iconSize),
           'labelMode': spec.labelMode.name,
@@ -1001,6 +1013,33 @@ class BottomNavPresetDef {
           '${values.map((T e) => e.name).join(' / ')}）');
     }
 
+    // Unknown keys ride along verbatim (see extraTop/extraSpec).
+    const Set<String> knownTop = <String>{
+      'id', 'kind', 'name', 'description', 'category', 'spec', 'params',
+    };
+    const Set<String> knownSpec = <String>{
+      'barHeight', 'iconSize', 'labelMode', 'pillMode', 'pillHeight',
+      'pillMinWidth', 'pillMaxWidth', 'forceGlass', 'separateButtons',
+      'splitQuickAction', 'shape', 'widthFactor',
+    };
+    final Map<String, Object?> extraTop = <String, Object?>{
+      for (final MapEntry<dynamic, dynamic> e in m.entries)
+        if (!knownTop.contains('${e.key}')) '${e.key}': e.value,
+    };
+    final Map<String, Object?> extraSpec = <String, Object?>{
+      for (final MapEntry<dynamic, dynamic> e in sm.entries)
+        if (!knownSpec.contains('${e.key}')) '${e.key}': e.value,
+    };
+    // Validate a supplied shape name, then normalize it to the
+    // kind's own shape: kind is the render family (params table
+    // and preview key on it), so a mismatched shape used to
+    // render one silhouette while preview/params described
+    // another. Normalizing (not rejecting) also heals stored
+    // definitions instead of nuking every imported preset on
+    // load; the code editor reports the normalization.
+    enumField('shape', BottomNavShape.values, base.shape);
+    final bool separateButtons =
+        boolField('separateButtons', base.separateButtons);
     final double pillMin =
         numField('pillMinWidth', base.pillMinWidth, 24, 90);
     final double pillMax =
@@ -1033,17 +1072,51 @@ class BottomNavPresetDef {
         pillMinWidth: pillMin,
         pillMaxWidth: pillMax,
         forceGlass: boolField('forceGlass', base.forceGlass),
-        separateButtons:
-            boolField('separateButtons', base.separateButtons),
-        splitQuickAction:
-            boolField('splitQuickAction', base.splitQuickAction),
-        shape: enumField('shape', BottomNavShape.values, base.shape),
+        separateButtons: separateButtons,
+        // Separate buttons render as their own row with no
+        // quick-action slot beside it; normalize the flag off
+        // instead of promising a button that never appears.
+        splitQuickAction: separateButtons
+            ? false
+            : boolField('splitQuickAction', base.splitQuickAction),
+        shape: base.shape,
         widthFactor: numField('widthFactor', base.widthFactor, 0.4, 1),
         params: params,
       ),
       params: params,
+      extraTop: extraTop,
+      extraSpec: extraSpec,
     );
   }
+}
+
+/// Human-readable notes for definition fields parse normalized
+/// (shape snapped to the kind's shape, splitQuickAction
+/// dropped beside separateButtons). The code editor shows
+/// these next to the clamp notes so normalization is never
+/// silent there; import applies the same normalization.
+List<String> bottomNavPresetNormalizationNotes(Object? raw) {
+  if (raw is! Map) return const <String>[];
+  final Object? rawSpec = raw['spec'];
+  if (rawSpec is! Map) return const <String>[];
+  final String kind = raw['kind'] is String
+      ? raw['kind'] as String
+      : (raw['id'] is String ? raw['id'] as String : '');
+  final BottomNavStyle? style = BottomNavStyle.fromId(kind);
+  if (style == null) return const <String>[];
+  final List<String> notes = <String>[];
+  final Object? shape = rawSpec['shape'];
+  if (shape is String && shape != style.spec.shape.name) {
+    notes.add('spec.shape「$shape」与 kind「$kind」不一致，'
+        '已按 kind 归一为「${style.spec.shape.name}」'
+        '（改形态请改 kind）');
+  }
+  if (rawSpec['separateButtons'] == true &&
+      rawSpec['splitQuickAction'] == true) {
+    notes.add('separateButtons 与 splitQuickAction 不能同开，'
+        '已关 splitQuickAction（分离按钮没有快捷钮位置）');
+  }
+  return notes;
 }
 
 /// The 4 presets that ship in the body.
@@ -1072,7 +1145,12 @@ final List<BottomNavPresetDef> builtinPresetDefs =
 List<BottomNavPresetDef> parseBottomNavPresetFile(String text) {
   final Object? raw;
   try {
-    raw = jsonDecode(text);
+    // Tolerate a UTF-8 BOM (Windows editors prepend one);
+    // jsonDecode rejects it as an unexpected character.
+    final String cleaned = text.trimLeft();
+    raw = jsonDecode(cleaned.startsWith('\uFEFF')
+        ? cleaned.substring(1)
+        : cleaned);
   } on FormatException catch (e) {
     throw FormatException('不是合法 JSON：${e.message}');
   }

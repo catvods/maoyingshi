@@ -521,7 +521,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: [icon, const SizedBox(width: 4), Flexible(child: label)],
+                children: [
+                  icon,
+                  if (spec.labelMode != BottomNavLabelMode.none) ...[
+                    SizedBox(
+                        width: spec.param('labelGap', 2) + 2),
+                    Flexible(child: label),
+                  ],
+                ],
               ),
             );
           } else if (showLabel &&
@@ -755,8 +762,30 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     );
     if (spec.shape != BottomNavShape.capsule &&
         spec.shape != BottomNavShape.island) {
-      return _buildShapedBar(items, buildRowContent, dark, surface, accent,
-          unselected, barHeight, glassRef, refBlue, refPill, skin);
+      Widget shaped = _buildShapedBar(items, buildRowContent, dark,
+          surface, accent, unselected, barHeight, glassRef, refBlue,
+          refPill, skin);
+      // widthFactor / splitQuickAction used to be capsule-path
+      // only, so a shaped definition setting them silently did
+      // nothing while its preview scaled / promised a button.
+      // Honour both here exactly as the capsule path does.
+      if (spec.splitQuickAction) {
+        shaped = Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(child: shaped),
+            const SizedBox(width: 8),
+            _buildQuickAction(dark, surface, accent, barHeight),
+          ],
+        );
+      } else if (spec.widthFactor < 1) {
+        shaped = Align(
+          alignment: Alignment.bottomCenter,
+          child: FractionallySizedBox(
+              widthFactor: spec.widthFactor, child: shaped),
+        );
+      }
+      return shaped;
     }
     final Widget rowContent = buildRowContent(null);
     // Sliding selection pill + bar drag (b8-glass-geometry): one pill
@@ -780,9 +809,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         final bool m3Indicator = skin == UiStyle.material &&
             spec.pillMode == BottomNavPillMode.sliding;
         final double pillWidth = m3Indicator
-            ? 64.0.clamp(0.0, cellWidth - 8).toDouble()
+            ? 64.0.clamp(0.0, math.max(0.0, cellWidth - 8)).toDouble()
             : math.min(
-                (cellWidth - 10).clamp(spec.pillMinWidth, spec.pillMaxWidth),
+                (cellWidth - 10).clamp(
+                    math.min(spec.pillMinWidth, spec.pillMaxWidth),
+                    math.max(spec.pillMinWidth, spec.pillMaxWidth)),
                 math.max(0.0, cellWidth - 4));
         final double pillHeight = m3Indicator ? 32 : spec.pillHeight;
         final int selected = _selectedIndex(items);
@@ -1896,9 +1927,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               lift,
                               barHeight + widget.bottomInset,
                               dark,
+                              // curtainWidth may go below the
+                              // 18dp floor (range 14-44): a
+                              // clamp whose lower bound exceeds
+                              // its upper bound throws.
                               (cellWidth * 0.5)
                                   .clamp(
-                                      18.0,
+                                      math.min(
+                                          18.0,
+                                          spec.param(
+                                              'curtainWidth', 30)),
                                       spec.param(
                                           'curtainWidth', 30))
                                   .toDouble(),
@@ -2226,15 +2264,24 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   Widget _navItemColumn(B11NavItem item, UiStyle skin, Color color,
       {required bool selected,
       required bool glassRef,
-      double iconSize = 23,
+      double? iconSize,
       double labelSize = 10.5}) {
+    final BottomNavStyleSpec spec =
+        bottomNavStyleController.effectiveSpec;
+    // +1 over the preset icon size: 23dp at the shipped
+    // default, following spec.iconSize when edited.
+    final double effIconSize = iconSize ?? spec.iconSize + 1;
+    final bool showLabel =
+        spec.labelMode == BottomNavLabelMode.all ||
+            (spec.labelMode == BottomNavLabelMode.selectedOnly &&
+                selected);
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Stack(clipBehavior: Clip.none, children: [
         Icon(
             uiStyleTabIcon(item.token, skin,
                 selected: selected || glassRef,
                 currentFilled: glassRef),
-            size: iconSize,
+            size: effIconSize,
             color: color),
         if (item.badgeCount > 0)
           Positioned(
@@ -2261,20 +2308,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             ),
           ),
       ]),
-      SizedBox(
-          height: bottomNavStyleController.effectiveSpec
-              .param('labelGap', 2)),
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(item.label,
-            maxLines: 1,
-            style: TextStyle(
-                fontSize: labelSize,
-                height: 1.0,
-                fontWeight:
-                    selected ? FontWeight.w600 : FontWeight.w500,
-                color: color)),
-      ),
+      if (showLabel) ...[
+        SizedBox(height: spec.param('labelGap', 2)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(item.label,
+              maxLines: 1,
+              style: TextStyle(
+                  fontSize: labelSize,
+                  height: 1.0,
+                  fontWeight:
+                      selected ? FontWeight.w600 : FontWeight.w500,
+                  color: color)),
+        ),
+      ],
     ]);
   }
 
@@ -2451,6 +2498,18 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       {bool useGlass = true}) {
     final BottomNavStyleSpec spec =
         bottomNavStyleController.effectiveSpec;
+    // labelMode none hides the adornment name too (the row
+    // already hides unselected names; the selected adornment
+    // used to keep showing its name). labelGap drives every
+    // icon-name gap below; offsets keep each shape's shipped
+    // spacing at the default labelGap=2.
+    final bool showLabel =
+        spec.labelMode != BottomNavLabelMode.none;
+    final double labelGap = spec.param('labelGap', 2);
+    // Adornment glyphs keep their per-shape historical sizes
+    // at the kind's default iconSize and follow edits to it.
+    final double iconDelta = spec.iconSize -
+        (shape == BottomNavShape.doubleDrawer ? 20 : 22);
     // Foreground on the accent disc/pill: a pale theme accent
     // (glass off) would wash a white glyph out.
     final Color onSel =
@@ -2464,7 +2523,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final Widget glyph = Stack(clipBehavior: Clip.none, children: [
       Icon(
           uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true),
-          size: spec.iconSize + 1,
+          // +1 over the row glyph; 双层抽屉's smaller
+          // iconSize (20) still lands on the historical
+          // 23dp adornment glyph at its default.
+          size: spec.iconSize +
+              (shape == BottomNavShape.doubleDrawer ? 3 : 1),
               color: shape == BottomNavShape.domino ||
                       shape == BottomNavShape.fan
                   ? selFg
@@ -2496,7 +2559,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         ),
     ]);
-    final Widget label = Text(item.label,
+    final Widget label = showLabel
+        ? Text(item.label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -2505,7 +2569,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             color: shape == BottomNavShape.domino ||
                     shape == BottomNavShape.fan
                 ? selFg
-                : sel));
+                : sel))
+        : const SizedBox.shrink();
     // Left edge for a centred adornment of [width], clamped so
     // first/last cells keep the whole disc/card (and its ring)
     // inside the bar instead of shearing it on the bar edge.
@@ -2700,7 +2765,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
                 child: Center(child: glyph),
               ),
-              const SizedBox(height: 5),
+              SizedBox(height: showLabel ? labelGap + 3 : 0),
               label,
             ]),
           ),
@@ -2733,7 +2798,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   glyph,
-                  const SizedBox(width: 4),
+                  SizedBox(width: showLabel ? labelGap + 2 : 0),
+                  if (showLabel)
                   Flexible(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -2779,7 +2845,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
                 child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: [glyph, const SizedBox(height: 2), label]),
+                    children: [glyph, SizedBox(height: showLabel ? labelGap : 0), label]),
               ),
             ),
           ),
@@ -2804,7 +2870,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   glyph,
-                  const SizedBox(width: 4),
+                  SizedBox(width: showLabel ? labelGap + 2 : 0),
+                  if (showLabel)
                   Flexible(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -2836,7 +2903,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 gradient: LinearGradient(colors: [Color.lerp(sel, Colors.white, 0.35)!, sel]),
                 boxShadow: [BoxShadow(color: sel.withAlpha(110), blurRadius: 14, offset: const Offset(0, 5))]),
               child: Center(child: glyph)),
-            const SizedBox(height: 6), label,
+            SizedBox(height: showLabel ? labelGap + 4 : 0), label,
           ])),
         );
       case BottomNavShape.elastic:
@@ -2884,7 +2951,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               // survive selection like every other preset: the
               // row cell is hidden under the adornment.
               Stack(clipBehavior: Clip.none, children: [
-                Icon(uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true), size: 22, color: const Color(0xFF22252B)),
+                Icon(uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true), size: 22 + iconDelta, color: const Color(0xFF22252B)),
                 if (item.badgeCount > 0)
                   Positioned(
                     right: -8,
@@ -2897,7 +2964,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     ),
                   ),
               ]),
-              const SizedBox(height: 2),
+              SizedBox(height: showLabel ? labelGap : 0),
+              if (showLabel)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 3),
                 child: Text(item.label,
@@ -2919,7 +2987,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               decoration: BoxDecoration(shape: BoxShape.circle, color: sel,
                 boxShadow: [BoxShadow(color: sel.withAlpha(120), blurRadius: 16, offset: const Offset(0, 6))]),
               child: Center(child: glyph)),
-            const SizedBox(height: 2), label,
+            SizedBox(height: showLabel ? labelGap : 0), label,
           ])),
         );
       case BottomNavShape.crescent:
@@ -2941,8 +3009,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           width: crescentWidth,
           child: IgnorePointer(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              badgedIcon(25, sel),
-              const SizedBox(height: 2),
+              badgedIcon(25 + iconDelta, sel),
+              SizedBox(height: showLabel ? labelGap : 0),
+              if (showLabel)
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(item.label,
@@ -3025,7 +3094,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    badgedIcon(23, sel),
+                    badgedIcon(23 + iconDelta, sel),
+                    SizedBox(
+                        height: showLabel
+                            ? math.max(0.0, labelGap - 2)
+                            : 0),
+                    if (showLabel)
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Padding(
@@ -3067,7 +3141,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    badgedIcon(20, const Color(0xFFFFB300)),
+                    badgedIcon(20 + iconDelta, const Color(0xFFFFB300)),
+                    SizedBox(
+                        height: showLabel
+                            ? math.max(0.0, labelGap - 2)
+                            : 0),
+                    if (showLabel)
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Padding(
@@ -3135,10 +3214,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       border: Border.all(
                           color: neon.withAlpha(120), width: 1),
                     ),
-                    child: Center(child: badgedIcon(23, neon)),
+                    child: Center(child: badgedIcon(23 + iconDelta, neon)),
                   ),
                 ),
               ),
+              if (showLabel)
               Positioned(
                 left: clampLeft(fitWidth(60)),
                 top: lift + 19 + neonSize / 2,
@@ -3187,7 +3267,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    badgedIcon(20, onSel),
+                    badgedIcon(20 + iconDelta, onSel),
+                    SizedBox(
+                        height: showLabel
+                            ? math.max(0.0, labelGap - 2)
+                            : 0),
+                    if (showLabel)
                     Padding(
                       padding:
                           const EdgeInsets.symmetric(horizontal: 4),
@@ -3237,7 +3322,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     glyph,
-                    const SizedBox(height: 2),
+                    SizedBox(height: showLabel ? labelGap : 0),
+                    if (showLabel)
                     Padding(
                       padding:
                           const EdgeInsets.symmetric(horizontal: 5),
@@ -3309,7 +3395,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       glyph,
-                      const SizedBox(height: 2),
+                      SizedBox(height: showLabel ? labelGap : 0),
+                      if (showLabel)
                       Padding(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 4),
@@ -3356,7 +3443,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               ),
               child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  children: [glyph, const SizedBox(height: 2), label]),
+                  children: [glyph, SizedBox(height: showLabel ? labelGap : 0), label]),
             ),
           ),
         );
@@ -3389,6 +3476,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     glyph,
+                    SizedBox(
+                        height: showLabel
+                            ? math.max(0.0, labelGap - 2)
+                            : 0),
+                    if (showLabel)
                     Padding(
                       padding:
                           const EdgeInsets.symmetric(horizontal: 6),
@@ -3459,13 +3551,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      badgedIcon(23, ivory, shadows: const [
+                      badgedIcon(23 + iconDelta, ivory, shadows: const [
                         Shadow(
                             color: Color(0x99000000),
                             offset: Offset(0, 1),
                             blurRadius: 2),
                       ]),
-                      const SizedBox(height: 2),
+                      SizedBox(height: showLabel ? labelGap : 0),
+                      if (showLabel)
                       Padding(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 6),
@@ -3532,7 +3625,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       glyph,
-                      const SizedBox(height: 2),
+                      SizedBox(height: showLabel ? labelGap : 0),
                       Padding(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 3),
@@ -3582,10 +3675,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       ],
                     ),
                     child: Center(
-                        child: badgedIcon(
-                            22, const Color(0xFF5D4037))),
+                        child: badgedIcon(22 + iconDelta,
+                            const Color(0xFF5D4037))),
                   ),
-                  const SizedBox(height: 2),
+                  SizedBox(height: showLabel ? labelGap : 0),
+                  if (showLabel)
                   Padding(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 3),
@@ -3634,7 +3728,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     ),
                     child: Center(child: glyph),
                   ),
-                  const SizedBox(height: 2),
+                  SizedBox(height: showLabel ? labelGap : 0),
                   Padding(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 3),
@@ -3673,7 +3767,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     glyph,
-                    const SizedBox(width: 5),
+                    SizedBox(width: showLabel ? labelGap + 3 : 0),
+                    if (showLabel)
                     Flexible(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
@@ -3701,8 +3796,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           child: IgnorePointer(
             child: Center(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                badgedIcon(27, sel),
-                const SizedBox(width: 7),
+                badgedIcon(27 + iconDelta, sel),
+                SizedBox(width: showLabel ? labelGap + 5 : 0),
+                if (showLabel)
                 Flexible(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -3756,7 +3852,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
                 child: Center(child: glyph),
               ),
-              const SizedBox(height: 2),
+              SizedBox(height: showLabel ? labelGap : 0),
               FittedBox(fit: BoxFit.scaleDown, child: label),
             ]),
           ),
@@ -3790,7 +3886,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
                 child: Center(child: glyph),
               ),
-              const SizedBox(height: 3),
+              SizedBox(height: showLabel ? labelGap + 1 : 0),
               FittedBox(fit: BoxFit.scaleDown, child: label),
             ]),
           ),
@@ -3807,7 +3903,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             : 0;
         final double fanCardWidth = math
             .min(cellWidth - 8, spec.param('cardWidth', 52) + 4)
-            .clamp(40.0, spec.param('cardWidth', 52) + 4)
+            .clamp(math.min(40.0, spec.param('cardWidth', 52) + 4),
+                spec.param('cardWidth', 52) + 4)
             .toDouble();
         return Positioned(
           left: clampLeft(fanCardWidth, 4),
@@ -3837,7 +3934,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       glyph,
-                      const SizedBox(height: 2),
+                      SizedBox(height: showLabel ? labelGap : 0),
                       Padding(
                         padding:
                             const EdgeInsets.symmetric(horizontal: 3),
@@ -3875,7 +3972,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
                 child: Center(child: glyph),
               ),
-              const SizedBox(height: 3),
+              SizedBox(height: showLabel ? labelGap + 1 : 0),
               FittedBox(fit: BoxFit.scaleDown, child: label),
             ]),
           ),
@@ -3889,8 +3986,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           width: fitWidth(60),
           child: IgnorePointer(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              badgedIcon(25, sel),
-              const SizedBox(height: 2),
+              badgedIcon(25 + iconDelta, sel),
+              SizedBox(height: showLabel ? labelGap : 0),
               FittedBox(fit: BoxFit.scaleDown, child: label),
             ]),
           ),
@@ -3934,7 +4031,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     glyph,
-                    const SizedBox(width: 5),
+                    SizedBox(width: showLabel ? labelGap + 3 : 0),
+                    if (showLabel)
                     Flexible(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
@@ -4006,8 +4104,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     items.length)
                 .clamp(
                     24.0,
-                    math.min(barHeight,
-                        spec.param('circleDiameterMax', 64)))
+                    math.max(
+                        24.0,
+                        math.min(barHeight,
+                            spec.param('circleDiameterMax', 64))))
                 .toDouble()
             : barHeight;
         final Widget row = Row(
@@ -4116,13 +4216,18 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                   selected:
                                       items[i].token == effToken || glassOn,
                                   currentFilled: glassOn),
-                              size: switch (uiStyle.value) {
-                                UiStyle.ios => 23.0,
-                                UiStyle.harmony ||
-                                UiStyle.material =>
-                                  22.0,
-                                UiStyle.current => 20.0,
-                              },
+                              // Follows spec.iconSize; the
+                              // per-skin offset keeps the
+                              // shipped default (22) at the
+                              // historical 23/22/20 sizes.
+                              size: spec.iconSize +
+                                  switch (uiStyle.value) {
+                                    UiStyle.ios => 1.0,
+                                    UiStyle.harmony ||
+                                    UiStyle.material =>
+                                      0.0,
+                                    UiStyle.current => -2.0,
+                                  },
                               color: glassOn
                                   ? (items[i].token == effToken
                                       ? (dark
@@ -4159,9 +4264,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               ),
                           ],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          items[i].label,
+                        if (spec.labelMode ==
+                                BottomNavLabelMode.all ||
+                            (spec.labelMode ==
+                                    BottomNavLabelMode
+                                        .selectedOnly &&
+                                items[i].token == effToken)) ...[
+                          SizedBox(
+                              height: spec.param('labelGap', 2)),
+                          Text(
+                            items[i].label,
                           style: TextStyle(
                             fontSize: 10,
                             // Reference label weights, as on the
@@ -4171,19 +4283,22 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                     ? FontWeight.w600
                                     : FontWeight.w500)
                                 : FontWeight.normal,
-                            color: glassOn
-                                ? (items[i].token == effToken
-                                    ? (dark
-                                        ? const Color(0xFF409CFF)
-                                        : const Color(0xFF0A84FF))
-                                    : (dark ? Colors.white : Colors.black))
-                                : items[i].token == effToken
-                                    ? accent
-                                    : unselected,
+                              color: glassOn
+                                  ? (items[i].token == effToken
+                                      ? (dark
+                                          ? const Color(0xFF409CFF)
+                                          : const Color(0xFF0A84FF))
+                                      : (dark
+                                          ? Colors.white
+                                          : Colors.black))
+                                  : items[i].token == effToken
+                                      ? accent
+                                      : unselected,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -5233,7 +5348,7 @@ class _NavShapeClipper extends CustomClipper<Path> {
       final double inset = _p('sideInset', 16);
       p.addRRect(RRect.fromRectAndRadius(
           Rect.fromLTRB(inset, pillTop, w - inset, pillBottom),
-          Radius.circular(_p('cornerRadius', 22) + 4)));
+          Radius.circular(_p('cornerRadius', 22) + 2)));
       return p;
     }
     if (shape == BottomNavShape.doubleDrawer) {
@@ -5456,7 +5571,10 @@ class _NavShapeClipper extends CustomClipper<Path> {
       p.lineTo(w - rr, top);
       p.quadraticBezierTo(w, top, w, top + rr);
     }
-    final double br = r;
+    // 层叠卡片 historically rounds its bottom corners wider
+    // than its top (28 vs 22); keep that offset on top of the
+    // cornerRadius knob instead of flattening both to it.
+    final double br = shape == BottomNavShape.stack ? r + 6 : r;
     if (squareBottom) {
       p.lineTo(w, bottom);
       p.lineTo(0, bottom);
@@ -5516,7 +5634,9 @@ class _ElasticLinePainter extends CustomPainter {
     // single apex under the selected icon — two straight-ish
     // runs meeting at the point, slight sag near the pins.
     final double base = size.height - 2;
-    final double apexX = cx.clamp(10.0, size.width - 10).toDouble();
+    final double apexX = size.width <= 20
+        ? size.width / 2
+        : cx.clamp(10.0, size.width - 10).toDouble();
     final Path p = Path()..moveTo(0, base)
       ..quadraticBezierTo(apexX * 0.55, base - 3, apexX, 2)
       ..quadraticBezierTo(
@@ -5579,7 +5699,11 @@ class _WaveBuoyPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round);
     if (active) {
       canvas.drawCircle(
-          Offset(cx.clamp(6.0, size.width - 6).toDouble(), waveY(cx)),
+          Offset(
+                size.width <= 12
+                    ? size.width / 2
+                    : cx.clamp(6.0, size.width - 6).toDouble(),
+                waveY(cx)),
           3.5,
           Paint()..color = color);
     }

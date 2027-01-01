@@ -11,6 +11,7 @@ import 'global_theme.dart';
 import 'global_theme_editor_page.dart';
 import 'home_theme.dart';
 import 'home_theme_editor_page.dart';
+import 'live_theme.dart';
 import 'merged_theme.dart';
 import 'random_theme.dart';
 import 'pigeon/c1_messages.g.dart';
@@ -69,6 +70,7 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
   final GlobalKey _activeCardKey = GlobalKey();
   bool _locateActivePending = false;
   bool _randomizing = false;
+  bool _liveBusy = false;
   bool _resetTopPending = false;
 
   @override
@@ -183,6 +185,23 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       _toast('随机失败');
     } finally {
       if (mounted) setState(() => _randomizing = false);
+    }
+  }
+
+  /// 光影活主题 flagship toggle: on applies the whole
+  /// combination, off restores the captured pre-flagship state
+  /// (live_theme.dart).
+  Future<void> _toggleLive(bool on) async {
+    if (_liveBusy) return;
+    setState(() => _liveBusy = true);
+    try {
+      final String summary =
+          on ? await enableLiveTheme() : await disableLiveTheme();
+      _toast(summary);
+    } catch (_) {
+      _toast(on ? '光影活主题开启失败' : '光影活主题关闭失败');
+    } finally {
+      if (mounted) setState(() => _liveBusy = false);
     }
   }
 
@@ -1259,6 +1278,11 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
       controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: <Widget>[
+        _LiveThemeCard(
+          busy: _liveBusy,
+          onToggle: (bool on) => unawaited(_toggleLive(on)),
+        ),
+        const SizedBox(height: 12),
         _RandomThemeButton(
           busy: _randomizing,
           onPressed: () => unawaited(_random()),
@@ -1537,6 +1561,90 @@ Color _flooredGlassColor(Color base) {
 /// applies immediately
 /// (random_theme.dart). A real FilledButton with autofocus, so
 /// TV D-pad focus lands on it and can reach it like any row.
+/// 光影活主题 flagship card, pinned above 随机主题： one graphic
+/// switch for the whole combination （沉浸轮播主页 + 液态玻璃
+/// 底栏 + 海报活取色）. The band previews the live palette when
+/// one has landed (it flows with the home poster), the flagship
+/// gradient before that. Closing restores the pre-flagship look.
+class _LiveThemeCard extends StatelessWidget {
+  const _LiveThemeCard({required this.busy, required this.onToggle});
+
+  final bool busy;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable:
+          Listenable.merge(<Listenable>[liveThemeEnabled, livePalette]),
+      builder: (BuildContext context, Widget? _) {
+        final bool on = liveThemeEnabled.value;
+        final LivePalette? palette = livePalette.value;
+        final List<Color> band = palette != null
+            ? <Color>[palette.background, palette.primary, palette.secondary]
+            : const <Color>[
+                Color(0xFF0B0B10),
+                Color(0xFF5E35B1),
+                Color(0xFF00ACC1),
+              ];
+        return Material(
+          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            onTap: busy ? null : () => onToggle(!on),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 700),
+              curve: Curves.easeOutCubic,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: band,
+                ),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
+              child: Row(
+                children: <Widget>[
+                  const Icon(Icons.auto_awesome, color: Colors.white, size: 26),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          '光影活主题',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          '旗舰组合 · 沉浸轮播主页 + 液态玻璃底栏，界面颜色随海报实时呼吸，关闭恢复原样',
+                          style: TextStyle(
+                            color: Color(0xD9FFFFFF),
+                            fontSize: 12,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: on,
+                    onChanged: busy ? null : onToggle,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _RandomThemeButton extends StatelessWidget {
   const _RandomThemeButton({required this.busy, required this.onPressed});
 

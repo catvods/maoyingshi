@@ -207,8 +207,10 @@ jobs:
           cd flutter_module
           flutter analyze
 
-      # 41 种底栏形态几何防退化：饰件尺寸/锚点/溢出断言 +
-      # 拉链仿真图元 + 坏定义回落，见 test/bottom_nav_draw_test.dart。
+      # 41 种底栏专用画法几何防退化：饰件尺寸/锚点/溢出 +
+      # 图标中心对齐饰件中心（<=1dp）+ 已知形态忽略 draw /
+      # custom 指令兜底 + 坏定义回落，见
+      # test/bottom_nav_draw_test.dart。
       - name: Bottom-nav geometry anti-regression tests
         run: |
           cd flutter_module

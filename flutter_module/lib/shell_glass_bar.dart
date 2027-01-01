@@ -381,7 +381,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             spec.param('cornerRadius', barHeight / 2));
     // 分离按钮 has no shared capsule at all: every item is its own
     // circle, so the shared pill/drag/glass body below is
-    // skipped entirely.
+    // skipped entirely. A kind "custom" definition carrying
+    // separateButtons still draws from its program below.
     if (spec.separateButtons &&
         !(spec.drawProgram?.isProgram ?? false)) {
       // Edge-to-edge themes put the row flush with the window
@@ -407,7 +408,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           // 胶片/霓虹 faces are dark in light and dark mode alike,
           // so their glyphs/labels never take the light-mode
           // near-black unselected colour.
-          final bool drawMode = spec.drawProgram?.isProgram ?? false;
           final Color color = spec.shape == BottomNavShape.film
               ? (selected
                   ? const Color(0xFFFFB300)
@@ -428,51 +428,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       : selected
                           ? accent
                           : unselected;
-          // Draw-program adornments sit below this row (see
-          // _buildDrawBar): on a solid selected disc/ribbon/
-          // zipper plate the glyph (and, where it lies on the
-          // plate, the name) takes the paired on-selected
-          // colour instead of accent-on-accent. Legacy shaped
-          // bars hide this row under their own adornment, so
-          // this only changes program rendering.
-          final Color selectedFace =
-              glassRef ? refBlue : accent;
-          final Color onSelectedFace =
-              selectedFace.computeLuminance() > 0.55
-                  ? const Color(0xFF22252B)
-                  : Colors.white;
-          final bool solidDisc = drawMode &&
-              selected &&
-              (spec.shape == BottomNavShape.bump ||
-                  spec.shape == BottomNavShape.notch ||
-                  spec.shape == BottomNavShape.floatYield ||
-                  spec.shape == BottomNavShape.dual ||
-                  spec.shape == BottomNavShape.groove);
-          final Color iconColor = solidDisc
-              ? onSelectedFace
-              : drawMode &&
-                      selected &&
-                      spec.shape == BottomNavShape.ribbon
-                  ? Colors.white
-                  : drawMode &&
-                          selected &&
-                          spec.shape == BottomNavShape.zipper
-                      ? const Color(0xFFFFF3DC)
-                      : color;
-          final Color labelColor = drawMode &&
-                  selected &&
-                  (spec.shape == BottomNavShape.dual ||
-                      spec.shape == BottomNavShape.groove)
-              ? onSelectedFace
-              : drawMode &&
-                      selected &&
-                      spec.shape == BottomNavShape.ribbon
-                  ? Colors.white
-                  : drawMode &&
-                          selected &&
-                          spec.shape == BottomNavShape.zipper
-                      ? const Color(0xFFFFF3DC)
-                      : color;
           final Widget label = Text(
             item.label,
             style: TextStyle(
@@ -481,18 +436,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 UiStyle.material => 12.0,
                 _ => 11.0,
               },
-              color: labelColor,
+              color: color,
               height: 1.0,
-              shadows: drawMode &&
-                      selected &&
-                      spec.shape == BottomNavShape.zipper
-                  ? const [
-                      Shadow(
-                          color: Color(0x99000000),
-                          offset: Offset(0, 1),
-                          blurRadius: 2),
-                    ]
-                  : null,
               fontWeight: glassRef
                   ? (selected ? FontWeight.w600 : FontWeight.w500)
                   : selected && skin == UiStyle.harmony
@@ -512,25 +457,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             UiStyle.harmony || UiStyle.material => spec.iconSize + 2,
             UiStyle.current => spec.iconSize,
           };
-          Widget icon = Stack(
+          final Widget icon = Stack(
             clipBehavior: Clip.none,
             children: [
               Icon(
                   uiStyleTabIcon(item.token, skin,
                       selected: selected || glassRef,
                       currentFilled: glassRef),
-                  size: tabIconSize,
-                  color: iconColor,
-                  shadows: drawMode &&
-                          selected &&
-                          spec.shape == BottomNavShape.zipper
-                      ? const [
-                          Shadow(
-                              color: Color(0x99000000),
-                              offset: Offset(0, 1),
-                              blurRadius: 2),
-                        ]
-                      : null),
+                  size: tabIconSize, color: color),
               if (item.badgeCount > 0)
                 Positioned(
                   right: -6,
@@ -564,62 +498,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ),
             ],
           );
-          // Raised-disc programs anchor the disc above the
-          // row centre (bump cy=lift+6, float cy=lift+2,
-          // notch cy=lift+14): lift only the glyph into the
-          // disc, the name stays on the shared baseline
-          // below it, exactly as the legacy adornment did.
-          if (drawMode && selected) {
-            final double glyphLift = switch (spec.shape) {
-              BottomNavShape.bump => -12.0,
-              BottomNavShape.floatYield => -14.0,
-              BottomNavShape.notch => -6.0,
-              BottomNavShape.elastic => -10.0,
-              _ => 0.0,
-            };
-            if (glyphLift != 0) {
-              icon = Transform.translate(
-                  offset: Offset(0, glyphLift), child: icon);
-            }
-          }
           // Label visibility is the style's own: all items (classic
           // / liquid / simple / separate), selected only (标签展开),
           // or icons only (compact / split).
           final bool showLabel =
               spec.labelMode == BottomNavLabelMode.all ||
                   (spec.labelMode == BottomNavLabelMode.selectedOnly &&
-                      selected) ||
-                  // Dots/double-drawer legacy adornments carry
-                  // the selected name; their programs have no
-                  // name step, so the row must show it.
-                  (drawMode &&
-                      selected &&
-                      (spec.shape == BottomNavShape.dots ||
-                          spec.shape ==
-                              BottomNavShape.doubleDrawer));
+                      selected);
           Widget content;
-          final bool drawHorizontal = drawMode &&
-              selected &&
-              (spec.shape == BottomNavShape.wave ||
-                  spec.shape == BottomNavShape.stretch ||
-                  spec.shape == BottomNavShape.pillCabin ||
-                  spec.shape == BottomNavShape.capsuleStagger ||
-                  spec.shape == BottomNavShape.zipper ||
-                  spec.shape == BottomNavShape.dots ||
-                  spec.shape == BottomNavShape.doubleDrawer);
-          if (drawHorizontal) {
-            // These legacy adornments lay icon + name side by
-            // side inside the pill/plate; the generic row's
-            // column put the name under the pill edge.
-            content = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                icon,
-                SizedBox(width: spec.param('labelGap', 2) + 2),
-                Flexible(child: label),
-              ],
-            );
-          } else if (spec.pillMode == BottomNavPillMode.inlineExpanded &&
+          if (spec.pillMode == BottomNavPillMode.inlineExpanded &&
               selected) {
             // 标签展开: the selected item draws its own expanded
             // pill (icon + page name); the rest stay icon-only.
@@ -677,36 +564,6 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             );
           } else {
             content = icon;
-          }
-          if (drawMode && spec.shape == BottomNavShape.doubleDrawer) {
-            // Upper drawer carries the selected icon+name;
-            // the rest settle to the lower row over the dots.
-            content = Transform.translate(
-              offset: Offset(0, selected ? -8 : 12),
-              child: content,
-            );
-          }
-          if (drawMode &&
-              selected &&
-              spec.shape == BottomNavShape.zipper) {
-            // Icon+name ride the stamped recess, left of the
-            // frame slot + ring zone (right ~24dp of plate).
-            content = Transform.translate(
-              offset: const Offset(-9, 0),
-              child: content,
-            );
-          }
-          if (drawMode && selected && spec.shape == BottomNavShape.wave) {
-            content = Transform.translate(
-              offset: const Offset(0, -4),
-              child: content,
-            );
-          }
-          if (drawMode && selected && spec.shape == BottomNavShape.dots) {
-            content = Transform.translate(
-              offset: const Offset(0, -6),
-              child: content,
-            );
           }
           if (spec.shape == BottomNavShape.domino) {
             // Icon+label sit in the tile's upper field; the
@@ -771,13 +628,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               child: content,
             );
           }
-          if (spec.shape == BottomNavShape.capsuleStagger &&
-              !(drawMode && selected)) {
+          if (spec.shape == BottomNavShape.capsuleStagger) {
             // 错落胶囊串: capsules alternate high/low; the icon
-            // rides its capsule's offset. The selected program
-            // capsule is centred (no parity anchor), so its
-            // icon+name stay centred on it instead of riding
-            // the stagger off the capsule.
+            // rides its capsule's offset.
             content = Transform.translate(
               offset: Offset(
                     0,
@@ -911,14 +764,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           );
         }).toList(),
     );
-    // Draw-program presets （绘图指令）: the generic instruction
-    // renderer draws silhouette + adornment from the
-    // definition's steps; layout, drag, glass, skins and the
-    // icon row stay the shared bar systems. sideDock keeps its
-    // vertical layout path (its program still drives preview).
-    if (spec.drawProgram != null &&
-        spec.drawProgram!.isProgram &&
-        spec.shape != BottomNavShape.sideDock) {
+    // Instruction fallback, kind "custom" only: a morphology
+    // with no dedicated renderer draws from its draw program
+    // until a release adds a dedicated kind for it. Known
+    // kinds never reach here — parse normalises their draw
+    // to mode "legacy" and the dedicated renderer below
+    // (2027.01.01-3 drawing) draws them.
+    if (spec.drawProgram != null && spec.drawProgram!.isProgram) {
       Widget drawn = _buildDrawBar(items, buildRowContent, dark,
           surface, accent, unselected, barHeight, glassRef, refBlue,
           refPill);
@@ -1592,14 +1444,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   }
 
 
-  /// Shaped presets （选中凸起/凹口/波浪浮岛/层叠卡片）: own outline,
-  /// selected adornment follows the same drag position as the pill
-  /// in other presets; tap/long-press/drag all preserved.
-  /// Generic draw-program bar: under-layer steps, over-layer
+  /// Generic draw-program bar — the kind "custom"
+  /// instruction fallback only (known kinds use the
+  /// dedicated renderer): under-layer steps, over-layer
   /// adornments, then the shared icon row on top, all
-  /// following the fractional
-  /// drag position. Glass blur is clipped to the program's
-  /// clip steps when it declares them.
+  /// following the fractional drag position. Glass blur is
+  /// clipped to the program's clip steps when it declares
+  /// them.
   Widget _buildDrawBar(
     List<B11NavItem> items,
     Widget Function(int?) buildRowContent,
@@ -1728,10 +1579,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     ),
                     // Adornment layer above the silhouette but
                     // BELOW the icon+label row: an opaque
-                    // selected disc/pill (bump, island, ...)
-                    // must never bury its glyph/name. This
-                    // also heals definitions already imported
-                    // with the old over-the-row steps.
+                    // selected disc/pill must never bury its
+                    // glyph/name.
                     Positioned.fill(
                       child: BottomNavDrawLayer(
                         program: program,
@@ -1761,6 +1610,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     );
   }
 
+  /// Shaped presets （选中凸起/凹口/波浪浮岛/层叠卡片）: own outline,
+  /// selected adornment follows the same drag position as the pill
+  /// in other presets; tap/long-press/drag all preserved.
   Widget _buildShapedBar(
     List<B11NavItem> items,
     Widget Function(int?) buildRowContent,
@@ -3092,6 +2944,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // 照图 (options2 #3 中间凸起大圆钮): solid disc half
         // above the bar top, label back inside
         // the bar on the same baseline as the other labels.
+        // The glyph is Center-ed in the disc, so icon centre
+        // == disc centre (cx, lift) at first/middle/last and
+        // while dragging (cx follows the fractional drag
+        // position); the label is a separate baseline row and
+        // never pushes the glyph off centre (user screenshot
+        // 2027-01-01: gear off the blue disc centre in the
+        // instruction rendering — pinned by
+        // bottomNavDedicatedGeometry centre assertions).
         final double bumpSize = fitWidth(
             knobCap(spec.param('knobDiameter', 56), 64),
             margin: 4);

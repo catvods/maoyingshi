@@ -2,10 +2,18 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// Bottom-nav draw programs （绘图指令）: a preset definition can
-/// carry a `draw` program — a list of drawing steps the generic
-/// renderer in this file interprets on the spot — so a NEW bar
-/// morphology ships as a pure import file, no app release.
+/// Bottom-nav draw programs （绘图指令）: the instruction
+/// fallback for kind "custom" only — a morphology with no
+/// dedicated renderer yet draws from the `draw` steps the
+/// generic renderer in this file interprets on the spot,
+/// until a release adds a dedicated kind for it. The 41
+/// known kinds always draw with their dedicated per-kind
+/// renderer (2027.01.01-3 drawing; the instruction
+/// rendering of -4/-5 was reverted by user verdict
+/// 2027-01-01): parse normalises a known kind's draw to
+/// mode "legacy", carried for round-trip, ignored for
+/// drawing, so imported/stored instruction definitions keep
+/// their pick without re-importing.
 ///
 /// A step is one primitive in bar coordinates:
 ///   {op, layer, repeat, geometry..., fill/stroke/gradient,
@@ -37,18 +45,17 @@ import 'package:material_ui/material_ui.dart';
 /// a bad expression or an out-of-range value throws a
 /// [FormatException] naming the step, so import and the code
 /// editor show the reason and refuse to save — never a crash,
-/// never a silently half-drawn bar. Definitions without a
-/// draw program (every pre-existing import file) keep the
-/// legacy per-kind renderer exactly as before.
+/// never a silently half-drawn bar.
 class BottomNavDrawProgram {
   const BottomNavDrawProgram({
     required this.mode,
     required this.steps,
   });
 
-  /// "program": the generic renderer draws this preset.
-  /// "legacy": steps are the editable starting point, the
-  /// per-kind renderer still draws (builtin presets).
+  /// "program": the generic renderer draws this preset
+  /// (kind "custom" only).
+  /// "legacy": carried but ignored — the dedicated per-kind
+  /// renderer draws (every known kind).
   final String mode;
   final List<Map<String, Object?>> steps;
 

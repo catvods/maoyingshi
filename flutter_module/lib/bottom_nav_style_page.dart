@@ -210,7 +210,7 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
       }
       final List<String> geometryNotes = <String>[
         for (final BottomNavPresetDef d in defs)
-          if (d.draw != null)
+          if (d.kind == 'custom' && d.draw != null)
             ...bottomNavDrawGeometryNotes(d.draw!, d.params),
       ];
       if (geometryNotes.isNotEmpty) {
@@ -489,9 +489,10 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
                     '其余预设在导入文件里，导入后按分类出现在这里。'
                     '导出只含已导入的预设，本体 4 种不在导出文件里。'
                     '长按或点卡片右上角可看/改定义代码、复制、导出、删除。'
-                    '定义里的 draw 是绘图指令（图形/位置/渐变/动效），'
-                    '改它或导入 kind=custom 的新形态文件即可换形态，不用等发版；'
-                    '旧版无 draw 的文件照常导入，按原形态渲染。',
+                    '41 种已知形态按专用画法渲染（改 spec/细参数生效，'
+                    '定义里的 draw 绘图指令会被忽略，不用重新导入）；'
+                    '只有 kind=custom 的全新形态才按 draw 指令兜底绘制，'
+                    '新形态以后发版加专用画法。',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                       fontSize: 14,
@@ -902,19 +903,12 @@ class _StylePreview extends StatelessWidget {
               final double xOffset = (avail - w) / 2;
               final double cell = w / _previewTokens.length;
               final double cx = (sel + 0.5) * cell;
-              // Draw-program presets preview through the SAME
-              // generic instruction renderer as the live bar
-              // （预览与实物同源）: same steps, same params, mini
-              // geometry (lift 18 + bar 46 in the 64dp scene).
-              // Adornments paint below the glyph/name row and
-              // the renderer caps their size to the mini cell/
-              // face, exactly as on the live bar, so a solid
-              // disc/pill never covers its icon in the card.
-              // sideDock keeps its vertical legacy scene (its
-              // program is only the dock face).
-              if (def.draw != null &&
-                  def.draw!.isProgram &&
-                  def.kind != 'sideDock') {
+              // Kind "custom" preview: the instruction fallback
+              // draws the scene (known kinds preview through
+              // their dedicated scene below, draw ignored).
+              if (def.kind == 'custom' &&
+                  def.draw != null &&
+                  def.draw!.isProgram) {
                 final BottomNavDrawColors drawColors =
                     BottomNavDrawColors(
                   surface: barSurface,
@@ -926,152 +920,6 @@ class _StylePreview extends StatelessWidget {
                   glassPill: scheme.secondaryContainer,
                   dark: scheme.brightness == Brightness.dark,
                 );
-                final Color onAccent =
-                    accent.computeLuminance() > 0.55
-                        ? const Color(0xFF22252B)
-                        : Colors.white;
-                final bool solidDisc =
-                    def.kind == 'bump' ||
-                        def.kind == 'notch' ||
-                        def.kind == 'float' ||
-                        def.kind == 'dual' ||
-                        def.kind == 'groove';
-                final bool horizontal = def.kind == 'wave' ||
-                    def.kind == 'stretch' ||
-                    def.kind == 'pillCabin' ||
-                    def.kind == 'capsuleStagger' ||
-                    def.kind == 'zipper' ||
-                    def.kind == 'dots' ||
-                    def.kind == 'doubleDrawer';
-                Widget previewItem(int i) {
-                  final bool selected = i == sel;
-                  final bool darkFace = def.kind == 'film' ||
-                      def.kind == 'curtain' ||
-                      def.kind == 'neon';
-                  final Color glyphColor = selected && solidDisc
-                      ? onAccent
-                      : selected && def.kind == 'ribbon'
-                          ? Colors.white
-                          : selected && def.kind == 'zipper'
-                              ? const Color(0xFFFFF3DC)
-                              : selected && def.kind == 'film'
-                                  ? const Color(0xFFFFB300)
-                                  : selected &&
-                                          def.kind == 'curtain'
-                                      ? const Color(0xFFFFD54F)
-                                      : selected &&
-                                              def.kind == 'neon'
-                                          ? const Color(0xFF22D3EE)
-                                          : selected
-                                              ? accent
-                                              : darkFace
-                                                  ? Colors.white
-                                                      .withAlpha(200)
-                                                  : iconColor;
-                  final Color nameColor = selected &&
-                          (def.kind == 'dual' ||
-                              def.kind == 'groove')
-                      ? onAccent
-                      : selected && def.kind == 'ribbon'
-                          ? Colors.white
-                          : selected && def.kind == 'zipper'
-                              ? const Color(0xFFFFF3DC)
-                              : glyphColor;
-                  Widget glyph = Icon(
-                    uiStyleTabIcon(_previewTokens[i], ui,
-                        selected: selected),
-                    size: 13,
-                    color: glyphColor,
-                  );
-                  if (selected) {
-                    final double glyphLift = switch (def.kind) {
-                      'bump' => -8.0,
-                      'float' => -9.0,
-                      'notch' => -4.0,
-                      'elastic' => -7.0,
-                      _ => 0.0,
-                    };
-                    if (glyphLift != 0) {
-                      glyph = Transform.translate(
-                          offset: Offset(0, glyphLift),
-                          child: glyph);
-                    }
-                  }
-                  final bool showName =
-                      spec.labelMode ==
-                              BottomNavLabelMode.all ||
-                          (selected &&
-                              (spec.labelMode ==
-                                      BottomNavLabelMode
-                                          .selectedOnly ||
-                                  def.kind == 'dots' ||
-                                  def.kind == 'doubleDrawer'));
-                  final Widget name = Text(
-                    labels[i],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 8,
-                      height: 1.0,
-                      fontWeight: selected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                      color: nameColor,
-                    ),
-                  );
-                  Widget content;
-                  if (selected && horizontal && showName) {
-                    content = Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        glyph,
-                        const SizedBox(width: 2),
-                        Flexible(child: name),
-                      ],
-                    );
-                  } else if (showName) {
-                    content = Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        glyph,
-                        const SizedBox(height: 1),
-                        name,
-                      ],
-                    );
-                  } else {
-                    content = glyph;
-                  }
-                  if (def.kind == 'doubleDrawer') {
-                    content = Transform.translate(
-                      offset: Offset(0, selected ? -6 : 8),
-                      child: content,
-                    );
-                  } else if (selected && def.kind == 'zipper') {
-                    content = Transform.translate(
-                      offset: const Offset(-4, 0),
-                      child: content,
-                    );
-                  } else if (selected && def.kind == 'wave') {
-                    content = Transform.translate(
-                      offset: const Offset(0, -3),
-                      child: content,
-                    );
-                  } else if (selected && def.kind == 'dots') {
-                    content = Transform.translate(
-                      offset: const Offset(0, -4),
-                      child: content,
-                    );
-                  } else if (def.kind == 'capsuleStagger' &&
-                      !selected) {
-                    content = Transform.translate(
-                      offset: Offset(
-                          0, i.isOdd ? 3.5 : -3.5),
-                      child: content,
-                    );
-                  }
-                  return Expanded(child: Center(child: content));
-                }
-
                 return Transform.translate(
                   offset: Offset(xOffset, 0),
                   child: SizedBox(
@@ -1114,7 +962,35 @@ class _StylePreview extends StatelessWidget {
                               for (int i = 0;
                                   i < _previewTokens.length;
                                   i++)
-                                previewItem(i),
+                                Expanded(
+                                  child: Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          uiStyleTabIcon(
+                                              _previewTokens[i], ui,
+                                              selected: i == sel),
+                                          size: 13,
+                                          color: i == sel
+                                              ? accent
+                                              : iconColor,
+                                        ),
+                                        Text(
+                                          labels[i],
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 8,
+                                            height: 1.0,
+                                            color: i == sel
+                                                ? accent
+                                                : iconColor,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),

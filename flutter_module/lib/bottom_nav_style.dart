@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'bottom_nav_draw.dart';
-import 'bottom_nav_draw_programs.dart';
 
 /// The bottom-navigation styles: the presets of the
 /// 「底部导航栏」 settings page (see bottom_nav_style_page.dart).
@@ -480,10 +479,14 @@ class BottomNavStyleSpec {
   /// are exactly the registry defaults, so nothing shifts.
   final Map<String, Object?> params;
 
-  /// Draw program （绘图指令） from the definition, when present.
-  /// mode "program" renders through the generic instruction
-  /// renderer; "legacy"/absent keeps the per-kind renderer
-  /// (old import files, builtins). See bottom_nav_draw.dart.
+  /// Draw program （绘图指令） carried by the definition, when
+  /// present. Only kind "custom" (a morphology with no
+  /// dedicated renderer) renders through the generic
+  /// instruction renderer; every known kind always renders
+  /// through its dedicated per-kind renderer (the
+  /// 2027.01.01-3 drawing) and its draw is normalised to
+  /// mode "legacy" at parse time — carried for round-trip,
+  /// ignored for drawing. See bottom_nav_draw.dart.
   final BottomNavDrawProgram? drawProgram;
 
   /// One fine parameter as a double; [fallback] (the historical
@@ -985,9 +988,12 @@ class BottomNavPresetDef {
   /// export/edit round-trips show every knob's live value.
   final Map<String, Object?> params;
 
-  /// Draw program carried by this definition (null for old
-  /// files without one — they render through the legacy
-  /// per-kind renderer, unchanged).
+  /// Draw program carried by this definition (null for the
+  /// shipped 37-preset file and other old files). Known
+  /// kinds ignore it for drawing (dedicated renderer wins,
+  /// editing draw cannot restyle them); only kind "custom"
+  /// draws from it, as the fallback for a morphology that
+  /// has no dedicated renderer yet.
   final BottomNavDrawProgram? draw;
 
   /// Unknown top-level / spec keys from the definition file,
@@ -1053,41 +1059,27 @@ class BottomNavPresetDef {
       throw bad('id「$id」是已删除的旧预设，不能导入');
     }
     final String kind = str('kind', fallback: id);
-    // kind "custom" = a brand-new morphology defined purely by
-    // its draw program (no app release needed); it must carry
-    // one. Known kinds may also carry a program (mode program
-    // renders through the generic renderer, legacy keeps the
-    // per-kind renderer). No draw at all = old file, legacy.
+    // kind "custom" = a brand-new morphology with no
+    // dedicated renderer: it draws from its draw program
+    // (the instruction fallback) until a release adds a
+    // dedicated kind for it. Known kinds ALWAYS draw with
+    // their dedicated per-kind renderer (2027.01.01-3
+    // drawing, user 2027-01-01: the instruction rendering
+    // of -4/-5 did not match): a draw carried by a known
+    // kind — imported from the -4/-5 instruction file,
+    // already stored, or edited in the code editor — is
+    // normalised to mode "legacy" here, so it round-trips
+    // verbatim but can never restyle the kind, and the
+    // stored pick keeps working without re-importing.
     BottomNavDrawProgram? draw = m['draw'] == null
         ? null
         : parseBottomNavDraw(m['draw'], bad);
-    // Heal the simplified zipper shipped in 2027.01.01-4
-    // (gradient rrect plate + recess + ring, no仿真 pull):
-    // a stored zipper definition carrying that signature
-    // migrates to the current zipper program (teeth track +
-    // zipperPull op) on load, so the仿真 plate returns
-    // without re-importing the 37-preset file. A zipper
-    // program the user actually edited (no old signature,
-    // or already carrying zipperPull) is left alone.
-    if (kind == 'zipper' &&
-        draw != null &&
-        draw.isProgram &&
-        !draw.steps.any(
-            (Map<String, Object?> step) =>
-                step['op'] == 'zipperPull') &&
-        draw.steps.any((Map<String, Object?> step) {
-          final Object? fill = step['fill'];
-          if (fill is! Map) return false;
-          final Object? gradient = fill['gradient'];
-          if (gradient is! Map) return false;
-          final Object? colors = gradient['colors'];
-          return colors is List && colors.contains('#E8C98A');
-        })) {
-      draw = bottomNavDrawProgramForKind('zipper') ?? draw;
-    }
     if (kind == 'custom' && (draw == null || !draw.isProgram)) {
       throw bad('kind「custom」是纯绘图指令形态，必须带 '
           'draw {mode: "program", steps: [...]}');
+    }
+    if (kind != 'custom' && draw != null && draw.isProgram) {
+      draw = BottomNavDrawProgram(mode: 'legacy', steps: draw.steps);
     }
     if (kind != 'custom' && BottomNavStyle.fromId(kind) == null) {
       throw bad('kind「$kind」不是已知的渲染形态（可用：custom / '
@@ -1224,10 +1216,16 @@ List<String> bottomNavPresetNormalizationNotes(Object? raw) {
       ? raw['kind'] as String
       : (raw['id'] is String ? raw['id'] as String : '');
   final BottomNavStyle? style = BottomNavStyle.fromId(kind);
-  if (style == null) return const <String>[];
+  // kind "custom" has no dedicated style; its notes are the
+  // instruction-fallback geometry clamps below.
+  if (style == null && kind != 'custom') {
+    return const <String>[];
+  }
   final List<String> notes = <String>[];
   final Object? shape = rawSpec['shape'];
-  if (shape is String && shape != style.spec.shape.name) {
+  if (style != null &&
+      shape is String &&
+      shape != style.spec.shape.name) {
     notes.add('spec.shape「$shape」与 kind「$kind」不一致，'
         '已按 kind 归一为「${style.spec.shape.name}」'
         '（改形态请改 kind）');
@@ -1237,18 +1235,30 @@ List<String> bottomNavPresetNormalizationNotes(Object? raw) {
     notes.add('separateButtons 与 splitQuickAction 不能同开，'
         '已关 splitQuickAction（分离按钮没有快捷钮位置）');
   }
-  // Geometry clamp notes: an adornment sized past the
-  // neighbour-safe width / bar height is named at import
-  // and code-editor save time with the size it will
-  // actually render at, instead of silently growing over
-  // neighbouring glyphs (renderer clamps; see
-  // bottomNavDrawGeometryNotes).
+  // A known kind carrying a draw program: the dedicated
+  // renderer draws it and the draw is ignored (see parse);
+  // say so at import / code-editor save instead of letting
+  // the edit silently do nothing.
+  if (kind != 'custom' && raw['draw'] is Map) {
+    final Object? mode = (raw['draw'] as Map)['mode'];
+    if (mode == null || mode == 'program') {
+      notes.add('「$kind」是已知形态，按专用画法渲染，'
+          'draw 绘图指令会被忽略（改细参数/spec 才生效；'
+          '全新形态请用 kind=custom）');
+    }
+  }
+  // Geometry clamp notes (custom instruction fallback
+  // only): an adornment sized past the neighbour-safe
+  // width / bar height is named at import and code-editor
+  // save time with the size it will actually render at,
+  // instead of silently growing over neighbouring glyphs
+  // (renderer clamps; see bottomNavDrawGeometryNotes).
   try {
     final BottomNavDrawProgram? draw = raw['draw'] == null
         ? null
         : parseBottomNavDraw(raw['draw'], (String m) =>
             FormatException(m));
-    if (draw != null && draw.isProgram) {
+    if (kind == 'custom' && draw != null && draw.isProgram) {
       final Object? rawParams = raw['params'];
       notes.addAll(bottomNavDrawGeometryNotes(
         draw,
@@ -1278,18 +1288,13 @@ final List<BottomNavPresetDef> builtinPresetDefs =
         name: s.displayName,
         description: s.description,
         category: '本体',
-        spec: s.spec
-            .withParams(effectiveBottomNavParams(
-                s.id, null, (String m) => FormatException(m)))
-            .withDrawProgram(
-                bottomNavDrawProgramForKind(s.id, mode: 'legacy')),
+        spec: s.spec.withParams(effectiveBottomNavParams(
+            s.id, null, (String m) => FormatException(m))),
         params: effectiveBottomNavParams(
             s.id, null, (String m) => FormatException(m)),
-        // Builtins ship their generated draw program as the
-        // editable starting point, mode legacy: the exact
-        // per-kind renderer draws until a copy flips to
-        // program / edits steps.
-        draw: bottomNavDrawProgramForKind(s.id, mode: 'legacy'),
+        // No draw: builtins (and every known kind) draw with
+        // the dedicated per-kind renderer; the code editor
+        // edits spec/params, which is what moves the bar.
       ),
 ];
 
@@ -1815,4 +1820,356 @@ const MethodChannel _channel =
 /// from main(), next to loadHomeThemeId). Never throws.
 Future<void> loadBottomNavStyle() async {
   await bottomNavStyleController.load();
+}
+
+// ---------------------------------------------------------------------------
+// Dedicated-renderer geometry anchors (anti-regression, 2027-01-01)
+//
+// The 41 known kinds draw with the dedicated per-kind renderer
+// (shell_glass_bar.dart _buildShapedBar / capsule path, preview
+// scenes in bottom_nav_style_page.dart) — the 2027.01.01-3
+// drawing. This table mirrors that renderer's selected-
+// adornment size and centre anchors (same fitWidth / clampLeft /
+// pillGeometry / knobCap formulas, same centre offsets) so CI
+// can assert, for every kind at first/middle/last selection,
+// 7 cells and preview scale: the adornment stays inside the
+// bar, does not grow over neighbours, and its content centre
+// (icon, or icon+name group where they ride side by side)
+// coincides with the adornment centre within 1dp. Disc kinds
+// (bump 凸起圆钮 / dualClassic 分岛圆钮 / notch / float / dual
+// 分岛 / groove / lens / neon / elastic / curtain / fan /
+// arcDock / waveBuoy) carry the glyph alone in the disc, so
+// glyph centre == disc centre there — the bump gear-off-centre
+// regression of the instruction rendering (user screenshot
+// 2027-01-01) is exactly what this pins down. The label of
+// disc kinds sits on its own baseline below the disc and never
+// pushes the glyph off centre. Editing a centre/size anchor
+// in the renderer means editing it here too; the test fails
+// otherwise only for the table, so keep the two in step.
+// ---------------------------------------------------------------------------
+
+/// Selected-adornment geometry of one dedicated kind.
+class BottomNavAdornmentGeometry {
+  const BottomNavAdornmentGeometry({
+    required this.adornment,
+    required this.contentCenter,
+    required this.glyphCenter,
+    required this.cellCenterX,
+    required this.lift,
+    required this.barHeight,
+  });
+
+  /// Adornment rect in bar coordinates (lift included).
+  final Rect adornment;
+
+  /// Centre of the icon (+name group) riding the adornment.
+  final Offset contentCenter;
+
+  /// Centre of the selected glyph itself. Equals
+  /// [contentCenter] except horizontal icon+name pills,
+  /// where the glyph sits left of the group centre by
+  /// design; disc kinds always equal the disc centre.
+  final Offset glyphCenter;
+
+  final double cellCenterX;
+  final double lift;
+  final double barHeight;
+}
+
+/// Kinds whose glyph alone sits in a disc/knob: glyph centre
+/// must equal adornment centre (<=1dp, asserted in CI).
+const Set<String> bottomNavDiscKinds = <String>{
+  'bump',
+  'dualClassic',
+  'notch',
+  'float',
+  'dual',
+  'groove',
+  'lens',
+  'neon',
+  'elastic',
+  'curtain',
+  'fan',
+  'arcDock',
+  'waveBuoy',
+};
+
+BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
+  required BottomNavStyle style,
+  required Map<String, Object?> params,
+  required double selectedPos,
+  required int itemCount,
+  required double barWidth,
+  double scale = 1,
+}) {
+  final BottomNavStyleSpec spec = style.spec.withParams(params);
+  final BottomNavShape shape = spec.shape;
+  final bool capsulePath =
+      shape == BottomNavShape.capsule || shape == BottomNavShape.island;
+  final double lift =
+      (capsulePath || shape == BottomNavShape.dualClassic ? 0 : 24) *
+          scale;
+  final double barHeight = spec.barHeight * scale;
+  final double cellWidth = barWidth / itemCount;
+  final double cx = (selectedPos + 0.5) * cellWidth;
+  double p(String key, double fallback) => spec.param(key, fallback);
+  // Renderer formulas, in scaled space (shell_glass_bar.dart).
+  double clampLeft(double width, [double margin = 2]) {
+    final double m = margin * scale;
+    return (cx - width / 2)
+        .clamp(m, (barWidth - width - m) > m ? barWidth - width - m : m)
+        .toDouble();
+  }
+
+  double fitWidth(double desired,
+      {double margin = 2, double floor = 36}) {
+    final double room =
+        2 * (cx < barWidth - cx ? cx : barWidth - cx) - 2 * margin * scale;
+    final double f = floor * scale;
+    final double capped = room > f ? room : f;
+    return desired < capped ? desired : capped;
+  }
+
+  double knobCap(double desired, double maxByHeight) {
+    final double byCell = cellWidth + 8 * scale;
+    final double cap = byCell < maxByHeight * scale
+        ? byCell
+        : maxByHeight * scale;
+    return desired < cap ? desired : cap;
+  }
+
+  (double, double) pillGeometry(double maxWidth) {
+    final double rawCap = cellWidth + 18 * scale;
+    double width = maxWidth < rawCap ? maxWidth : rawCap;
+    if (width < 56 * scale) width = 56 * scale;
+    double left = clampLeft(width);
+    final double leftLimit = cx - cellWidth + 14 * scale;
+    final double rightLimit = cx + cellWidth - 14 * scale;
+    if (left < leftLimit) {
+      width -= leftLimit - left;
+      left = leftLimit;
+    }
+    if (left + width > rightLimit) width = rightLimit - left;
+    // 44dp floor, but never past the bar edge (preview scale
+    // at the last cell would otherwise overflow the card).
+    if (width < 44 * scale) {
+      final double room = barWidth - left - 2 * scale;
+      width = room < 44 * scale ? (room > width ? room : width) : 44 * scale;
+    }
+    return (left, width);
+  }
+
+  // Adornment width/height and centre-Y offset from lift,
+  // mirroring the dedicated renderer's switch.
+  late final double w;
+  late final double h;
+  late final double centerY;
+  double? pillLeft;
+  switch (shape) {
+    case BottomNavShape.capsule:
+    case BottomNavShape.island:
+      // Sliding pill (separate/flat/labels ride the same row
+      // geometry; their selected cell is cell-centred).
+      final double pillW = (cellWidth - 10 * scale)
+          .clamp(spec.pillMinWidth * scale, spec.pillMaxWidth * scale)
+          .toDouble();
+      w = pillW < cellWidth - 4 * scale
+          ? pillW
+          : (cellWidth - 4 * scale > 0 ? cellWidth - 4 * scale : pillW);
+      h = spec.pillHeight * scale;
+      centerY = barHeight / 2;
+    case BottomNavShape.dualClassic:
+      w = h = fitWidth(knobCap(p('knobDiameter', 42) * scale, 44),
+          margin: 4);
+      centerY = 23 * scale;
+    case BottomNavShape.bump:
+      // Disc centre on the bar top edge (lift), glyph centred
+      // in the disc, label on the baseline below (lift+40).
+      w = h = fitWidth(knobCap(p('knobDiameter', 56) * scale, 64),
+          margin: 4);
+      centerY = 0;
+    case BottomNavShape.notch:
+      w = h = knobCap(p('knobDiameter', 42) * scale, 46);
+      centerY = 21 * scale;
+    case BottomNavShape.wave:
+      final (double left, double width) =
+          pillGeometry(p('capsuleWidth', 88) * scale);
+      pillLeft = left;
+      w = width;
+      h = p('capsuleHeight', 38) * scale;
+      centerY = 5 * scale;
+    case BottomNavShape.stack:
+      w = fitWidth(p('cardWidth', 62) * scale, margin: 4);
+      h = p('cardHeight', 62) * scale;
+      centerY = 18 * scale;
+    case BottomNavShape.stretch:
+      final (double left, double width) =
+          pillGeometry(p('capsuleWidth', 84) * scale);
+      pillLeft = left;
+      w = width;
+      h = p('capsuleHeight', 46) * scale;
+      centerY = 32 * scale;
+    case BottomNavShape.floatYield:
+      // Shell: disc capped by fitWidth(knob+8) so at 7 cells
+      // it shrinks centred on cx instead of shifting right.
+      final double floatRoom =
+          fitWidth(p('knobDiameter', 52) * scale + 8 * scale);
+      final double floatDisc =
+          knobCap(p('knobDiameter', 52) * scale, 64);
+      w = h = floatDisc < floatRoom ? floatDisc : floatRoom;
+      centerY = 4 * scale;
+    case BottomNavShape.elastic:
+      w = fitWidth(60 * scale);
+      h = 44 * scale;
+      centerY = 20 * scale;
+    case BottomNavShape.drawer:
+      w = fitWidth(p('tabWidth', 54) * scale, margin: 4);
+      h = p('tabHeight', 66) * scale;
+      centerY = 52 * scale - h / 2;
+    case BottomNavShape.dual:
+      w = h = fitWidth(knobCap(p('knobDiameter', 48) * scale, 56));
+      centerY = 18 * scale;
+    case BottomNavShape.crescent:
+      w = fitWidth(60 * scale);
+      h = 52 * scale;
+      centerY = 30 * scale;
+    case BottomNavShape.lens:
+      w = h = fitWidth(knobCap(p('knobDiameter', 58) * scale, 64));
+      centerY = 7 * scale;
+    case BottomNavShape.film:
+      w = fitWidth(p('frameWidth', 54) * scale, margin: 4);
+      h = p('frameHeight', 42) * scale;
+      centerY = 32 * scale;
+    case BottomNavShape.neon:
+      w = h = fitWidth(knobCap(p('knobDiameter', 54) * scale, 56));
+      centerY = 17 * scale;
+    case BottomNavShape.sideDock:
+      // Vertical dock: selected cell centred in its column.
+      w = 56 * scale;
+      h = 56 * scale;
+      centerY = 28 * scale;
+    case BottomNavShape.groove:
+      w = h = knobCap(p('knobDiameter', 48) * scale, 52);
+      centerY = 38 * scale;
+    case BottomNavShape.capsuleString:
+      // Shell: width = cell - gap*76/capsuleWidth, clamped
+      // inside the cell, centred on cx.
+      w = (cellWidth -
+              p('capsuleGap', 12) * scale * 76 / p('capsuleWidth', 76))
+          .clamp(24 * scale, cellWidth - 4 * scale)
+          .toDouble();
+      h = p('capsuleHeight', 50) * scale;
+      centerY = 32 * scale;
+    case BottomNavShape.ribbon:
+      w = fitWidth(p('ribbonWidth', 54) * scale, margin: 4);
+      h = 80 * scale;
+      centerY = 40 * scale;
+    case BottomNavShape.origami:
+      final (double left, double width) = pillGeometry(72 * scale);
+      pillLeft = left;
+      w = width;
+      h = p('capsuleHeight', 46) * scale;
+      centerY = 32 * scale;
+    case BottomNavShape.dots:
+      final (double left, double width) = pillGeometry(84 * scale);
+      pillLeft = left;
+      w = width;
+      h = knobCap(p('knobDiameter', 46) * scale, 56) + 2 * scale;
+      centerY = 26 * scale;
+    case BottomNavShape.zipper:
+      // Horizontal仿真 pull plate; icon+name group centred on
+      // the stamped recess (plate minus right ring zone).
+      final double desired = p('sliderWidth', 50) * 1.76 * scale;
+      final double cap = cellWidth + 34 * scale;
+      final (double left, double width) =
+          pillGeometry(desired < cap ? desired : cap);
+      pillLeft = left;
+      w = width;
+      h = 46 * scale;
+      centerY = 36 * scale;
+    case BottomNavShape.domino:
+      final double tile = p('tileWidth', 46) * scale;
+      w = tile < cellWidth - 14 * scale
+          ? tile
+          : cellWidth - 14 * scale;
+      h = p('tileHeight', 54) * scale;
+      centerY = 30 * scale;
+    case BottomNavShape.curtain:
+      w = fitWidth(p('spotWidth', 58) * scale);
+      h = 58 * scale;
+      centerY = 32 * scale;
+    case BottomNavShape.fan:
+      w = fitWidth(58 * scale);
+      h = 54 * scale;
+      centerY = 32 * scale;
+    case BottomNavShape.pillCabin:
+      final (double left, double width) =
+          pillGeometry(p('capsuleWidth', 84) * scale);
+      pillLeft = left;
+      w = width;
+      h = p('capsuleHeight', 44) * scale;
+      centerY = 30 * scale;
+    case BottomNavShape.doubleDrawer:
+      // Upper drawer front spans the bar (left/right 12);
+      // icon+name group centres in it, not on the cell.
+      pillLeft = 12 * scale;
+      w = barWidth - 24 * scale;
+      h = p('upperHeight', 38) * scale;
+      centerY = 3 * scale;
+    case BottomNavShape.arcDock:
+      w = fitWidth(60 * scale);
+      h = 52 * scale;
+      centerY = 30 * scale;
+    case BottomNavShape.magnetTrack:
+      w = fitWidth(p('knobWidth', 46) * scale, margin: 4);
+      h = p('knobHeight', 44) * scale;
+      centerY = 24 * scale;
+    case BottomNavShape.cardFan:
+      w = fitWidth(p('cardWidth', 52) * scale, margin: 4);
+      h = (p('cardHeight', 54) + 8) * scale;
+      centerY = 25 * scale;
+    case BottomNavShape.waveBuoy:
+      w = fitWidth(60 * scale);
+      h = 52 * scale;
+      centerY = 22 * scale;
+    case BottomNavShape.minimalTicks:
+      w = fitWidth(60 * scale);
+      h = 48 * scale;
+      centerY = 30 * scale;
+    case BottomNavShape.capsuleStagger:
+      final (double left, double width) =
+          pillGeometry(p('capsuleWidth', 58) * scale);
+      pillLeft = left;
+      w = width;
+      h = (p('capsuleHeight', 42) + 8) * scale;
+      centerY = 32 * scale;
+  }
+  final double left = pillLeft ?? clampLeft(w, shape == BottomNavShape.bump || shape == BottomNavShape.dualClassic ? 4 : 2);
+  final Rect adornment =
+      Rect.fromLTWH(left, lift + centerY - h / 2, w, h);
+  // Content rides centred inside the adornment (Center / Row
+  // centre / Column centre in the renderer); zipper's group
+  // centres on the recess, left of the ring zone.
+  final double recessShift =
+      shape == BottomNavShape.zipper ? 9 * scale : 0;
+  final Offset contentCenter = Offset(
+      adornment.center.dx - recessShift, adornment.center.dy);
+  // Horizontal icon+name pills: glyph left of group centre.
+  final bool horizontal = shape == BottomNavShape.wave ||
+      shape == BottomNavShape.stretch ||
+      shape == BottomNavShape.zipper ||
+      shape == BottomNavShape.pillCabin ||
+      shape == BottomNavShape.capsuleStagger ||
+      shape == BottomNavShape.doubleDrawer;
+  final Offset glyphCenter = horizontal
+      ? Offset(contentCenter.dx - 14 * scale, contentCenter.dy)
+      : contentCenter;
+  return BottomNavAdornmentGeometry(
+    adornment: adornment,
+    contentCenter: contentCenter,
+    glyphCenter: glyphCenter,
+    cellCenterX: cx,
+    lift: lift,
+    barHeight: barHeight,
+  );
 }

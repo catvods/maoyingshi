@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'home_theme.dart';
+import 'live_theme.dart';
 import 'merged_theme.dart';
 import 'pigeon/b12_home_a_messages.g.dart';
 import 'poster_shape.dart';
@@ -185,6 +186,9 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
           _items = screen.items;
           _page = 0;
         });
+        if (screen.items.isNotEmpty) {
+          sampleLivePaletteFromUrl(screen.items.first.picUrl);
+        }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _controller.hasClients) _controller.jumpToPage(0);
         });
@@ -227,6 +231,12 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
 
   void _setPage(int page) {
     if (mounted) setState(() => _page = page);
+    // 光影活主题： feed the live colour engine from the banner
+    // poster (no-op while the flagship is off).
+    final List<B12BannerItem>? items = _items;
+    if (items != null && page >= 0 && page < items.length) {
+      sampleLivePaletteFromUrl(items[page].picUrl);
+    }
   }
 
   @override
@@ -278,7 +288,7 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
           onPageChanged: (int page) {
             // setState: the dots row must follow the page (auto-play
             // and drag both land here).
-            if (mounted) setState(() => _page = page);
+            _setPage(page);
           },
           itemBuilder: (BuildContext context, int index) {
             final B12BannerItem item = items[index];

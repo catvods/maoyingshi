@@ -602,7 +602,7 @@ class _PresetCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _StylePreview(style: def.kindStyle, dark: dark),
+                _StylePreview(def: def, dark: dark),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -692,10 +692,21 @@ const List<String> _previewTokens = <String>[
 /// narrowed capsule, 贴底通栏 sits flush with a calendar page.
 /// The selected cell is the middle one so shaped presets show
 /// their break/dip/crest with neighbours on both sides.
+/// Mini preview of one preset definition. It draws from the
+/// same definition the live bar renders with — spec (bar
+/// height, icon size, label mode, width factor, glass) and
+/// the kind's fine params （齿距/波幅/圆角/胶囊宽高/圆钮直径…)
+/// scaled into the 64dp preview box — so editing a value in
+/// the code editor moves the picker card and the draft
+/// preview exactly as it moves the bar. The per-kind scene
+/// layout stays hand-drawn; every dimension in it is driven
+/// by the definition through the helpers below.
 class _StylePreview extends StatelessWidget {
-  const _StylePreview({required this.style, required this.dark});
+  const _StylePreview({required this.def, required this.dark});
 
-  final BottomNavStyle style;
+  final BottomNavPresetDef def;
+
+  BottomNavStyle get style => def.kindStyle;
 
   /// The real bar's light/dark (theme tint or app dark mode);
   /// kept for the summary, the preview itself paints from the
@@ -747,12 +758,38 @@ class _StylePreview extends StatelessWidget {
               final double w = constraints.maxWidth;
               final double cell = w / _previewTokens.length;
               final double cx = (sel + 0.5) * cell;
+              // Definition-driven scales: 1.0 at the kind's
+              // shipped spec/params, so untouched presets
+              // preview exactly as before.
+              final BottomNavStyleSpec spec = def.spec;
+              final BottomNavStyleSpec base = style.spec;
+              final double barScale =
+                  (spec.barHeight / base.barHeight)
+                      .clamp(0.65, 1.4)
+                      .toDouble();
+              final double iconScale =
+                  (spec.iconSize / base.iconSize)
+                      .clamp(0.7, 1.45)
+                      .toDouble();
+              double pv(String key, double fallback) =>
+                  spec.param(key, fallback);
+              double ratio(String key) {
+                final double? d =
+                    bottomNavParamDefault(style.id, key);
+                if (d == null || d == 0) return 1;
+                return (spec.param(key, d) / d)
+                    .clamp(0.45, 1.9)
+                    .toDouble();
+              }
+
+              final bool showLabels =
+                  spec.labelMode != BottomNavLabelMode.none;
 
               Widget glyph(int i,
                   {bool selected = false, double size = 12, Color? color}) {
                 return Icon(
                   uiStyleTabIcon(_previewTokens[i], ui, selected: selected),
-                  size: size,
+                  size: size * iconScale,
                   color: color ??
                       (selected ? scheme.onSecondaryContainer : iconColor),
                 );
@@ -785,8 +822,16 @@ class _StylePreview extends StatelessWidget {
                               : Center(
                                   child: i == selectedIndex
                                       ? Container(
-                                          width: 18,
-                                          height: 18,
+                                          width: 18 *
+                                              (spec.pillHeight /
+                                                      base.pillHeight)
+                                                  .clamp(0.7, 1.5)
+                                                  .toDouble(),
+                                          height: 18 *
+                                              (spec.pillHeight /
+                                                      base.pillHeight)
+                                                  .clamp(0.7, 1.5)
+                                                  .toDouble(),
                                           decoration: BoxDecoration(
                                             color: scheme.secondaryContainer,
                                             shape: BoxShape.circle,
@@ -809,15 +854,47 @@ class _StylePreview extends StatelessWidget {
                 double radius = 15,
                 Color? color,
               }) {
+                // Bar height scales the face around its
+                // centre; widthFactor scales its width around
+                // its centre; cornerRadius (preview scale
+                // ~0.47) replaces the scene radius unless the
+                // scene asked for square corners; forceGlass
+                // thins the face like the live bar.
+                final double h = height * barScale;
+                final double widthScale = base.widthFactor == 0
+                    ? 1
+                    : (spec.widthFactor / base.widthFactor)
+                        .clamp(0.5, 1.6)
+                        .toDouble();
+                final double fw =
+                    ((width ?? w) * widthScale).clamp(8.0, w).toDouble();
+                final double fl = (left + ((width ?? w) - fw) / 2)
+                    .clamp(0.0, w - fw)
+                    .toDouble();
+                final double r = radius == 0
+                    ? (pv('cornerRadius', 0) * 0.47)
+                        .clamp(0.0, h / 2)
+                        .toDouble()
+                    : (radius * ratio('cornerRadius'))
+                        .clamp(0.0, h / 2)
+                        .toDouble();
                 return Positioned(
-                  left: left,
-                  top: top,
-                  width: width ?? w,
-                  height: height,
+                  left: fl,
+                  top: top + (height - h) / 2,
+                  width: fw,
+                  height: h,
                   child: Container(
                     decoration: BoxDecoration(
-                      color: color ?? barSurface,
-                      borderRadius: BorderRadius.circular(radius),
+                      color: (color ?? barSurface).withValues(
+                          alpha: spec.forceGlass == base.forceGlass
+                              ? (color ?? barSurface).a
+                              : spec.forceGlass
+                                  ? ((color ?? barSurface).a *
+                                          0.72)
+                                      .clamp(0.0, 1.0)
+                                      .toDouble()
+                                  : 1),
+                      borderRadius: BorderRadius.circular(r),
                       border: Border.all(color: rim, width: 1),
                     ),
                   ),
@@ -829,11 +906,12 @@ class _StylePreview extends StatelessWidget {
                 required double top,
                 required double diameter,
               }) {
+                final double d = diameter * ratio('knobDiameter');
                 return Positioned(
-                  left: centreX - diameter / 2,
-                  top: top,
-                  width: diameter,
-                  height: diameter,
+                  left: centreX - d / 2,
+                  top: top + (diameter - d) / 2,
+                  width: d,
+                  height: d,
                   child: Container(
                     decoration: BoxDecoration(
                       color: accent,
@@ -861,6 +939,7 @@ class _StylePreview extends StatelessWidget {
                 Color? color,
                 double fontSize = 7,
               }) {
+                if (!showLabels) return const SizedBox.shrink();
                 const double labelWidth = 44;
                 return Positioned(
                   left: (cx - labelWidth / 2)
@@ -874,7 +953,7 @@ class _StylePreview extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: fontSize,
+                      fontSize: fontSize * iconScale,
                       fontWeight: FontWeight.w600,
                       color: color ?? accent,
                     ),
@@ -889,15 +968,17 @@ class _StylePreview extends StatelessWidget {
                 required Color color,
                 Color textColor = Colors.white,
               }) {
+                final double pw2 = width * ratio('capsuleWidth');
+                final double ph = height * ratio('capsuleHeight');
                 return Positioned(
-                  left: cx - width / 2,
-                  top: top,
-                  width: width,
-                  height: height,
+                  left: cx - pw2 / 2,
+                  top: top + (height - ph) / 2,
+                  width: pw2,
+                  height: ph,
                   child: Container(
                     decoration: BoxDecoration(
                       color: color,
-                      borderRadius: BorderRadius.circular(height / 2),
+                      borderRadius: BorderRadius.circular(ph / 2),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withAlpha(45),
@@ -910,9 +991,10 @@ class _StylePreview extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         glyph(sel, selected: true, size: 11, color: textColor),
-                        const SizedBox(width: 3),
-                        Text(
-                          labels[sel],
+                        if (showLabels) const SizedBox(width: 3),
+                        if (showLabels)
+                          Text(
+                            labels[sel],
                           style: TextStyle(
                             fontSize: 8,
                             fontWeight: FontWeight.w600,
@@ -947,7 +1029,7 @@ class _StylePreview extends StatelessWidget {
                       left: cx - 5,
                       top: 42,
                       width: 10,
-                      height: 2,
+                      height: pv('underlineThickness', 3) * 2 / 3,
                       child: Container(color: accent),
                     ),
                   ];
@@ -961,9 +1043,10 @@ class _StylePreview extends StatelessWidget {
                     face(top: 17, height: 30),
                     rowIcons(top: 17, height: 30, hide: sel),
                     Positioned(
-                      left: cx - 21,
+                      left: cx -
+                          (32 + pv('expandedPadding', 10)) / 2,
                       top: 22,
-                      width: 42,
+                      width: 32 + pv('expandedPadding', 10),
                       height: 20,
                       child: Container(
                         decoration: BoxDecoration(
@@ -989,8 +1072,10 @@ class _StylePreview extends StatelessWidget {
                     ),
                   ];
                 case BottomNavStyle.separate:
-                  final double diameter =
-                      math.min(30.0, (w - 5 * 3) / 6);
+                  final double gap = pv('circleGap', 6) / 2;
+                  final double diameter = math.min(
+                      30.0 * pv('circleDiameterMax', 64) / 64,
+                      (w - 5 * gap) / 6);
                   children = [
                     Positioned(
                       left: 0,
@@ -1003,7 +1088,7 @@ class _StylePreview extends StatelessWidget {
                           for (int i = 0;
                               i < _previewTokens.length;
                               i++) ...[
-                            if (i > 0) const SizedBox(width: 3),
+                            if (i > 0) SizedBox(width: gap),
                             Container(
                               width: diameter,
                               height: diameter,
@@ -1029,9 +1114,9 @@ class _StylePreview extends StatelessWidget {
                         top: 17, height: 30, width: w - 34, selectedIndex: sel),
                     Positioned(
                       right: 0,
-                      top: 19,
-                      width: 26,
-                      height: 26,
+                      top: 32 - 13 * ratio('quickActionSize'),
+                      width: 26 * ratio('quickActionSize'),
+                      height: 26 * ratio('quickActionSize'),
                       child: Container(
                         decoration: BoxDecoration(
                           color: barSurface,
@@ -1076,7 +1161,7 @@ class _StylePreview extends StatelessWidget {
                           cx: cx,
                           fill: barSurface,
                           rim: rim,
-                          dipDepth: 16,
+                          dipDepth: pv('arcDepth', 28) * 16 / 28,
                         ),
                       ),
                     ),
@@ -1091,11 +1176,17 @@ class _StylePreview extends StatelessWidget {
                       child: CustomPaint(
                         painter: _PreviewBarPainter(
                           barTop: 32,
-                          barHeight: 28,
+                          barHeight: 28 * barScale,
                           cx: cx,
                           fill: barSurface,
                           rim: rim,
                           wave: true,
+                          waveAmplitude:
+                              pv('waveAmplitude', 4.5) * 2.5 / 4.5,
+                          waveLength:
+                              pv('waveLength', 72) * 44 / 72,
+                          cornerRadius:
+                              pv('cornerRadius', 28) * 0.5,
                         ),
                       ),
                     ),
@@ -1124,12 +1215,15 @@ class _StylePreview extends StatelessWidget {
                     face(top: 30, height: 30, radius: 13),
                     rowIcons(top: 30, height: 30, hide: sel),
                     Positioned(
-                      left: cx - 15,
-                      top: 12,
-                      width: 30,
-                      height: 37,
+                      left: cx - 15 * ratio('cardWidth'),
+                      top: 12 +
+                          (37 - 37 * ratio('cardHeight')) / 2,
+                      width: 30 * ratio('cardWidth'),
+                      height: 37 * ratio('cardHeight'),
                       child: Transform.rotate(
-                        angle: -0.035,
+                        angle: pv('tiltAngle', -2) *
+                            3.141592653589793 /
+                            180,
                         child: Container(
                           decoration: BoxDecoration(
                             // Tinted card, not a pure-white block.
@@ -1192,7 +1286,7 @@ class _StylePreview extends StatelessWidget {
                           cx: cx,
                           fill: barSurface,
                           rim: rim,
-                          dipDepth: 14,
+                          dipDepth: pv('arcDepth', 25) * 14 / 25,
                         ),
                       ),
                     ),
@@ -1215,7 +1309,12 @@ class _StylePreview extends StatelessWidget {
                     ),
                     Positioned.fill(
                       child: CustomPaint(
-                        painter: _PreviewElasticPainter(cx: cx, color: accent),
+                        painter: _PreviewElasticPainter(
+                            cx: cx,
+                            color: accent,
+                            thickness:
+                                pv('lineThickness', 2.5) * 0.8,
+                            dotRadius: pv('dotSize', 7) / 2 * 0.71),
                       ),
                     ),
                     selLabel(top: 50),
@@ -1226,15 +1325,16 @@ class _StylePreview extends StatelessWidget {
                     face(top: 30, height: 30),
                     rowIcons(top: 30, height: 30, hide: sel),
                     Positioned(
-                      left: cx - 14,
-                      top: 11,
-                      width: 28,
-                      height: 41,
+                      left: cx - 14 * ratio('tabWidth'),
+                      top: 52 - 41 * ratio('tabHeight'),
+                      width: 28 * ratio('tabWidth'),
+                      height: 41 * ratio('tabHeight'),
                       child: Container(
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF9CC4F2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF9CC4F2),
                           borderRadius: BorderRadius.vertical(
-                              top: Radius.circular(9)),
+                              top: Radius.circular(
+                                  pv('tabRadius', 12) * 0.75)),
                         ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -1270,7 +1370,8 @@ class _StylePreview extends StatelessWidget {
                       child: Container(
                         decoration: BoxDecoration(
                           color: scheme.secondaryContainer,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(
+                              pv('pageRadius', 10) * 0.6),
                         ),
                         child: Stack(
                           children: [
@@ -1306,8 +1407,15 @@ class _StylePreview extends StatelessWidget {
                   // 分岛: the bar breaks open at the selected
                   // cell into two islands, disc in the gap.
                   children = [
-                    face(top: 30, width: cx - 15, height: 30),
-                    face(left: cx + 15, top: 30, width: w - cx - 15, height: 30),
+                    face(
+                        top: 30,
+                        width: cx - pv('gapHalf', 27) * 15 / 27,
+                        height: 30),
+                    face(
+                        left: cx + pv('gapHalf', 27) * 15 / 27,
+                        top: 30,
+                        width: w - cx - pv('gapHalf', 27) * 15 / 27,
+                        height: 30),
                     rowIcons(top: 30, height: 30, hide: sel),
                     disc(centreX: cx, top: 15, diameter: 30),
                     selLabel(top: 48),
@@ -1318,7 +1426,9 @@ class _StylePreview extends StatelessWidget {
                     Positioned.fill(
                       child: CustomPaint(
                         painter: _PreviewCrescentPainter(
-                            fill: barSurface, rim: rim),
+                            fill: barSurface,
+                            rim: rim,
+                            arcDepth: pv('arcDepth', 30)),
                       ),
                     ),
                     rowIcons(top: 28, height: 30, hide: sel),
@@ -1337,10 +1447,10 @@ class _StylePreview extends StatelessWidget {
                     face(top: 32, height: 28, radius: 14),
                     rowIcons(top: 32, height: 28, hide: sel),
                     Positioned(
-                      left: cx - 16,
-                      top: 6,
-                      width: 32,
-                      height: 32,
+                      left: cx - 16 * ratio('knobDiameter'),
+                      top: 22 - 16 * ratio('knobDiameter'),
+                      width: 32 * ratio('knobDiameter'),
+                      height: 32 * ratio('knobDiameter'),
                       child: Container(
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
@@ -1398,10 +1508,15 @@ class _StylePreview extends StatelessWidget {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            for (int i = 0; i < 9; i++)
+                            for (int i = 0;
+                                i <
+                                    (180 / pv('holePitch', 20))
+                                        .round()
+                                        .clamp(4, 16);
+                                i++)
                               Container(
-                                width: 5,
-                                height: 3,
+                                width: pv('holeWidth', 8) * 0.625,
+                                height: pv('holeHeight', 5) * 0.6,
                                 decoration: BoxDecoration(
                                   color: Colors.white.withAlpha(215),
                                   borderRadius: BorderRadius.circular(1),
@@ -1417,9 +1532,9 @@ class _StylePreview extends StatelessWidget {
                         color: Colors.white.withAlpha(200)),
                     Positioned(
                       left: cx - 17,
-                      top: 29,
+                      top: 41 - 12 * ratio('frameHeight'),
                       width: 34,
-                      height: 24,
+                      height: 24 * ratio('frameHeight'),
                       child: Container(
                         decoration: BoxDecoration(
                           border: Border.all(
@@ -1470,19 +1585,20 @@ class _StylePreview extends StatelessWidget {
                         hide: sel,
                         color: Colors.white.withAlpha(200)),
                     Positioned(
-                      left: cx - 14,
-                      top: 12,
-                      width: 28,
-                      height: 28,
+                      left: cx - 14 * ratio('knobDiameter'),
+                      top: 26 - 14 * ratio('knobDiameter'),
+                      width: 28 * ratio('knobDiameter'),
+                      height: 28 * ratio('knobDiameter'),
                       child: Container(
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                              color: neonColor, width: 1.5),
+                              color: neonColor,
+                              width: pv('ringWidth', 2) * 0.75),
                           boxShadow: [
                             BoxShadow(
                               color: neonColor.withAlpha(140),
-                              blurRadius: 8,
+                              blurRadius: pv('glowBlur', 14) * 8 / 14,
                             ),
                           ],
                         ),
@@ -1510,9 +1626,14 @@ class _StylePreview extends StatelessWidget {
                   // 侧边竖坞: vertical dock at the right edge,
                   // selected item highlighted in place.
                   children = [
-                    face(left: w - 26, top: 2, width: 26, height: 60, radius: 13),
+                    face(
+                        left: w - 26 * ratio('dockWidth'),
+                        top: 2,
+                        width: 26 * ratio('dockWidth'),
+                        height: 60,
+                        radius: 13),
                     Positioned(
-                      left: w - 22,
+                      left: w - 13 * ratio('dockWidth') - 9,
                       top: 2 + sel * 10 - 4,
                       width: 18,
                       height: 18,
@@ -1524,9 +1645,9 @@ class _StylePreview extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      left: w - 26,
+                      left: w - 26 * ratio('dockWidth'),
                       top: 2,
-                      width: 26,
+                      width: 26 * ratio('dockWidth'),
                       height: 60,
                       child: Column(
                         children: [
@@ -1553,8 +1674,8 @@ class _StylePreview extends StatelessWidget {
                     Positioned(
                       left: 8,
                       right: 8,
-                      top: 39,
-                      height: 6,
+                      top: 42 - pv('grooveHeight', 14) * 3 / 14,
+                      height: pv('grooveHeight', 14) * 6 / 14,
                       child: Container(
                         decoration: BoxDecoration(
                           color: iconColor.withAlpha(55),
@@ -1572,10 +1693,19 @@ class _StylePreview extends StatelessWidget {
                   children = [
                     for (int i = 0; i < _previewTokens.length; i++)
                       Positioned(
-                        left: i * cell + 3,
-                        top: 22,
-                        width: cell - 6,
-                        height: 36,
+                        left: i * cell +
+                            (cell -
+                                    (cell - 6) *
+                                        ratio('capsuleWidth')
+                                            .clamp(0.6, 1.15)
+                                            .toDouble()) /
+                                2,
+                        top: 40 - 18 * ratio('capsuleHeight'),
+                        width: (cell - 6) *
+                            ratio('capsuleWidth')
+                                .clamp(0.6, 1.15)
+                                .toDouble(),
+                        height: 36 * ratio('capsuleHeight'),
                         child: Container(
                           decoration: BoxDecoration(
                             color: i == sel
@@ -1583,7 +1713,8 @@ class _StylePreview extends StatelessWidget {
                                     ? accent
                                     : const Color(0xFF14161A))
                                 : barSurface,
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(
+                                pv('cornerRadius', 25) * 0.72),
                             border: Border.all(color: rim, width: 1),
                           ),
                           child: Column(
@@ -1627,13 +1758,14 @@ class _StylePreview extends StatelessWidget {
                     face(top: 22, height: 32, radius: 16),
                     rowIcons(top: 22, height: 32, hide: sel),
                     Positioned(
-                      left: cx - 13,
+                      left: cx - 13 * ratio('ribbonWidth'),
                       top: 22,
-                      width: 26,
-                      height: 42,
-                      child: const CustomPaint(
+                      width: 26 * ratio('ribbonWidth'),
+                      height: 42 * ratio('ribbonHeight'),
+                      child: CustomPaint(
                         painter: _PreviewRibbonPainter(
-                            color: Color(0xFFFF4D6D)),
+                            color: const Color(0xFFFF4D6D),
+                            notch: pv('notchDepth', 10) * 0.7),
                       ),
                     ),
                     Positioned(
@@ -1667,7 +1799,9 @@ class _StylePreview extends StatelessWidget {
                     Positioned.fill(
                       child: CustomPaint(
                         painter: _PreviewOrigamiPainter(
-                            fill: barSurface, rim: rim),
+                            fill: barSurface,
+                            rim: rim,
+                            foldInset: pv('foldInset', 16)),
                       ),
                     ),
                     rowIcons(top: 26, height: 32, hide: sel),
@@ -1695,7 +1829,11 @@ class _StylePreview extends StatelessWidget {
                     face(top: 20, height: 40, radius: 20),
                     Positioned.fill(
                       child: CustomPaint(
-                        painter: _PreviewZipperPainter(cx: cx),
+                        painter: _PreviewZipperPainter(
+                            cx: cx,
+                            toothPitch: pv('toothPitch', 10),
+                            toothHeight: pv('toothHeight', 7.6),
+                            sliderWidth: pv('sliderWidth', 50)),
                       ),
                     ),
                     rowIcons(top: 22, height: 20, hide: sel),
@@ -1758,12 +1896,18 @@ class _StylePreview extends StatelessWidget {
                   children = [
                     for (int i = 0; i < _previewTokens.length; i++)
                       Positioned(
-                        left: (i + 0.5) * cell - 11,
-                        top: i == sel ? 19 : 22,
-                        width: 22,
-                        height: 36,
+                        left: (i + 0.5) * cell -
+                            11 * ratio('tileWidth'),
+                        top: (i == sel ? 37 : 40) -
+                            18 * ratio('tileHeight'),
+                        width: 22 * ratio('tileWidth'),
+                        height: 36 * ratio('tileHeight'),
                         child: Transform.rotate(
-                          angle: i == sel ? -0.12 : 0,
+                          angle: i == sel
+                              ? pv('tiltAngle', -6.9) *
+                                  3.141592653589793 /
+                                  180
+                              : 0,
                           child: Container(
                             decoration: BoxDecoration(
                               color: scheme.brightness ==
@@ -1772,8 +1916,8 @@ class _StylePreview extends StatelessWidget {
                                       ? const Color(0xFF2B2F38)
                                       : const Color(0xFF23262D))
                                   : const Color(0xFFFFFBF0),
-                              borderRadius:
-                                  BorderRadius.circular(5),
+                              borderRadius: BorderRadius.circular(
+                                  pv('cornerRadius', 8) * 0.625),
                               border: Border.all(
                                   color: i == sel ? accent : rim,
                                   width: i == sel ? 1.5 : 1),
@@ -1857,10 +2001,12 @@ class _StylePreview extends StatelessWidget {
                     ),
                     for (final bool left in <bool>[true, false])
                       Positioned(
-                        left: left ? 0 : w - 16,
+                        left: left
+                            ? 0
+                            : w - 16 * ratio('curtainWidth'),
                         top: 20,
-                        width: 16,
-                        height: 40,
+                        width: 16 * ratio('curtainWidth'),
+                        height: 40 * barScale,
                         child: Container(
                           decoration: BoxDecoration(
                             color: const Color(0xFF8E1220),
@@ -1895,10 +2041,10 @@ class _StylePreview extends StatelessWidget {
                         hide: sel,
                         color: Colors.white.withAlpha(205)),
                     Positioned(
-                      left: cx - 12,
-                      top: 25,
-                      width: 24,
-                      height: 24,
+                      left: cx - 12 * ratio('spotWidth'),
+                      top: 37 - 12 * ratio('spotWidth'),
+                      width: 24 * ratio('spotWidth'),
+                      height: 24 * ratio('spotWidth'),
                       child: Container(
                         decoration: const BoxDecoration(
                           shape: BoxShape.circle,
@@ -1931,15 +2077,16 @@ class _StylePreview extends StatelessWidget {
                         painter: _PreviewFanPainter(
                             cx: cx,
                             rib: iconColor.withAlpha(90),
-                            lit: accent),
+                            lit: accent,
+                            ribs: pv('ribCount', 13).round()),
                       ),
                     ),
                     rowIcons(top: 22, height: 36, hide: sel),
                     Positioned(
-                      left: cx - 12,
-                      top: 25,
-                      width: 24,
-                      height: 24,
+                      left: cx - 12 * ratio('knobDiameter'),
+                      top: 37 - 12 * ratio('knobDiameter'),
+                      width: 24 * ratio('knobDiameter'),
+                      height: 24 * ratio('knobDiameter'),
                       child: Container(
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
@@ -1964,10 +2111,11 @@ class _StylePreview extends StatelessWidget {
                     for (int i = 0; i < _previewTokens.length; i++)
                       if (i != sel)
                         Positioned(
-                          left: (i + 0.5) * cell - 13,
-                          top: 20,
-                          width: 26,
-                          height: 26,
+                          left: (i + 0.5) * cell -
+                              13 * ratio('knobDiameter'),
+                          top: 33 - 13 * ratio('knobDiameter'),
+                          width: 26 * ratio('knobDiameter'),
+                          height: 26 * ratio('knobDiameter'),
                           child: Container(
                             decoration: BoxDecoration(
                               color: barSurface,
@@ -1980,13 +2128,14 @@ class _StylePreview extends StatelessWidget {
                         ),
                     Positioned(
                       left: cx - 24,
-                      top: 20,
+                      top: 33 - 13 * ratio('knobDiameter'),
                       width: 48,
-                      height: 26,
+                      height: 26 * ratio('knobDiameter'),
                       child: Container(
                         decoration: BoxDecoration(
                           color: scheme.secondaryContainer,
-                          borderRadius: BorderRadius.circular(13),
+                          borderRadius: BorderRadius.circular(
+                              pv('cornerRadius', 23) * 13 / 23),
                         ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -2007,10 +2156,11 @@ class _StylePreview extends StatelessWidget {
                     ),
                     for (int i = 0; i < _previewTokens.length; i++)
                       Positioned(
-                        left: (i + 0.5) * cell - 2.5,
-                        top: 53,
-                        width: 5,
-                        height: 5,
+                        left: (i + 0.5) * cell -
+                            pv('dotSize', 6) * 5 / 12,
+                        top: 55.5 - pv('dotSize', 6) * 5 / 12,
+                        width: pv('dotSize', 6) * 5 / 6,
+                        height: pv('dotSize', 6) * 5 / 6,
                         child: Container(
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
@@ -2025,15 +2175,30 @@ class _StylePreview extends StatelessWidget {
                   // 悬浮药丸舱: inset floating pill, selected
                   // enlarged accent pill with its name.
                   children = [
-                    face(left: 10, top: 20, width: w - 20, height: 28, radius: 14),
-                    rowIcons(left: 10, top: 20, width: w - 20, height: 28, hide: sel),
+                    face(
+                        left: pv('sideInset', 16) * 10 / 16,
+                        top: 20,
+                        width: w - pv('sideInset', 16) * 20 / 16,
+                        height: 28,
+                        radius: 14),
+                    rowIcons(
+                        left: pv('sideInset', 16) * 10 / 16,
+                        top: 20,
+                        width: w - pv('sideInset', 16) * 20 / 16,
+                        height: 28,
+                        hide: sel),
                     widePill(top: 22, width: 46, height: 24, color: accent, textColor: scheme.onPrimary),
                   ];
                 case BottomNavStyle.doubleDrawer:
                   // 双层抽屉: upper drawer front with big
                   // selected icon + name, lower small icons.
                   children = [
-                    face(left: 8, top: 8, width: w - 16, height: 22, radius: 11),
+                    face(
+                        left: 8,
+                        top: 19 - 11 * ratio('upperHeight'),
+                        width: w - 16,
+                        height: 22 * ratio('upperHeight'),
+                        radius: 11),
                     Positioned(
                       left: 0,
                       right: 0,
@@ -2055,10 +2220,11 @@ class _StylePreview extends StatelessWidget {
                     rowIcons(top: 32, height: 22),
                     for (int i = 0; i < _previewTokens.length; i++)
                       Positioned(
-                        left: (i + 0.5) * cell - 2,
-                        top: 55,
-                        width: 4,
-                        height: 4,
+                        left: (i + 0.5) * cell -
+                            pv('dotSize', 6) / 3,
+                        top: 57 - pv('dotSize', 6) / 3,
+                        width: pv('dotSize', 6) * 2 / 3,
+                        height: pv('dotSize', 6) * 2 / 3,
                         child: Container(
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
@@ -2075,7 +2241,9 @@ class _StylePreview extends StatelessWidget {
                     Positioned.fill(
                       child: CustomPaint(
                         painter: _PreviewArcDockPainter(
-                            fill: barSurface, rim: rim),
+                            fill: barSurface,
+                            rim: rim,
+                            arcDepth: pv('arcDepth', 34)),
                       ),
                     ),
                     rowIcons(top: 30, height: 30, hide: sel),
@@ -2088,8 +2256,8 @@ class _StylePreview extends StatelessWidget {
                     Positioned(
                       left: 10,
                       right: 10,
-                      top: 33,
-                      height: 3,
+                      top: 34.5 - pv('trackThickness', 3) / 2,
+                      height: pv('trackThickness', 3),
                       child: Container(
                         decoration: BoxDecoration(
                           color: iconColor.withAlpha(110),
@@ -2099,14 +2267,15 @@ class _StylePreview extends StatelessWidget {
                     ),
                     rowIcons(top: 20, height: 28, hide: sel),
                     Positioned(
-                      left: cx - 13,
-                      top: 20,
-                      width: 26,
-                      height: 28,
+                      left: cx - 13 * ratio('knobWidth'),
+                      top: 34 - 14 * ratio('knobHeight'),
+                      width: 26 * ratio('knobWidth'),
+                      height: 28 * ratio('knobHeight'),
                       child: Container(
                         decoration: BoxDecoration(
                           color: accent,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(
+                              pv('cornerRadius', 22) * 14 / 22),
                           boxShadow: [
                             BoxShadow(
                                 color: accent.withAlpha(110),
@@ -2130,16 +2299,22 @@ class _StylePreview extends StatelessWidget {
                     for (int i = 0; i < _previewTokens.length; i++)
                       if (i != sel)
                         Positioned(
-                          left: (i + 0.5) * cell - 13,
-                          top: 24,
-                          width: 26,
-                          height: 34,
+                          left: (i + 0.5) * cell -
+                              13 * ratio('cardWidth'),
+                          top: 41 - 17 * ratio('cardHeight'),
+                          width: 26 * ratio('cardWidth'),
+                          height: 34 * ratio('cardHeight'),
                           child: Transform.rotate(
-                            angle: ((i - 2.5) / 2.5) * 0.16,
+                            angle: ((i - 2.5) / 2.5) *
+                                pv('tiltAngle', 8) *
+                                3.141592653589793 /
+                                180 *
+                                1.15,
                             child: Container(
                               decoration: BoxDecoration(
                                 color: barSurface,
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(
+                                    pv('cornerRadius', 10) * 0.6),
                                 border: Border.all(color: rim, width: 1),
                               ),
                               child: Center(child: glyph(i, size: 11)),
@@ -2147,16 +2322,20 @@ class _StylePreview extends StatelessWidget {
                           ),
                         ),
                     Positioned(
-                      left: cx - 15,
-                      top: 12,
-                      width: 30,
-                      height: 40,
+                      left: cx - 15 * ratio('cardWidth'),
+                      top: 32 - 20 * ratio('cardHeight'),
+                      width: 30 * ratio('cardWidth'),
+                      height: 40 * ratio('cardHeight'),
                       child: Transform.rotate(
-                        angle: -0.06,
+                        angle: -pv('tiltAngle', 8) *
+                            3.141592653589793 /
+                            180 *
+                            0.43,
                         child: Container(
                           decoration: BoxDecoration(
                             color: scheme.secondaryContainer,
-                            borderRadius: BorderRadius.circular(7),
+                            borderRadius: BorderRadius.circular(
+                                pv('cornerRadius', 10) * 0.7),
                             border: Border.all(color: accent, width: 1.2),
                             boxShadow: [
                               BoxShadow(
@@ -2185,7 +2364,10 @@ class _StylePreview extends StatelessWidget {
                     Positioned.fill(
                       child: CustomPaint(
                         painter: _PreviewWaveBuoyPainter(
-                            cx: cx, color: accent),
+                            cx: cx,
+                            color: accent,
+                            amplitude: pv('waveAmplitude', 11),
+                            wavelength: pv('waveLength', 214)),
                       ),
                     ),
                     rowIcons(top: 24, height: 28, hide: sel),
@@ -2209,16 +2391,27 @@ class _StylePreview extends StatelessWidget {
                     selLabel(top: 42),
                     for (int i = 0; i < _previewTokens.length; i++)
                       Positioned(
-                        left: (i + 0.5) * cell - (i == sel ? 13 : 5),
-                        top: 54,
-                        width: i == sel ? 26 : 10,
-                        height: i == sel ? 4 : 2,
+                        left: (i + 0.5) * cell -
+                            (i == sel
+                                ? pv('tickLength', 26) / 2
+                                : pv('tickLength', 26) * 5 / 26),
+                        top: 58 -
+                            (i == sel
+                                ? pv('tickThickness', 4)
+                                : pv('tickThickness', 4) / 2),
+                        width: i == sel
+                            ? pv('tickLength', 26)
+                            : pv('tickLength', 26) * 10 / 26,
+                        height: i == sel
+                            ? pv('tickThickness', 4)
+                            : pv('tickThickness', 4) / 2,
                         child: Container(
                           decoration: BoxDecoration(
                             color: i == sel
                                 ? accent
                                 : iconColor.withAlpha(100),
-                            borderRadius: BorderRadius.circular(2),
+                            borderRadius: BorderRadius.circular(
+                                pv('cornerRadius', 2)),
                           ),
                         ),
                       ),
@@ -2230,14 +2423,20 @@ class _StylePreview extends StatelessWidget {
                     for (int i = 0; i < _previewTokens.length; i++)
                       if (i != sel)
                         Positioned(
-                          left: (i + 0.5) * cell - 13,
-                          top: i.isOdd ? 30 : 20,
-                          width: 26,
-                          height: 24,
+                          left: (i + 0.5) * cell -
+                              13 * ratio('capsuleWidth'),
+                          top: 37 +
+                              (i.isOdd
+                                  ? pv('staggerOffset', 5)
+                                  : -pv('staggerOffset', 5)) -
+                              12 * ratio('capsuleHeight'),
+                          width: 26 * ratio('capsuleWidth'),
+                          height: 24 * ratio('capsuleHeight'),
                           child: Container(
                             decoration: BoxDecoration(
                               color: barSurface,
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(
+                                  pv('cornerRadius', 21) * 12 / 21),
                               border: Border.all(color: rim, width: 1),
                             ),
                             child: Center(child: glyph(i, size: 11)),
@@ -2267,16 +2466,19 @@ class _StylePreview extends StatelessWidget {
 
 /// 弧形码头 preview: one big arc top edge.
 class _PreviewArcDockPainter extends CustomPainter {
-  const _PreviewArcDockPainter({required this.fill, required this.rim});
+  const _PreviewArcDockPainter(
+      {required this.fill, required this.rim, this.arcDepth = 34});
   final Color fill;
   final Color rim;
+  final double arcDepth;
   @override
   void paint(Canvas canvas, Size size) {
     final double w = size.width;
     final Path p = Path()
       ..moveTo(0, 40)
       ..quadraticBezierTo(0, 28, 10, 27)
-      ..quadraticBezierTo(w / 2, 2, w - 10, 27)
+      ..quadraticBezierTo(
+          w / 2, 27 - 25 * arcDepth / 34, w - 10, 27)
       ..quadraticBezierTo(w, 28, w, 40)
       ..lineTo(w, 52)
       ..quadraticBezierTo(w, 60, w - 12, 60)
@@ -2294,20 +2496,30 @@ class _PreviewArcDockPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PreviewArcDockPainter old) =>
-      old.fill != fill || old.rim != rim;
+      old.fill != fill || old.rim != rim || old.arcDepth != arcDepth;
 }
 
 /// 波浪浮标 preview: wave line with a crest at the selection.
 class _PreviewWaveBuoyPainter extends CustomPainter {
-  const _PreviewWaveBuoyPainter({required this.cx, required this.color});
+  const _PreviewWaveBuoyPainter(
+      {required this.cx,
+      required this.color,
+      this.amplitude = 11,
+      this.wavelength = 214});
   final double cx;
   final Color color;
+  final double amplitude;
+  final double wavelength;
   @override
   void paint(Canvas canvas, Size size) {
     double waveY(double x) {
       final double d = x - cx;
-      return 44 - 8 * math.exp(-(d * d) / (2 * 30 * 30)) +
-          2 * math.sin(x / 22);
+      return 44 -
+          8 * amplitude / 11 * math.exp(-(d * d) / (2 * 30 * 30)) +
+          2 *
+              amplitude /
+              11 *
+              math.sin(x * 2 * math.pi / (wavelength * 0.647));
     }
 
     final Path p = Path()..moveTo(0, waveY(0));
@@ -2325,15 +2537,20 @@ class _PreviewWaveBuoyPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PreviewWaveBuoyPainter old) =>
-      old.cx != cx || old.color != color;
+      old.cx != cx ||
+      old.color != color ||
+      old.amplitude != amplitude ||
+      old.wavelength != wavelength;
 }
 
 /// 圆弧桥 preview: arched deck, concave arch underside.
 class _PreviewCrescentPainter extends CustomPainter {
-  const _PreviewCrescentPainter({required this.fill, required this.rim});
+  const _PreviewCrescentPainter(
+      {required this.fill, required this.rim, this.arcDepth = 30});
 
   final Color fill;
   final Color rim;
+  final double arcDepth;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2345,11 +2562,13 @@ class _PreviewCrescentPainter extends CustomPainter {
     final Path p = Path()
       ..moveTo(0, top + 16)
       ..quadraticBezierTo(0, top + 8, 10, top + 7)
-      ..quadraticBezierTo(w / 2, top - 14, w - 10, top + 7)
+      ..quadraticBezierTo(
+          w / 2, top + 7 - 21 * arcDepth / 30, w - 10, top + 7)
       ..quadraticBezierTo(w, top + 8, w, top + 16)
       ..lineTo(w, bottom - 8)
       ..quadraticBezierTo(w, bottom - 2, w - 9, bottom - 1)
-      ..quadraticBezierTo(w / 2, bottom - 16, 9, bottom - 1)
+      ..quadraticBezierTo(
+          w / 2, bottom - 1 - 15 * arcDepth / 30, 9, bottom - 1)
       ..quadraticBezierTo(0, bottom - 2, 0, bottom - 8)
       ..close();
     canvas.drawPath(p, Paint()..color = fill);
@@ -2364,23 +2583,27 @@ class _PreviewCrescentPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PreviewCrescentPainter old) =>
-      old.fill != fill || old.rim != rim;
+      old.fill != fill || old.rim != rim || old.arcDepth != arcDepth;
 }
 
 /// 折扇 preview: ribs radiating from the bottom-centre
 /// pivot, the sector under the selected cell lit.
 class _PreviewFanPainter extends CustomPainter {
   const _PreviewFanPainter(
-      {required this.cx, required this.rib, required this.lit});
+      {required this.cx,
+      required this.rib,
+      required this.lit,
+      this.ribs = 13});
   final double cx;
   final Color rib;
   final Color lit;
+  final int ribs;
 
   @override
   void paint(Canvas canvas, Size size) {
     final double w = size.width;
     final Offset pivot = Offset(w / 2, 72);
-    const int ribs = 9;
+    final int ribs = this.ribs.clamp(3, 25);
     for (int i = 0; i < ribs; i++) {
       final double x = 8 + i * (w - 16) / (ribs - 1);
       final bool isLit = (x - cx).abs() < w / ribs;
@@ -2396,13 +2619,17 @@ class _PreviewFanPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PreviewFanPainter old) =>
-      old.cx != cx || old.rib != rib || old.lit != lit;
+      old.cx != cx ||
+      old.rib != rib ||
+      old.lit != lit ||
+      old.ribs != ribs;
 }
 
 /// 垂带书签 preview: ribbon rectangle with a V notch.
 class _PreviewRibbonPainter extends CustomPainter {
-  const _PreviewRibbonPainter({required this.color});
+  const _PreviewRibbonPainter({required this.color, this.notch = 7});
   final Color color;
+  final double notch;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2410,21 +2637,24 @@ class _PreviewRibbonPainter extends CustomPainter {
       ..moveTo(0, 0)
       ..lineTo(size.width, 0)
       ..lineTo(size.width, size.height)
-      ..lineTo(size.width / 2, size.height - 7)
+      ..lineTo(size.width / 2, size.height - notch)
       ..lineTo(0, size.height)
       ..close();
     canvas.drawPath(p, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(_PreviewRibbonPainter old) => old.color != color;
+  bool shouldRepaint(_PreviewRibbonPainter old) =>
+      old.color != color || old.notch != notch;
 }
 
 /// 折纸底栏 preview: trapezoid deck with shaded fold ends.
 class _PreviewOrigamiPainter extends CustomPainter {
-  const _PreviewOrigamiPainter({required this.fill, required this.rim});
+  const _PreviewOrigamiPainter(
+      {required this.fill, required this.rim, this.foldInset = 16});
   final Color fill;
   final Color rim;
+  final double foldInset;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2432,11 +2662,11 @@ class _PreviewOrigamiPainter extends CustomPainter {
     const double top = 26;
     const double bottom = 58;
     final Path deck = Path()
-      ..moveTo(12, top + 2)
-      ..lineTo(w - 12, top + 2)
+      ..moveTo(foldInset * 0.75, top + 2)
+      ..lineTo(w - foldInset * 0.75, top + 2)
       ..lineTo(w, top + 14)
-      ..lineTo(w - 6, bottom)
-      ..lineTo(6, bottom)
+      ..lineTo(w - foldInset * 0.375, bottom)
+      ..lineTo(foldInset * 0.375, bottom)
       ..lineTo(0, top + 14)
       ..close();
     canvas.drawPath(deck, Paint()..color = fill);
@@ -2465,7 +2695,9 @@ class _PreviewOrigamiPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PreviewOrigamiPainter old) =>
-      old.fill != fill || old.rim != rim;
+      old.fill != fill ||
+      old.rim != rim ||
+      old.foldInset != foldInset;
 }
 
 /// Mini bar outline for the shaped previews: a rounded bar
@@ -2481,6 +2713,9 @@ class _PreviewBarPainter extends CustomPainter {
     required this.rim,
     this.dipDepth = 0,
     this.wave = false,
+    this.waveAmplitude = 2.5,
+    this.waveLength = 44,
+    this.cornerRadius = 14,
   });
 
   final double barTop;
@@ -2490,12 +2725,15 @@ class _PreviewBarPainter extends CustomPainter {
   final Color rim;
   final double dipDepth;
   final bool wave;
+  final double waveAmplitude;
+  final double waveLength;
+  final double cornerRadius;
 
   @override
   void paint(Canvas canvas, Size size) {
     final double w = size.width;
     final double bottom = barTop + barHeight;
-    const double r = 14;
+    final double r = cornerRadius.clamp(0.0, 20.0).toDouble();
     final Path p = Path();
     if (wave) {
       double waveY(double x) {
@@ -2503,9 +2741,11 @@ class _PreviewBarPainter extends CustomPainter {
         final double edge = math.min(x, w - x);
         final double t = (edge / 26).clamp(0.0, 1.0).toDouble();
         final double ease = t * t * (3 - 2 * t);
-        final double y = barTop + 3 -
-            3.5 * math.exp(-(d * d) / (2 * 30 * 30)) -
-            2.5 * math.cos(d * 2 * math.pi / 44);
+        final double y = barTop +
+            3 -
+            3.5 * waveAmplitude / 2.5 *
+                math.exp(-(d * d) / (2 * 30 * 30)) -
+            waveAmplitude * math.cos(d * 2 * math.pi / waveLength);
         return barTop + 5 + (y - barTop - 5) * ease;
       }
 
@@ -2563,16 +2803,25 @@ class _PreviewBarPainter extends CustomPainter {
       old.fill != fill ||
       old.rim != rim ||
       old.dipDepth != dipDepth ||
-      old.wave != wave;
+      old.wave != wave ||
+      old.waveAmplitude != waveAmplitude ||
+      old.waveLength != waveLength ||
+      old.cornerRadius != cornerRadius;
 }
 
 /// 弹线 preview: string pinned at both ends, apex under the
 /// raised selected icon.
 class _PreviewElasticPainter extends CustomPainter {
-  const _PreviewElasticPainter({required this.cx, required this.color});
+  const _PreviewElasticPainter(
+      {required this.cx,
+      required this.color,
+      this.thickness = 2,
+      this.dotRadius = 2.5});
 
   final double cx;
   final Color color;
+  final double thickness;
+  final double dotRadius;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2588,15 +2837,19 @@ class _PreviewElasticPainter extends CustomPainter {
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
+        ..strokeWidth = thickness
         ..strokeCap = StrokeCap.round,
     );
-    canvas.drawCircle(Offset(cx, apex), 2.5, Paint()..color = color);
+    canvas.drawCircle(
+        Offset(cx, apex), dotRadius, Paint()..color = color);
   }
 
   @override
   bool shouldRepaint(_PreviewElasticPainter old) =>
-      old.cx != cx || old.color != color;
+      old.cx != cx ||
+      old.color != color ||
+      old.thickness != thickness ||
+      old.dotRadius != dotRadius;
 }
 
 
@@ -2609,8 +2862,15 @@ class _PreviewElasticPainter extends CustomPainter {
 /// shell_glass_bar.dart; the icon/name foreground is
 /// overlaid by the preview row, not painted here.
 class _PreviewZipperPainter extends CustomPainter {
-  const _PreviewZipperPainter({required this.cx});
+  const _PreviewZipperPainter(
+      {required this.cx,
+      this.toothPitch = 10,
+      this.toothHeight = 7.6,
+      this.sliderWidth = 50});
   final double cx;
+  final double toothPitch;
+  final double toothHeight;
+  final double sliderWidth;
 
   static const Color _edge = Color(0xFF3A2C1B);
   static const Color _dark = Color(0xFF5C4630);
@@ -2668,17 +2928,21 @@ class _PreviewZipperPainter extends CustomPainter {
       }
     }
     // Bronze teeth, half-pitch offset rows.
+    final double hs = toothHeight / 7.6;
+    final double ws = toothPitch / 10;
     void tooth(double xc, double s) {
       final double open = openAt(xc);
-      final double neckY = midY - s * 3.9 - s * open;
-      final double headY = midY + s * 0.9 - s * open;
+      final double neckY = midY - s * 3.9 * hs - s * open;
+      final double headY = midY + s * 0.9 * hs - s * open;
       final Path body = Path()
-        ..moveTo(xc - 1.5, neckY)
-        ..lineTo(xc + 1.5, neckY)
-        ..lineTo(xc + 2.4, headY - s * 1.8)
-        ..quadraticBezierTo(xc + 2.4, headY, xc + 1.1, headY)
-        ..lineTo(xc - 1.1, headY)
-        ..quadraticBezierTo(xc - 2.4, headY, xc - 2.4, headY - s * 1.8)
+        ..moveTo(xc - 1.5 * ws, neckY)
+        ..lineTo(xc + 1.5 * ws, neckY)
+        ..lineTo(xc + 2.4 * ws, headY - s * 1.8 * hs)
+        ..quadraticBezierTo(
+            xc + 2.4 * ws, headY, xc + 1.1 * ws, headY)
+        ..lineTo(xc - 1.1 * ws, headY)
+        ..quadraticBezierTo(
+            xc - 2.4 * ws, headY, xc - 2.4 * ws, headY - s * 1.8 * hs)
         ..close();
       canvas.drawPath(body.shift(const Offset(0, 0.7)),
           Paint()..color = Colors.black.withAlpha(85));
@@ -2689,19 +2953,21 @@ class _PreviewZipperPainter extends CustomPainter {
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
               colors: [_light, _mid, _dark],
-            ).createShader(Rect.fromLTWH(xc - 2.4, midY - 4, 4.8, 8)));
+            ).createShader(Rect.fromLTWH(
+                xc - 2.4 * ws, midY - 4 * hs, 4.8 * ws, 8 * hs)));
       canvas.drawLine(
-          Offset(xc - 1.5, headY - s * 0.8),
-          Offset(xc + 0.4, headY - s * 0.8),
+          Offset(xc - 1.5 * ws, headY - s * 0.8 * hs),
+          Offset(xc + 0.4 * ws, headY - s * 0.8 * hs),
           Paint()
             ..color = _pale.withAlpha(215)
             ..strokeWidth = 1
             ..strokeCap = StrokeCap.round);
     }
 
-    for (double x = left + 5; x < right - 3; x += 6.25) {
+    final double pitch = toothPitch * 0.625;
+    for (double x = left + pitch * 0.8; x < right - 3; x += pitch) {
       tooth(x, 1);
-      if (x + 3.1 < right - 3) tooth(x + 3.1, -1);
+      if (x + pitch / 2 < right - 3) tooth(x + pitch / 2, -1);
     }
     for (final double x in <double>[left, right - 4.5]) {
       final double open = openAt(x + 2);
@@ -2719,7 +2985,7 @@ class _PreviewZipperPainter extends CustomPainter {
     }
     // Pull plate: 31.25 wide (50*0.625), top 13, foot at
     // 13+60.5*0.625≈50.8, ring below inside the face.
-    const double pw = 31.25;
+    final double pw = sliderWidth * 0.625;
     Path plate(double inset, double top, double bottom) {
       final double neck = pw * 0.30 - inset;
       final double shoulder = pw / 2 - 0.6 - inset;
@@ -2851,7 +3117,11 @@ class _PreviewZipperPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PreviewZipperPainter old) => old.cx != cx;
+  bool shouldRepaint(_PreviewZipperPainter old) =>
+      old.cx != cx ||
+      old.toothPitch != toothPitch ||
+      old.toothHeight != toothHeight ||
+      old.sliderWidth != sliderWidth;
 }
 
 /// The current-style summary row: «preset · 浅色/深色 · n 项» +
@@ -3000,6 +3270,11 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
   late final TextEditingController _text;
   BottomNavPresetDef? _draft;
   String? _error;
+
+  /// Fine params the draft had clamped into range on parse
+  /// (shown under the preview; saving stores the clamped
+  /// values, the bar never sees the out-of-range ones).
+  List<String> _clampNotes = const <String>[];
   bool _saving = false;
 
   @override
@@ -3024,8 +3299,15 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
       final Object? raw = jsonDecode(_text.text);
       final BottomNavPresetDef def =
           BottomNavPresetDef.parse(raw, where: '定义');
+      final Object? rawParams =
+          raw is Map ? raw['params'] : null;
       setState(() {
         _draft = def;
+        _clampNotes = bottomNavParamClampNotes(
+            def.kind,
+            rawParams is Map
+                ? rawParams.cast<dynamic, dynamic>()
+                : null);
         _error = def.isBuiltin
             ? '这是本体预设 id，保存前请把 id 改成新名字（存为副本）'
             : null;
@@ -3033,6 +3315,7 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
     } on FormatException catch (e) {
       setState(() {
         _draft = null;
+        _clampNotes = const <String>[];
         _error = e.message;
       });
     }
@@ -3093,7 +3376,7 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _StylePreview(
-                          style: draft.kindStyle,
+                          def: draft,
                           dark: uiConfig.value.darkMode),
                       const SizedBox(height: 6),
                       Text(
@@ -3105,6 +3388,27 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
                             color: scheme.onSurfaceVariant,
                             fontSize: 13),
                       ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '细参数：${<String>[
+                          for (final BottomNavParamDef pd
+                              in bottomNavParamsForKind(
+                                  draft.kind))
+                            '${pd.label} ${draft.params[pd.key]}'
+                                '（${pd.min}-${pd.max}）',
+                        ].join(' · ')}',
+                        style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontSize: 12),
+                      ),
+                      if (_clampNotes.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          _clampNotes.join('；'),
+                          style: TextStyle(
+                              color: scheme.error, fontSize: 12),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -3136,7 +3440,11 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
               'kind 是渲染形态（zipper 拉链仿真、wave 波浪、cardFan 卡片扇、'
               'magnetTrack 磁吸、arcDock 弧形、doubleDrawer 双层、'
               'minimalTicks 刻度、capsuleStagger 错落胶囊等）；'
-              'spec 改栏高/图标/标签/选中/玻璃/宽度，保存即生效。'
+              'spec 改栏高/图标/标签/选中/玻璃/宽度；params 是该形态的'
+              '细参数（齿距/齿高、波幅/波长、倾斜、弧深、胶囊宽高、'
+              '圆钮直径、圆角、间距等，上方预览随草稿同步），保存即'
+              '生效。细参数超出范围会自动夹取并在上方说明；删掉某项'
+              '恢复默认值，未知键原样保留。'
               '同 id 保存会覆盖已导入的同名预设。',
               style: TextStyle(
                   color: scheme.onSurfaceVariant, fontSize: 12),

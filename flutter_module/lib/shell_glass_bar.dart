@@ -364,9 +364,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     ? GlassParams.alphaAt(GlassParams.selectedFullAlpha,
                         uiConfig.value.glassTranslucency)
                     : 1);
+    // 简洁通栏/贴底通栏 run edge-to-edge: their cornerRadius
+    // rounds the top corners only (default 0 = square strip,
+    // unchanged). A theme forcing edge-to-edge on any other
+    // style keeps square corners exactly as before.
     final BorderRadius capsule = widget.edgeToEdge
-        ? BorderRadius.zero
-        : BorderRadius.circular(barHeight / 2);
+        ? (widget.style == BottomNavStyle.simple ||
+                widget.style == BottomNavStyle.flat
+            ? BorderRadius.vertical(
+                top: Radius.circular(
+                    spec.param('cornerRadius', 0)))
+            : BorderRadius.zero)
+        : BorderRadius.circular(
+            spec.param('cornerRadius', barHeight / 2));
     // 分离按钮 has no shared capsule at all: every item is its own
     // circle, so the shared pill/drag/glass body below is
     // skipped entirely.
@@ -497,8 +507,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             // 标签展开: the selected item draws its own expanded
             // pill (icon + page name); the rest stay icon-only.
             content = Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
+              padding: EdgeInsets.symmetric(
+                horizontal: spec.param('expandedPadding', 10),
                 vertical: 6,
               ),
               decoration: BoxDecoration(
@@ -506,7 +516,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 // tint (reference pale blue), solid enough to
                 // pair with the accent icon/label on it.
                 color: refPill,
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(
+                    spec.param('cornerRadius', 32)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -526,7 +537,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 // label, so the gap widens to clear the tape
                 // (icon above the teeth, name below them).
                 SizedBox(
-                    height: spec.shape == BottomNavShape.zipper ? 17 : 2),
+                    height: spec.shape == BottomNavShape.zipper
+                        ? 15 + spec.param('labelGap', 2)
+                        : spec.param('labelGap', 2)),
                 label,
                 // 简洁通栏 has no pill: the selection is the accent
                 // icon/label plus a short accent underline. The
@@ -565,7 +578,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             final double t =
                 (entry.key - (items.length - 1) / 2) / ((items.length - 1) / 2);
             content = Transform.translate(
-              offset: Offset(0, -14 * (1 - t * t) + 6 * t * t),
+              offset: Offset(0,
+                    (-14 * (1 - t * t) + 6 * t * t) *
+                        spec.param('arcDepth', 30) /
+                        30),
               child: content,
             );
           }
@@ -575,7 +591,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             final double t =
                 (entry.key - (items.length - 1) / 2) / ((items.length - 1) / 2);
             content = Transform.translate(
-              offset: Offset(0, -16 * (1 - t * t) + 8 * t * t),
+              offset: Offset(0,
+                    (-16 * (1 - t * t) + 8 * t * t) *
+                        spec.param('arcDepth', 34) /
+                        34),
               child: content,
             );
           }
@@ -585,9 +604,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             // icon, neighbours settle — _pillCurrent is the
             // animated position the shaped-bar builder just set.
             final double d = entry.key - _pillCurrent;
-            final double crest = 11 * math.exp(-(d * d) / 0.55);
-            final double swell =
-                2.5 * math.sin(entry.key * 1.7 + _pillCurrent * 0.6);
+            final double crest = spec.param('waveAmplitude', 11) *
+                math.exp(-(d * d) / 0.55);
+            final double swell = 2.5 *
+                math.sin(entry.key *
+                        214 /
+                        spec.param('waveLength', 214) *
+                        1.7 +
+                    _pillCurrent * 0.6);
             content = Transform.translate(
               offset: Offset(0, 4 - crest + swell),
               child: content,
@@ -597,7 +621,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             // 错落胶囊串: capsules alternate high/low; the icon
             // rides its capsule's offset.
             content = Transform.translate(
-              offset: Offset(0, entry.key.isOdd ? 5 : -5),
+              offset: Offset(
+                    0,
+                    entry.key.isOdd
+                        ? spec.param('staggerOffset', 5)
+                        : -spec.param('staggerOffset', 5)),
               child: content,
             );
           }
@@ -608,7 +636,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             final double t =
                 (entry.key - (items.length - 1) / 2) / ((items.length - 1) / 2);
             content = Transform.rotate(
-              angle: t * 0.10,
+              angle: t * spec.param('tiltAngle', 8) * math.pi / 180 * 0.71,
               child: content,
             );
           }
@@ -619,7 +647,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           Widget flatPage({bool shadow = false}) => Container(
                 decoration: BoxDecoration(
                   color: refPill,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(
+                      spec.param('pageRadius', 10)),
                   boxShadow: shadow
                       ? [
                           BoxShadow(
@@ -698,7 +727,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               // the row rebuilds in place).
                               key: ValueKey<String>('flat-$effToken'),
                               tween: Tween<double>(begin: 0, end: 1),
-                              duration: const Duration(milliseconds: 700),
+                              duration: Duration(
+                                  milliseconds: spec
+                                      .param('flipDurationMs', 700)
+                                      .round()),
                               curve: Curves.easeOutCubic,
                               builder: (BuildContext c, double t, Widget? ch) =>
                                   Transform(
@@ -962,12 +994,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         left: left,
                         top: underlineTop,
                         width: width,
-                        height: 3,
+                        height: spec.param('underlineThickness', 3),
                         child: IgnorePointer(
                           child: Container(
                             decoration: BoxDecoration(
                               color: accent,
-                              borderRadius: BorderRadius.circular(1.5),
+                              borderRadius: BorderRadius.circular(
+                                  spec.param('underlineThickness', 3) / 2),
                             ),
                           ),
                         ),
@@ -1462,7 +1495,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                   spec.shape, cx, lift, barHeight + widget.bottomInset,
                   cellWidth: cellWidth,
                   active: showAdornment,
-                  squareBottom: widget.edgeToEdge);
+                  squareBottom: widget.edgeToEdge,
+                  params: spec.params);
               // 独立胶囊串 / 圆点指示 have no shared bar face:
               // each cell draws its own capsule/circle behind
               // the row (the clipper path is empty, so no
@@ -1564,41 +1598,60 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       for (int i = 0; i < items.length; i++)
                         cellFace(
                             (i + 0.5) * cellWidth -
-                                math.min(cellWidth - 12, 76) / 2,
-                            lift + 7,
-                            math.min(cellWidth - 12, 76),
-                            50,
-                            25),
+                                math.min(
+                                        cellWidth -
+                                            spec.param(
+                                                'capsuleGap', 12),
+                                        spec.param(
+                                            'capsuleWidth', 76)) /
+                                    2,
+                            lift +
+                                7 +
+                                (50 -
+                                        spec.param(
+                                            'capsuleHeight', 50)) /
+                                    2,
+                            math.min(
+                                cellWidth -
+                                    spec.param('capsuleGap', 12),
+                                spec.param('capsuleWidth', 76)),
+                            spec.param('capsuleHeight', 50),
+                            spec.param('cornerRadius', 25)),
                     if (spec.shape == BottomNavShape.dots) ...[
                       for (int i = 0; i < items.length; i++)
                         cellFace(
                             (i + 0.5) * cellWidth -
-                                math.min(46.0, cellWidth - 10) / 2,
+                                math.min(spec.param('knobDiameter', 46),
+                                        cellWidth - 10) /
+                                    2,
                             lift + 2,
-                            math.min(46.0, cellWidth - 10),
-                            math.min(46.0, cellWidth - 10),
-                            23),
+                            math.min(spec.param('knobDiameter', 46),
+                                cellWidth - 10),
+                            math.min(spec.param('knobDiameter', 46),
+                                cellWidth - 10),
+                            spec.param('cornerRadius', 23)),
                       // Dot indicators: brightness/size follow
                       // the continuous drag position, so the
                       // dot lights up as the pill arrives.
                       for (int i = 0; i < items.length; i++)
                         Positioned(
                           left: (i + 0.5) * cellWidth -
-                              (3 +
+                              (spec.param('dotSize', 6) / 2 +
                                   (1 - (pos - i).abs())
                                           .clamp(0.0, 1.0)
                                           .toDouble()),
                           top: lift +
                               57 -
+                              (spec.param('dotSize', 6) - 6) / 2 -
                               (1 - (pos - i).abs())
                                   .clamp(0.0, 1.0)
                                   .toDouble(),
-                          width: 6 +
+                          width: spec.param('dotSize', 6) +
                               2 *
                                   (1 - (pos - i).abs())
                                       .clamp(0.0, 1.0)
                                       .toDouble(),
-                          height: 6 +
+                          height: spec.param('dotSize', 6) +
                               2 *
                                   (1 - (pos - i).abs())
                                       .clamp(0.0, 1.0)
@@ -1628,13 +1681,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       Positioned(
                         left: 14,
                         right: 14,
-                        top: lift + 31,
-                        height: 14,
+                        top: lift +
+                            38 -
+                            spec.param('grooveHeight', 14) / 2,
+                        height: spec.param('grooveHeight', 14),
                         child: Container(
                           decoration: BoxDecoration(
                             color: (dark ? Colors.white : Colors.black)
                                 .withAlpha(dark ? 34 : 20),
-                            borderRadius: BorderRadius.circular(7),
+                            borderRadius: BorderRadius.circular(
+                                spec.param('grooveHeight', 14) / 2),
                             border: Border.all(
                                 color: (dark
                                         ? Colors.white
@@ -1667,8 +1723,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     if (spec.shape == BottomNavShape.origami)
                       Positioned.fill(
                         child: CustomPaint(
-                          painter: _OrigamiFoldPainter(
-                              lift, barHeight, dark),
+                          painter: _OrigamiFoldPainter(lift, barHeight,
+                              dark, spec.param('foldInset', 16)),
                         ),
                       ),
                     // 胶片齿孔 are the strip's own identity, not
@@ -1691,11 +1747,18 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                 MainAxisAlignment.spaceBetween,
                             children: [
                               for (int i = 0;
-                                  i < math.max(6, (w / 20).floor());
+                                  i <
+                                      math.max(
+                                          6,
+                                          (w /
+                                                  spec.param(
+                                                      'holePitch', 20))
+                                              .floor());
                                   i++)
                                 Container(
-                                  width: 8,
-                                  height: 5,
+                                  width: spec.param('holeWidth', 8),
+                                  height:
+                                      spec.param('holeHeight', 5),
                                   decoration: BoxDecoration(
                                     color: Colors.white.withAlpha(215),
                                     borderRadius: BorderRadius.circular(2),
@@ -1709,8 +1772,14 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     if (spec.shape == BottomNavShape.zipper)
                       Positioned.fill(
                         child: CustomPaint(
-                          painter: _ZipperPainter(cx, lift, dark,
-                              showAdornment, t),
+                          painter: _ZipperPainter(
+                              cx,
+                              lift,
+                              dark,
+                              showAdornment,
+                              t,
+                              spec.param('toothPitch', 10),
+                              spec.param('toothHeight', 7.6)),
                         ),
                       ),
                     // 多米诺: one ivory tile per cell with a
@@ -1720,10 +1789,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       for (int i = 0; i < items.length; i++)
                         Positioned(
                           left: (i + 0.5) * cellWidth -
-                              math.min(cellWidth - 14, 46) / 2,
-                          top: lift + 5,
-                          width: math.min(cellWidth - 14, 46),
-                          height: 54,
+                              math.min(cellWidth - 14,
+                                      spec.param('tileWidth', 46)) /
+                                  2,
+                          top: lift +
+                              5 +
+                              (54 - spec.param('tileHeight', 54)) / 2,
+                          width: math.min(cellWidth - 14,
+                              spec.param('tileWidth', 46)),
+                          height: spec.param('tileHeight', 54),
                           child: Container(
                             decoration: BoxDecoration(
                               color: (dark
@@ -1731,8 +1805,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                       : const Color(0xFFFFFBF0))
                                   .withValues(
                                       alpha: useGlass ? faceAlpha : 1),
-                              borderRadius:
-                                  BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(
+                                  spec.param('cornerRadius', 8)),
                               border: Border.all(
                                   color: cellRim, width: 1),
                               boxShadow: [
@@ -1753,7 +1827,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                 Positioned.fill(
                                   child: ClipRRect(
                                     borderRadius:
-                                        BorderRadius.circular(8),
+                                        BorderRadius.circular(spec
+                                            .param('cornerRadius', 8)),
                                     child: BackdropFilter(
                                       filter: ImageFilter.blur(
                                           sigmaX: (cfg.glassBlur * 0.9)
@@ -1822,7 +1897,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               barHeight + widget.bottomInset,
                               dark,
                               (cellWidth * 0.5)
-                                  .clamp(18.0, 30.0)
+                                  .clamp(
+                                      18.0,
+                                      spec.param(
+                                          'curtainWidth', 30))
                                   .toDouble(),
                               // Stage/curtains follow the
                               // liquid-glass switch +
@@ -1838,9 +1916,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     if (spec.shape == BottomNavShape.fan)
                       Positioned.fill(
                         child: CustomPaint(
-                          painter: _FanPainter(cx, lift, barHeight,
-                              dark, sel, showAdornment,
-                              useGlass ? t : 0),
+                          painter: _FanPainter(
+                              cx,
+                              lift,
+                              barHeight,
+                              dark,
+                              sel,
+                              showAdornment,
+                              useGlass ? t : 0,
+                              spec.param('ribCount', 13).round()),
                         ),
                       ),
                     // 磁吸轨道: the thin track the slider knob
@@ -1849,8 +1933,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       Positioned(
                         left: 14,
                         right: 14,
-                        top: lift + 23,
-                        height: 3,
+                        top: lift +
+                            24.5 -
+                            spec.param('trackThickness', 3) / 2,
+                        height: spec.param('trackThickness', 3),
                         child: Container(
                           decoration: BoxDecoration(
                             color: (dark ? Colors.white : Colors.black)
@@ -1884,21 +1970,32 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         if (!showAdornment || i != near)
                           Positioned(
                             left: (i + 0.5) * cellWidth -
-                                math.min(cellWidth - 12, 52) / 2,
-                            top: lift + 9,
-                            width: math.min(cellWidth - 12, 52),
-                            height: 54,
+                                math.min(cellWidth - 12,
+                                        spec.param('cardWidth', 52)) /
+                                    2,
+                            top: lift +
+                                9 +
+                                (54 -
+                                        spec.param(
+                                            'cardHeight', 54)) /
+                                    2,
+                            width: math.min(cellWidth - 12,
+                                spec.param('cardWidth', 52)),
+                            height: spec.param('cardHeight', 54),
                             child: Transform.rotate(
                               angle: items.length > 1
                                   ? ((i - (items.length - 1) / 2) /
                                           ((items.length - 1) / 2)) *
-                                      0.16
+                                      spec.param('tiltAngle', 8) *
+                                      math.pi /
+                                      180 *
+                                      1.15
                                   : 0,
                               child: Container(
                                 decoration: BoxDecoration(
                                   color: face,
-                                  borderRadius:
-                                      BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(
+                                      spec.param('cornerRadius', 10)),
                                   border: Border.all(
                                       color: cellRim, width: 1),
                                   boxShadow: [
@@ -1918,7 +2015,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       Positioned.fill(
                         child: CustomPaint(
                           painter: _WaveBuoyPainter(
-                              cx, lift, sel, dark, showAdornment),
+                              cx,
+                              lift,
+                              sel,
+                              dark,
+                              showAdornment,
+                              spec.param('waveAmplitude', 11),
+                              spec.param('waveLength', 214)),
                         ),
                       ),
                     // 极简刻度: no bar face at all — one tick
@@ -1928,20 +2031,27 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       for (int i = 0; i < items.length; i++)
                         Positioned(
                           left: (i + 0.5) * cellWidth -
-                              (10 +
-                                      16 *
+                              (spec.param('tickLength', 26) * 10 / 26 +
+                                      (spec.param('tickLength', 26) -
+                                              spec.param('tickLength',
+                                                      26) *
+                                                  10 /
+                                                  26) *
                                           (1 - (pos - i).abs())
                                               .clamp(0.0, 1.0)
                                               .toDouble()) /
                                   2,
                           top: lift + 45,
-                          width: 10 +
-                              16 *
+                          width: spec.param('tickLength', 26) * 10 / 26 +
+                              (spec.param('tickLength', 26) -
+                                      spec.param('tickLength', 26) *
+                                          10 /
+                                          26) *
                                   (1 - (pos - i).abs())
                                       .clamp(0.0, 1.0)
                                       .toDouble(),
-                          height: 2 +
-                              2 *
+                          height: spec.param('tickThickness', 4) / 2 +
+                              spec.param('tickThickness', 4) / 2 *
                                   (1 - (pos - i).abs())
                                       .clamp(0.0, 1.0)
                                       .toDouble(),
@@ -1959,7 +2069,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                           .toDouble())!
                                   : (dark ? Colors.white : Colors.black)
                                       .withAlpha(90),
-                              borderRadius: BorderRadius.circular(2),
+                              borderRadius: BorderRadius.circular(
+                                  spec.param('cornerRadius', 2)),
                             ),
                           ),
                         ),
@@ -1971,20 +2082,36 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         if (!showAdornment || i != near)
                           cellFace(
                               (i + 0.5) * cellWidth -
-                                  math.min(cellWidth - 16, 58) / 2,
-                              lift + (i.isOdd ? 16 : 6),
-                              math.min(cellWidth - 16, 58),
-                              42,
-                              21),
+                                  math.min(cellWidth - 16,
+                                          spec.param(
+                                              'capsuleWidth', 58)) /
+                                      2,
+                              lift +
+                                  11 +
+                                  (i.isOdd
+                                      ? spec.param(
+                                          'staggerOffset', 5)
+                                      : -spec.param(
+                                          'staggerOffset', 5)) -
+                                  spec.param('capsuleHeight', 42) /
+                                      2 +
+                                  21,
+                              math.min(cellWidth - 16,
+                                  spec.param('capsuleWidth', 58)),
+                              spec.param('capsuleHeight', 42),
+                              spec.param('cornerRadius', 21)),
                     // 双层抽屉: dot row under the lower small
                     // icons, lighting up as selection arrives.
                     if (spec.shape == BottomNavShape.doubleDrawer)
                       for (int i = 0; i < items.length; i++)
                         Positioned(
-                          left: (i + 0.5) * cellWidth - 3,
-                          top: lift + 56,
-                          width: 6,
-                          height: 6,
+                          left: (i + 0.5) * cellWidth -
+                              spec.param('dotSize', 6) / 2,
+                          top: lift +
+                              59 -
+                              spec.param('dotSize', 6) / 2,
+                          width: spec.param('dotSize', 6),
+                          height: spec.param('dotSize', 6),
                           child: Container(
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
@@ -2051,7 +2178,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         right: 10,
                         height: barHeight - 8,
                         child: Transform.rotate(
-                          angle: -0.018,
+                          angle: spec.param('tiltAngle', -2) * math.pi / 180 * 0.5,
                           child: Container(
                             decoration: BoxDecoration(
                               color: face.withAlpha(dark ? 120 : 170),
@@ -2066,7 +2193,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         right: 6,
                         height: barHeight - 5,
                         child: Transform.rotate(
-                          angle: 0.014,
+                          angle: -spec.param('tiltAngle', -2) * math.pi / 180 * 0.4,
                           child: Container(
                             decoration: BoxDecoration(
                               color: face.withAlpha(dark ? 150 : 200),
@@ -2134,7 +2261,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             ),
           ),
       ]),
-      const SizedBox(height: 2),
+      SizedBox(
+          height: bottomNavStyleController.effectiveSpec
+              .param('labelGap', 2)),
       FittedBox(
         fit: BoxFit.scaleDown,
         child: Text(item.label,
@@ -2168,7 +2297,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     bool useGlass,
     double blurSigma,
   ) {
-    const double dockWidth = 56;
+    final BottomNavStyleSpec spec =
+        bottomNavStyleController.effectiveSpec;
+    final double dockWidth = spec.param('dockWidth', 56);
     const double itemHeight = 52;
     const double padV = 8;
     final double dockH = items.length * itemHeight + padV * 2;
@@ -2219,7 +2350,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     child: Container(
                       decoration: BoxDecoration(
                         borderRadius:
-                            BorderRadius.circular(dockWidth / 2),
+                            BorderRadius.circular(
+                              spec.param('cornerRadius', 28)),
                         boxShadow: [
                           BoxShadow(
                               color: Colors.black
@@ -2230,7 +2362,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       ),
                       child: ClipRRect(
                         borderRadius:
-                            BorderRadius.circular(dockWidth / 2),
+                            BorderRadius.circular(
+                              spec.param('cornerRadius', 28)),
                         child: Stack(children: [
                           Positioned.fill(
                             child: useGlass
@@ -2246,7 +2379,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(
-                                    dockWidth / 2),
+                                    spec.param('cornerRadius', 28)),
                                 border:
                                     Border.all(color: rim, width: 1),
                               ),
@@ -2316,6 +2449,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       double lift, Color sel, Color refPill, bool dark, UiStyle skin,
       double cellWidth, double barWidth, int itemIndex,
       {bool useGlass = true}) {
+    final BottomNavStyleSpec spec =
+        bottomNavStyleController.effectiveSpec;
     // Foreground on the accent disc/pill: a pale theme accent
     // (glass off) would wash a white glyph out.
     final Color onSel =
@@ -2329,7 +2464,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final Widget glyph = Stack(clipBehavior: Clip.none, children: [
       Icon(
           uiStyleTabIcon(item.token, skin, selected: true, currentFilled: true),
-          size: 23,
+          size: spec.iconSize + 1,
               color: shape == BottomNavShape.domino ||
                       shape == BottomNavShape.fan
                   ? selFg
@@ -2472,14 +2607,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // label below it also inside the bar. Distinct from
         // 凸起 (disc half-embedded in / protruding from the
         // bar's top edge) and from 分岛 (bar breaks open).
-        final double discSize = fitWidth(42, margin: 4);
+        final double discSize =
+          fitWidth(spec.param('knobDiameter', 42), margin: 4);
         final double discLeft = clampLeft(discSize, 4);
         return Positioned.fill(
           child: IgnorePointer(
               child: Stack(clipBehavior: Clip.none, children: [
             Positioned(
               left: discLeft,
-              top: lift + 2 + (42 - discSize) / 2,
+              top: lift + 23 - discSize / 2,
               width: discSize, height: discSize,
               child: Container(
                 decoration: BoxDecoration(
@@ -2505,7 +2641,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // 照图 (options2 #3 中间凸起大圆钮): solid disc half
         // above the bar top, label back inside
         // the bar on the same baseline as the other labels.
-        final double bumpSize = fitWidth(56, margin: 4);
+        final double bumpSize =
+          fitWidth(spec.param('knobDiameter', 56), margin: 4);
         final double bumpLeft = clampLeft(bumpSize, 4);
         return Positioned.fill(
           child: IgnorePointer(
@@ -2538,11 +2675,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ])),
         );
       case BottomNavShape.notch:
-        final double notchWidth = fitWidth(48);
-        final double notchDisc = math.min(42.0, notchWidth);
+        final double notchWidth =
+            fitWidth(spec.param('knobDiameter', 42) + 6);
+        final double notchDisc =
+            math.min(spec.param('knobDiameter', 42), notchWidth);
         return Positioned(
           left: clampLeft(notchWidth),
-          top: lift + (42 - notchDisc) / 2,
+          top: lift + 21 - notchDisc / 2,
           width: notchWidth,
           child: IgnorePointer(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -2569,21 +2708,23 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.wave:
         // Wave crest + horizontal pill (icon+label side by side),
         // deliberately unlike bump/notch discs.
-        final (double waveLeft, double waveWidth) = pillGeometry(88);
+        final (double waveLeft, double waveWidth) =
+            pillGeometry(spec.param('capsuleWidth', 88));
         return Positioned(
           left: waveLeft,
-          top: lift - 14,
+          top: lift + 5 - spec.param('capsuleHeight', 38) / 2,
           width: waveWidth,
           child: IgnorePointer(
             child: Container(
-              height: 38,
+              height: spec.param('capsuleHeight', 38),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [Color.lerp(sel, Colors.white, 0.22)!, sel],
                 ),
-                borderRadius: BorderRadius.circular(19),
+                borderRadius: BorderRadius.circular(
+                    spec.param('capsuleHeight', 38) / 2),
                 boxShadow: [
                   BoxShadow(color: sel.withAlpha(105), blurRadius: 14, offset: const Offset(0, 5)),
                 ],
@@ -2610,21 +2751,23 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         );
       case BottomNavShape.stack:
-        final double stackWidth = fitWidth(62, margin: 4);
+        final double stackWidth =
+          fitWidth(spec.param('cardWidth', 62), margin: 4);
         return Positioned(
           left: clampLeft(stackWidth, 4),
-          top: lift - 13,
+          top: lift + 18 - spec.param('cardHeight', 62) / 2,
           width: stackWidth,
           child: IgnorePointer(
             child: Transform.rotate(
-              angle: -0.035,
+              angle: spec.param('tiltAngle', -2) * math.pi / 180,
               child: Container(
-                height: 62,
+                height: spec.param('cardHeight', 62),
                 decoration: BoxDecoration(
                   // Grey-blue lens card, not a pure-white block
                   // (多余白色块去掉）; dark keeps its deep card.
                   color: dark ? const Color(0xFF2A2E36) : refPill,
-                  borderRadius: BorderRadius.circular(17),
+                  borderRadius: BorderRadius.circular(
+                        spec.param('cornerRadius', 22) * 17 / 22),
                   border: Border.all(
                       color: sel.withAlpha(90), width: 1),
                   boxShadow: [
@@ -2643,17 +2786,18 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         );
       case BottomNavShape.stretch:
         final (double stretchLeft, double stretchWidth) =
-            pillGeometry(84);
+            pillGeometry(spec.param('capsuleWidth', 84));
         return Positioned(
           left: stretchLeft,
-          top: lift + 9,
+          top: lift + 32 - spec.param('capsuleHeight', 46) / 2,
           width: stretchWidth,
           child: IgnorePointer(
             child: Container(
-              height: 46,
+              height: spec.param('capsuleHeight', 46),
               decoration: BoxDecoration(
                 color: dark ? sel : const Color(0xFF14161A),
-                borderRadius: BorderRadius.circular(23),
+                borderRadius: BorderRadius.circular(
+                    spec.param('capsuleHeight', 46) / 2),
                 boxShadow: [BoxShadow(color: Colors.black.withAlpha(70), blurRadius: 12, offset: const Offset(0, 4))],
               ),
               child: Padding(
@@ -2678,11 +2822,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           ),
         );
       case BottomNavShape.floatYield:
-        final double floatWidth = fitWidth(60);
-        final double floatDisc = math.min(52.0, floatWidth);
+        final double floatWidth =
+            fitWidth(spec.param('knobDiameter', 52) + 8);
+        final double floatDisc =
+            math.min(spec.param('knobDiameter', 52), floatWidth);
         return Positioned(
           left: clampLeft(floatWidth),
-          top: lift - 22 + (52 - floatDisc) / 2,
+          top: lift + 4 - floatDisc / 2,
           width: floatWidth,
           child: IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(width: floatDisc, height: floatDisc,
@@ -2706,7 +2852,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             Positioned(left: elasticLeft, top: lift - 2, width: elasticWidth,
               child: Center(child: glyph)),
             Positioned(left: 14, right: 14, top: lift + 21, height: 18,
-              child: CustomPaint(painter: _ElasticLinePainter(cx - 14, sel))),
+              child: CustomPaint(
+                  painter: _ElasticLinePainter(cx - 14, sel,
+                      spec.param('lineThickness', 2.5),
+                      spec.param('dotSize', 7) / 2))),
             Positioned(left: elasticLeft, top: lift + 42, width: elasticWidth,
               child: Center(child: label)),
           ])),
@@ -2717,12 +2866,18 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           const Color(0xFF9CC4F2), const Color(0xFFF2A49C),
           const Color(0xFFC4B5E8), const Color(0xFFF2D38A)];
         final Color tab = palette[item.token.codeUnits.fold<int>(0, (int a, int b) => a + b) % palette.length];
-        final double drawerWidth = fitWidth(54);
+        final double drawerWidth =
+          fitWidth(spec.param('tabWidth', 54));
         return Positioned(
-          left: clampLeft(drawerWidth), top: lift - 14, width: drawerWidth,
-          child: IgnorePointer(child: Container(height: 66,
+          left: clampLeft(drawerWidth),
+          top: lift + 52 - spec.param('tabHeight', 66),
+          width: drawerWidth,
+          child: IgnorePointer(child: Container(
+            height: spec.param('tabHeight', 66),
             decoration: BoxDecoration(color: tab,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+              borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(
+                      spec.param('tabRadius', 12))),
               boxShadow: [BoxShadow(color: Colors.black.withAlpha(60), blurRadius: 10, offset: const Offset(0, 4))]),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               // Own dark glyph (pastel tab), but the badge must
@@ -2753,10 +2908,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             ]))),
         );
       case BottomNavShape.dual:
-        final double dualWidth = fitWidth(48);
+        final double dualWidth =
+          fitWidth(spec.param('knobDiameter', 48));
         return Positioned(
           left: clampLeft(dualWidth),
-          top: lift - 6 + (48 - dualWidth) / 2,
+          top: lift + 18 - dualWidth / 2,
           width: dualWidth,
           child: IgnorePointer(child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(width: dualWidth, height: dualWidth,
@@ -2775,7 +2931,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         final double tt = count > 1
             ? ((pos - (count - 1) / 2) / ((count - 1) / 2)).clamp(-1.0, 1.0).toDouble()
             : 0;
-        final double dy = -14 * (1 - tt * tt) + 6 * tt * tt;
+        final double dy = (-14 * (1 - tt * tt) + 6 * tt * tt) *
+            spec.param('arcDepth', 30) /
+            30;
         final double crescentWidth = fitWidth(60);
         return Positioned(
           left: clampLeft(crescentWidth),
@@ -2807,7 +2965,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // no transparency — a solid pale disc with an accent
         // rim, like every other preset's solid face （关玻璃仍
         // 透明模糊 was the bug: this disc ignored the switch).
-        final double lensSize = fitWidth(58, margin: 4);
+        final double lensSize =
+          fitWidth(spec.param('knobDiameter', 58), margin: 4);
         final Widget lensFace = Container(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
@@ -2855,7 +3014,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 child: useGlass
                     ? ClipOval(
                         child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                          filter: ImageFilter.blur(
+                          sigmaX: spec.param('lensBlur', 6),
+                          sigmaY: spec.param('lensBlur', 6)),
                           child: lensFace,
                         ),
                       )
@@ -2892,15 +3053,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             math.min(64.0, math.max(44.0, cellWidth - 4)));
         return Positioned(
           left: clampLeft(frameWidth),
-          top: lift + 11,
+          top: lift + 32 - spec.param('frameHeight', 42) / 2,
           width: frameWidth,
-          height: 42,
+          height: spec.param('frameHeight', 42),
           child: IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
                 border:
                     Border.all(color: const Color(0xFFFFB300), width: 2),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(
+                    spec.param('cornerRadius', 14) * 8 / 14),
               ),
               child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -2942,7 +3104,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         ];
         final Color neon =
             neonPalette[itemIndex % neonPalette.length];
-        final double neonSize = fitWidth(54, margin: 4);
+        final double neonSize =
+          fitWidth(spec.param('knobDiameter', 54), margin: 4);
         final double neonLeft = clampLeft(neonSize, 4);
         return Positioned.fill(
           child: IgnorePointer(
@@ -2955,11 +3118,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 child: Container(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    border: Border.all(color: neon, width: 2),
+                    border: Border.all(
+                        color: neon,
+                        width: spec.param('ringWidth', 2)),
                     boxShadow: [
                       BoxShadow(
                           color: neon.withAlpha(150),
-                          blurRadius: 14,
+                          blurRadius: spec.param('glowBlur', 14),
                           spreadRadius: 1),
                     ],
                   ),
@@ -3000,7 +3165,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // of the neighbour label and ~9dp short of its icon,
         // and fitWidth shrinks it at the bar ends instead of
         // shifting it over the neighbour.
-        final double knobSize = math.min(48.0, fitWidth(48));
+        final double knobSize = math.min(spec.param('knobDiameter', 48),
+            fitWidth(spec.param('knobDiameter', 48)));
         return Positioned(
           left: clampLeft(knobSize),
           top: lift + 38 - knobSize / 2,
@@ -3046,17 +3212,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // capsules drawn on the face layer. Its width matches
         // those capsules (cell-8), so at rest it covers its
         // own capsule exactly and never reaches a neighbour.
-        final double capsuleWidth = math.min(cellWidth - 12, 76);
+        final double capsuleWidth = math.min(
+            cellWidth - spec.param('capsuleGap', 12),
+            spec.param('capsuleWidth', 76));
         return Positioned(
           left: cx - capsuleWidth / 2,
-          top: lift + 7,
+          top: lift + 32 - spec.param('capsuleHeight', 50) / 2,
           width: capsuleWidth,
-          height: 50,
+          height: spec.param('capsuleHeight', 50),
           child: IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
                 color: dark ? sel : const Color(0xFF14161A),
-                borderRadius: BorderRadius.circular(25),
+                borderRadius: BorderRadius.circular(
+                    spec.param('cornerRadius', 25)),
                 boxShadow: [
                   BoxShadow(
                       color: Colors.black.withAlpha(80),
@@ -3097,9 +3266,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // Shrink at the bar ends instead of clamp-shifting
         // over the neighbour label (same fitWidth idea).
         final double ribbonWidth = math.min(
-            math.min(54.0, math.max(44.0, cellWidth + 6)),
+            math.min(spec.param('ribbonWidth', 54),
+                math.max(44.0, cellWidth + 6)),
             math.max(40.0, 2 * math.min(cx, barWidth - cx) - 4));
-        const double ribbonHeight = 80;
+        final double ribbonHeight = spec.param('ribbonHeight', 80);
         const Color ribbonColor = Color(0xFFFF4D6D);
         return Positioned(
           left: clampLeft(ribbonWidth),
@@ -3111,12 +3281,12 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               Positioned.fill(
                 child: CustomPaint(
                   painter: _ClipShadowPainter(
-                      const _RibbonClipper(), dark),
+                      _RibbonClipper(spec.param('notchDepth', 10)), dark),
                 ),
               ),
               Positioned.fill(
                 child: ClipPath(
-                  clipper: const _RibbonClipper(),
+                  clipper: _RibbonClipper(spec.param('notchDepth', 10)),
                   child: Container(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
@@ -3168,14 +3338,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             pillGeometry(72);
         return Positioned(
           left: origamiLeft,
-          top: lift + 9,
+          top: lift + 32 - spec.param('capsuleHeight', 46) / 2,
           width: origamiWidth,
-          height: 46,
+          height: spec.param('capsuleHeight', 46),
           child: IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
                 color: refPill,
-                borderRadius: BorderRadius.circular(23),
+                borderRadius: BorderRadius.circular(
+                    spec.param('cornerRadius', 23)),
                 boxShadow: [
                   BoxShadow(
                       color: Colors.black.withAlpha(dark ? 90 : 45),
@@ -3198,14 +3369,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         final (double dotsLeft, double dotsWidth) = pillGeometry(84);
         return Positioned(
           left: dotsLeft,
-          top: lift + 2,
+          top: lift + 26 - (spec.param('knobDiameter', 46) + 2) / 2,
           width: dotsWidth,
-          height: 48,
+          height: spec.param('knobDiameter', 46) + 2,
           child: IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
                 color: refPill,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(
+                    spec.param('cornerRadius', 23) + 1),
                 boxShadow: [
                   BoxShadow(
                       color: Colors.black.withAlpha(dark ? 100 : 55),
@@ -3253,7 +3425,9 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // so the ivory foreground keeps its contrast pair
         // on the dark recess even at translucency 100.
         final double sliderWidth =
-            fitWidth(math.min(50, cellWidth + 6), floor: 40);
+            fitWidth(
+            math.min(spec.param('sliderWidth', 50), cellWidth + 6),
+            floor: 40);
         final double sliderAlpha = useGlass
             ? GlassParams.alphaAt(GlassParams.selectedFullAlpha,
                 uiConfig.value.glassTranslucency)
@@ -3323,15 +3497,16 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // Same footprint as the face tile: the wider/taller
         // tile rotated -0.12 poked past the bar edge at the
         // first/last cell (6-7 items).
-        final double tileWidth = math.min(cellWidth - 14, 46);
+        final double tileWidth =
+            math.min(cellWidth - 14, spec.param('tileWidth', 46));
         return Positioned(
           left: cx - tileWidth / 2,
-          top: lift + 3,
+          top: lift + 30 - spec.param('tileHeight', 54) / 2,
           width: tileWidth,
-          height: 54,
+          height: spec.param('tileHeight', 54),
           child: IgnorePointer(
             child: Transform.rotate(
-              angle: -0.12,
+              angle: spec.param('tiltAngle', -6.9) * math.pi / 180,
               child: Container(
                 decoration: BoxDecoration(
                   color: (dark
@@ -3343,7 +3518,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                                   GlassParams.selectedFullAlpha,
                                   uiConfig.value.glassTranslucency)
                               : 1),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(
+                      spec.param('cornerRadius', 8)),
                   border: Border.all(color: sel, width: 2),
                   boxShadow: [
                     BoxShadow(
@@ -3370,7 +3546,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         );
       case BottomNavShape.curtain:
         // 剧场幕布: selected item in a gold spotlight.
-        final double spotWidth = fitWidth(58);
+        final double spotWidth =
+          fitWidth(spec.param('spotWidth', 58));
         final double spotDisc = math.min(40.0, spotWidth - 2);
         final double spotAlpha = useGlass
             ? GlassParams.alphaAt(GlassParams.selectedFullAlpha,
@@ -3428,8 +3605,10 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         );
       case BottomNavShape.fan:
         // 折扇: selected rib tip disc in accent.
-        final double fanWidth = fitWidth(56);
-        final double fanDisc = math.min(38.0, fanWidth - 2);
+        final double fanWidth =
+            fitWidth(spec.param('knobDiameter', 38) + 18);
+        final double fanDisc =
+            math.min(spec.param('knobDiameter', 38), fanWidth - 2);
         return Positioned(
           left: clampLeft(fanWidth),
           top: lift + 5,
@@ -3470,17 +3649,19 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // pill inside the cabin, icon + name only (the rest
         // are bare icons). pillGeometry keeps it off the
         // neighbour glyph at the first/last cell.
-        final (double cabinLeft, double cabinWidth) = pillGeometry(84);
+        final (double cabinLeft, double cabinWidth) =
+            pillGeometry(spec.param('capsuleWidth', 84));
         return Positioned(
           left: cabinLeft,
-          top: lift + 8,
+          top: lift + 30 - spec.param('capsuleHeight', 44) / 2,
           width: cabinWidth,
-          height: 44,
+          height: spec.param('capsuleHeight', 44),
           child: IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
                 color: sel,
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(
+                    spec.param('cornerRadius', 22)),
                 boxShadow: [
                   BoxShadow(
                       color: sel.withAlpha(110),
@@ -3515,8 +3696,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         return Positioned(
           left: 12,
           right: 12,
-          top: lift - 16,
-          height: 38,
+          top: lift + 3 - spec.param('upperHeight', 38) / 2,
+          height: spec.param('upperHeight', 38),
           child: IgnorePointer(
             child: Center(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -3548,8 +3729,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 .clamp(-1.0, 1.0)
                 .toDouble()
             : 0;
-        final double arcDy = -16 * (1 - arcT * arcT) + 8 * arcT * arcT;
-        final double arcDisc = fitWidth(42, margin: 4);
+        final double arcDy = (-16 * (1 - arcT * arcT) + 8 * arcT * arcT) *
+            spec.param('arcDepth', 34) /
+            34;
+        final double arcDisc =
+          fitWidth(spec.param('knobDiameter', 42), margin: 4);
         return Positioned(
           left: clampLeft(fitWidth(60)),
           top: lift + 4 + arcDy,
@@ -3582,7 +3766,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // animated drag position, so the knob follows the
         // finger and snaps to the cell on release (existing
         // drag-end), label under the track.
-        final double knobWidth = fitWidth(46, margin: 4);
+        final double knobWidth =
+          fitWidth(spec.param('knobWidth', 46), margin: 4);
         return Positioned(
           left: clampLeft(fitWidth(60)),
           top: lift + 2,
@@ -3591,10 +3776,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Container(
                 width: knobWidth,
-                height: 44,
+                height: spec.param('knobHeight', 44),
                 decoration: BoxDecoration(
                   color: sel,
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(
+                      spec.param('cornerRadius', 22)),
                   boxShadow: [
                     BoxShadow(
                         color: sel.withAlpha(120),
@@ -3619,20 +3805,26 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 .clamp(-1.0, 1.0)
                 .toDouble()
             : 0;
-        final double fanCardWidth =
-            math.min(cellWidth - 8, 56).clamp(40.0, 56.0).toDouble();
+        final double fanCardWidth = math
+            .min(cellWidth - 8, spec.param('cardWidth', 52) + 4)
+            .clamp(40.0, spec.param('cardWidth', 52) + 4)
+            .toDouble();
         return Positioned(
           left: clampLeft(fanCardWidth, 4),
-          top: lift - 6,
+          top: lift + 25 - (spec.param('cardHeight', 54) + 8) / 2,
           width: fanCardWidth,
-          height: 62,
+          height: spec.param('cardHeight', 54) + 8,
           child: IgnorePointer(
             child: Transform.rotate(
-              angle: fanT * 0.14,
+              angle: fanT *
+                  spec.param('tiltAngle', 8) *
+                  math.pi /
+                  180,
               child: Container(
                 decoration: BoxDecoration(
                   color: refPill.withAlpha(255),
-                  borderRadius: BorderRadius.circular(11),
+                  borderRadius: BorderRadius.circular(
+                      spec.param('cornerRadius', 10) + 1),
                   border: Border.all(color: sel, width: 1.5),
                   boxShadow: [
                     BoxShadow(
@@ -3660,7 +3852,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       case BottomNavShape.waveBuoy:
         // 波浪浮标: selected buoy disc lifted on the crest,
         // label under it; cx animates, so it rides the wave.
-        final double buoySize = fitWidth(44, margin: 4);
+        final double buoySize =
+          fitWidth(spec.param('knobDiameter', 44), margin: 4);
         return Positioned(
           left: clampLeft(fitWidth(60)),
           top: lift - 4,
@@ -3715,14 +3908,21 @@ class GlassBottomBarState extends State<GlassBottomBar> {
             pillGeometry(staggerWidth);
         return Positioned(
           left: staggerLeft,
-          top: lift + (itemIndex.isOdd ? 12 : 2),
+          top: lift +
+              7 +
+              (itemIndex.isOdd
+                  ? spec.param('staggerOffset', 5)
+                  : -spec.param('staggerOffset', 5)) -
+              (spec.param('capsuleHeight', 42) + 8) / 2 +
+              25,
           width: staggerW,
-          height: 50,
+          height: spec.param('capsuleHeight', 42) + 8,
           child: IgnorePointer(
             child: Container(
               decoration: BoxDecoration(
                 color: dark ? sel : const Color(0xFF14161A),
-                borderRadius: BorderRadius.circular(25),
+                borderRadius: BorderRadius.circular(
+                    spec.param('cornerRadius', 21) + 4),
                 boxShadow: [
                   BoxShadow(
                       color: Colors.black.withAlpha(85),
@@ -3798,16 +3998,23 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // Diameter from the actual visible count (the old /6
         // overflowed the row when a seventh item was shown and
         // shrank the circles when items were hidden).
+        final BottomNavStyleSpec spec =
+            bottomNavStyleController.effectiveSpec;
+        final double circleGap = spec.param('circleGap', 6);
         final double diameter = maxW.isFinite
-            ? ((maxW - (items.length - 1) * 6) / items.length)
-                .clamp(24.0, barHeight)
+            ? ((maxW - (items.length - 1) * circleGap) /
+                    items.length)
+                .clamp(
+                    24.0,
+                    math.min(barHeight,
+                        spec.param('circleDiameterMax', 64)))
                 .toDouble()
             : barHeight;
         final Widget row = Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             for (int i = 0; i < items.length; i++) ...[
-              if (i > 0) const SizedBox(width: 6),
+              if (i > 0) SizedBox(width: circleGap),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => widget.onTap(items[i]),
@@ -3993,7 +4200,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         // rim, slight stretch mid-cell) and vanishes on release.
         // Geometry stays the preset's own circle pitch.
         final double rowWidth =
-            items.length * diameter + (items.length - 1) * 6;
+            items.length * diameter +
+                (items.length - 1) * circleGap;
         final double rowLeft =
             maxW.isFinite ? (maxW - rowWidth) / 2 : 0.0;
         return GestureDetector(
@@ -4001,10 +4209,11 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           onHorizontalDragStart: (DragStartDetails details) =>
               _onBarDragStart(details,
                   selected: selected,
-                  cellWidth: diameter + 6,
+                  cellWidth: diameter + circleGap,
                   itemCount: items.length),
           onHorizontalDragUpdate: (DragUpdateDetails details) =>
-              _onBarDragUpdate(details, diameter + 6, items.length),
+              _onBarDragUpdate(
+                      details, diameter + circleGap, items.length),
           onHorizontalDragEnd: (DragEndDetails details) =>
               _onBarDragEnd(items, selected),
           onHorizontalDragCancel: () => _onBarDragCancel(selected),
@@ -4023,7 +4232,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     final double stretch =
                         1 + 0.10 * (frac * (1 - frac) * 4);
                     return Positioned(
-                      left: rowLeft + pillIndex * (diameter + 6),
+                      left: rowLeft + pillIndex * (diameter + circleGap),
                       top: 0,
                       width: diameter,
                       height: diameter,
@@ -4097,7 +4306,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     Color accent,
     double barHeight,
   ) {
-    final double size = barHeight - 8;
+    final double size = bottomNavStyleController.effectiveSpec
+        .param('quickActionSize', barHeight - 8);
     final cfg = uiConfig.value;
     final double t = cfg.glassTranslucency;
     final double alpha =
@@ -4236,8 +4446,21 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     return Container(
       decoration: BoxDecoration(
         borderRadius: widget.edgeToEdge
-            ? BorderRadius.zero
-            : BorderRadius.circular(bottomNavStyleController.effectiveSpec.barHeight / 2),
+            ? (bottomNavStyleController.effective.value ==
+                        BottomNavStyle.simple ||
+                    bottomNavStyleController.effective.value ==
+                        BottomNavStyle.flat
+                ? BorderRadius.vertical(
+                    top: Radius.circular(bottomNavStyleController
+                        .effectiveSpec
+                        .param('cornerRadius', 0)))
+                : BorderRadius.zero)
+            : BorderRadius.circular(bottomNavStyleController
+                .effectiveSpec
+                .param('cornerRadius',
+                    bottomNavStyleController
+                            .effectiveSpec.barHeight /
+                        2)),
         border: Border.all(
           // iOS white glass carries the fine bright highlight
           // edge; other skins keep the historical faint rim.
@@ -4954,7 +5177,10 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
 /// centre (animated with drag), [top] the bar's top edge.
 class _NavShapeClipper extends CustomClipper<Path> {
   const _NavShapeClipper(this.shape, this.cx, this.top, this.barH,
-      {this.cellWidth = 0, this.active = true, this.squareBottom = false});
+      {this.cellWidth = 0,
+      this.active = true,
+      this.squareBottom = false,
+      this.params = const <String, Object?>{}});
   final BottomNavShape shape;
   final double cx;
   final double top;
@@ -4970,10 +5196,21 @@ class _NavShapeClipper extends CustomClipper<Path> {
   /// over the gesture inset.
   final bool squareBottom;
 
+  /// The preset's effective fine parameters （细参数）: corner
+  /// radius, arc depth, wave amplitude/length, break gap,
+  /// fold inset, cabin side inset, drawer upper height.
+  /// Defaults are the historical constants.
+  final Map<String, Object?> params;
+
+  double _p(String key, double fallback) {
+    final Object? v = params[key];
+    return v is num ? v.toDouble() : fallback;
+  }
+
   Path pathFor(Size size) {
     final double w = size.width;
     final double bottom = top + barH;
-    const double r = 28;
+    final double r = _p('cornerRadius', 28);
     final Path p = Path();
     if (shape == BottomNavShape.capsuleString ||
         shape == BottomNavShape.dots ||
@@ -4993,21 +5230,24 @@ class _NavShapeClipper extends CustomClipper<Path> {
       // even in edge-to-edge placement.
       final double pillTop = top + 4;
       final double pillBottom = bottom - 8;
+      final double inset = _p('sideInset', 16);
       p.addRRect(RRect.fromRectAndRadius(
-          Rect.fromLTRB(16, pillTop, w - 16, pillBottom),
-          Radius.circular((pillBottom - pillTop) / 2)));
+          Rect.fromLTRB(inset, pillTop, w - inset, pillBottom),
+          Radius.circular(_p('cornerRadius', 22) + 4)));
       return p;
     }
     if (shape == BottomNavShape.doubleDrawer) {
       // 双层抽屉: upper layer (selected big icon + name)
       // inset like a drawer front, lower layer (small icons
       // + dots) full width below it.
+      final double upperH = _p('upperHeight', 38);
       p.addRRect(RRect.fromRectAndRadius(
-          Rect.fromLTRB(12, top - 16, w - 12, top + 22),
-          const Radius.circular(19)));
+          Rect.fromLTRB(
+              12, top + 3 - upperH / 2, w - 12, top + 3 + upperH / 2),
+          Radius.circular(r)));
       p.addRRect(RRect.fromRectAndRadius(
           Rect.fromLTRB(0, top + 26, w, bottom),
-          const Radius.circular(24)));
+          Radius.circular(r + 5)));
       return p;
     }
     if (shape == BottomNavShape.arcDock) {
@@ -5017,16 +5257,17 @@ class _NavShapeClipper extends CustomClipper<Path> {
       // end icon+label are never clipped.
       p.moveTo(0, top + 30);
       p.quadraticBezierTo(0, top + 14, 16, top + 13);
-      p.quadraticBezierTo(w / 2, top - 34, w - 16, top + 13);
+      p.quadraticBezierTo(w / 2,
+          top + 13 - 47 * _p('arcDepth', 34) / 34, w - 16, top + 13);
       p.quadraticBezierTo(w, top + 14, w, top + 30);
       if (squareBottom) {
         p.lineTo(w, bottom);
         p.lineTo(0, bottom);
       } else {
-        p.lineTo(w, bottom - 24);
-        p.quadraticBezierTo(w, bottom, w - 24, bottom);
-        p.lineTo(24, bottom);
-        p.quadraticBezierTo(0, bottom, 0, bottom - 24);
+        p.lineTo(w, bottom - r);
+        p.quadraticBezierTo(w, bottom, w - r, bottom);
+        p.lineTo(r, bottom);
+        p.quadraticBezierTo(0, bottom, 0, bottom - r);
       }
       p.close();
       return p;
@@ -5038,15 +5279,16 @@ class _NavShapeClipper extends CustomClipper<Path> {
       // (16/8dp) so first/last icon+label, centred a half
       // cell in, are never clipped at 4-7 items; the fold
       // shading is painted on the face layer.
-      p.moveTo(16, top + 4);
-      p.lineTo(w - 16, top + 4);
+      final double fold = _p('foldInset', 16);
+      p.moveTo(fold, top + 4);
+      p.lineTo(w - fold, top + 4);
       p.lineTo(w, top + 22);
       if (squareBottom) {
         p.lineTo(w, bottom);
         p.lineTo(0, bottom);
       } else {
-        p.lineTo(w - 8, bottom);
-        p.lineTo(8, bottom);
+        p.lineTo(w - fold / 2, bottom);
+        p.lineTo(fold / 2, bottom);
       }
       p.lineTo(0, top + 22);
       p.close();
@@ -5062,7 +5304,8 @@ class _NavShapeClipper extends CustomClipper<Path> {
       // half-gap clipped the neighbour icon's inner half away
       // mid-drag, beyond what the travelling disc itself
       // covers （拖动跨格邻格吞， same family as the notch dip).
-      final double gapHalf = math.min(27.0, cellWidth * 0.52);
+      final double gapHalf =
+          math.min(_p('gapHalf', 27), cellWidth * 0.52);
       // At the first/last cell the outer island is only a
       // narrow full-height sliver of bar face beside the disc —
       // the extra white crescent the user circled on both
@@ -5077,11 +5320,11 @@ class _NavShapeClipper extends CustomClipper<Path> {
         if (rgt - l < minIsland) return;
         p.addRRect(squareBottom
             ? RRect.fromRectAndCorners(Rect.fromLTRB(l, top, rgt, bottom),
-                topLeft: const Radius.circular(28),
-                topRight: const Radius.circular(28))
+                topLeft: Radius.circular(r),
+                topRight: Radius.circular(r))
             : RRect.fromRectAndRadius(
                 Rect.fromLTRB(l, top, rgt, bottom),
-                const Radius.circular(28)));
+                Radius.circular(r)));
       }
       island(0, (cx - gapHalf).clamp(0.0, w).toDouble());
       island((cx + gapHalf).clamp(0.0, w).toDouble(), w);
@@ -5117,8 +5360,8 @@ class _NavShapeClipper extends CustomClipper<Path> {
       // below reach so the circle never overhangs (an arc
       // deeper than its half-width curls back under itself
       // and throws a pointed lip at the rim).
-      final double arcDepth =
-          math.min(isFloat ? 25.0 : 28.0, reach - 4);
+      final double arcDepth = math.min(
+          _p('arcDepth', isFloat ? 25 : 28), reach - 4);
       final double arcR =
           (reach * reach + arcDepth * arcDepth) / (2 * arcDepth);
       double dipY(double x) {
@@ -5150,7 +5393,9 @@ class _NavShapeClipper extends CustomClipper<Path> {
       // crest above the rest.
       double waveY(double x) {
         final double d = x - cx;
-        final double swell = 7 * math.exp(-(d * d) / (2 * 46 * 46));
+        final double amp = _p('waveAmplitude', 4.5);
+        final double swell =
+            7 * amp / 4.5 * math.exp(-(d * d) / (2 * 46 * 46));
         // Taper the wave to a calm level at both ends so a
         // first/last-cell selection never throws a sharp
         // triangular spike out of the bar corner (user
@@ -5162,17 +5407,21 @@ class _NavShapeClipper extends CustomClipper<Path> {
         // stays above the neighbour icons' tops (~top + 11 with
         // the tallest skin glyph): the row is inside this clip,
         // so a deeper trough sheared icon tops off.
-        final double y = top + 6 - swell - 4.5 * math.cos(d * 2 * math.pi / 72);
+        final double y = top +
+            6 -
+            swell -
+            amp * math.cos(d * 2 * math.pi / _p('waveLength', 72));
         return top + 8 + (y - top - 8) * ease;
       }
       // Wide corner blends: a 16dp quadratic from a tapered
       // edge read as a sharp spike at first/last selection.
-      p.moveTo(0, waveY(0) + 20);
-      p.quadraticBezierTo(0, waveY(0), 20, waveY(20));
-      for (double x = 22; x < w - 20; x += 2) {
+      final double blend = (20 * r / 28).clamp(2.0, 32.0).toDouble();
+      p.moveTo(0, waveY(0) + blend);
+      p.quadraticBezierTo(0, waveY(0), blend, waveY(blend));
+      for (double x = blend + 2; x < w - blend; x += 2) {
         p.lineTo(x, waveY(x));
       }
-      p.quadraticBezierTo(w, waveY(w), w, waveY(w) + 20);
+      p.quadraticBezierTo(w, waveY(w), w, waveY(w) + blend);
     } else if (shape == BottomNavShape.crescent) {
       // 圆弧桥 (user 2026-12-29: 弄成圆弧桥形): an arch
       // bridge deck — the top edge arcs high over the middle
@@ -5184,38 +5433,30 @@ class _NavShapeClipper extends CustomClipper<Path> {
       // stay >=48dp tall so end icon+label fit.
       p.moveTo(0, top + 34);
       p.quadraticBezierTo(0, top + 18, 18, top + 16);
-      p.quadraticBezierTo(w / 2, top - 30, w - 18, top + 16);
+      p.quadraticBezierTo(w / 2,
+          top + 16 - 46 * _p('arcDepth', 30) / 30, w - 18, top + 16);
       p.quadraticBezierTo(w, top + 18, w, top + 34);
       if (squareBottom) {
         p.lineTo(w, bottom);
         p.lineTo(0, bottom);
       } else {
-        p.lineTo(w, bottom - 18);
+        p.lineTo(w, bottom - r);
         p.quadraticBezierTo(w, bottom - 4, w - 16, bottom - 2);
         // Concave arch underside: rises 18dp into the middle.
-        p.quadraticBezierTo(w / 2, bottom - 34, 16, bottom - 2);
-        p.quadraticBezierTo(0, bottom - 4, 0, bottom - 18);
+        p.quadraticBezierTo(w / 2,
+            bottom - 2 - 32 * _p('arcDepth', 30) / 30, 16, bottom - 2);
+        p.quadraticBezierTo(0, bottom - 4, 0, bottom - r);
       }
       p.close();
       return p;
     } else {
-      final double rr = shape == BottomNavShape.stack
-          ? 22
-          : shape == BottomNavShape.film
-              ? 14
-              : shape == BottomNavShape.neon
-                  ? 24
-                  : r;
+      final double rr = r;
       p.moveTo(0, top + rr);
       p.quadraticBezierTo(0, top, rr, top);
       p.lineTo(w - rr, top);
       p.quadraticBezierTo(w, top, w, top + rr);
     }
-    final double br = shape == BottomNavShape.film
-        ? 14
-        : shape == BottomNavShape.neon
-            ? 24
-            : r;
+    final double br = r;
     if (squareBottom) {
       p.lineTo(w, bottom);
       p.lineTo(0, bottom);
@@ -5239,7 +5480,8 @@ class _NavShapeClipper extends CustomClipper<Path> {
       old.top != top ||
       old.cellWidth != cellWidth ||
       old.active != active ||
-      old.squareBottom != squareBottom;
+      old.squareBottom != squareBottom ||
+      old.params != params;
 }
 
 class _NavShapeShadowPainter extends CustomPainter {
@@ -5257,12 +5499,17 @@ class _NavShapeShadowPainter extends CustomPainter {
       old.clipper.cx != clipper.cx ||
       old.clipper.active != clipper.active ||
       old.clipper.squareBottom != clipper.squareBottom ||
+      old.clipper.params != clipper.params ||
       old.dark != dark;
 }
 
 class _ElasticLinePainter extends CustomPainter {
-  const _ElasticLinePainter(this.cx, this.color);
-  final double cx; final Color color;
+  const _ElasticLinePainter(
+      this.cx, this.color, this.thickness, this.dotRadius);
+  final double cx;
+  final Color color;
+  final double thickness;
+  final double dotRadius;
   @override
   void paint(Canvas canvas, Size size) {
     // String pinned at both ends (baseline), pulled up to a
@@ -5279,12 +5526,17 @@ class _ElasticLinePainter extends CustomPainter {
         Paint()
           ..color = color
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
+          ..strokeWidth = thickness
           ..strokeCap = StrokeCap.round);
-    canvas.drawCircle(Offset(apexX, 2), 3.5, Paint()..color = color);
+    canvas.drawCircle(
+        Offset(apexX, 2), dotRadius, Paint()..color = color);
   }
   @override
-  bool shouldRepaint(_ElasticLinePainter old) => old.cx != cx || old.color != color;
+  bool shouldRepaint(_ElasticLinePainter old) =>
+      old.cx != cx ||
+      old.color != color ||
+      old.thickness != thickness ||
+      old.dotRadius != dotRadius;
 }
 
 
@@ -5293,19 +5545,25 @@ class _ElasticLinePainter extends CustomPainter {
 /// drag, so the crest travels smoothly and the icons — lifted
 /// by the same crest in the row transform — float on it).
 class _WaveBuoyPainter extends CustomPainter {
-  const _WaveBuoyPainter(this.cx, this.lift, this.color, this.dark, this.active);
+  const _WaveBuoyPainter(this.cx, this.lift, this.color, this.dark,
+      this.active, this.amplitude, this.wavelength);
   final double cx;
   final double lift;
   final Color color;
   final bool dark;
   final bool active;
+  final double amplitude;
+  final double wavelength;
   @override
   void paint(Canvas canvas, Size size) {
     double waveY(double x) {
       final double d = x - cx;
       final double crest =
-          active ? 11 * math.exp(-(d * d) / (2 * 52 * 52)) : 0;
-      return lift + 40 - crest + 2.5 * math.sin(x / 34);
+          active ? amplitude * math.exp(-(d * d) / (2 * 52 * 52)) : 0;
+      return lift +
+          40 -
+          crest +
+          2.5 * amplitude / 11 * math.sin(x * 2 * math.pi / wavelength);
     }
 
     final Path p = Path()..moveTo(0, waveY(0));
@@ -5329,15 +5587,19 @@ class _WaveBuoyPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_WaveBuoyPainter old) =>
-      old.cx != cx || old.color != color || old.active != active;
+      old.cx != cx ||
+      old.color != color ||
+      old.active != active ||
+      old.amplitude != amplitude ||
+      old.wavelength != wavelength;
 }
 
 /// 垂带书签 ribbon outline: rectangle ending in a V notch.
 class _RibbonClipper extends CustomClipper<Path> {
-  const _RibbonClipper();
+  const _RibbonClipper(this.notch);
+  final double notch;
 
   Path pathFor(Size size) {
-    const double notch = 10;
     return Path()
       ..moveTo(0, 0)
       ..lineTo(size.width, 0)
@@ -5351,7 +5613,7 @@ class _RibbonClipper extends CustomClipper<Path> {
   Path getClip(Size size) => pathFor(size);
 
   @override
-  bool shouldReclip(_RibbonClipper old) => false;
+  bool shouldReclip(_RibbonClipper old) => old.notch != notch;
 }
 
 /// Soft shadow for a clipper-defined adornment/disc shape
@@ -5393,8 +5655,8 @@ const Color _gunmetal = Color(0xFF45413B);
 /// bronze end stops at both ends. Icons ride above the
 /// track, labels below it (see the row-content spacer).
 class _ZipperPainter extends CustomPainter {
-  const _ZipperPainter(
-      this.cx, this.top, this.dark, this.active, this.t);
+  const _ZipperPainter(this.cx, this.top, this.dark, this.active,
+      this.t, this.toothPitch, this.toothHeight);
   final double cx;
   final double top;
   final bool dark;
@@ -5405,6 +5667,11 @@ class _ZipperPainter extends CustomPainter {
 
   /// Liquid-glass translucency (tape fades with it).
   final double t;
+
+  /// Fine parameters: centre-to-centre tooth spacing and the
+  /// tooth's neck-to-head height (defaults 10 / 7.6).
+  final double toothPitch;
+  final double toothHeight;
 
   /// How far the teeth have parted at [x]: 0 at and ahead of
   /// the slider, widening behind it to a capped V. The cap is
@@ -5495,19 +5762,21 @@ class _ZipperPainter extends CustomPainter {
     final double toothAlpha = 1 - 0.15 * t;
     final Paint toothShadow = Paint()
       ..color = Colors.black.withAlpha(dark ? 120 : 85);
+    final double hs = toothHeight / 7.6;
+    final double ws = toothPitch / 10;
     void drawTooth(double xc, double s, double open) {
-      final double neckY = midY - s * 6.2 - s * open;
-      final double headY = midY + s * 1.4 - s * open;
-      final double shoulderY = headY - s * 2.8;
+      final double neckY = midY - s * 6.2 * hs - s * open;
+      final double headY = midY + s * 1.4 * hs - s * open;
+      final double shoulderY = headY - s * 2.8 * hs;
       Path body(double dx, double dy) => Path()
-        ..moveTo(xc - 2.3 + dx, neckY + dy)
-        ..lineTo(xc + 2.3 + dx, neckY + dy)
-        ..lineTo(xc + 3.8 + dx, shoulderY + dy)
-        ..quadraticBezierTo(xc + 3.8 + dx, headY + dy,
-            xc + 1.8 + dx, headY + dy)
-        ..lineTo(xc - 1.8 + dx, headY + dy)
-        ..quadraticBezierTo(xc - 3.8 + dx, headY + dy,
-            xc - 3.8 + dx, shoulderY + dy)
+        ..moveTo(xc - 2.3 * ws + dx, neckY + dy)
+        ..lineTo(xc + 2.3 * ws + dx, neckY + dy)
+        ..lineTo(xc + 3.8 * ws + dx, shoulderY + dy)
+        ..quadraticBezierTo(xc + 3.8 * ws + dx, headY + dy,
+            xc + 1.8 * ws + dx, headY + dy)
+        ..lineTo(xc - 1.8 * ws + dx, headY + dy)
+        ..quadraticBezierTo(xc - 3.8 * ws + dx, headY + dy,
+            xc - 3.8 * ws + dx, shoulderY + dy)
         ..close();
       canvas.drawPath(body(0, 1), toothShadow);
       canvas.drawPath(
@@ -5522,32 +5791,32 @@ class _ZipperPainter extends CustomPainter {
                 _bronzeDark.withValues(alpha: toothAlpha),
               ],
               stops: const [0, 0.45, 1],
-            ).createShader(Rect.fromLTWH(xc - 3.8,
-                math.min(neckY, headY), 7.6, 7.6)));
+            ).createShader(Rect.fromLTWH(xc - 3.8 * ws,
+                math.min(neckY, headY), 7.6 * ws, toothHeight)));
       // Dark right facet + centre groove.
       canvas.drawPath(
           Path()
-            ..moveTo(xc + 0.8, neckY)
-            ..lineTo(xc + 2.3, neckY)
-            ..lineTo(xc + 3.8, shoulderY)
+            ..moveTo(xc + 0.8 * ws, neckY)
+            ..lineTo(xc + 2.3 * ws, neckY)
+            ..lineTo(xc + 3.8 * ws, shoulderY)
             ..quadraticBezierTo(
-                xc + 3.8, headY, xc + 1.8, headY)
-            ..lineTo(xc + 0.8, headY)
+                xc + 3.8 * ws, headY, xc + 1.8 * ws, headY)
+            ..lineTo(xc + 0.8 * ws, headY)
             ..close(),
           Paint()
             ..color = _bronzeEdge
                 .withValues(alpha: 0.45 * toothAlpha));
       canvas.drawLine(
-          Offset(xc, neckY + s * 1.2),
-          Offset(xc, headY - s * 1.6),
+          Offset(xc, neckY + s * 1.2 * hs),
+          Offset(xc, headY - s * 1.6 * hs),
           Paint()
             ..color = _bronzeEdge
                 .withValues(alpha: 0.55 * toothAlpha)
             ..strokeWidth = 1);
       // Pale highlight on the head's leading edge.
       canvas.drawLine(
-          Offset(xc - 2.4, headY - s * 1.1),
-          Offset(xc + 0.6, headY - s * 1.1),
+          Offset(xc - 2.4 * ws, headY - s * 1.1 * hs),
+          Offset(xc + 0.6 * ws, headY - s * 1.1 * hs),
           Paint()
             ..color = _bronzePale
                 .withValues(alpha: 0.85 * toothAlpha)
@@ -5555,9 +5824,14 @@ class _ZipperPainter extends CustomPainter {
             ..strokeCap = StrokeCap.round);
     }
 
-    for (double x = left + 7.5; x < right - 4; x += 10) {
+    for (double x = left + toothPitch * 0.75;
+        x < right - 4;
+        x += toothPitch) {
       drawTooth(x, 1, _openAt(x));
-      if (x + 5 < right - 4) drawTooth(x + 5, -1, _openAt(x + 5));
+      if (x + toothPitch / 2 < right - 4) {
+        drawTooth(
+            x + toothPitch / 2, -1, _openAt(x + toothPitch / 2));
+      }
     }
     // End stops: the bronze blocks a real zipper ends in,
     // riveted, spanning both tapes.
@@ -5596,7 +5870,9 @@ class _ZipperPainter extends CustomPainter {
       old.top != top ||
       old.dark != dark ||
       old.active != active ||
-      old.t != t;
+      old.t != t ||
+      old.toothPitch != toothPitch ||
+      old.toothHeight != toothHeight;
 }
 
 /// The仿真 pull itself, painted in the adornment's
@@ -5945,7 +6221,7 @@ class _CurtainPainter extends CustomPainter {
 /// bottom-centre pivot; the sector under cx is lit.
 class _FanPainter extends CustomPainter {
   const _FanPainter(this.cx, this.top, this.barH, this.dark,
-      this.sel, this.active, this.t);
+      this.sel, this.active, this.t, this.ribs);
   final double cx;
   final double top;
   final double barH;
@@ -5955,11 +6231,11 @@ class _FanPainter extends CustomPainter {
 
   /// Liquid-glass translucency (ink fades with it).
   final double t;
+  final int ribs;
   @override
   void paint(Canvas canvas, Size size) {
     final double w = size.width;
     final Offset pivot = Offset(w / 2, top + barH + 26);
-    const int ribs = 13;
     // Sector first, ribs over it (the sector wash greyed
     // the lit rib when painted after). No pivot dot: it
     // sat below the clip when floating and poked into the
@@ -6001,16 +6277,19 @@ class _FanPainter extends CustomPainter {
       old.dark != dark ||
       old.sel != sel ||
       old.active != active ||
-      old.t != t;
+      old.t != t ||
+      old.ribs != ribs;
 }
 
 /// 折纸底栏 fold shading: darker triangles at both folded
 /// ends with a crease line, painted under the row.
 class _OrigamiFoldPainter extends CustomPainter {
-  const _OrigamiFoldPainter(this.top, this.barH, this.dark);
+  const _OrigamiFoldPainter(
+      this.top, this.barH, this.dark, this.foldInset);
   final double top;
   final double barH;
   final bool dark;
+  final double foldInset;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -6028,22 +6307,26 @@ class _OrigamiFoldPainter extends CustomPainter {
       ..strokeWidth = 1;
     final Path left = Path()
       ..moveTo(0, top + 22)
-      ..lineTo(16, top + 4)
-      ..lineTo(8, bottom)
+      ..lineTo(foldInset, top + 4)
+      ..lineTo(foldInset / 2, bottom)
       ..close();
     final Path right = Path()
       ..moveTo(w, top + 22)
-      ..lineTo(w - 16, top + 4)
-      ..lineTo(w - 8, bottom)
+      ..lineTo(w - foldInset, top + 4)
+      ..lineTo(w - foldInset / 2, bottom)
       ..close();
     canvas.drawPath(left, fill);
     canvas.drawPath(right, fill);
-    canvas.drawLine(Offset(16, top + 4), Offset(8, bottom), crease);
-    canvas.drawLine(
-        Offset(w - 16, top + 4), Offset(w - 8, bottom), crease);
+    canvas.drawLine(Offset(foldInset, top + 4),
+        Offset(foldInset / 2, bottom), crease);
+    canvas.drawLine(Offset(w - foldInset, top + 4),
+        Offset(w - foldInset / 2, bottom), crease);
   }
 
   @override
   bool shouldRepaint(_OrigamiFoldPainter old) =>
-      old.top != top || old.barH != barH || old.dark != dark;
+      old.top != top ||
+      old.barH != barH ||
+      old.dark != dark ||
+      old.foldInset != foldInset;
 }

@@ -425,6 +425,7 @@ class BottomNavStyleSpec {
     this.splitQuickAction = false,
     this.shape = BottomNavShape.capsule,
     this.widthFactor = 1,
+    this.params = const <String, Object?>{},
   });
 
   /// Height of the bar's content row (64dp classic, 52dp compact).
@@ -455,8 +456,402 @@ class BottomNavStyleSpec {
   final bool splitQuickAction;
   final BottomNavShape shape;
   final double widthFactor;
+
+  /// Effective fine parameters （细参数） for this preset's kind:
+  /// the kind's defaults (see [bottomNavParamsForKind]) merged
+  /// with the definition's clamped overrides, plus any unknown
+  /// keys preserved verbatim. The renderer reads them through
+  /// [param]; a spec built without params (a bare kind spec)
+  /// falls back to the renderer's historical constants, which
+  /// are exactly the registry defaults, so nothing shifts.
+  final Map<String, Object?> params;
+
+  /// One fine parameter as a double; [fallback] (the historical
+  /// constant) when absent or not numeric. Values arriving via
+  /// a definition were already clamped to the registry range
+  /// at parse time; the clamp here only guards hand-built specs.
+  double param(String key, double fallback) {
+    final Object? v = params[key];
+    return v is num ? v.toDouble() : fallback;
+  }
+
+  BottomNavStyleSpec withParams(Map<String, Object?> params) =>
+      BottomNavStyleSpec(
+        barHeight: barHeight,
+        iconSize: iconSize,
+        labelMode: labelMode,
+        pillMode: pillMode,
+        pillHeight: pillHeight,
+        pillMinWidth: pillMinWidth,
+        pillMaxWidth: pillMaxWidth,
+        forceGlass: forceGlass,
+        separateButtons: separateButtons,
+        splitQuickAction: splitQuickAction,
+        shape: shape,
+        widthFactor: widthFactor,
+        params: params,
+      );
 }
 
+
+
+// ---------------------------------------------------------------------------
+// Fine parameters （细参数， 2027-01-01)
+//
+// Every kind carries a small set of named numeric knobs beyond
+// spec: tooth pitch/height for 拉链， wave amplitude/length for
+// the wave family, tilt for 卡片扇/折纸/多米诺， arc depth for the
+// arc family, capsule width/height/gap for the capsule family,
+// knob diameter for the disc family, plus cornerRadius/labelGap
+// nearly everywhere. The defaults below are the renderer's
+// historical constants, so a definition without params (every
+// pre-2027-01-01 import) renders exactly as before. Parsing a
+// definition fills missing keys with these defaults, clamps
+// out-of-range values into range (never crashes; the code
+// editor reports what it clamped), rejects non-numeric values
+// for known keys with a readable reason, and preserves unknown
+// keys verbatim so a newer file round-trips through an older
+// build without losing data. Editing a value in the code
+// editor and saving drives the live bar and both previews
+// (picker card + editor draft) from this same table.
+// ---------------------------------------------------------------------------
+
+/// One fine parameter of a kind: wire key, editor label,
+/// default (the historical constant) and the clamp range.
+class BottomNavParamDef {
+  const BottomNavParamDef(
+      this.key, this.label, this.defaultValue, this.min, this.max);
+  final String key;
+  final String label;
+  final double defaultValue;
+  final double min;
+  final double max;
+}
+
+BottomNavParamDef _corner(double d) =>
+    BottomNavParamDef('cornerRadius', '圆角', d, 0, 40);
+const BottomNavParamDef _labelGap =
+    BottomNavParamDef('labelGap', '图标与名称间距', 2, 0, 8);
+BottomNavParamDef _knob(double d) =>
+    BottomNavParamDef('knobDiameter', '圆钮直径', d, 30, 72);
+BottomNavParamDef _capW(double d) =>
+    BottomNavParamDef('capsuleWidth', '胶囊宽', d, 40, 120);
+BottomNavParamDef _capH(double d) =>
+    BottomNavParamDef('capsuleHeight', '胶囊高', d, 28, 60);
+
+/// The fine parameters of one render kind, in editor order.
+List<BottomNavParamDef> bottomNavParamsForKind(String kind) =>
+    switch (kind) {
+      'classic' || 'liquid' || 'labels' || 'split' => <BottomNavParamDef>[
+          _corner(32),
+          _labelGap,
+          if (kind == 'labels')
+            const BottomNavParamDef(
+                'expandedPadding', '展开胶囊内边距', 10, 4, 20),
+          if (kind == 'split')
+            const BottomNavParamDef(
+                'quickActionSize', '快捷圆钮直径', 56, 36, 72),
+        ],
+      'simple' => <BottomNavParamDef>[
+          _corner(0),
+          _labelGap,
+          const BottomNavParamDef(
+              'underlineThickness', '下划线粗细', 3, 1, 6),
+        ],
+      'compact' => <BottomNavParamDef>[_corner(26), _labelGap],
+      'separate' => const <BottomNavParamDef>[
+          BottomNavParamDef('circleGap', '圆钮间距', 6, 0, 16),
+          BottomNavParamDef(
+              'circleDiameterMax', '圆钮直径上限', 64, 40, 80),
+          _labelGap,
+        ],
+      'island' => <BottomNavParamDef>[_corner(28), _labelGap],
+      'bump' => <BottomNavParamDef>[_corner(28), _labelGap, _knob(56)],
+      'notch' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          _knob(42),
+          const BottomNavParamDef('arcDepth', '凹口弧深', 28, 12, 32),
+        ],
+      'wave' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          const BottomNavParamDef(
+              'waveAmplitude', '波幅', 4.5, 0, 8),
+          const BottomNavParamDef('waveLength', '波长', 72, 40, 140),
+          _capW(88),
+          _capH(38),
+        ],
+      'stack' => <BottomNavParamDef>[
+          _corner(22),
+          _labelGap,
+          const BottomNavParamDef('cardWidth', '卡片宽', 62, 44, 80),
+          const BottomNavParamDef('cardHeight', '卡片高', 62, 44, 76),
+          const BottomNavParamDef('tiltAngle', '倾斜角度', -2, -12, 12),
+        ],
+      'stretch' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          _capW(84),
+          _capH(46),
+        ],
+      'float' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          _knob(52),
+          const BottomNavParamDef('arcDepth', '让位弧深', 25, 10, 32),
+        ],
+      'elastic' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          const BottomNavParamDef(
+              'lineThickness', '弹线粗细', 2.5, 1, 6),
+          const BottomNavParamDef('dotSize', '落点圆点直径', 7, 3, 14),
+        ],
+      'drawer' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          const BottomNavParamDef('tabWidth', '书签宽', 54, 38, 72),
+          const BottomNavParamDef('tabHeight', '书签高', 66, 48, 84),
+          const BottomNavParamDef('tabRadius', '书签顶圆角', 12, 0, 24),
+        ],
+      'flat' => <BottomNavParamDef>[
+          _corner(0),
+          _labelGap,
+          const BottomNavParamDef('pageRadius', '日历页圆角', 10, 0, 24),
+          const BottomNavParamDef(
+              'flipDurationMs', '翻页时长毫秒', 700, 0, 1600),
+        ],
+      'dualClassic' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          _knob(42),
+        ],
+      'dual' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          _knob(48),
+          const BottomNavParamDef('gapHalf', '断口半宽', 27, 18, 36),
+        ],
+      'crescent' => <BottomNavParamDef>[
+          _corner(18),
+          _labelGap,
+          const BottomNavParamDef('arcDepth', '桥拱弧高', 30, 10, 44),
+        ],
+      'lens' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          _knob(58),
+          const BottomNavParamDef('lensBlur', '透镜模糊', 6, 0, 16),
+        ],
+      'film' => <BottomNavParamDef>[
+          _corner(14),
+          _labelGap,
+          const BottomNavParamDef('holePitch', '齿孔间距', 20, 12, 36),
+          const BottomNavParamDef('holeWidth', '齿孔宽', 8, 4, 14),
+          const BottomNavParamDef('holeHeight', '齿孔高', 5, 3, 10),
+          const BottomNavParamDef(
+              'frameHeight', '画面框高', 42, 30, 54),
+        ],
+      'neon' => <BottomNavParamDef>[
+          _corner(24),
+          _labelGap,
+          _knob(54),
+          const BottomNavParamDef('ringWidth', '光圈粗细', 2, 1, 5),
+          const BottomNavParamDef('glowBlur', '辉光半径', 14, 0, 32),
+        ],
+      'sideDock' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          const BottomNavParamDef('dockWidth', '竖坞宽', 56, 44, 76),
+        ],
+      'groove' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          _knob(48),
+          const BottomNavParamDef(
+              'grooveHeight', '凹槽高', 14, 6, 24),
+        ],
+      'capsuleString' => <BottomNavParamDef>[
+          _corner(25),
+          _labelGap,
+          _capW(76),
+          _capH(50),
+          const BottomNavParamDef('capsuleGap', '胶囊间距', 12, 4, 28),
+        ],
+      'ribbon' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          const BottomNavParamDef('ribbonWidth', '垂带宽', 54, 38, 72),
+          const BottomNavParamDef('ribbonHeight', '垂带长', 80, 56, 96),
+          const BottomNavParamDef('notchDepth', '燕尾深', 10, 0, 20),
+        ],
+      'origami' => <BottomNavParamDef>[
+          _corner(23),
+          _labelGap,
+          const BottomNavParamDef('foldInset', '折边内收', 16, 6, 30),
+          _capH(46),
+        ],
+      'dots' => <BottomNavParamDef>[
+          _corner(23),
+          _labelGap,
+          _knob(46),
+          const BottomNavParamDef('dotSize', '圆点直径', 6, 3, 12),
+        ],
+      'zipper' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          const BottomNavParamDef('toothPitch', '齿距', 10, 6, 16),
+          const BottomNavParamDef('toothHeight', '齿高', 7.6, 4, 10),
+          const BottomNavParamDef(
+              'sliderWidth', '拉链头宽', 50, 40, 64),
+        ],
+      'domino' => <BottomNavParamDef>[
+          _corner(8),
+          _labelGap,
+          const BottomNavParamDef('tileWidth', '骨牌宽', 46, 34, 64),
+          const BottomNavParamDef('tileHeight', '骨牌高', 54, 40, 68),
+          const BottomNavParamDef(
+              'tiltAngle', '倾倒角度', -6.9, -16, 16),
+        ],
+      'curtain' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          const BottomNavParamDef(
+              'curtainWidth', '幕布宽上限', 30, 14, 44),
+          const BottomNavParamDef('spotWidth', '聚光宽', 58, 40, 76),
+        ],
+      'fan' => <BottomNavParamDef>[
+          _corner(28),
+          _labelGap,
+          const BottomNavParamDef('ribCount', '扇骨数', 13, 7, 21),
+          _knob(38),
+        ],
+      'pillCabin' => <BottomNavParamDef>[
+          _corner(22),
+          _labelGap,
+          _capW(84),
+          _capH(44),
+          const BottomNavParamDef('sideInset', '舱体侧边距', 16, 4, 40),
+        ],
+      'doubleDrawer' => <BottomNavParamDef>[
+          _corner(19),
+          _labelGap,
+          const BottomNavParamDef(
+              'upperHeight', '上层高', 38, 28, 52),
+          const BottomNavParamDef('dotSize', '圆点直径', 6, 3, 12),
+        ],
+      'arcDock' => <BottomNavParamDef>[
+          _corner(24),
+          _labelGap,
+          const BottomNavParamDef('arcDepth', '弧高', 34, 12, 48),
+          _knob(42),
+        ],
+      'magnetTrack' => <BottomNavParamDef>[
+          _corner(22),
+          _labelGap,
+          const BottomNavParamDef(
+              'trackThickness', '轨道粗细', 3, 1, 8),
+          const BottomNavParamDef('knobWidth', '滑块宽', 46, 34, 64),
+          const BottomNavParamDef('knobHeight', '滑块高', 44, 32, 58),
+        ],
+      'cardFan' => <BottomNavParamDef>[
+          _corner(10),
+          _labelGap,
+          const BottomNavParamDef('cardWidth', '卡片宽', 52, 38, 68),
+          const BottomNavParamDef('cardHeight', '卡片高', 54, 40, 68),
+          const BottomNavParamDef('tiltAngle', '展开倾斜', 8, 0, 16),
+        ],
+      'waveBuoy' => <BottomNavParamDef>[
+          _labelGap,
+          const BottomNavParamDef(
+              'waveAmplitude', '波幅', 11, 0, 18),
+          const BottomNavParamDef(
+              'waveLength', '波长', 214, 90, 360),
+          _knob(44),
+        ],
+      'minimalTicks' => <BottomNavParamDef>[
+          _corner(2),
+          _labelGap,
+          const BottomNavParamDef(
+              'tickLength', '选中刻度长', 26, 12, 44),
+          const BottomNavParamDef(
+              'tickThickness', '刻度粗细', 4, 2, 8),
+        ],
+      'capsuleStagger' => <BottomNavParamDef>[
+          _corner(21),
+          _labelGap,
+          _capW(58),
+          _capH(42),
+          const BottomNavParamDef(
+              'staggerOffset', '错落高低差', 5, 0, 12),
+        ],
+      _ => <BottomNavParamDef>[_corner(28), _labelGap],
+    };
+
+/// Default of one fine parameter for [kind], or null when the
+/// kind has no such knob (previews scale by value/default).
+double? bottomNavParamDefault(String kind, String key) {
+  for (final BottomNavParamDef d in bottomNavParamsForKind(kind)) {
+    if (d.key == key) return d.defaultValue;
+  }
+  return null;
+}
+
+/// Effective params for [kind]: registry defaults, overridden
+/// by [raw]'s known keys clamped into range, unknown keys
+/// preserved verbatim after the known ones. Throws
+/// [FormatException] (via [bad]) only when a known key is not
+/// numeric — out-of-range numbers clamp, never reject.
+Map<String, Object?> effectiveBottomNavParams(
+  String kind,
+  Map<dynamic, dynamic>? raw,
+  FormatException Function(String) bad,
+) {
+  final List<BottomNavParamDef> defs = bottomNavParamsForKind(kind);
+  final Set<String> known = <String>{
+    for (final BottomNavParamDef d in defs) d.key,
+  };
+  final Map<String, Object?> out = <String, Object?>{};
+  for (final BottomNavParamDef d in defs) {
+    final Object? v = raw?[d.key];
+    if (v == null) {
+      out[d.key] = _paramNum(d.defaultValue);
+    } else if (v is num) {
+      out[d.key] =
+          _paramNum(v.toDouble().clamp(d.min, d.max).toDouble());
+    } else {
+      throw bad('params.${d.key}（${d.label}）必须是数字');
+    }
+  }
+  if (raw != null) {
+    for (final MapEntry<dynamic, dynamic> e in raw.entries) {
+      final String key = '${e.key}';
+      if (!known.contains(key)) out[key] = e.value;
+    }
+  }
+  return out;
+}
+
+num _paramNum(double v) => v == v.roundToDouble() ? v.toInt() : v;
+
+/// Human-readable clamp notes for a draft definition: known
+/// params whose raw value sat outside the registry range and
+/// was clamped on parse. The code editor shows these so the
+/// clamp is never silent; import clamps the same way.
+List<String> bottomNavParamClampNotes(
+    String kind, Map<dynamic, dynamic>? raw) {
+  if (raw == null) return const <String>[];
+  final List<String> notes = <String>[];
+  for (final BottomNavParamDef d in bottomNavParamsForKind(kind)) {
+    final Object? v = raw[d.key];
+    if (v is num && (v < d.min || v > d.max)) {
+      notes.add('${d.key}（${d.label}）$v 超出 ${d.min}-${d.max}，'
+          '已自动夹取为 ${v.toDouble().clamp(d.min, d.max)}');
+    }
+  }
+  return notes;
+}
 
 // ---------------------------------------------------------------------------
 // External preset definitions （预设外置， 2027-01-01)
@@ -470,10 +865,13 @@ class BottomNavStyleSpec {
 // `spec` carries the geometry/label/selection/material
 // parameters the generic shaped-bar renderer draws with
 // (barHeight/iconSize/labelMode/pillMode/pill sizes/forceGlass/
-// separateButtons/splitQuickAction/shape/widthFactor). Editing
-// those values in the picker page's code editor changes the
-// live bar; `params` is a free-form object preserved verbatim
-// for future per-shape knobs. Honest scope: the per-shape
+// separateButtons/splitQuickAction/shape/widthFactor), and
+// `params` carries the kind's fine parameters （齿距/波幅/倾斜/
+// 弧深/胶囊宽高/圆钮直径/圆角/间距， see [bottomNavParamsForKind]).
+/// Editing either in the picker page's code editor changes the
+// live bar and both previews; missing params take the kind
+// defaults, out-of-range values clamp, unknown keys are
+// preserved verbatim. Honest scope: the per-shape
 // drawing code (the zipper simulation, wave outline, card fan
 // ...) stays in the body as the kind renderer — what moved out
 // is the 37 definitions themselves, so the picker/random pools
@@ -504,7 +902,10 @@ class BottomNavPresetDef {
   final String category;
   final BottomNavStyleSpec spec;
 
-  /// Free-form extra parameters, preserved on export/edit.
+  /// Effective fine parameters: kind defaults merged with the
+  /// definition's clamped overrides, unknown keys preserved.
+  /// Always complete for the kind (parse fills defaults), so
+  /// export/edit round-trips show every knob's live value.
   final Map<String, Object?> params;
 
   BottomNavStyle get kindStyle =>
@@ -611,6 +1012,8 @@ class BottomNavPresetDef {
     if (rawParams != null && rawParams is! Map) {
       throw bad('params 必须是对象');
     }
+    final Map<String, Object?> params = effectiveBottomNavParams(
+        kind, rawParams as Map<dynamic, dynamic>?, bad);
     return BottomNavPresetDef(
       id: id,
       kind: kind,
@@ -636,13 +1039,9 @@ class BottomNavPresetDef {
             boolField('splitQuickAction', base.splitQuickAction),
         shape: enumField('shape', BottomNavShape.values, base.shape),
         widthFactor: numField('widthFactor', base.widthFactor, 0.4, 1),
+        params: params,
       ),
-      params: rawParams == null
-          ? const <String, Object?>{}
-          : Map<String, Object?>.from(
-              (rawParams as Map<dynamic, dynamic>).map(
-                  (dynamic k, dynamic v) =>
-                      MapEntry<String, Object?>('$k', v))),
+      params: params,
     );
   }
 }
@@ -658,7 +1057,10 @@ final List<BottomNavPresetDef> builtinPresetDefs =
         name: s.displayName,
         description: s.description,
         category: '本体',
-        spec: s.spec,
+        spec: s.spec.withParams(effectiveBottomNavParams(
+            s.id, null, (String m) => FormatException(m))),
+        params: effectiveBottomNavParams(
+            s.id, null, (String m) => FormatException(m)),
       ),
 ];
 
@@ -953,7 +1355,10 @@ class BottomNavStyleController {
             name: style.displayName,
             description: style.description,
             category: '本体',
-            spec: style.spec,
+            spec: style.spec.withParams(effectiveBottomNavParams(
+                style.id, null, (String m) => FormatException(m))),
+            params: effectiveBottomNavParams(
+                style.id, null, (String m) => FormatException(m)),
           ));
 
   /// Picks a preset definition (builtin, imported or custom).

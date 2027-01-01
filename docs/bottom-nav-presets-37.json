@@ -1,7 +1,7 @@
 {
   "format": "maoyingshi-bottom-nav-presets",
   "version": 1,
-  "说明": "陌奥影视底栏预设导入文件：本体只内置经典磨砂/液态玻璃/简洁通栏/分离按钮，其余37种在此文件。设置→主题界面→底部导航栏→导入预设。kind 为渲染形态种类，spec 为几何/标签/选中/材质参数，可在选择页代码编辑器里改。",
+  "说明": "陌奥影视底栏预设导入文件：本体只内置经典磨砂/液态玻璃/简洁通栏/分离按钮，其余37种在此文件。设置→主题界面→底部导航栏→导入预设。kind 为渲染形态种类，spec 为几何/标签/选中/材质参数，params 为该形态细参数（齿距/齿高、波幅/波长、倾斜、弧深、胶囊宽高、圆钮直径、圆角、间距等，均为默认值），都可在选择页代码编辑器里改，保存即生效、预览同步；细参数超出范围自动夹取，删项恢复默认，未知键原样保留。",
   "presets": [
     {
       "id": "compact",
@@ -23,7 +23,10 @@
         "shape": "capsule",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 26,
+        "labelGap": 2
+      }
     },
     {
       "id": "labels",
@@ -45,7 +48,11 @@
         "shape": "capsule",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 32,
+        "labelGap": 2,
+        "expandedPadding": 10
+      }
     },
     {
       "id": "split",
@@ -67,7 +74,11 @@
         "shape": "capsule",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 32,
+        "labelGap": 2,
+        "quickActionSize": 56
+      }
     },
     {
       "id": "island",
@@ -89,7 +100,10 @@
         "shape": "island",
         "widthFactor": 0.8
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2
+      }
     },
     {
       "id": "bump",
@@ -111,7 +125,11 @@
         "shape": "bump",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "knobDiameter": 56
+      }
     },
     {
       "id": "notch",
@@ -133,7 +151,12 @@
         "shape": "notch",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "knobDiameter": 42,
+        "arcDepth": 28
+      }
     },
     {
       "id": "wave",
@@ -155,7 +178,14 @@
         "shape": "wave",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "waveAmplitude": 4.5,
+        "waveLength": 72,
+        "capsuleWidth": 88,
+        "capsuleHeight": 38
+      }
     },
     {
       "id": "stack",
@@ -177,7 +207,13 @@
         "shape": "stack",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 22,
+        "labelGap": 2,
+        "cardWidth": 62,
+        "cardHeight": 62,
+        "tiltAngle": -2
+      }
     },
     {
       "id": "stretch",
@@ -199,7 +235,12 @@
         "shape": "stretch",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "capsuleWidth": 84,
+        "capsuleHeight": 46
+      }
     },
     {
       "id": "float",
@@ -221,7 +262,12 @@
         "shape": "floatYield",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "knobDiameter": 52,
+        "arcDepth": 25
+      }
     },
     {
       "id": "elastic",
@@ -243,7 +289,12 @@
         "shape": "elastic",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "lineThickness": 2.5,
+        "dotSize": 7
+      }
     },
     {
       "id": "drawer",
@@ -265,7 +316,13 @@
         "shape": "drawer",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "tabWidth": 54,
+        "tabHeight": 66,
+        "tabRadius": 12
+      }
     },
     {
       "id": "flat",
@@ -287,7 +344,12 @@
         "shape": "capsule",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 0,
+        "labelGap": 2,
+        "pageRadius": 10,
+        "flipDurationMs": 700
+      }
     },
     {
       "id": "dualClassic",
@@ -309,7 +371,11 @@
         "shape": "dualClassic",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "knobDiameter": 42
+      }
     },
     {
       "id": "dual",
@@ -331,7 +397,12 @@
         "shape": "dual",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "knobDiameter": 48,
+        "gapHalf": 27
+      }
     },
     {
       "id": "crescent",
@@ -353,7 +424,11 @@
         "shape": "crescent",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 18,
+        "labelGap": 2,
+        "arcDepth": 30
+      }
     },
     {
       "id": "lens",
@@ -375,7 +450,12 @@
         "shape": "lens",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "knobDiameter": 58,
+        "lensBlur": 6
+      }
     },
     {
       "id": "film",
@@ -397,7 +477,14 @@
         "shape": "film",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 14,
+        "labelGap": 2,
+        "holePitch": 20,
+        "holeWidth": 8,
+        "holeHeight": 5,
+        "frameHeight": 42
+      }
     },
     {
       "id": "neon",
@@ -419,7 +506,13 @@
         "shape": "neon",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 24,
+        "labelGap": 2,
+        "knobDiameter": 54,
+        "ringWidth": 2,
+        "glowBlur": 14
+      }
     },
     {
       "id": "sideDock",
@@ -441,7 +534,11 @@
         "shape": "sideDock",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "dockWidth": 56
+      }
     },
     {
       "id": "groove",
@@ -463,7 +560,12 @@
         "shape": "groove",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "knobDiameter": 48,
+        "grooveHeight": 14
+      }
     },
     {
       "id": "capsuleString",
@@ -485,7 +587,13 @@
         "shape": "capsuleString",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 25,
+        "labelGap": 2,
+        "capsuleWidth": 76,
+        "capsuleHeight": 50,
+        "capsuleGap": 12
+      }
     },
     {
       "id": "ribbon",
@@ -507,7 +615,13 @@
         "shape": "ribbon",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "ribbonWidth": 54,
+        "ribbonHeight": 80,
+        "notchDepth": 10
+      }
     },
     {
       "id": "origami",
@@ -529,7 +643,12 @@
         "shape": "origami",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 23,
+        "labelGap": 2,
+        "foldInset": 16,
+        "capsuleHeight": 46
+      }
     },
     {
       "id": "dots",
@@ -551,7 +670,12 @@
         "shape": "dots",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 23,
+        "labelGap": 2,
+        "knobDiameter": 46,
+        "dotSize": 6
+      }
     },
     {
       "id": "zipper",
@@ -573,7 +697,13 @@
         "shape": "zipper",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "toothPitch": 10,
+        "toothHeight": 7.6,
+        "sliderWidth": 50
+      }
     },
     {
       "id": "domino",
@@ -595,7 +725,13 @@
         "shape": "domino",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 8,
+        "labelGap": 2,
+        "tileWidth": 46,
+        "tileHeight": 54,
+        "tiltAngle": -6.9
+      }
     },
     {
       "id": "curtain",
@@ -617,7 +753,12 @@
         "shape": "curtain",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "curtainWidth": 30,
+        "spotWidth": 58
+      }
     },
     {
       "id": "fan",
@@ -639,7 +780,12 @@
         "shape": "fan",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 28,
+        "labelGap": 2,
+        "ribCount": 13,
+        "knobDiameter": 38
+      }
     },
     {
       "id": "pillCabin",
@@ -661,7 +807,13 @@
         "shape": "pillCabin",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 22,
+        "labelGap": 2,
+        "capsuleWidth": 84,
+        "capsuleHeight": 44,
+        "sideInset": 16
+      }
     },
     {
       "id": "doubleDrawer",
@@ -683,7 +835,12 @@
         "shape": "doubleDrawer",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 19,
+        "labelGap": 2,
+        "upperHeight": 38,
+        "dotSize": 6
+      }
     },
     {
       "id": "arcDock",
@@ -705,7 +862,12 @@
         "shape": "arcDock",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 24,
+        "labelGap": 2,
+        "arcDepth": 34,
+        "knobDiameter": 42
+      }
     },
     {
       "id": "magnetTrack",
@@ -727,7 +889,13 @@
         "shape": "magnetTrack",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 22,
+        "labelGap": 2,
+        "trackThickness": 3,
+        "knobWidth": 46,
+        "knobHeight": 44
+      }
     },
     {
       "id": "cardFan",
@@ -749,7 +917,13 @@
         "shape": "cardFan",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 10,
+        "labelGap": 2,
+        "cardWidth": 52,
+        "cardHeight": 54,
+        "tiltAngle": 8
+      }
     },
     {
       "id": "waveBuoy",
@@ -771,7 +945,12 @@
         "shape": "waveBuoy",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "labelGap": 2,
+        "waveAmplitude": 11,
+        "waveLength": 214,
+        "knobDiameter": 44
+      }
     },
     {
       "id": "minimalTicks",
@@ -793,7 +972,12 @@
         "shape": "minimalTicks",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 2,
+        "labelGap": 2,
+        "tickLength": 26,
+        "tickThickness": 4
+      }
     },
     {
       "id": "capsuleStagger",
@@ -815,7 +999,13 @@
         "shape": "capsuleStagger",
         "widthFactor": 1
       },
-      "params": {}
+      "params": {
+        "cornerRadius": 21,
+        "labelGap": 2,
+        "capsuleWidth": 58,
+        "capsuleHeight": 42,
+        "staggerOffset": 5
+      }
     }
   ]
 }

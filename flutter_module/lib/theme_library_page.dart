@@ -218,6 +218,10 @@ class _ThemeLibraryPageState extends State<ThemeLibraryPage> {
   /// and never touches the original.
   Future<void> _copyTheme(MergedThemeEntry entry) async {
     final MergedThemeParams params = paramsFromMergedEntry(entry);
+    // A copy of the 随机主题 record is a plain record: the
+    // stable random identity stays with the original, or the
+    // next roll could update the copy instead.
+    params.randomTheme = false;
     params.name = '${params.name} 副本';
     if (params.name.runes.length > 30) {
       params.name = String.fromCharCodes(params.name.runes.take(30));

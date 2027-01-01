@@ -1490,19 +1490,22 @@ class _StylePreview extends StatelessWidget {
                     ),
                   ];
                 case BottomNavStyle.zipper:
-                  // Real zipper track: two rows of interlocking
-                  // teeth (splayed open left of the slider),
-                  // icons above the track, names below it, and
-                  // the tall vertical-capsule slider with its
-                  // pull ring — same shapes as the bar.
+                  // Real zipper track at the bar's own
+                  // proportions (preview scale 0.625 of the
+                  // 64dp bar): face 40 tall, slider 30x37
+                  // (the bar's 50x62, not a slimmer capsule),
+                  // icons above the track, EVERY cell's name
+                  // below it (unselected included, like the
+                  // bar), pull ring inside the face's bottom
+                  // edge. Teeth splay open left of the slider.
                   children = [
-                    face(top: 24, height: 36, radius: 18),
+                    face(top: 20, height: 40, radius: 20),
                     for (int i = 0; i < 22; i++) ...[
                       Positioned(
                         left: 8 + i * (w - 16) / 21 - 2,
-                        top: 39 -
-                            (8 + i * (w - 16) / 21 < cx - 14
-                                ? 2.5
+                        top: 39.5 -
+                            (8 + i * (w - 16) / 21 < cx - 16
+                                ? 1.5
                                 : 0),
                         width: 4,
                         height: 3.5,
@@ -1515,9 +1518,9 @@ class _StylePreview extends StatelessWidget {
                       ),
                       Positioned(
                         left: 10 + i * (w - 16) / 21 - 2,
-                        top: 42.5 +
-                            (10 + i * (w - 16) / 21 < cx - 14
-                                ? 2.5
+                        top: 43 +
+                            (10 + i * (w - 16) / 21 < cx - 16
+                                ? 1.5
                                 : 0),
                         width: 4,
                         height: 3.5,
@@ -1529,16 +1532,43 @@ class _StylePreview extends StatelessWidget {
                         ),
                       ),
                     ],
-                    rowIcons(top: 15, height: 28, hide: sel),
+                    rowIcons(top: 22, height: 20, hide: sel),
                     Positioned(
-                      left: cx - 13,
-                      top: 14,
-                      width: 26,
-                      height: 40,
+                      left: 0,
+                      right: 0,
+                      top: 49.5,
+                      child: Row(
+                        children: [
+                          for (int i = 0;
+                              i < _previewTokens.length;
+                              i++)
+                            Expanded(
+                              child: i == sel
+                                  ? const SizedBox.shrink()
+                                  : Text(
+                                      labels[i],
+                                      textAlign: TextAlign.center,
+                                      maxLines: 1,
+                                      overflow:
+                                          TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 6.5,
+                                        color: iconColor,
+                                      ),
+                                    ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      left: cx - 15,
+                      top: 13,
+                      width: 30,
+                      height: 37,
                       child: Container(
                         decoration: BoxDecoration(
                           color: accent,
-                          borderRadius: BorderRadius.circular(13),
+                          borderRadius: BorderRadius.circular(15),
                           border: Border.all(
                               color: Colors.white.withAlpha(110),
                               width: 1),
@@ -1569,10 +1599,10 @@ class _StylePreview extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      left: cx - 5,
-                      top: 52,
-                      width: 10,
-                      height: 10,
+                      left: cx - 4.5,
+                      top: 49,
+                      width: 9,
+                      height: 9,
                       child: Container(
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,

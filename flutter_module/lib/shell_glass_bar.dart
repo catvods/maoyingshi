@@ -3253,7 +3253,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           left: clampLeft(sliderWidth),
           top: lift - 12,
           width: sliderWidth,
-          height: 78,
+          height: 72,
           child: IgnorePointer(
             child: Stack(clipBehavior: Clip.none, children: [
               Container(
@@ -3334,19 +3334,25 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                 ]),
               ),
               // Pull tab: connector stub + hanging ring below
-              // the capsule, over the bar's bottom edge.
+              // the capsule. The ring stays inside the bar
+              // face: adornment top is lift-12 and the bar is
+              // 64 tall, so the ring's bottom (56+14=70, i.e.
+              // lift+58) clears the face's bottom edge by 6 —
+              // it used to reach lift+66, 2dp past the face,
+              // where an edge-to-edge theme on a small-inset
+              // device could clip its lowest line.
               Positioned(
                 left: sliderWidth / 2 - 3,
-                top: 58,
+                top: 54,
                 width: 6,
                 height: 8,
                 child: Container(color: metal),
               ),
               Positioned(
-                left: sliderWidth / 2 - 8,
-                top: 62,
-                width: 16,
-                height: 16,
+                left: sliderWidth / 2 - 7,
+                top: 56,
+                width: 14,
+                height: 14,
                 child: Container(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
@@ -5435,9 +5441,12 @@ class _ZipperPainter extends CustomPainter {
   final double t;
 
   /// How far the teeth have parted at [x]: 0 at and ahead of
-  /// the slider, widening behind it to a capped V.
+  /// the slider, widening behind it to a capped V. The cap is
+  /// small on purpose: the splayed lower tape must stay above
+  /// the unselected labels (label top ≈ top+46 in the 64dp
+  /// bar), so tape + opening together never cross the text.
   double _openAt(double x) => active && x < cx - 26
-      ? ((cx - 26 - x) / 60).clamp(0.0, 1.0).toDouble() * 4.5
+      ? ((cx - 26 - x) / 60).clamp(0.0, 1.0).toDouble() * 2
       : 0;
 
   @override
@@ -5450,10 +5459,16 @@ class _ZipperPainter extends CustomPainter {
     final Paint tape = Paint()
       ..color = (dark ? Colors.white : Colors.black)
           .withAlpha((34 - 16 * t).round());
+    // Tape half-height 8 (was 13): with midY at top+36 the
+    // lower tape's outer edge reaches at most top+46 fully
+    // splayed — the labels' top edge — and the stitching at
+    // most top+44, so neither lines the name text behind it
+    // (the open left segment used to cross it). The upper
+    // tape likewise clears the icon row's ink.
     for (final double sign in <double>[-1, 1]) {
       final Path path = Path();
       for (double x = left; x <= right; x += 8) {
-        final double y = midY + sign * (4.5 + _openAt(x));
+        final double y = midY + sign * (4 + _openAt(x));
         if (x == left) {
           path.moveTo(x, y);
         } else {
@@ -5461,7 +5476,7 @@ class _ZipperPainter extends CustomPainter {
         }
       }
       for (double x = right; x >= left; x -= 8) {
-        path.lineTo(x, midY + sign * (13 + _openAt(x)));
+        path.lineTo(x, midY + sign * (8 + _openAt(x)));
       }
       path.close();
       canvas.drawPath(path, tape);
@@ -5472,8 +5487,8 @@ class _ZipperPainter extends CustomPainter {
         ..strokeWidth = 1.2
         ..strokeCap = StrokeCap.round;
       for (double x = left + 3; x < right - 4; x += 9) {
-        final double y0 = midY + sign * (10.5 + _openAt(x));
-        final double y1 = midY + sign * (10.5 + _openAt(x + 4.5));
+        final double y0 = midY + sign * (6 + _openAt(x));
+        final double y1 = midY + sign * (6 + _openAt(x + 4.5));
         canvas.drawLine(Offset(x, y0), Offset(x + 4.5, y1), stitch);
       }
     }

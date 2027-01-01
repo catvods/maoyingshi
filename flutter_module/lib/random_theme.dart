@@ -16,8 +16,9 @@ import 'ui_style.dart';
 /// （圆角/布局/列数/字号/间距/chip 形状/标题字体等）— applies it
 /// immediately and persists it, so a restart keeps the result.
 /// The structure dice covers the editor's whole structure list:
-/// 默认主题结构 / 自定义结构 (its拼版 sections shuffled, 分类条
-/// and 海报墙 always on so the home never blanks) / every
+/// 默认主题结构 / 自定义结构 (the user's拼版 order and section
+/// switches — 搜索条 included — are left exactly as they set
+/// them; only the structure choice itself is rolled) / every
 /// built-in template / the user's own imported sources （沉浸
 /// 轮播 included when imported — preserve-mode materialization
 /// keeps its nativeImmersive meta, so it renders through the
@@ -27,8 +28,13 @@ import 'ui_style.dart';
 /// switching back in the editor loses nothing.
 ///
 /// Persistence shape: the randomized parameters land in ONE
-/// dedicated user merged record （随机主题， identified by name +
-/// [randomThemeMarker] description), created on first tap and
+/// dedicated user merged record （随机主题， identified by the
+/// stable [MergedThemeParams.randomTheme] flag packed in its
+/// custom JSON — name/description are user-editable, so
+/// renaming the record never makes the next tap create a
+/// second one; a pre-flag record is still found by its legacy
+/// name + [randomThemeMarker] description and gains the flag
+/// on the next roll), created on first tap and
 /// updated in place on every later tap — repeated taps never
 /// pile up records in 我的， and the three stored states stay
 /// consistent because the record goes through the exact same
@@ -72,8 +78,15 @@ const String randomThemeMarker = '点「随机主题」自动生成，可在编�
 const MethodChannel _channel =
     MethodChannel('com.github.maoyingshi.osc.tv/ui_config');
 
-/// The dedicated random record, when one exists.
+/// The dedicated random record, when one exists. Found by the
+/// stable flag first, so a renamed/re-described record is
+/// still the one updated; the legacy name + marker match only
+/// adopts a record created before the flag existed (it gains
+/// the flag on the next roll's save).
 MergedThemeRecord? randomThemeRecord() {
+  for (final MergedThemeRecord record in mergedUserThemes.value) {
+    if (record.params.randomTheme) return record;
+  }
   for (final MergedThemeRecord record in mergedUserThemes.value) {
     if (record.params.name == randomThemeName &&
         record.params.description.startsWith(randomThemeMarker)) {
@@ -125,13 +138,23 @@ double _range(math.Random random, double lo, double hi) =>
 /// actually come up instead of drowning in the ~44 templates.
 typedef _StructureFace = ({String id, String label, double weight});
 
-List<_StructureFace> _structureFaces(MergedThemeRecord? existing) {
-  // The random record's own materialized source (and any held
-  // code draft) must never be a face: rolling it would nest
-  // the previous roll inside itself.
+List<_StructureFace> _structureFaces() {
+  // No merged record's materialized copy or held code draft
+  // may be a face — the random record's own or any other
+  // record's. A copy's id differs from the structure it came
+  // from, so the avoid-current/previous logic cannot see
+  // through it: rolling one would land on the structure
+  // already in effect (only the palette changes) while the
+  // toast misreports the copy as an imported source, and a
+  // code draft would surface code the user never picked as a
+  // structure. Same owned set mergedUserSourceEntries uses
+  // to keep copies/drafts out of 我的源码.
   final Set<String> excluded = <String>{
-    if (existing != null) existing.structureSourceId,
-    if (existing != null) existing.params.codeDraftSourceId,
+    for (final MergedThemeRecord record in mergedUserThemes.value)
+      record.structureSourceId,
+    for (final MergedThemeRecord record in mergedUserThemes.value)
+      if (record.params.codeDraftSourceId.isNotEmpty)
+        record.params.codeDraftSourceId,
   }..remove('');
   final List<HomeThemeEntry> templates = <HomeThemeEntry>[
     for (final HomeThemeEntry entry in homeThemeCatalog)
@@ -182,9 +205,19 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
       random, BottomNavStyle.values, bottomNavStyleController.effective.value);
 
   // Poster shape / columns / ratio live in the 自定义结构
-  // definition; sections keep their order and switches.
-  final CustomHomeDefinition custom =
-      CustomHomeDefinition.parse(base.customJson);
+  // definition and roll like the other component fine-tune.
+  // The拼版 itself — section order and every switch, 搜索条
+  // included — is the user's arrangement and is NOT re-rolled:
+  // the dice picks the structure, it does not reshuffle a
+  // layout the user composed (a roll used to close the search
+  // bar ~15% of the time and shuffle the middle sections).
+  // The拼版 that survives is the random record's own when one
+  // exists (that is the definition a 自定义 roll renders);
+  // the live theme's only seeds the first roll.
+  final CustomHomeDefinition custom = CustomHomeDefinition.parse(
+      (existing?.params.customJson.isNotEmpty ?? false)
+          ? existing!.params.customJson
+          : base.customJson);
   custom.posterShape = _pickDifferent(
     random,
     <String>[
@@ -198,38 +231,6 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
   custom.posterRatio = CustomHomeDefinition
       .ratioCatalog[random.nextInt(CustomHomeDefinition.ratioCatalog.length)]
       .$1;
-  // 自定义结构拼版： shuffle the middle sections and roll
-  // their switches; 站源标题 stays first, 分类条 + 海报墙 stay
-  // last and always on, so a custom roll still has its
-  // category entry and content wall (never a blank home).
-  final Map<String, CustomHomeSection> sectionById =
-      <String, CustomHomeSection>{
-    for (final CustomHomeSection section in custom.sections)
-      section.id: section,
-  };
-  final List<CustomHomeSection> middle = <CustomHomeSection>[
-    for (final String id in <String>['banner', 'continue', 'ai', 'widgets'])
-      if (sectionById[id] != null) sectionById[id]!,
-  ]..shuffle(random);
-  for (final CustomHomeSection section in middle) {
-    section.on = random.nextDouble() < 0.7;
-  }
-  if (middle.every((CustomHomeSection section) => !section.on) &&
-      middle.isNotEmpty) {
-    middle.first.on = true;
-  }
-  custom.sections
-    ..clear()
-    ..addAll(<CustomHomeSection>[
-      if (sectionById['topbar'] != null)
-        sectionById['topbar']!..on = true,
-      if (sectionById['search'] != null)
-        sectionById['search']!..on = random.nextDouble() < 0.85,
-      ...middle,
-      if (sectionById['tabs'] != null) sectionById['tabs']!..on = true,
-      if (sectionById['grid'] != null) sectionById['grid']!..on = true,
-    ]);
-
   final List<String> titleFonts = <String>[
     'sans',
     'serif',
@@ -244,12 +245,35 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
   // restructure the home. The weighted pick retries a few
   // faces at materialization time below; this list is the
   // roll order (first = the face that should land).
+  //
+  // Avoidance is by structure identity, not raw id: the live
+  // structure may be named by a record's materialized copy id
+  // (homeThemeId, or a base resolved from it), whose origin
+  // structure is the face that must not come up again. Map
+  // every candidate through the records that own it — a
+  // copy/draft id resolves to its record's structureRef, the
+  // live merged record contributes its own identity too.
+  String structureIdentity(String id) {
+    if (id.isEmpty) return id;
+    for (final MergedThemeRecord record in mergedUserThemes.value) {
+      if (record.structureSourceId == id ||
+          record.params.codeDraftSourceId == id) {
+        return record.params.structureId;
+      }
+    }
+    return id;
+  }
+
   final Set<String> avoidStructures = <String>{
-    base.structureId,
+    structureIdentity(base.structureId),
     if (existing != null) existing.params.structureId,
+    for (final MergedThemeRecord record in mergedUserThemes.value)
+      if (record.id == mergedThemeId.value) record.params.structureId,
+    if (homeThemeId.value.isNotEmpty)
+      structureIdentity(homeThemeId.value),
   };
   final List<_StructureFace> faces = <_StructureFace>[
-    for (final _StructureFace face in _structureFaces(existing))
+    for (final _StructureFace face in _structureFaces())
       if (!avoidStructures.contains(face.id)) face,
   ];
   final List<_StructureFace> rollOrder = <_StructureFace>[];
@@ -271,14 +295,38 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
     rollOrder.add(pool.removeAt(picked));
   }
   // 自定义/默认 as the guaranteed landing faces (no source to
-  // fail), whichever the dice did not already avoid.
+  // fail) — but only when the dice is not avoiding them: the
+  // fallback used to ignore the avoid set, so a run of
+  // materialization failures could land right back on the
+  // current/previous structure. When both are avoided
+  // (current 自定义， previous 默认 or vice versa), a template
+  // face the dice did not pick pads the tail instead; the
+  // materialization loop's last resort below still guarantees
+  // a landing if even that fails.
   for (final _StructureFace face in <_StructureFace>[
     (id: 'custom', label: '自定义结构', weight: 0),
     (id: '', label: '默认主题结构', weight: 0),
   ]) {
-    if (!rollOrder.any((_StructureFace f) => f.id == face.id)) {
+    if (!avoidStructures.contains(face.id) &&
+        !rollOrder.any((_StructureFace f) => f.id == face.id)) {
       rollOrder.add(face);
     }
+  }
+  if (!rollOrder
+      .any((_StructureFace f) => f.id.isEmpty || f.id == 'custom')) {
+    for (final _StructureFace face in faces) {
+      if (face.id.isNotEmpty &&
+          face.id != 'custom' &&
+          !rollOrder.any((_StructureFace f) => f.id == face.id)) {
+        rollOrder.add(face);
+        break;
+      }
+    }
+  }
+  if (rollOrder.isEmpty) {
+    // No face survived avoidance (empty catalog + both
+    // guaranteed faces avoided): 自定义 is the only landing.
+    rollOrder.add((id: 'custom', label: '自定义结构', weight: 0));
   }
   final String structureId = rollOrder.first.id;
   // A code structure in effect becomes the held draft; an
@@ -289,8 +337,10 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
           : (existing?.structureSourceId ?? ''))
       : base.codeDraftSourceId;
   final MergedThemeParams params = MergedThemeParams(
-    name: randomThemeName,
-    description: randomThemeMarker,
+    // A renamed/re-described random record keeps the user's
+    // text; identity is the flag below, not the name.
+    name: existing?.params.name ?? randomThemeName,
+    description: existing?.params.description ?? randomThemeMarker,
     structureId: structureId,
     palette: dual.light,
     titleFont: titleFont,
@@ -317,6 +367,7 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
     fontName: titleFont.startsWith('userfont-') ? base.fontName : '',
     codeSourceId: '',
     codeDraftSourceId: heldDraft,
+    randomTheme: true,
   );
 
   // Materialize the rolled structure exactly like the
@@ -326,15 +377,20 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
   // nativeDesign / nativeImmersive / barOpacity). A face
   // whose source cannot be read, validated or imported
   // retries the next face in roll order instead of failing
-  // the whole roll or blanking the home; 自定义/默认 at the
-  // tail always land.
+  // the whole roll or blanking the home. The tail respects
+  // the avoid set (see above); only if every face in the
+  // order fails to materialize does the last resort below
+  // land on a guaranteed face, preferring one the dice was
+  // not avoiding.
   String sourceId = '';
   String structureLabel = rollOrder.first.label;
+  bool landed = false;
   for (final _StructureFace face in rollOrder) {
     params.structureId = face.id;
     structureLabel = face.label;
     if (face.id.isEmpty || face.id == 'custom') {
       sourceId = '';
+      landed = true;
       break;
     }
     String? source;
@@ -350,7 +406,21 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
     final HomeThemeEntry? imported = await importUserThemeText(text);
     if (imported == null) continue;
     sourceId = imported.id;
+    landed = true;
     break;
+  }
+  if (!landed) {
+    // Every rolled face failed (sources unreadable/invalid).
+    // Land on 自定义/默认， whichever the dice was not
+    // avoiding; if both were avoided, 自定义 still beats a
+    // record pointing at a structure with no source.
+    final bool customAvoided = avoidStructures.contains('custom');
+    final bool defaultAvoided = avoidStructures.contains('');
+    params.structureId =
+        customAvoided && !defaultAvoided ? '' : 'custom';
+    structureLabel =
+        params.structureId.isEmpty ? '默认主题结构' : '自定义结构';
+    sourceId = '';
   }
   // The bar declaration identity keys on the landed
   // structure (see pickManual below).

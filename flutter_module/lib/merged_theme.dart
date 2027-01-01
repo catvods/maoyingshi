@@ -358,6 +358,7 @@ class MergedThemeParams {
     this.fontName = '',
     this.codeSourceId = '',
     this.codeDraftSourceId = '',
+    this.randomTheme = false,
   });
 
   String name;
@@ -424,6 +425,16 @@ class MergedThemeParams {
   /// When the code structure itself is selected the code lives
   /// in the record's structureSourceId instead and this is ''.
   String codeDraftSourceId;
+
+  /// Stable identity of the dedicated 随机主题 record, packed
+  /// into the custom JSON beside [codeDraftSourceId] (the host
+  /// stores that string opaquely; [_recordFromHost] lifts it
+  /// back out). Name/description are user-editable, so the
+  /// random roll finds its record by this flag, not by text:
+  /// renaming the record must not make the next tap create a
+  /// second one. 复制一份改 clears it, so a copy is a plain
+  /// record and never hijacks the roll.
+  bool randomTheme;
 }
 
 /// Parses a fine-tune JSON string; malformed pieces fall back to
@@ -910,14 +921,22 @@ MergedThemeRecord _recordFromHost(Map<dynamic, dynamic> map) {
   // the editor a clean拼版 definition.
   String customJson = text('custom');
   String codeDraftSourceId = '';
+  bool randomTheme = false;
   if (customJson.trim().isNotEmpty) {
     try {
       final Object? decoded = jsonDecode(customJson);
-      if (decoded is Map && decoded['codeDraftSourceId'] is String) {
-        codeDraftSourceId = decoded['codeDraftSourceId'] as String;
+      if (decoded is Map &&
+          (decoded['codeDraftSourceId'] is String ||
+              decoded['randomTheme'] == true)) {
+        if (decoded['codeDraftSourceId'] is String) {
+          codeDraftSourceId = decoded['codeDraftSourceId'] as String;
+        }
+        randomTheme = decoded['randomTheme'] == true;
         final Map<String, Object?> rest = <String, Object?>{
           for (final MapEntry<dynamic, dynamic> entry in decoded.entries)
-            if (entry.key != 'codeDraftSourceId') '${entry.key}': entry.value,
+            if (entry.key != 'codeDraftSourceId' &&
+                entry.key != 'randomTheme')
+              '${entry.key}': entry.value,
         };
         customJson = rest.isEmpty ? '' : jsonEncode(rest);
       }
@@ -954,6 +973,7 @@ MergedThemeRecord _recordFromHost(Map<dynamic, dynamic> map) {
       fineJson: text('fine'),
       fontName: text('fontName'),
       codeDraftSourceId: codeDraftSourceId,
+      randomTheme: randomTheme,
     ),
   );
 }
@@ -1026,7 +1046,7 @@ Future<String> saveMergedTheme({
   // materialized code source and the code was gone on re-edit.
   String? customArg =
       params.customJson.isEmpty ? null : params.customJson;
-  if (params.codeDraftSourceId.isNotEmpty) {
+  if (params.codeDraftSourceId.isNotEmpty || params.randomTheme) {
     Map<String, Object?> customMap = <String, Object?>{};
     if (params.customJson.trim().isNotEmpty) {
       try {
@@ -1038,11 +1058,16 @@ Future<String> saveMergedTheme({
           };
         }
       } catch (_) {
-        // Keep only the draft pointer; a malformed拼版 string
+        // Keep only the packed pointers; a malformed拼版 string
         // already renders as defaults.
       }
     }
-    customMap['codeDraftSourceId'] = params.codeDraftSourceId;
+    if (params.codeDraftSourceId.isNotEmpty) {
+      customMap['codeDraftSourceId'] = params.codeDraftSourceId;
+    }
+    if (params.randomTheme) {
+      customMap['randomTheme'] = true;
+    }
     customArg = jsonEncode(customMap);
   }
   final Map<dynamic, dynamic>? result =

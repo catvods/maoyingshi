@@ -80,6 +80,7 @@ MergedThemeParams paramsFromMergedEntry(MergedThemeEntry entry) {
           ? entry.record!.structureSourceId
           : p.codeDraftSourceId,
       codeDraftSourceId: p.codeDraftSourceId,
+      randomTheme: p.randomTheme,
     );
   }
   // A null structureId is a palette-only card (structure untouched
@@ -267,6 +268,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
   /// re-save can retire it once the record points at the new one.
   String? _oldSourceId;
 
+  /// The record being edited is the dedicated 随机主题 record:
+  /// its stable identity rides through the save untouched, so
+  /// renaming it here does not make the next random tap create
+  /// a second record. Not a form field; copies clear it before
+  /// the editor opens (see _copyTheme).
+  bool _randomTheme = false;
+
   @override
   void initState() {
     super.initState();
@@ -312,6 +320,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     _spacingScale = fine.spacingScale;
     _chipShape = fine.chipShape;
     _fontName = initial.fontName;
+    _randomTheme = initial.randomTheme;
     _activeColor = _accent;
     unawaited(_loadColorHistory());
     if (widget.editingId != null) {
@@ -765,6 +774,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
       )),
       fontName: _titleFont.startsWith('userfont-') ? _fontName : '',
       codeDraftSourceId: _draftSourceId,
+      randomTheme: _randomTheme,
     );
   }
 
@@ -1742,6 +1752,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
           ? (_oldSourceId ?? '')
           : _draftSourceId,
       codeDraftSourceId: _structureId == 'code' ? '' : _draftSourceId,
+      randomTheme: _randomTheme,
     );
   }
 

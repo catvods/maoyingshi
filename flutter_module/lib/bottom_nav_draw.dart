@@ -861,7 +861,7 @@ class BottomNavDrawPainter extends CustomPainter {
             : 1.0;
         final double scaleY = adornment
             ? math.min(
-                1.0, (ctx.barHeight + 16) / rawH)
+                1.0, (ctx.barHeight - 2) / rawH)
             : 1.0;
         final double anchor = _anchorX(step, ctx);
         for (int i = 0; i < raw.length; i++) {
@@ -1711,7 +1711,7 @@ List<(int, String, Rect)> bottomNavDrawAdornmentBounds(
         final double rawH = math.max(1.0, maxY - minY);
         final double w = math.min(
             rawW, painter._capAdornmentW(step, ctx, rawW));
-        final double h = math.min(rawH, barHeight + 16);
+        final double h = math.min(rawH, barHeight - 2);
         final double anchor = painter._anchorX(step, ctx);
         final double left = (anchor - w / 2)
             .clamp(2.0, math.max(2.0, barWidth - 2 - w))

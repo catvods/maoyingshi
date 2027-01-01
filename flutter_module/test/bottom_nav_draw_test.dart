@@ -20,20 +20,23 @@ void main() {
       expect(program, isNotNull, reason: '${style.id} 缺绘图指令');
       final Map<String, Object?> params = effectiveBottomNavParams(
           style.id, null, (String m) => FormatException(m));
-      for (final (int sel, double width, double lift, double barH)
-          in <(int, double, double, double)>[
-        (0, 360, 24, 64),
-        (2, 360, 24, 64),
-        (5, 360, 24, 64),
-        (0, 360 * 6 / 7, 24, 64),
-        (2, 138, 18, 46),
+      for (final (int sel, double width, double lift, double barH,
+              int count)
+          in <(int, double, double, double, int)>[
+        (0, 360, 24, 64, 6),
+        (2, 360, 24, 64, 6),
+        (5, 360, 24, 64, 6),
+        (0, 360, 24, 64, 7),
+        (6, 360, 24, 64, 7),
+        (2, 138, 18, 46, 6),
       ]) {
-        final double cellW = width / 6;
+        final double cellW = width / count;
         for (final (int index, String op, Rect rect)
             in bottomNavDrawAdornmentBounds(
           program!,
           params: params,
           selectedIndex: sel,
+          itemCount: count,
           barWidth: width,
           lift: lift,
           barHeight: barH,

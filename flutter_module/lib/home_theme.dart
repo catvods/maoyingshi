@@ -25,6 +25,7 @@ class HomeThemeEntry {
     this.barOpacity,
     this.barFloating,
     this.barStyle,
+    this.barStyleId,
     this.metaJson = '',
   });
 
@@ -65,6 +66,16 @@ class HomeThemeEntry {
   /// editorial paper / newspaper → simple); every other built-in
   /// and imported theme leaves it null.
   final BottomNavStyle? barStyle;
+
+  /// Declared preset id verbatim when it names a custom copy
+  /// (not a [BottomNavStyle] kind): the editor can declare an
+  /// imported copy, and the declaration must survive save /
+  /// read-back instead of being silently dropped. Null when
+  /// the declaration is a plain kind (see [barStyle]) or none.
+  final String? barStyleId;
+
+  /// The declared preset id whichever form it took.
+  String? get declaredBarId => barStyleId ?? barStyle?.id;
 
   /// The raw leecat meta header JSON of a user source theme ('' for
   /// built-ins and meta-less imports). The parametric editor's
@@ -757,7 +768,7 @@ HomeThemeEntry _userEntryFromHost(Map<dynamic, dynamic> map) {
   // [a-z]+ truncated the camelCase id "dualClassic" （分岛圆钮）
   // to "dual" （分岛）, silently applying the wrong preset.
   final RegExpMatch? navStyle =
-      RegExp(r'"navigationStyle"\s*:\s*"([a-zA-Z]+)"').firstMatch(meta);
+      RegExp(r'"navigationStyle"\s*:\s*"([A-Za-z0-9_-]{1,64})"').firstMatch(meta);
   // A meta that turns glass navigation off wants a solid bar: the
   // bar's opacity override is the switch the shell bar honours.
   final bool glassNavOff = meta.contains('"glassNavigation": false') ||
@@ -779,6 +790,9 @@ HomeThemeEntry _userEntryFromHost(Map<dynamic, dynamic> map) {
         ? false
         : null,
     barStyle: BottomNavStyle.fromId(navStyle?.group(1)),
+    barStyleId: BottomNavStyle.fromId(navStyle?.group(1)) == null
+        ? BottomNavStyle.normalizeDeclaredId(navStyle?.group(1))
+        : null,
     metaJson: meta,
   );
 }

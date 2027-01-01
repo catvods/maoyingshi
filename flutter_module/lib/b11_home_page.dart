@@ -1073,7 +1073,7 @@ class _B11HomePageState extends State<B11HomePage>
         // scrolling lands on posters already in flight/cached;
         // PosterLoader's priority queue keeps the visible screen
         // ahead of this prefetch band.
-        cacheExtent: 800,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(800),
         slivers: _homeSlivers(screen),
       ),
     );

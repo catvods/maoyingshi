@@ -50,6 +50,41 @@ import 'package:material_ui/material_ui.dart';
 /// is ever written to disk in plain text (hash only).
 enum PosterPriority { visible, prefetch, palette }
 
+/// Why a poster load failed, so the placeholder can say so
+/// instead of spinning on a generic block: a slow/rate-limited
+/// SOURCE is a different problem from our loading pipeline, and
+/// the user (and we) should be able to tell them apart.
+enum PosterFailureKind { timeout, http, network, invalid, cancelled }
+
+class PosterLoadException implements Exception {
+  const PosterLoadException(this.kind, {this.status});
+
+  final PosterFailureKind kind;
+  final int? status;
+
+  /// Short user-facing reason for the failed placeholder.
+  String get reason {
+    switch (kind) {
+      case PosterFailureKind.timeout:
+        return '海报源响应慢';
+      case PosterFailureKind.http:
+        if (status == 403) return '海报被源站拦截(403)';
+        if (status == 404) return '海报不存在(404)';
+        if (status == 429) return '海报源限流(429)';
+        return '海报加载失败($status)';
+      case PosterFailureKind.network:
+        return '网络加载失败';
+      case PosterFailureKind.invalid:
+        return '海报数据无效';
+      case PosterFailureKind.cancelled:
+        return '海报加载已取消';
+    }
+  }
+
+  @override
+  String toString() => 'PosterLoadException($kind, $status)';
+}
+
 /// Browser UA sent when neither the pic directives nor the extra
 /// headers carry one: many poster CDNs 403 the Dart default UA.
 const String posterDefaultUserAgent =
@@ -161,7 +196,8 @@ class PosterLoader {
   int _memBytes = 0;
   final Map<String, _Job> _inflight = <String, _Job>{};
   final List<_Job> _queue = <_Job>[];
-  final Map<String, DateTime> _failures = <String, DateTime>{};
+  final Map<String, (DateTime, Duration)> _failures =
+      <String, (DateTime, Duration)>{};
   int _running = 0;
   int _seq = 0;
   int _writesSincePrune = 0;
@@ -261,9 +297,9 @@ class PosterLoader {
     }
 
     if (!force) {
-      final DateTime? failedAt = _failures[key];
-      if (failedAt != null &&
-          DateTime.now().difference(failedAt) < _negativeTtl) {
+      final (DateTime, Duration)? failure = _failures[key];
+      if (failure != null &&
+          DateTime.now().difference(failure.$1) < failure.$2) {
         return PosterLoadHandle(
           Future<Uint8List>.error(StateError('poster recently failed')),
           () {},
@@ -393,8 +429,18 @@ class PosterLoader {
       _remember(job.key, bytes);
       unawaited(_writeDisk(job.key, bytes));
       if (!job.completer.isCompleted) job.completer.complete(bytes);
-    } catch (error) {
-      if (!job.aborted) _failures[job.key] = DateTime.now();
+    } catch (rawError) {
+      final Object error = _normalizeError(rawError);
+      if (!job.aborted) {
+        // Rate-limited source: back off longer instead of
+        // hammering it on every scroll pass.
+        final bool rateLimited =
+            error is PosterLoadException && error.status == 429;
+        _failures[job.key] = (
+          DateTime.now(),
+          rateLimited ? const Duration(seconds: 60) : _negativeTtl,
+        );
+      }
       if (!job.completer.isCompleted) job.completer.completeError(error);
     } finally {
       job.running = false;
@@ -413,6 +459,20 @@ class PosterLoader {
       final String eldest = _mem.keys.first;
       _memBytes -= _mem.remove(eldest)!.length;
     }
+  }
+
+  Object _normalizeError(Object error) {
+    if (error is PosterLoadException) return error;
+    if (error is _PosterHttpException) {
+      return PosterLoadException(PosterFailureKind.http, status: error.status);
+    }
+    if (error is TimeoutException) {
+      return const PosterLoadException(PosterFailureKind.timeout);
+    }
+    if (error is SocketException || error is HttpException) {
+      return const PosterLoadException(PosterFailureKind.network);
+    }
+    return error;
   }
 
   Future<Uint8List> _fetchWithRetry(_Job job) async {
@@ -438,12 +498,23 @@ class PosterLoader {
           }
           continue;
         }
-        final bool retryable = error.status == 429 || error.status >= 500;
-        if (!retryable || attempt == 2) rethrow;
+        // 429 = source rate-limiting us: retrying immediately
+        // only makes it worse. Other 4xx will not heal either.
+        // Both fail fast to the fallback URL / reason placeholder.
+        if (error.status < 500 || attempt == 2) rethrow;
       } catch (error) {
         lastError = error;
         if (job.aborted) rethrow;
-        if (attempt == 2) rethrow;
+        // Source-slow timeout: do NOT retry the same slow URL —
+        // that just doubles the placeholder time. Fail fast so
+        // the widget switches to the fallback image / shows the
+        // reason. Transient network errors get one fast retry.
+        if (error is TimeoutException ||
+            (error is PosterLoadException &&
+                error.kind == PosterFailureKind.timeout)) {
+          rethrow;
+        }
+        if (attempt >= 1) rethrow;
       }
       await Future<void>.delayed(const Duration(milliseconds: 400));
     }
@@ -482,19 +553,21 @@ class PosterLoader {
       try {
         request.abort();
       } catch (_) {}
-      throw StateError('poster too large');
+      throw const PosterLoadException(PosterFailureKind.invalid);
     }
     final BytesBuilder builder = BytesBuilder(copy: false);
     final Completer<void> done = Completer<void>();
     Timer? stallTimer;
     void armStall() {
       stallTimer?.cancel();
-      stallTimer = Timer(const Duration(seconds: 6), () {
+      stallTimer = Timer(const Duration(seconds: 5), () {
         try {
           request.abort();
         } catch (_) {}
         if (!done.isCompleted) {
-          done.completeError(TimeoutException('poster download stalled'));
+          done.completeError(
+            const PosterLoadException(PosterFailureKind.timeout),
+          );
         }
       });
     }
@@ -509,7 +582,9 @@ class PosterLoader {
             request.abort();
           } catch (_) {}
           if (!done.isCompleted) {
-            done.completeError(StateError('poster too large'));
+            done.completeError(
+              const PosterLoadException(PosterFailureKind.invalid),
+            );
           }
         }
       },
@@ -522,7 +597,7 @@ class PosterLoader {
       cancelOnError: true,
     );
     try {
-      await done.future.timeout(const Duration(seconds: 12));
+      await done.future.timeout(const Duration(seconds: 10));
     } finally {
       stallTimer?.cancel();
       await sub.cancel();
@@ -532,7 +607,7 @@ class PosterLoader {
       // 200 + HTML/JSON error page (hotlink guard, captive
       // portal): fail so the fallback URL / placeholder path runs
       // instead of feeding it to the decoder.
-      throw StateError('poster response is not an image');
+      throw const PosterLoadException(PosterFailureKind.invalid);
     }
     return bytes;
   }
@@ -735,6 +810,7 @@ class PosterImage extends StatefulWidget {
 class _PosterImageState extends State<PosterImage> {
   Uint8List? _bytes;
   bool _failed = false;
+  String _failureReason = '海报加载失败';
   bool _triedFallback = false;
   bool _fadeIn = false;
   int _generation = 0;
@@ -858,9 +934,9 @@ class _PosterImageState extends State<PosterImage> {
                       color: const Color(0x99000000),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Text(
-                      '海报加载失败 · 点击重试',
-                      style: TextStyle(color: Colors.white, fontSize: 11),
+                    child: Text(
+                      '$_failureReason · 点击重试',
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
                       maxLines: 1,
                     ),
                   ),

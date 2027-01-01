@@ -10,6 +10,7 @@ import 'bottom_nav_style.dart';
 import 'ui_glass.dart' show GuardedScope, StyleFloatingButton, uiConfig;
 import 'ui_style.dart';
 import 'home_theme.dart';
+import 'live_theme.dart';
 import 'merged_theme.dart';
 import 'pigeon/b11_home_messages.g.dart';
 
@@ -4821,6 +4822,9 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     // definition notifier is what restyles the bar then.
     bottomNavStyleController.effectiveDef.addListener(_onStyleChanged);
     uiConfig.addListener(_onStyleChanged);
+    // 光影活主题： repaint the bar in the poster's colours.
+    liveThemeEnabled.addListener(_onStyleChanged);
+    livePalette.addListener(_onStyleChanged);
     _load();
   }
 
@@ -4837,6 +4841,8 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     bottomNavStyleController.effectiveDef
         .removeListener(_onStyleChanged);
     uiConfig.removeListener(_onStyleChanged);
+    liveThemeEnabled.removeListener(_onStyleChanged);
+    livePalette.removeListener(_onStyleChanged);
     super.dispose();
   }
 
@@ -5279,8 +5285,24 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                         screen: screen,
                         onTap: _onTap,
                         onLongPress: _onLongPress,
-                        tintOverride: entry.barTint,
-                        accentOverride: entry.barAccent,
+                        // 光影活主题： accent + tint ride the poster
+                        // palette (contrast-clamped); the declared
+                        // barOpacity still wins over the slider.
+                        tintOverride: liveThemeEnabled.value &&
+                                livePalette.value != null
+                            ? Color.lerp(
+                                entry.barTint ??
+                                    (uiConfig.value.darkMode
+                                        ? const Color(0xFF14141A)
+                                        : Colors.white),
+                                livePalette.value!.primary,
+                                uiConfig.value.darkMode ? 0.30 : 0.16)
+                            : entry.barTint,
+                        accentOverride: liveThemeEnabled.value &&
+                                livePalette.value != null
+                            ? liveAccent(livePalette.value!.primary,
+                                dark: uiConfig.value.darkMode)
+                            : entry.barAccent,
                         darkOverride:
                             entry.barTint == null ? null : entry.dark,
                         opacityOverride: entry.barOpacity,

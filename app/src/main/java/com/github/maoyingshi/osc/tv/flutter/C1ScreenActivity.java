@@ -1789,6 +1789,14 @@ public class C1ScreenActivity extends AppCompatActivity {
             // Imported bottom-nav preset definitions （预设外置
             // 2027-01-01): one JSON document in the same prefs,
             // Dart parses/validates; in Backup's C1 whitelist.
+            // 光影活主题 flagship state: one JSON document
+            // ({enabled, snapshot}) in the same prefs; Dart owns
+            // the shape. In Backup's C1 whitelist.
+            else if ("getLiveThemeState".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("live_theme_state", ""));
+            else if ("setLiveThemeState".equals(call.method)) {
+                getPreferences(MODE_PRIVATE).edit().putString("live_theme_state", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
+                result.success(null);
+            }
             else if ("getBottomNavPresets".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("bottom_nav_presets", ""));
             else if ("setBottomNavPresets".equals(call.method)) {
                 getPreferences(MODE_PRIVATE).edit().putString("bottom_nav_presets", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();

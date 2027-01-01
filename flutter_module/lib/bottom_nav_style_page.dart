@@ -1490,48 +1490,24 @@ class _StylePreview extends StatelessWidget {
                     ),
                   ];
                 case BottomNavStyle.zipper:
-                  // Real zipper track at the bar's own
-                  // proportions (preview scale 0.625 of the
-                  // 64dp bar): face 40 tall, slider 30x37
-                  // (the bar's 50x62, not a slimmer capsule),
-                  // icons above the track, EVERY cell's name
-                  // below it (unselected included, like the
-                  // bar), pull ring inside the face's bottom
-                  // edge. Teeth splay open left of the slider.
+                  // 仿真拉链 at the bar's own proportions
+                  // (preview scale 0.625 of the 64dp bar):
+                  // black woven tape + gold stitching,
+                  // bronze teeth splayed open left of the
+                  // slider, the antique-bronze pull plate
+                  // (frame slot, recessed face, jaw slot,
+                  // hanging ring) 31 wide at top 13 — the
+                  // bar's 50x72 envelope scaled — icons
+                  // above the track, EVERY cell's name
+                  // below it, icon + name ivory on the
+                  // plate's dark recess like the real bar.
                   children = [
                     face(top: 20, height: 40, radius: 20),
-                    for (int i = 0; i < 22; i++) ...[
-                      Positioned(
-                        left: 8 + i * (w - 16) / 21 - 2,
-                        top: 39.5 -
-                            (8 + i * (w - 16) / 21 < cx - 16
-                                ? 1.5
-                                : 0),
-                        width: 4,
-                        height: 3.5,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: iconColor.withAlpha(165),
-                            borderRadius: BorderRadius.circular(1),
-                          ),
-                        ),
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _PreviewZipperPainter(cx: cx),
                       ),
-                      Positioned(
-                        left: 10 + i * (w - 16) / 21 - 2,
-                        top: 43 +
-                            (10 + i * (w - 16) / 21 < cx - 16
-                                ? 1.5
-                                : 0),
-                        width: 4,
-                        height: 3.5,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: iconColor.withAlpha(165),
-                            borderRadius: BorderRadius.circular(1),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                     rowIcons(top: 22, height: 20, hide: sel),
                     Positioned(
                       left: 0,
@@ -1561,55 +1537,30 @@ class _StylePreview extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      left: cx - 15,
-                      top: 13,
-                      width: 30,
-                      height: 37,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: accent,
-                          borderRadius: BorderRadius.circular(15),
-                          border: Border.all(
-                              color: Colors.white.withAlpha(110),
-                              width: 1),
-                          boxShadow: [
-                            BoxShadow(
-                                color: Colors.black.withAlpha(70),
-                                blurRadius: 6,
-                                offset: const Offset(0, 3)),
-                          ],
-                        ),
-                        child: Column(
-                          mainAxisAlignment:
-                              MainAxisAlignment.center,
-                          children: [
-                            glyph(sel,
-                                selected: true,
-                                size: 11,
-                                color: Colors.white),
-                            Text(labels[sel],
-                                maxLines: 1,
-                                style: const TextStyle(
-                                    fontSize: 6,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white)),
-                            const SizedBox(height: 4),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: cx - 4.5,
-                      top: 49,
-                      width: 9,
-                      height: 9,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                              color: iconColor.withAlpha(190),
-                              width: 2),
-                        ),
+                      left: cx - 22,
+                      top: 23.5,
+                      width: 44,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          glyph(sel,
+                              selected: true,
+                              size: 11,
+                              color: const Color(0xFFFFF3DC)),
+                          Text(labels[sel],
+                              maxLines: 1,
+                              style: const TextStyle(
+                                  fontSize: 6,
+                                  height: 1.0,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFFFFF3DC),
+                                  shadows: [
+                                    Shadow(
+                                        color: Color(0x99000000),
+                                        offset: Offset(0, 0.5),
+                                        blurRadius: 1),
+                                  ])),
+                        ],
                       ),
                     ),
                   ];
@@ -2456,6 +2407,261 @@ class _PreviewElasticPainter extends CustomPainter {
   @override
   bool shouldRepaint(_PreviewElasticPainter old) =>
       old.cx != cx || old.color != color;
+}
+
+
+/// 拉链 preview scene at 0.625 scale of the real bar:
+/// black tape with gold stitching, bronze teeth (open
+/// left of the slider, interlocked right), bronze end
+/// stops, and the仿真 pull plate with frame slot,
+/// recessed face, jaw slot and hanging ring. Mirrors
+/// _ZipperPainter/_ZipperSliderPainter in
+/// shell_glass_bar.dart; the icon/name foreground is
+/// overlaid by the preview row, not painted here.
+class _PreviewZipperPainter extends CustomPainter {
+  const _PreviewZipperPainter({required this.cx});
+  final double cx;
+
+  static const Color _edge = Color(0xFF3A2C1B);
+  static const Color _dark = Color(0xFF5C4630);
+  static const Color _mid = Color(0xFF8C6F47);
+  static const Color _light = Color(0xFFD9BC8A);
+  static const Color _pale = Color(0xFFF0DDB4);
+  static const Color _gun = Color(0xFF45413B);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const double midY = 42.5; // face top 20 + 36*0.625
+    final double left = 6;
+    final double right = size.width - 6;
+    double openAt(double x) =>
+        x < cx - 16 ? ((cx - 16 - x) / 40).clamp(0.0, 1.0) * 1.25 : 0;
+    // Tape + stitching (half-height 5 = 8*0.625; lower
+    // outer edge peaks at 48.75, above the 49.5 labels).
+    for (final double sign in <double>[-1, 1]) {
+      final Path path = Path();
+      for (double x = left; x <= right; x += 6) {
+        final double y = midY + sign * (2.5 + openAt(x));
+        if (x == left) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      for (double x = right; x >= left; x -= 6) {
+        path.lineTo(x, midY + sign * (5 + openAt(x)));
+      }
+      path.close();
+      canvas.drawPath(
+          path, Paint()..color = const Color(0xFF17181C).withAlpha(235));
+      canvas.save();
+      canvas.clipPath(path);
+      final Paint weave = Paint()
+        ..color = Colors.white.withAlpha(16)
+        ..strokeWidth = 0.8;
+      for (double x = left - 10; x < right + 10; x += 3) {
+        canvas.drawLine(Offset(x, midY + sign * 1),
+            Offset(x + 5, midY + sign * 6), weave);
+        canvas.drawLine(Offset(x + 5, midY + sign * 1),
+            Offset(x, midY + sign * 6), weave);
+      }
+      canvas.restore();
+      final Paint stitch = Paint()
+        ..color = const Color(0xFFC9A25F).withAlpha(215)
+        ..strokeWidth = 1
+        ..strokeCap = StrokeCap.round;
+      for (double x = left + 2; x < right - 3; x += 6) {
+        canvas.drawLine(
+            Offset(x, midY + sign * (3.75 + openAt(x))),
+            Offset(x + 3, midY + sign * (3.75 + openAt(x + 3))),
+            stitch);
+      }
+    }
+    // Bronze teeth, half-pitch offset rows.
+    void tooth(double xc, double s) {
+      final double open = openAt(xc);
+      final double neckY = midY - s * 3.9 - s * open;
+      final double headY = midY + s * 0.9 - s * open;
+      final Path body = Path()
+        ..moveTo(xc - 1.5, neckY)
+        ..lineTo(xc + 1.5, neckY)
+        ..lineTo(xc + 2.4, headY - s * 1.8)
+        ..quadraticBezierTo(xc + 2.4, headY, xc + 1.1, headY)
+        ..lineTo(xc - 1.1, headY)
+        ..quadraticBezierTo(xc - 2.4, headY, xc - 2.4, headY - s * 1.8)
+        ..close();
+      canvas.drawPath(body.shift(const Offset(0, 0.7)),
+          Paint()..color = Colors.black.withAlpha(85));
+      canvas.drawPath(
+          body,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [_light, _mid, _dark],
+            ).createShader(Rect.fromLTWH(xc - 2.4, midY - 4, 4.8, 8)));
+      canvas.drawLine(
+          Offset(xc - 1.5, headY - s * 0.8),
+          Offset(xc + 0.4, headY - s * 0.8),
+          Paint()
+            ..color = _pale.withAlpha(215)
+            ..strokeWidth = 1
+            ..strokeCap = StrokeCap.round);
+    }
+
+    for (double x = left + 5; x < right - 3; x += 6.25) {
+      tooth(x, 1);
+      if (x + 3.1 < right - 3) tooth(x + 3.1, -1);
+    }
+    for (final double x in <double>[left, right - 4.5]) {
+      final double open = openAt(x + 2);
+      final RRect stop = RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, midY - 4.4 - open, 4.5, 8.8 + 2 * open),
+          const Radius.circular(1.2));
+      canvas.drawRRect(
+          stop,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [_light, _mid, _edge],
+            ).createShader(stop.outerRect));
+    }
+    // Pull plate: 31.25 wide (50*0.625), top 13, foot at
+    // 13+60.5*0.625≈50.8, ring below inside the face.
+    const double pw = 31.25;
+    Path plate(double inset, double top, double bottom) {
+      final double neck = pw * 0.30 - inset;
+      final double shoulder = pw / 2 - 0.6 - inset;
+      final double waist = pw * 0.46 - inset;
+      final double foot = pw * 0.42 - inset;
+      final double shoulderY = top + (bottom - top) * 0.32;
+      final double waistY = top + (bottom - top) * 0.72;
+      return Path()
+        ..moveTo(cx - neck + 3, top)
+        ..lineTo(cx + neck - 3, top)
+        ..quadraticBezierTo(cx + neck, top, cx + neck + 0.6, top + 4)
+        ..cubicTo(cx + neck + 2, top + 7.5, cx + shoulder,
+            shoulderY - 4.5, cx + shoulder, shoulderY)
+        ..cubicTo(cx + shoulder, waistY - 5, cx + waist,
+            waistY - 4, cx + waist, waistY)
+        ..lineTo(cx + foot, bottom - 5)
+        ..quadraticBezierTo(cx + foot, bottom, cx + foot - 4.5, bottom)
+        ..lineTo(cx - foot + 4.5, bottom)
+        ..quadraticBezierTo(cx - foot, bottom, cx - foot, bottom - 5)
+        ..lineTo(cx - waist, waistY)
+        ..cubicTo(cx - waist, waistY - 4, cx - shoulder,
+            waistY - 5, cx - shoulder, shoulderY)
+        ..cubicTo(cx - shoulder, shoulderY - 4.5, cx - neck - 2,
+            top + 7.5, cx - neck - 0.6, top + 4)
+        ..quadraticBezierTo(cx - neck, top, cx - neck + 3, top)
+        ..close();
+    }
+
+    final Path body = plate(0, 13.9, 50.8);
+    final RRect slot = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(cx, 19.1), width: pw * 0.36, height: 4.7),
+        const Radius.circular(2.35));
+    final Path punched = Path.combine(
+        PathOperation.difference, body, Path()..addRRect(slot));
+    canvas.drawShadow(punched, Colors.black.withAlpha(110), 5, false);
+    canvas.drawPath(
+        punched,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [_gun, _dark, _light, _mid, _dark, _gun],
+            stops: [0, 0.18, 0.38, 0.58, 0.82, 1],
+          ).createShader(Rect.fromLTWH(cx - pw / 2, 13, pw, 39)));
+    canvas.save();
+    canvas.clipPath(punched);
+    canvas.drawRect(
+        Rect.fromLTWH(cx - pw / 2, 13, pw, 39),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.white.withAlpha(51),
+              Colors.white.withAlpha(0),
+              Colors.black.withAlpha(76),
+            ],
+            stops: const [0, 0.42, 1],
+          ).createShader(Rect.fromLTWH(cx - pw / 2, 13, pw, 39)));
+    canvas.restore();
+    final Path recess = plate(3.1, 23.3, 45.5);
+    canvas.drawPath(
+        recess,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF4A3823),
+              Color(0xFF654E31),
+              Color(0xFF3E2F1E),
+            ],
+          ).createShader(Rect.fromLTWH(cx - pw / 2, 23, pw, 23)));
+    canvas.drawPath(
+        recess,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = _edge.withAlpha(215));
+    // Jaw mouth + lips.
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(
+                center: Offset(cx, 48.4), width: pw * 0.66, height: 2.1),
+            const Radius.circular(1.05)),
+        Paint()..color = const Color(0xFF1D150C));
+    canvas.drawLine(
+        Offset(cx - pw * 0.33, 47),
+        Offset(cx + pw * 0.33, 47),
+        Paint()
+          ..color = _pale.withAlpha(190)
+          ..strokeWidth = 0.9
+          ..strokeCap = StrokeCap.round);
+    canvas.drawPath(
+        body,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.9
+          ..color = _edge.withAlpha(230));
+    canvas.drawRRect(
+        slot,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.9
+          ..color = _edge.withAlpha(230));
+    // Connector + ring (bottom ≈56.9, face bottom 60).
+    canvas.drawRect(Rect.fromLTWH(cx - 1.9, 49.2, 3.8, 3.8),
+        Paint()..color = _dark);
+    final Offset ringCentre = Offset(cx, 52.7);
+    canvas.drawCircle(
+        ringCentre + const Offset(0, 1),
+        3.6,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.1
+          ..color = Colors.black.withAlpha(70));
+    canvas.drawCircle(
+        ringCentre,
+        3.6,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.1
+          ..shader = const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_pale, _mid, _edge],
+          ).createShader(Rect.fromCircle(center: ringCentre, radius: 4.7)));
+  }
+
+  @override
+  bool shouldRepaint(_PreviewZipperPainter old) => old.cx != cx;
 }
 
 /// The current-style summary row: «preset · 浅色/深色 · n 项» +

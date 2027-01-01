@@ -216,13 +216,18 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
   // the dice picks the structure, it does not reshuffle a
   // layout the user composed (a roll used to close the search
   // bar ~15% of the time and shuffle the middle sections).
-  // The拼版 that survives is the random record's own when one
-  // exists (that is the definition a 自定义 roll renders);
-  // the live theme's only seeds the first roll.
+  // The拼版 that survives is the live theme's own when it
+  // carries one: a user who switched to a 自定义结构 and
+  // arranged it, then taps random, must not have the search
+  // bar / section order silently replaced by an old random
+  // record's拼版 on the first roll. Only a base with no
+  // definition of its own (catalog/palette card) falls back
+  // to the random record's. Consecutive rolls are unaffected:
+  // there the live base IS the random record.
   final CustomHomeDefinition custom = CustomHomeDefinition.parse(
-      (existing?.params.customJson.isNotEmpty ?? false)
-          ? existing!.params.customJson
-          : base.customJson);
+      base.customJson.isNotEmpty
+          ? base.customJson
+          : (existing?.params.customJson ?? ''));
   custom.posterShape = _pickDifferent(
     random,
     <String>[
@@ -363,7 +368,7 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
     // copy's own id parses to null in the shell (never takes
     // effect) while the editor showed the copy's name. The
     // copy itself still applies via pickManualDef below.
-    navigationStyle: preset.kind,
+    navigationStyle: preset.id,
     customJson: custom.encode(),
     dualJson: dualPalettesToJson(dual.light, dual.dark),
     fineJson: fineTuneToJson(ThemeFineTune(
@@ -496,7 +501,7 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
   // theme's declaration identity, so the manual win persists
   // and a cold-start replay of this theme cannot override it.
   bottomNavStyleController.applyTheme(
-      preset.kindStyle, '$landedStructureId|${preset.kind}');
+      preset.id, '$landedStructureId|${preset.id}');
   await bottomNavStyleController.pickManualDef(preset);
 
   return '已随机：$structureLabel · ${style.displayName}风格 · '

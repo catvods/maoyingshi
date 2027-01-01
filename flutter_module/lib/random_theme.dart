@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'bottom_nav_style.dart';
 import 'home_theme.dart';
+import 'live_theme.dart';
 import 'merged_theme.dart';
 import 'theme_code_editor_page.dart' show validateThemeSource;
 import 'ui_glass.dart';
@@ -183,6 +184,18 @@ List<_StructureFace> _structureFaces() {
 /// each through its own persisted setter.
 Future<String> applyRandomTheme(MergedThemeParams base) async {
   final math.Random random = math.Random();
+  // 光影活主题 is one face of the dice (~18%): landing on it
+  // enables the whole flagship combination (its snapshot is the
+  // pre-roll state, so closing it returns there). A normal roll
+  // while the flagship is on stops the live engine without
+  // restoring — the roll overwrites every axis anyway.
+  if (random.nextDouble() < 0.18 && !liveThemeEnabled.value) {
+    await enableLiveTheme();
+    return '已随机：光影活主题（旗舰组合）· 沉浸轮播主页 · 液态玻璃底栏 · 海报活取色';
+  }
+  if (liveThemeEnabled.value) {
+    await disableLiveTheme(restore: false);
+  }
   final MergedThemeRecord? existing = randomThemeRecord();
 
   // Hue at least 40° away from the previous roll's accent, so

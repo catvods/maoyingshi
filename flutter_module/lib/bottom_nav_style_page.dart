@@ -1,4 +1,8 @@
+import 'dart:convert';
 import 'dart:math' as math;
+
+import 'package:flutter/services.dart'
+    show MethodChannel, PlatformException;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -47,6 +51,8 @@ class BottomNavStylePage extends StatefulWidget {
 
 class _BottomNavStylePageState extends State<BottomNavStylePage> {
   final B11HostApi _api = B11HostApi();
+  static const MethodChannel _channel =
+      MethodChannel('com.github.maoyingshi.osc.tv/ui_config');
 
   /// The shell snapshot, best-effort: only used for the summary
   /// row's item count and the expanded item list. A failed load
@@ -55,10 +61,10 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
 
   bool _expanded = false;
 
-  /// Folded preset groups the user has opened (by group name).
-  /// Empty on entry: only the four pinned presets show, every
-  /// other preset sits inside its folded group until the group
-  /// name is tapped (user 2026-12-30).
+  /// Folded imported-preset groups the user has opened (by
+  /// category name). Empty on entry: only the 4 builtin
+  /// presets show; imported presets sit in their category
+  /// group, folded, until the group name is tapped.
   final Set<String> _expandedGroups = <String>{};
 
   @override
@@ -76,37 +82,174 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
     }
   }
 
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _showError(String title, String msg) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text(title),
+        content: Text(msg),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 系统文件选择导入： one JSON file (the 37-preset file, a
+  /// single preset, or an export). Same id overwrites;
+  /// builtin ids are refused and reported.
+  Future<void> _import() async {
+    final String? text;
+    try {
+      text = await _channel
+          .invokeMethod<String>('importBottomNavPresetFile');
+    } on PlatformException catch (e) {
+      await _showError('导入失败', e.message ?? '预设文件读取失败');
+      return;
+    } catch (_) {
+      await _showError('导入失败', '无法打开系统文件选择');
+      return;
+    }
+    if (text == null) return; // cancelled
+    try {
+      final List<BottomNavPresetDef> defs =
+          parseBottomNavPresetFile(text);
+      final (int, int, List<String>) r =
+          await bottomNavStyleController.importPresets(defs);
+      final StringBuffer msg = StringBuffer(
+          '导入完成：新增 ${r.$1} 个，覆盖同 id ${r.$2} 个');
+      if (r.$3.isNotEmpty) {
+        msg.write('；本体预设 ${r.$3.join('、')} 不可覆盖，已跳过'
+            '（改 id 后可作为副本导入）');
+      }
+      if (bottomNavStyleController.pendingImportId.value == null &&
+          defs.any((BottomNavPresetDef d) =>
+              d.id == bottomNavStyleController.manualId)) {
+        msg.write('；已恢复之前选的底栏');
+      }
+      _toast(msg.toString());
+    } on FormatException catch (e) {
+      await _showError('导入失败', e.message);
+    }
+  }
+
+  Future<void> _export(List<BottomNavPresetDef> defs, String name) async {
+    if (defs.isEmpty) {
+      _toast('还没有已导入的预设可导出');
+      return;
+    }
+    try {
+      final bool ok =
+          await exportThemeText(name, encodeBottomNavPresetFile(defs));
+      _toast(ok ? '已导出 $name' : '已取消导出');
+    } catch (_) {
+      await _showError('导出失败', '无法打开系统保存对话框');
+    }
+  }
+
+  String _unusedId(String base) {
+    String id = base;
+    int n = 2;
+    while (bottomNavStyleController.defById(id) != null) {
+      id = '$base-${n++}';
+    }
+    return id;
+  }
+
+  Future<void> _openEditor(BottomNavPresetDef def,
+      {bool selectOnSave = false}) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => _PresetCodeEditorPage(
+          initial: def,
+          selectOnSave: selectOnSave,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _delete(BottomNavPresetDef def) async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text('删除「${def.name}」？'),
+        content: const Text('删除后底栏若正用它会回落经典磨砂，'
+            '重新导入同 id 预设可恢复原选择。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await bottomNavStyleController.deletePreset(def.id);
+      _toast('已删除「${def.name}」');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: Listenable.merge(
         <Listenable>[
           bottomNavStyleController.effective,
+          bottomNavStyleController.effectiveDef,
+          bottomNavStyleController.importedPresets,
+          bottomNavStyleController.pendingImportId,
           homeThemeId,
           mergedThemeId,
           mergedUserThemes,
         ],
       ),
       builder: (BuildContext context, Widget? _) {
-        final BottomNavStyle effective =
-            bottomNavStyleController.effective.value;
-        // Same entry resolution as the shell bar: a default/
-        // custom-structure merged record carries its declared
-        // style on the record, not on a home catalog entry —
-        // reading only the catalog said “未声明” for such themes
-        // and tinted the previews from the wrong palette.
+        final BottomNavPresetDef effectiveDef =
+            bottomNavStyleController.effectiveDef.value;
+        final BottomNavStyle effective = effectiveDef.kindStyle;
         final HomeThemeEntry entry = homeThemeId.value.isEmpty
             ? (activeDefaultStructureEntry() ??
                 homeThemeEntry(homeThemeId.value))
             : homeThemeEntry(homeThemeId.value);
-        // The bar's actual light/dark: a theme that tints the bar
-        // decides it, otherwise the app's dark mode does.
         final bool dark = entry.barTint != null
             ? entry.dark
             : uiConfig.value.darkMode;
         final List<B11NavItem> items = (_screen?.navItems ?? const [])
             .where((B11NavItem item) => item.visible)
             .toList();
+        // Imported presets grouped by their category, known
+        // families first in their old order, then any custom
+        // category in first-seen order.
+        final Map<String, List<BottomNavPresetDef>> byCategory =
+            <String, List<BottomNavPresetDef>>{};
+        for (final BottomNavPresetDef d
+            in bottomNavStyleController.importedPresets.value) {
+          byCategory
+              .putIfAbsent(d.category, () => <BottomNavPresetDef>[])
+              .add(d);
+        }
+        final List<String> categories = <String>[
+          for (final String c in _knownCategories)
+            if (byCategory.containsKey(c)) c,
+          for (final String c in byCategory.keys)
+            if (!_knownCategories.contains(c)) c,
+        ];
+        final String? pending =
+            bottomNavStyleController.pendingImportId.value;
         return Scaffold(
           appBar: AppBar(
             backgroundColor: Colors.transparent,
@@ -126,26 +269,50 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Entry shows only the four pinned presets
-                // （经典磨砂/液态玻璃/简洁通栏/分离按钮， user
-                // 2026-12-30); every other preset lives in its
-                // family group, folded behind the group name.
-                // Tapping a group name expands it to pick from.
-                // A group holding the current preset says so on
-                // its header, so a folded selection is findable
-                // without opening every group.
-                _presetGrid(_pinnedPresets, dark, effective),
-                for (final (String, List<BottomNavStyle>) group
-                    in _presetGroups) ...[
+                if (pending != null) ...[
+                  GlassSurface(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Icon(Icons.info_outline,
+                              color:
+                                  Theme.of(context).colorScheme.primary),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '当前底栏「${BottomNavStyle.fromId(pending)?.displayName ?? pending}」'
+                              '是外置预设，尚未导入，现回落经典磨砂。'
+                              '导入预设文件后会自动恢复原选择。',
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _import,
+                            child: const Text('导入'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                // 本体只内置 4 种；其余预设导入后按分类出现。
+                _presetGrid(builtinPresetDefs, dark, effectiveDef),
+                for (final String category in categories) ...[
                   _GroupHeader(
-                    title: group.$1,
-                    count: group.$2.length,
-                    expanded: _expandedGroups.contains(group.$1),
-                    current:
-                        group.$2.contains(effective) ? effective : null,
+                    title: category,
+                    count: byCategory[category]!.length,
+                    expanded: _expandedGroups.contains(category),
+                    current: byCategory[category]!.any(
+                            (BottomNavPresetDef d) =>
+                                d.id == effectiveDef.id)
+                        ? effectiveDef
+                        : null,
                     onTap: () => setState(() {
-                      if (!_expandedGroups.remove(group.$1)) {
-                        _expandedGroups.add(group.$1);
+                      if (!_expandedGroups.remove(category)) {
+                        _expandedGroups.add(category);
                       }
                     }),
                   ),
@@ -153,15 +320,59 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
                     duration: const Duration(milliseconds: 220),
                     curve: Curves.easeOut,
                     alignment: Alignment.topCenter,
-                    child: _expandedGroups.contains(group.$1)
-                        ? _presetGrid(group.$2, dark, effective)
+                    child: _expandedGroups.contains(category)
+                        ? _presetGrid(
+                            byCategory[category]!, dark, effectiveDef)
                         : const SizedBox.shrink(),
                   ),
                 ],
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _import,
+                        icon: const Icon(Icons.file_upload_outlined),
+                        label: const Text('导入预设'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _export(
+                            bottomNavStyleController
+                                .importedPresets.value,
+                            '陌奥影视底栏预设.json'),
+                        icon: const Icon(Icons.file_download_outlined),
+                        label: const Text('导出全部'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          final BottomNavStyleSpec spec =
+                              BottomNavStyle.classic.spec;
+                          _openEditor(
+                            BottomNavPresetDef(
+                              id: _unusedId('custom'),
+                              kind: 'classic',
+                              name: '我的预设',
+                              description: '在代码编辑器里改 kind 与 spec',
+                              category: '自定义',
+                              spec: spec,
+                            ),
+                            selectOnSave: true,
+                          );
+                        },
+                        icon: const Icon(Icons.add),
+                        label: const Text('新建预设'),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
                   child: Text(
-                    '整套外观一步切换；导航项目、配色和我的预设不受影响。',
+                    '本体只内置经典磨砂、液态玻璃、简洁通栏、分离按钮；'
+                    '其余预设在导入文件里，导入后按分类出现在这里。'
+                    '长按或点卡片右上角可看/改定义代码、复制、导出、删除。',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                       fontSize: 14,
@@ -182,6 +393,7 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
                   padding: const EdgeInsets.only(top: 16),
                   child: _SummaryRow(
                     style: effective,
+                    defName: effectiveDef.name,
                     themeEntry: entry,
                     dark: dark,
                     items: items,
@@ -199,9 +411,9 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
   }
 
   Widget _presetGrid(
-    List<BottomNavStyle> styles,
+    List<BottomNavPresetDef> defs,
     bool dark,
-    BottomNavStyle effective,
+    BottomNavPresetDef effectiveDef,
   ) {
     return GridView.builder(
       shrinkWrap: true,
@@ -211,101 +423,44 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
         crossAxisCount: 2,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
-        childAspectRatio: 1.05,
+        childAspectRatio: 0.98,
       ),
-      itemCount: styles.length,
+      itemCount: defs.length,
       itemBuilder: (BuildContext context, int index) {
-        final BottomNavStyle style = styles[index];
+        final BottomNavPresetDef def = defs[index];
         return _PresetCard(
-          style: style,
+          def: def,
           dark: dark,
-          selected: style == effective,
+          selected: def.id == effectiveDef.id,
           onTap: () =>
-              bottomNavStyleController.pickManual(style),
+              bottomNavStyleController.pickManualDef(def),
+          onEdit: () => _openEditor(def),
+          onCopy: () {
+            final Map<String, Object?> json = def.toJson();
+            json['id'] = _unusedId('${def.id}-copy');
+            json['name'] = '${def.name}副本';
+            if (def.isBuiltin) json['category'] = '自定义';
+            _openEditor(BottomNavPresetDef.parse(json),
+                selectOnSave: true);
+          },
+          onExport: () =>
+              _export(<BottomNavPresetDef>[def], '${def.name}.json'),
+          onDelete: def.isBuiltin ? null : () => _delete(def),
         );
       },
     );
   }
 }
 
-/// The four presets shown on entry, above the folded groups
-/// (user 2026-12-30, numbered 1-4 on their screenshot).
-const List<BottomNavStyle> _pinnedPresets = <BottomNavStyle>[
-  BottomNavStyle.classic,
-  BottomNavStyle.liquid,
-  BottomNavStyle.simple,
-  BottomNavStyle.separate,
-];
-
-/// Preset families for the picker grid, in display order,
-/// folded behind their group name. Every [BottomNavStyle]
-/// appears exactly once across [_pinnedPresets] and these
-/// groups; a new preset must be added to a group here or it
-/// will not show.
-const List<(String, List<BottomNavStyle>)> _presetGroups =
-    <(String, List<BottomNavStyle>)>[
-  (
-    '经典常用',
-    <BottomNavStyle>[
-      BottomNavStyle.compact,
-      BottomNavStyle.labels,
-      BottomNavStyle.split,
-      BottomNavStyle.flat,
-      BottomNavStyle.minimalTicks,
-    ],
-  ),
-  (
-    '圆钮浮起',
-    <BottomNavStyle>[
-      BottomNavStyle.bump,
-      BottomNavStyle.notch,
-      BottomNavStyle.floatYield,
-      BottomNavStyle.dual,
-      BottomNavStyle.dualClassic,
-      BottomNavStyle.island,
-      BottomNavStyle.lens,
-      BottomNavStyle.groove,
-      BottomNavStyle.arcDock,
-      BottomNavStyle.magnetTrack,
-    ],
-  ),
-  (
-    '栏面变形',
-    <BottomNavStyle>[
-      BottomNavStyle.wave,
-      BottomNavStyle.crescent,
-      BottomNavStyle.stack,
-      BottomNavStyle.stretch,
-      BottomNavStyle.elastic,
-      BottomNavStyle.drawer,
-      BottomNavStyle.origami,
-      BottomNavStyle.fan,
-      BottomNavStyle.pillCabin,
-      BottomNavStyle.doubleDrawer,
-      BottomNavStyle.waveBuoy,
-    ],
-  ),
-  (
-    '独立单元',
-    <BottomNavStyle>[
-      BottomNavStyle.capsuleString,
-      BottomNavStyle.dots,
-      BottomNavStyle.domino,
-      BottomNavStyle.ribbon,
-      BottomNavStyle.sideDock,
-      BottomNavStyle.cardFan,
-      BottomNavStyle.capsuleStagger,
-    ],
-  ),
-  (
-    '场景主题',
-    <BottomNavStyle>[
-      BottomNavStyle.film,
-      BottomNavStyle.neon,
-      BottomNavStyle.zipper,
-      BottomNavStyle.curtain,
-    ],
-  ),
+/// Imported-preset category order (the pre-externalisation
+/// picker families); unknown categories follow.
+const List<String> _knownCategories = <String>[
+  '经典常用',
+  '圆钮浮起',
+  '栏面变形',
+  '独立单元',
+  '场景主题',
+  '自定义',
 ];
 
 /// A folded group's header row: group name, preset count, the
@@ -325,7 +480,7 @@ class _GroupHeader extends StatelessWidget {
   final bool expanded;
 
   /// The effective preset when it is inside this group.
-  final BottomNavStyle? current;
+  final BottomNavPresetDef? current;
   final VoidCallback onTap;
 
   @override
@@ -372,7 +527,7 @@ class _GroupHeader extends StatelessWidget {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      '当前 · ${current!.displayName}',
+                      '当前 · ${current!.name}',
                       style: TextStyle(
                         color: scheme.primary,
                         fontSize: 13,
@@ -403,16 +558,26 @@ class _GroupHeader extends StatelessWidget {
 /// The selected card carries an accent border and a check.
 class _PresetCard extends StatelessWidget {
   const _PresetCard({
-    required this.style,
+    required this.def,
     required this.dark,
     required this.selected,
     required this.onTap,
+    required this.onEdit,
+    required this.onCopy,
+    required this.onExport,
+    required this.onDelete,
   });
 
-  final BottomNavStyle style;
+  final BottomNavPresetDef def;
   final bool dark;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onEdit;
+  final VoidCallback onCopy;
+  final VoidCallback onExport;
+
+  /// Null for builtin presets (they cannot be deleted).
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -424,6 +589,7 @@ class _PresetCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           onTap: onTap,
+          onLongPress: onEdit,
           borderRadius: BorderRadius.circular(16),
           child: Container(
             decoration: BoxDecoration(
@@ -436,13 +602,13 @@ class _PresetCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _StylePreview(style: style, dark: dark),
+                _StylePreview(style: def.kindStyle, dark: dark),
                 const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
                       child: Text(
-                        style.displayName,
+                        def.name,
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -457,11 +623,35 @@ class _PresetCard extends StatelessWidget {
                         color: scheme.primary,
                         size: 18,
                       ),
+                    PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert, size: 18),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                          minWidth: 28, minHeight: 28),
+                      onSelected: (String v) {
+                        if (v == 'edit') onEdit();
+                        if (v == 'copy') onCopy();
+                        if (v == 'export') onExport();
+                        if (v == 'delete') onDelete?.call();
+                      },
+                      itemBuilder: (BuildContext context) =>
+                          <PopupMenuEntry<String>>[
+                        const PopupMenuItem<String>(
+                            value: 'edit', child: Text('代码编辑')),
+                        const PopupMenuItem<String>(
+                            value: 'copy', child: Text('复制一份')),
+                        const PopupMenuItem<String>(
+                            value: 'export', child: Text('导出')),
+                        if (onDelete != null)
+                          const PopupMenuItem<String>(
+                              value: 'delete', child: Text('删除')),
+                      ],
+                    ),
                   ],
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  style.description,
+                  def.description,
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
                     fontSize: 13,
@@ -2670,6 +2860,7 @@ class _PreviewZipperPainter extends CustomPainter {
 class _SummaryRow extends StatelessWidget {
   const _SummaryRow({
     required this.style,
+    required this.defName,
     required this.themeEntry,
     required this.dark,
     required this.items,
@@ -2678,6 +2869,7 @@ class _SummaryRow extends StatelessWidget {
   });
 
   final BottomNavStyle style;
+  final String defName;
   final HomeThemeEntry themeEntry;
   final bool dark;
   final List<B11NavItem> items;
@@ -2688,8 +2880,8 @@ class _SummaryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final String summary = items.isEmpty
-        ? '${style.displayName} · ${dark ? '深色' : '浅色'}'
-        : '${style.displayName} · ${dark ? '深色' : '浅色'} · ${items.length} 项';
+        ? '$defName · ${dark ? '深色' : '浅色'}'
+        : '$defName · ${dark ? '深色' : '浅色'} · ${items.length} 项';
     return GlassSurface(
       borderRadius: BorderRadius.circular(16),
       child: Material(
@@ -2774,6 +2966,182 @@ class _SummaryRow extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// 代码编辑器： one preset definition as JSON text. The preview
+/// follows the draft as it parses; syntax/validation errors
+/// show their reason inline and block saving (never crash,
+/// never half-save). Builtin definitions open read-as-template:
+/// saving one requires changing its id, which saves a copy.
+class _PresetCodeEditorPage extends StatefulWidget {
+  const _PresetCodeEditorPage({
+    required this.initial,
+    required this.selectOnSave,
+  });
+
+  final BottomNavPresetDef initial;
+
+  /// New/copied presets select themselves on save; editing an
+  /// existing one only updates its definition (the live bar
+  /// follows at once when it is the effective preset).
+  final bool selectOnSave;
+
+  @override
+  State<_PresetCodeEditorPage> createState() =>
+      _PresetCodeEditorPageState();
+}
+
+class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
+  late final TextEditingController _text;
+  BottomNavPresetDef? _draft;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(
+      text: const JsonEncoder.withIndent('  ')
+          .convert(widget.initial.toJson()),
+    );
+    _draft = widget.initial;
+    _text.addListener(_reparse);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _reparse() {
+    try {
+      final Object? raw = jsonDecode(_text.text);
+      final BottomNavPresetDef def =
+          BottomNavPresetDef.parse(raw, where: '定义');
+      setState(() {
+        _draft = def;
+        _error = def.isBuiltin
+            ? '这是本体预设 id，保存前请把 id 改成新名字（存为副本）'
+            : null;
+      });
+    } on FormatException catch (e) {
+      setState(() {
+        _draft = null;
+        _error = e.message;
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    final BottomNavPresetDef? def = _draft;
+    if (def == null || def.isBuiltin || _saving) return;
+    setState(() => _saving = true);
+    final bool wasEffective =
+        bottomNavStyleController.effectiveDef.value.id == def.id ||
+            bottomNavStyleController.manualId == def.id;
+    final bool ok = await bottomNavStyleController.savePreset(def);
+    if (!mounted) return;
+    if (ok && (widget.selectOnSave || wasEffective)) {
+      await bottomNavStyleController.pickManualDef(def);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ok ? '已保存「${def.name}」' : '保存失败：本体预设不可覆盖')));
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final BottomNavPresetDef? draft = _draft;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        flexibleSpace: const GlassSurface(
+          keepBlurWhileScrolling: true,
+          showRim: false,
+          child: SizedBox.expand(),
+        ),
+        title: Text('代码编辑 · ${widget.initial.name}'),
+        actions: <Widget>[
+          TextButton(
+            onPressed:
+                (draft == null || draft.isBuiltin || _saving)
+                    ? null
+                    : _save,
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (draft != null)
+              GlassSurface(
+                borderRadius: BorderRadius.circular(16),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _StylePreview(
+                          style: draft.kindStyle,
+                          dark: uiConfig.value.darkMode),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${draft.name} · kind=${draft.kind} · '
+                        '栏高 ${draft.spec.barHeight.toStringAsFixed(0)} · '
+                        '图标 ${draft.spec.iconSize.toStringAsFixed(0)} · '
+                        'shape=${draft.spec.shape.name}',
+                        style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: TextStyle(color: scheme.error, fontSize: 14),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Expanded(
+              child: TextField(
+                controller: _text,
+                maxLines: null,
+                expands: true,
+                textAlignVertical: TextAlignVertical.top,
+                style: const TextStyle(
+                    fontFamily: 'monospace', fontSize: 13),
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: '预设定义 JSON',
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'kind 是渲染形态（zipper 拉链仿真、wave 波浪、cardFan 卡片扇、'
+              'magnetTrack 磁吸、arcDock 弧形、doubleDrawer 双层、'
+              'minimalTicks 刻度、capsuleStagger 错落胶囊等）；'
+              'spec 改栏高/图标/标签/选中/玻璃/宽度，保存即生效。'
+              '同 id 保存会覆盖已导入的同名预设。',
+              style: TextStyle(
+                  color: scheme.onSurfaceVariant, fontSize: 12),
+            ),
+          ],
         ),
       ),
     );

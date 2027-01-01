@@ -485,16 +485,33 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
   List<(String, String)> get _navigationStyleOptions =>
       <(String, String)>[
         ('', '不声明（跟随当前底栏）'),
-        for (final BottomNavStyle style in BottomNavStyle.values)
-          (style.id, style.displayName),
+        // Presets are externalised: only the 4 builtins plus
+        // imported definitions can be declared; a declaration
+        // naming an unimported preset stays listed (marked)
+        // so editing the theme does not silently drop it.
+        for (final BottomNavPresetDef def
+            in bottomNavStyleController.availableDefs)
+          (def.id, def.name),
+        if (_navigationStyle != null &&
+            _navigationStyle!.isNotEmpty &&
+            !bottomNavStyleController
+                .isAvailableId(_navigationStyle) &&
+            BottomNavStyle.fromId(_navigationStyle) != null)
+          (
+            _navigationStyle!,
+            '${BottomNavStyle.fromId(_navigationStyle)!.displayName}（未导入）'
+          ),
       ];
 
   String _navigationStyleLabel(String? id) {
     // A removed preset id reads as “不声明”, never as the dead
     // raw id the picker cannot select.
+    final BottomNavPresetDef? def =
+        bottomNavStyleController.defById(id);
+    if (def != null) return def.name;
     final BottomNavStyle? style = BottomNavStyle.fromId(id);
     if (style == null) return '不声明（跟随当前底栏）';
-    return style.displayName;
+    return '${style.displayName}（未导入）';
   }
 
   String _labelFor(List<(String, String)> options, String value) {

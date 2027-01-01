@@ -267,6 +267,8 @@ jobs:
           mkdir -p dist
           cp Release/apk/*.apk dist/
           cp app/build/outputs/modules/arm64-v8a/*.zip app/build/outputs/modules/armeabi-v7a/*.zip dist/
+          # 外置底栏预设导入文件随 release 挂 asset（本体只内置 4 种）
+          cp docs/bottom-nav-presets-37.json dist/
           {
             echo "陌奥影视 $RELEASE_TAG"
             echo "commit: $GITHUB_SHA"
@@ -309,7 +311,7 @@ jobs:
           # 以它为正文（按 tag 命名，旧版日志不会被新版误用）。
           NOTES_FILE="docs/release-notes-$TAG.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.apk dist/*.zip dist/sizes.txt --clobber
+            gh release upload "$TAG" dist/*.apk dist/*.zip dist/*.json dist/sizes.txt --clobber
             if [ -f "$NOTES_FILE" ]; then gh release edit "$TAG" --notes-file "$NOTES_FILE"; fi
           elif [ -f "$NOTES_FILE" ]; then
             gh release create "$TAG" \
@@ -317,14 +319,14 @@ jobs:
               --title "陌奥影视 $TAG" \
               --notes-file "$NOTES_FILE" \
               --prerelease \
-              dist/*.apk dist/*.zip dist/sizes.txt
+              dist/*.apk dist/*.zip dist/*.json dist/sizes.txt
           else
             gh release create "$TAG" \
               --target "$GITHUB_SHA" \
               --title "陌奥影视 $TAG" \
               --notes "$NOTES" \
               --prerelease \
-              dist/*.apk dist/*.zip dist/sizes.txt
+              dist/*.apk dist/*.zip dist/*.json dist/sizes.txt
           fi
 
   # 模块管理器 JVM 单元测试（app/src/test 的 module 包 5 个测试类）。

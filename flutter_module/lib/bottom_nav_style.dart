@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -86,6 +88,23 @@ enum BottomNavStyle {
   static const Set<String> removedIds = <String>{'turntable', 'ink'};
 
   static bool isRemovedId(String? id) => removedIds.contains(id);
+
+  /// The only presets shipped in the app body (2027-01-01):
+  /// every other preset is an external definition the user
+  /// imports (see [BottomNavPresetDef]); the enum stays as the
+  /// render-kind registry the imported definitions name, so an
+  /// imported 拉链 renders through the same shaped-bar code it
+  /// always did. What left the body is the preset catalogue
+  /// (names/descriptions/categories/spec values/selection and
+  /// random pools), not the per-shape drawing code.
+  static const Set<String> builtinIds = <String>{
+    'classic',
+    'liquid',
+    'simple',
+    'separate',
+  };
+
+  bool get isBuiltin => builtinIds.contains(id);
 
   /// A theme's declared style id, migrated: removed presets
   /// declare nothing (null) instead of overriding the manual
@@ -438,6 +457,263 @@ class BottomNavStyleSpec {
   final double widthFactor;
 }
 
+
+// ---------------------------------------------------------------------------
+// External preset definitions （预设外置， 2027-01-01)
+//
+// Only 经典磨砂/液态玻璃/简洁通栏/分离按钮 ship in the body.
+// The other 37 presets live in one import file
+// (docs/bottom-nav-presets-37.json in the repo, also a release
+// asset): a JSON document {format, version, presets:[...]}.
+// Each definition is parameterised: `kind` names the render
+// family (a BottomNavStyle id — zipper/wave/cardFan/...), and
+// `spec` carries the geometry/label/selection/material
+// parameters the generic shaped-bar renderer draws with
+// (barHeight/iconSize/labelMode/pillMode/pill sizes/forceGlass/
+// separateButtons/splitQuickAction/shape/widthFactor). Editing
+// those values in the picker page's code editor changes the
+// live bar; `params` is a free-form object preserved verbatim
+// for future per-shape knobs. Honest scope: the per-shape
+// drawing code (the zipper simulation, wave outline, card fan
+// ...) stays in the body as the kind renderer — what moved out
+// is the 37 definitions themselves, so the picker/random pools
+// only ever offer the 4 builtins plus what the user imported.
+// ---------------------------------------------------------------------------
+
+/// One bottom-nav preset definition, builtin or imported.
+class BottomNavPresetDef {
+  const BottomNavPresetDef({
+    required this.id,
+    required this.kind,
+    required this.name,
+    required this.description,
+    required this.category,
+    required this.spec,
+    this.params = const <String, Object?>{},
+  });
+
+  /// Stable id (persisted manual pick / dedup key on import).
+  final String id;
+
+  /// Render family: a [BottomNavStyle] id.
+  final String kind;
+  final String name;
+  final String description;
+
+  /// Picker group name （经典常用/圆钮浮起/... or 自定义）.
+  final String category;
+  final BottomNavStyleSpec spec;
+
+  /// Free-form extra parameters, preserved on export/edit.
+  final Map<String, Object?> params;
+
+  BottomNavStyle get kindStyle =>
+      BottomNavStyle.fromId(kind) ?? BottomNavStyle.classic;
+
+  bool get isBuiltin => BottomNavStyle.builtinIds.contains(id);
+
+  Map<String, Object?> toJson() => <String, Object?>{
+        'id': id,
+        'kind': kind,
+        'name': name,
+        'description': description,
+        'category': category,
+        'spec': <String, Object?>{
+          'barHeight': _num(spec.barHeight),
+          'iconSize': _num(spec.iconSize),
+          'labelMode': spec.labelMode.name,
+          'pillMode': spec.pillMode.name,
+          'pillHeight': _num(spec.pillHeight),
+          'pillMinWidth': _num(spec.pillMinWidth),
+          'pillMaxWidth': _num(spec.pillMaxWidth),
+          'forceGlass': spec.forceGlass,
+          'separateButtons': spec.separateButtons,
+          'splitQuickAction': spec.splitQuickAction,
+          'shape': spec.shape.name,
+          'widthFactor': _num(spec.widthFactor),
+        },
+        'params': params,
+      };
+
+  static num _num(double v) => v == v.roundToDouble() ? v.toInt() : v;
+
+  /// Parses and validates one definition. Throws
+  /// [FormatException] with a user-readable reason (never a
+  /// bare type error) so import/editor can show why.
+  static BottomNavPresetDef parse(Object? raw, {String where = '预设'}) {
+    FormatException bad(String msg) => FormatException('$where：$msg');
+    if (raw is! Map) throw bad('不是一个 JSON 对象');
+    final Map<dynamic, dynamic> m = raw;
+    String str(String key, {String fallback = ''}) {
+      final Object? v = m[key];
+      if (v == null) return fallback;
+      if (v is! String) throw bad('$key 必须是字符串');
+      return v.trim();
+    }
+
+    final String id = str('id');
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id)) {
+      throw bad('id「$id」不合法（1-64 位字母/数字/_/-）');
+    }
+    if (BottomNavStyle.isRemovedId(id)) {
+      throw bad('id「$id」是已删除的旧预设，不能导入');
+    }
+    final String kind = str('kind', fallback: id);
+    if (BottomNavStyle.fromId(kind) == null) {
+      throw bad('kind「$kind」不是已知的渲染形态（可用：'
+          '${BottomNavStyle.values.map((BottomNavStyle s) => s.id).join(' / ')}）');
+    }
+    final String name = str('name');
+    if (name.isEmpty || name.length > 40) {
+      throw bad('name 不能为空且不超过 40 字');
+    }
+    final Object? rawSpec = m['spec'];
+    if (rawSpec != null && rawSpec is! Map) throw bad('spec 必须是对象');
+    final Map<dynamic, dynamic> sm =
+        (rawSpec as Map<dynamic, dynamic>?) ?? const <dynamic, dynamic>{};
+    final BottomNavStyleSpec base =
+        BottomNavStyle.fromId(kind)!.spec;
+    double numField(String key, double fallback, double lo, double hi) {
+      final Object? v = sm[key];
+      if (v == null) return fallback;
+      if (v is! num) throw bad('spec.$key 必须是数字');
+      final double d = v.toDouble();
+      if (d < lo || d > hi) throw bad('spec.$key=$d 超出范围 $lo-$hi');
+      return d;
+    }
+
+    bool boolField(String key, bool fallback) {
+      final Object? v = sm[key];
+      if (v == null) return fallback;
+      if (v is! bool) throw bad('spec.$key 必须是 true/false');
+      return v;
+    }
+
+    T enumField<T extends Enum>(
+        String key, List<T> values, T fallback) {
+      final Object? v = sm[key];
+      if (v == null) return fallback;
+      for (final T e in values) {
+        if (e.name == v) return e;
+      }
+      throw bad('spec.$key「$v」不合法（可用：'
+          '${values.map((T e) => e.name).join(' / ')}）');
+    }
+
+    final double pillMin =
+        numField('pillMinWidth', base.pillMinWidth, 24, 90);
+    final double pillMax =
+        numField('pillMaxWidth', base.pillMaxWidth, 24, 120);
+    if (pillMax < pillMin) {
+      throw bad('spec.pillMaxWidth 不能小于 pillMinWidth');
+    }
+    final Object? rawParams = m['params'];
+    if (rawParams != null && rawParams is! Map) {
+      throw bad('params 必须是对象');
+    }
+    return BottomNavPresetDef(
+      id: id,
+      kind: kind,
+      name: name,
+      description: str('description'),
+      category: str('category', fallback: '自定义').isEmpty
+          ? '自定义'
+          : str('category', fallback: '自定义'),
+      spec: BottomNavStyleSpec(
+        barHeight: numField('barHeight', base.barHeight, 40, 96),
+        iconSize: numField('iconSize', base.iconSize, 14, 32),
+        labelMode: enumField(
+            'labelMode', BottomNavLabelMode.values, base.labelMode),
+        pillMode: enumField(
+            'pillMode', BottomNavPillMode.values, base.pillMode),
+        pillHeight: numField('pillHeight', base.pillHeight, 24, 72),
+        pillMinWidth: pillMin,
+        pillMaxWidth: pillMax,
+        forceGlass: boolField('forceGlass', base.forceGlass),
+        separateButtons:
+            boolField('separateButtons', base.separateButtons),
+        splitQuickAction:
+            boolField('splitQuickAction', base.splitQuickAction),
+        shape: enumField('shape', BottomNavShape.values, base.shape),
+        widthFactor: numField('widthFactor', base.widthFactor, 0.4, 1),
+      ),
+      params: rawParams == null
+          ? const <String, Object?>{}
+          : Map<String, Object?>.from(
+              (rawParams as Map<dynamic, dynamic>).map(
+                  (dynamic k, dynamic v) =>
+                      MapEntry<String, Object?>('$k', v))),
+    );
+  }
+}
+
+/// The 4 presets that ship in the body.
+final List<BottomNavPresetDef> builtinPresetDefs =
+    <BottomNavPresetDef>[
+  for (final BottomNavStyle s in BottomNavStyle.values)
+    if (s.isBuiltin)
+      BottomNavPresetDef(
+        id: s.id,
+        kind: s.id,
+        name: s.displayName,
+        description: s.description,
+        category: '本体',
+        spec: s.spec,
+      ),
+];
+
+/// Parses an import/export file: {format, version, presets:[..]},
+/// a bare list, or a single preset object. Throws
+/// [FormatException] with the reason (bad JSON keeps its
+/// position message). Duplicate ids inside one file: the last
+/// one wins, matching the import overwrite rule.
+List<BottomNavPresetDef> parseBottomNavPresetFile(String text) {
+  final Object? raw;
+  try {
+    raw = jsonDecode(text);
+  } on FormatException catch (e) {
+    throw FormatException('不是合法 JSON：${e.message}');
+  }
+  final List<Object?> items;
+  if (raw is Map && raw['presets'] is List) {
+    final Object? format = raw['format'];
+    if (format != null && format != 'maoyingshi-bottom-nav-presets') {
+      throw FormatException('文件格式「$format」不是底栏预设文件');
+    }
+    items = List<Object?>.from(raw['presets'] as List<dynamic>);
+  } else if (raw is List) {
+    items = List<Object?>.from(raw);
+  } else if (raw is Map && raw['id'] != null) {
+    items = <Object?>[raw];
+  } else {
+    throw const FormatException(
+        '文件里没有 presets 列表，也不是单个预设对象');
+  }
+  if (items.isEmpty) throw const FormatException('文件里一个预设都没有');
+  if (items.length > 200) {
+    throw FormatException('预设太多（${items.length} 个，上限 200）');
+  }
+  final Map<String, BottomNavPresetDef> byId =
+      <String, BottomNavPresetDef>{};
+  for (int i = 0; i < items.length; i++) {
+    final BottomNavPresetDef def =
+        BottomNavPresetDef.parse(items[i], where: '第 ${i + 1} 个预设');
+    byId[def.id] = def;
+  }
+  return byId.values.toList();
+}
+
+/// Serialises definitions as an importable file (export).
+String encodeBottomNavPresetFile(List<BottomNavPresetDef> defs) {
+  return const JsonEncoder.withIndent('  ').convert(<String, Object?>{
+    'format': 'maoyingshi-bottom-nav-presets',
+    'version': 1,
+    'presets': <Map<String, Object?>>[
+      for (final BottomNavPresetDef d in defs) d.toJson(),
+    ],
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Effective-style resolution + persistence
 //
@@ -461,7 +737,11 @@ class BottomNavStyleSpec {
 /// The live bottom-nav style controller. One instance for the
 /// isolate (see [bottomNavStyleController]).
 class BottomNavStyleController {
-  BottomNavStyle? _manual;
+  /// Manual pick id: a builtin/imported preset id, a custom
+  /// copy's id, or an external id whose definition has not
+  /// been imported (yet) — kept verbatim so importing the
+  /// definition later restores the pick automatically.
+  String? _manualId;
   BottomNavStyle? _themeStyle;
   bool _manualWins = false;
 
@@ -500,10 +780,52 @@ class BottomNavStyleController {
   final ValueNotifier<BottomNavStyle> effective =
       ValueNotifier<BottomNavStyle>(BottomNavStyle.classic);
 
+  /// The effective preset definition (builtin or imported);
+  /// its spec is what the shell bar renders with, so code-
+  /// edited parameters apply live.
+  final ValueNotifier<BottomNavPresetDef> effectiveDef =
+      ValueNotifier<BottomNavPresetDef>(builtinPresetDefs.first);
+
+  /// Imported/created definitions, persisted host-side
+  /// (ui_config `bottom_nav_presets`, in the backup whitelist).
+  final ValueNotifier<List<BottomNavPresetDef>> importedPresets =
+      ValueNotifier<List<BottomNavPresetDef>>(
+          const <BottomNavPresetDef>[]);
+
+  /// Id of the pick/declaration that cannot render because
+  /// its definition is not imported; the bar falls back to
+  /// 经典磨砂 meanwhile and the picker page prompts to import.
+  /// Null when everything selected is available.
+  final ValueNotifier<String?> pendingImportId =
+      ValueNotifier<String?>(null);
+
+  String? _lastStoredPresets;
+
+  /// Builtins + imported: the picker list and the random pool.
+  List<BottomNavPresetDef> get availableDefs =>
+      <BottomNavPresetDef>[...builtinPresetDefs, ...importedPresets.value];
+
+  BottomNavPresetDef? defById(String? id) {
+    if (id == null) return null;
+    for (final BottomNavPresetDef d in availableDefs) {
+      if (d.id == id) return d;
+    }
+    return null;
+  }
+
+  bool isAvailableId(String? id) => defById(id) != null;
+
+  /// Spec the shell renders with right now.
+  BottomNavStyleSpec get effectiveSpec => effectiveDef.value.spec;
+
   /// The user's manual pick, or null when never picked (fresh
   /// install). The settings page shows it alongside the
   /// effective style when a theme is currently overriding it.
-  BottomNavStyle? get manualStyle => _manual;
+  BottomNavStyle? get manualStyle =>
+      BottomNavStyle.fromId(_manualId);
+
+  /// Manual pick id verbatim (custom/external ids included).
+  String? get manualId => _manualId;
 
   /// The style the current theme declares, or null when the
   /// theme carries no navigation style.
@@ -519,6 +841,7 @@ class BottomNavStyleController {
   /// replay guard, so the restored theme's first apply cannot
   /// be mistaken for switching away and back.
   Future<void> load() async {
+    await _loadPresets();
     try {
       final String? stored = await _channel.invokeMethod<String>(
           'getBottomNavStyle');
@@ -528,10 +851,15 @@ class BottomNavStyleController {
       }
       _lastStored = stored;
       final List<String> parts = (stored ?? '').split('\n');
-      _manual = BottomNavStyle.fromId(parts.first) ??
-          (BottomNavStyle.isRemovedId(parts.first)
-              ? BottomNavStyle.classic
-              : null);
+      // Keep the raw id: an external/custom pick whose
+      // definition is not imported falls back in _recompute
+      // (with a prompt) and restores on import; only the
+      // long-removed presets migrate to classic for good.
+      _manualId = parts.first.isEmpty
+          ? null
+          : (BottomNavStyle.isRemovedId(parts.first)
+              ? BottomNavStyle.classic.id
+              : parts.first);
       _manualWins = parts.length > 1 && parts[1] == '1';
       _pickThemeKey = parts.length > 2 ? parts[2] : '';
       _leftPickTheme = parts.length > 3 && parts[3] == '1';
@@ -543,10 +871,10 @@ class BottomNavStyleController {
   }
 
   Future<void> _persist() async {
-    final BottomNavStyle? manual = _manual;
+    final String? manual = _manualId;
     if (manual == null) return;
     final String stored =
-        '${manual.id}\n${_manualWins ? '1' : '0'}\n$_pickThemeKey'
+        '$manual\n${_manualWins ? '1' : '0'}\n$_pickThemeKey'
         '\n${_leftPickTheme ? '1' : '0'}';
     _lastStored = stored;
     try {
@@ -592,7 +920,7 @@ class BottomNavStyleController {
     if (isPickTheme && themeKey != _pickThemeKey) {
       // Migrate the stored key to the current form in place.
       _pickThemeKey = themeKey;
-      if (_manual != null) _persist();
+      if (_manualId != null) _persist();
     }
     if (themeStyle != null &&
         _manualWins &&
@@ -617,8 +945,20 @@ class BottomNavStyleController {
   /// The user picked a preset on the settings page: it wins
   /// immediately (even over a declaring theme) and persists, until
   /// the next declaring theme is applied.
-  Future<void> pickManual(BottomNavStyle style) async {
-    _manual = style;
+  Future<void> pickManual(BottomNavStyle style) =>
+      pickManualDef(defById(style.id) ??
+          BottomNavPresetDef(
+            id: style.id,
+            kind: style.id,
+            name: style.displayName,
+            description: style.description,
+            category: '本体',
+            spec: style.spec,
+          ));
+
+  /// Picks a preset definition (builtin, imported or custom).
+  Future<void> pickManualDef(BottomNavPresetDef def) async {
+    _manualId = def.id;
     _manualWins = true;
     _pickThemeKey = _currentThemeKey;
     _leftPickTheme = false;
@@ -627,9 +967,109 @@ class BottomNavStyleController {
   }
 
   void _recompute() {
-    effective.value = (_manualWins && _manual != null)
-        ? _manual!
-        : (_themeStyle ?? _manual ?? BottomNavStyle.classic);
+    final String? wantedId = (_manualWins && _manualId != null)
+        ? _manualId
+        : (_themeStyle?.id ?? _manualId);
+    final BottomNavPresetDef? def = defById(wantedId);
+    if (def != null) {
+      pendingImportId.value = null;
+      effectiveDef.value = def;
+      effective.value = def.kindStyle;
+    } else {
+      // Selected preset is external and not imported (upgrade
+      // before importing the 37, or the definition was
+      // deleted): render 经典磨砂, keep the stored pick, and
+      // surface the prompt; importing restores it as-is.
+      pendingImportId.value =
+          (wantedId != null && wantedId.isNotEmpty) ? wantedId : null;
+      effectiveDef.value = builtinPresetDefs.first;
+      effective.value = BottomNavStyle.classic;
+    }
+  }
+
+  Future<void> _loadPresets() async {
+    try {
+      final String? stored = await _channel
+          .invokeMethod<String>('getBottomNavPresets');
+      if (stored == _lastStoredPresets) return;
+      _lastStoredPresets = stored;
+      if (stored == null || stored.isEmpty) {
+        importedPresets.value = const <BottomNavPresetDef>[];
+        return;
+      }
+      importedPresets.value = parseBottomNavPresetFile(stored)
+          .where((BottomNavPresetDef d) => !d.isBuiltin)
+          .toList();
+    } catch (_) {
+      // A corrupt (or emptied) stored document must not break
+      // the bar: builtins keep working, re-importing
+      // overwrites it.
+      importedPresets.value = const <BottomNavPresetDef>[];
+    }
+  }
+
+  Future<void> _persistPresets() async {
+    final String stored =
+        encodeBottomNavPresetFile(importedPresets.value);
+    _lastStoredPresets = stored;
+    try {
+      await _channel.invokeMethod<void>(
+          'setBottomNavPresets', stored);
+    } catch (_) {
+      // Applied for this session regardless.
+    }
+  }
+
+  /// Imports definitions: same id overwrites the old
+  /// definition (builtin ids are refused — they ship in the
+  /// body and are edited by copying). Returns
+  /// (added, overwritten, refusedBuiltinIds).
+  Future<(int, int, List<String>)> importPresets(
+      List<BottomNavPresetDef> defs) async {
+    final Map<String, BottomNavPresetDef> byId =
+        <String, BottomNavPresetDef>{
+      for (final BottomNavPresetDef d in importedPresets.value)
+        d.id: d,
+    };
+    int added = 0;
+    int overwritten = 0;
+    final List<String> refused = <String>[];
+    for (final BottomNavPresetDef d in defs) {
+      if (d.isBuiltin) {
+        refused.add(d.id);
+        continue;
+      }
+      if (byId.containsKey(d.id)) {
+        overwritten++;
+      } else {
+        added++;
+      }
+      byId[d.id] = d;
+    }
+    importedPresets.value = byId.values.toList();
+    await _persistPresets();
+    _recompute();
+    return (added, overwritten, refused);
+  }
+
+  /// Saves one edited/created definition (same overwrite rule
+  /// as import; builtin ids refused).
+  Future<bool> savePreset(BottomNavPresetDef def) async {
+    if (def.isBuiltin) return false;
+    final (int, int, List<String>) r =
+        await importPresets(<BottomNavPresetDef>[def]);
+    return r.$3.isEmpty;
+  }
+
+  /// Deletes an imported definition. If it was selected, the
+  /// stored pick stays and the bar falls back with the import
+  /// prompt (re-importing restores it).
+  Future<void> deletePreset(String id) async {
+    importedPresets.value = importedPresets.value
+        .where((BottomNavPresetDef d) => d.id != id)
+        .toList();
+    await _persistPresets();
+    _recompute();
   }
 }
 

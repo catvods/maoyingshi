@@ -656,7 +656,7 @@ public class Backup {
 
     private static final Set<String> C1_PREF_KEYS = Set.of(
             "home_theme_id", "merged_theme_id", "global_theme_id",
-            "bottom_nav_style", "ui_style", "theme_color_history",
+            "bottom_nav_style", "bottom_nav_presets", "ui_style", "theme_color_history",
             "theme_condition_rules");
 
     static boolean isC1PrefKey(String key) {

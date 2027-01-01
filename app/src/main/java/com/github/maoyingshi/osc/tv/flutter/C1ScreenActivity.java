@@ -1786,6 +1786,32 @@ public class C1ScreenActivity extends AppCompatActivity {
                 getPreferences(MODE_PRIVATE).edit().putString("bottom_nav_style", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
                 result.success(null);
             }
+            // Imported bottom-nav preset definitions （预设外置
+            // 2027-01-01): one JSON document in the same prefs,
+            // Dart parses/validates; in Backup's C1 whitelist.
+            else if ("getBottomNavPresets".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("bottom_nav_presets", ""));
+            else if ("setBottomNavPresets".equals(call.method)) {
+                getPreferences(MODE_PRIVATE).edit().putString("bottom_nav_presets", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
+                result.success(null);
+            }
+            else if ("importBottomNavPresetFile".equals(call.method)) {
+                LabFilePicker.pickSystem(this, "*/*", path -> {
+                    if (path == null || path.isEmpty()) {
+                        result.success(null);
+                        return;
+                    }
+                    try {
+                        File picked = new File(path);
+                        if (picked.length() > 1024 * 1024) {
+                            result.error("invalid_preset", "预设文件太大（上限 1MB）", null);
+                            return;
+                        }
+                        result.success(new String(readAllBytes(picked), StandardCharsets.UTF_8));
+                    } catch (Exception e) {
+                        result.error("invalid_preset", "预设文件读取失败：" + e.getMessage(), null);
+                    }
+                });
+            }
             // 界面风格 pick (current/ios/harmony/material, "" =
             // never picked = current): same SharedPreferences
             // pattern as bottom_nav_style. Dart validates the id

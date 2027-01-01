@@ -201,8 +201,13 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
 
   final UiStyle style =
       _pickDifferent(random, UiStyle.values, uiStyle.value);
-  final BottomNavStyle preset = _pickDifferent(
-      random, BottomNavStyle.values, bottomNavStyleController.effective.value);
+  // Random pool = the 4 builtin presets + imported
+  // definitions （预设外置）: unimported external presets are
+  // never rolled.
+  final BottomNavPresetDef preset = _pickDifferent(
+      random,
+      bottomNavStyleController.availableDefs,
+      bottomNavStyleController.effectiveDef.value);
 
   // Poster shape / columns / ratio live in the 自定义结构
   // definition and roll like the other component fine-tune.
@@ -487,10 +492,10 @@ Future<String> applyRandomTheme(MergedThemeParams base) async {
   // theme's declaration identity, so the manual win persists
   // and a cold-start replay of this theme cannot override it.
   bottomNavStyleController.applyTheme(
-      preset, '$landedStructureId|${preset.id}');
-  await bottomNavStyleController.pickManual(preset);
+      preset.kindStyle, '$landedStructureId|${preset.id}');
+  await bottomNavStyleController.pickManualDef(preset);
 
   return '已随机：$structureLabel · ${style.displayName}风格 · '
-      '${preset.displayName}底栏 · 液态玻璃${liquidGlass ? '开' : '关'} · '
+      '${preset.name}底栏 · 液态玻璃${liquidGlass ? '开' : '关'} · '
       '全局玻璃${globalGlass ? '开' : '关'}';
 }

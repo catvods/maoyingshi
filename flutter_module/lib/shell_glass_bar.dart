@@ -315,7 +315,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     final B11HomeScreen screen = widget.screen;
     final List<B11NavItem> items = _visibleItems(screen);
     if (items.isEmpty) return const SizedBox.shrink();
-    final BottomNavStyleSpec spec = widget.style.spec;
+    final BottomNavStyleSpec spec = bottomNavStyleController.effectiveSpec;
     // The content-row height is the style's own (64dp classic,
     // 52dp compact); the 64dp glassBarHeight constant stays as the
     // classic default and the host's positioning reference.
@@ -1364,7 +1364,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
     Color refPill,
     UiStyle skin,
   ) {
-    final BottomNavStyleSpec spec = widget.style.spec;
+    final BottomNavStyleSpec spec = bottomNavStyleController.effectiveSpec;
     final cfg = uiConfig.value;
     final bool useGlass = cfg.glassEnabled || spec.forceGlass;
     final int selected = _selectedIndex(items);
@@ -4237,7 +4237,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
       decoration: BoxDecoration(
         borderRadius: widget.edgeToEdge
             ? BorderRadius.zero
-            : BorderRadius.circular(widget.style.spec.barHeight / 2),
+            : BorderRadius.circular(bottomNavStyleController.effectiveSpec.barHeight / 2),
         border: Border.all(
           // iOS white glass carries the fine bright highlight
           // edge; other skins keep the historical faint rim.
@@ -4389,6 +4389,9 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     // must not fire synchronously inside initState.
     _applyBarStyle();
     bottomNavStyleController.effective.addListener(_onStyleChanged);
+    // Code-edited preset parameters keep the same kind: the
+    // definition notifier is what restyles the bar then.
+    bottomNavStyleController.effectiveDef.addListener(_onStyleChanged);
     uiConfig.addListener(_onStyleChanged);
     _load();
   }
@@ -4403,6 +4406,8 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
     mergedThemeId.removeListener(_onThemeChanged);
     mergedUserThemes.removeListener(_onThemeChanged);
     bottomNavStyleController.effective.removeListener(_onStyleChanged);
+    bottomNavStyleController.effectiveDef
+        .removeListener(_onStyleChanged);
     uiConfig.removeListener(_onStyleChanged);
     super.dispose();
   }
@@ -4734,7 +4739,7 @@ class _ShellGlassBarHostState extends State<ShellGlassBarHost>
                     final double barWidth =
                         MediaQuery.sizeOf(context).width -
                             (floating ? glassBarInsetX * 2 : 0);
-                    final double barHeight = style.spec.barHeight +
+                    final double barHeight = bottomNavStyleController.effectiveSpec.barHeight +
                         (floating ? 0 : inset);
                     final double scaleX = barWidth > 56
                         ? 1 + (56 / barWidth - 1) * progress

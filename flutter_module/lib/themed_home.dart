@@ -9,6 +9,7 @@ import 'package:rfw/formats.dart';
 import 'package:rfw/rfw.dart';
 
 import 'home_theme.dart';
+import 'live_theme.dart';
 import 'peek_home_library.dart';
 import 'theme_design.dart';
 import 'ui_glass.dart' show GuardedScope;
@@ -610,6 +611,9 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   }
 
   void _applyImmersivePalette(List<int> palette) {
+    // 光影活主题： the same extraction feeds the flagship live
+    // colour engine (throttled + deduped in live_theme.dart).
+    publishLivePaletteArgb(palette);
     if (_immersivePrimary == palette[0] &&
         _immersiveSecondary == palette[1] &&
         _immersiveBackground == palette[2]) {
@@ -1473,9 +1477,12 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     final String heroRemarks =
         active?.remarks ?? heroFallback?.remarks ?? '';
     final String rating = _ratingOf(heroRemarks);
-    return ColoredBox(
-      color: bg,
-      child: ListView(
+    // 光影活主题： the ground cross-fades between posters and
+    // the glow orbs parallax with scroll; flagship off keeps the
+    // exact stock paint (instant colour, no orbs, no listener
+    // cost beyond the notification check).
+    final bool live = liveThemeEnabled.value;
+    final Widget list = ListView(
         padding: EdgeInsets.zero,
         children: <Widget>[
           SizedBox(
@@ -1806,6 +1813,33 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
               ),
             ),
           const SizedBox(height: 110),
+        ],
+    );
+    if (!live) return ColoredBox(color: bg, child: list);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 700),
+      curve: Curves.easeOutCubic,
+      color: bg,
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          LiveGlow(
+            palette: LivePalette(
+              primary: Color(_immersivePrimary),
+              secondary: Color(_immersiveSecondary),
+              background: Color(_immersiveBackground),
+            ),
+            dark: dark,
+          ),
+          NotificationListener<ScrollNotification>(
+            onNotification: (ScrollNotification notification) {
+              if (notification.depth == 0) {
+                liveScrollOffset.value = notification.metrics.pixels;
+              }
+              return false;
+            },
+            child: list,
+          ),
         ],
       ),
     );

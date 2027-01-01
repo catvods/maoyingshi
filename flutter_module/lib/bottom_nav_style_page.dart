@@ -7,6 +7,7 @@ import 'package:flutter/services.dart'
 
 import 'package:material_ui/material_ui.dart';
 
+import 'bottom_nav_draw.dart';
 import 'bottom_nav_style.dart';
 import 'home_theme.dart';
 import 'merged_theme.dart';
@@ -451,7 +452,10 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
                     '本体只内置经典磨砂、液态玻璃、简洁通栏、分离按钮；'
                     '其余预设在导入文件里，导入后按分类出现在这里。'
                     '导出只含已导入的预设，本体 4 种不在导出文件里。'
-                    '长按或点卡片右上角可看/改定义代码、复制、导出、删除。',
+                    '长按或点卡片右上角可看/改定义代码、复制、导出、删除。'
+                    '定义里的 draw 是绘图指令（图形/位置/渐变/动效），'
+                    '改它或导入 kind=custom 的新形态文件即可换形态，不用等发版；'
+                    '旧版无 draw 的文件照常导入，按原形态渲染。',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                       fontSize: 14,
@@ -862,6 +866,85 @@ class _StylePreview extends StatelessWidget {
               final double xOffset = (avail - w) / 2;
               final double cell = w / _previewTokens.length;
               final double cx = (sel + 0.5) * cell;
+              // Draw-program presets preview through the SAME
+              // generic instruction renderer as the live bar
+              // （预览与实物同源）: same steps, same params, mini
+              // geometry (lift 18 + bar 46 in the 64dp scene).
+              if (def.draw != null && def.draw!.isProgram) {
+                final BottomNavDrawColors drawColors =
+                    BottomNavDrawColors(
+                  surface: barSurface,
+                  face: barSurface,
+                  accent: accent,
+                  selected: accent,
+                  unselected: iconColor,
+                  rim: rim,
+                  glassPill: scheme.secondaryContainer,
+                  dark: scheme.brightness == Brightness.dark,
+                );
+                return Transform.translate(
+                  offset: Offset(xOffset, 0),
+                  child: SizedBox(
+                    width: w,
+                    height: 64,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: BottomNavDrawLayer(
+                            program: def.draw!,
+                            layer: 'under',
+                            params: spec.params,
+                            colors: drawColors,
+                            selectedPos: sel.toDouble(),
+                            itemCount: _previewTokens.length,
+                            lift: 18,
+                            barHeight: 46,
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          top: 18,
+                          height: 46,
+                          child: Row(
+                            children: [
+                              for (int i = 0;
+                                  i < _previewTokens.length;
+                                  i++)
+                                Expanded(
+                                  child: Center(
+                                    child: Icon(
+                                      uiStyleTabIcon(
+                                          _previewTokens[i], ui,
+                                          selected: i == sel),
+                                      size: 13,
+                                      color: i == sel
+                                          ? accent
+                                          : iconColor,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: BottomNavDrawLayer(
+                            program: def.draw!,
+                            layer: 'over',
+                            params: spec.params,
+                            colors: drawColors,
+                            selectedPos: sel.toDouble(),
+                            itemCount: _previewTokens.length,
+                            lift: 18,
+                            barHeight: 46,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
               // Definition-driven scales: 1.0 at the kind's
               // shipped spec/params, so untouched presets
               // preview exactly as before.

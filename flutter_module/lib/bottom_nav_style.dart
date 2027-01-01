@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'bottom_nav_draw.dart';
+import 'bottom_nav_draw_programs.dart';
+
 /// The bottom-navigation styles: the presets of the
 /// 「底部导航栏」 settings page (see bottom_nav_style_page.dart).
 /// Every preset is a real geometry/layout variant, not a tint:
@@ -436,6 +439,7 @@ class BottomNavStyleSpec {
     this.shape = BottomNavShape.capsule,
     this.widthFactor = 1,
     this.params = const <String, Object?>{},
+    this.drawProgram,
   });
 
   /// Height of the bar's content row (64dp classic, 52dp compact).
@@ -476,6 +480,12 @@ class BottomNavStyleSpec {
   /// are exactly the registry defaults, so nothing shifts.
   final Map<String, Object?> params;
 
+  /// Draw program （绘图指令） from the definition, when present.
+  /// mode "program" renders through the generic instruction
+  /// renderer; "legacy"/absent keeps the per-kind renderer
+  /// (old import files, builtins). See bottom_nav_draw.dart.
+  final BottomNavDrawProgram? drawProgram;
+
   /// One fine parameter as a double; [fallback] (the historical
   /// constant) when absent or not numeric. Values arriving via
   /// a definition were already clamped to the registry range
@@ -484,6 +494,24 @@ class BottomNavStyleSpec {
     final Object? v = params[key];
     return v is num ? v.toDouble() : fallback;
   }
+
+  BottomNavStyleSpec withDrawProgram(BottomNavDrawProgram? program) =>
+      BottomNavStyleSpec(
+        barHeight: barHeight,
+        iconSize: iconSize,
+        labelMode: labelMode,
+        pillMode: pillMode,
+        pillHeight: pillHeight,
+        pillMinWidth: pillMinWidth,
+        pillMaxWidth: pillMaxWidth,
+        forceGlass: forceGlass,
+        separateButtons: separateButtons,
+        splitQuickAction: splitQuickAction,
+        shape: shape,
+        widthFactor: widthFactor,
+        params: params,
+        drawProgram: program,
+      );
 
   BottomNavStyleSpec withParams(Map<String, Object?> params) =>
       BottomNavStyleSpec(
@@ -500,6 +528,7 @@ class BottomNavStyleSpec {
         shape: shape,
         widthFactor: widthFactor,
         params: params,
+        drawProgram: drawProgram,
       );
 }
 
@@ -796,6 +825,7 @@ List<BottomNavParamDef> bottomNavParamsForKind(String kind) =>
           const BottomNavParamDef(
               'staggerOffset', '错落高低差', 5, 0, 12),
         ],
+      'custom' => <BottomNavParamDef>[_corner(28), _labelGap],
       _ => <BottomNavParamDef>[_corner(28), _labelGap],
     };
 
@@ -932,6 +962,7 @@ class BottomNavPresetDef {
     required this.category,
     required this.spec,
     this.params = const <String, Object?>{},
+    this.draw,
     this.extraTop = const <String, Object?>{},
     this.extraSpec = const <String, Object?>{},
   });
@@ -953,6 +984,11 @@ class BottomNavPresetDef {
   /// Always complete for the kind (parse fills defaults), so
   /// export/edit round-trips show every knob's live value.
   final Map<String, Object?> params;
+
+  /// Draw program carried by this definition (null for old
+  /// files without one — they render through the legacy
+  /// per-kind renderer, unchanged).
+  final BottomNavDrawProgram? draw;
 
   /// Unknown top-level / spec keys from the definition file,
   /// preserved verbatim (like unknown params keys) so a newer
@@ -990,6 +1026,7 @@ class BottomNavPresetDef {
           'widthFactor': _num(spec.widthFactor),
         },
         'params': params,
+        if (draw != null) 'draw': draw!.toJson(),
       };
 
   static num _num(double v) => v == v.roundToDouble() ? v.toInt() : v;
@@ -1016,8 +1053,20 @@ class BottomNavPresetDef {
       throw bad('id「$id」是已删除的旧预设，不能导入');
     }
     final String kind = str('kind', fallback: id);
-    if (BottomNavStyle.fromId(kind) == null) {
-      throw bad('kind「$kind」不是已知的渲染形态（可用：'
+    // kind "custom" = a brand-new morphology defined purely by
+    // its draw program (no app release needed); it must carry
+    // one. Known kinds may also carry a program (mode program
+    // renders through the generic renderer, legacy keeps the
+    // per-kind renderer). No draw at all = old file, legacy.
+    final BottomNavDrawProgram? draw = m['draw'] == null
+        ? null
+        : parseBottomNavDraw(m['draw'], bad);
+    if (kind == 'custom' && (draw == null || !draw.isProgram)) {
+      throw bad('kind「custom」是纯绘图指令形态，必须带 '
+          'draw {mode: "program", steps: [...]}');
+    }
+    if (kind != 'custom' && BottomNavStyle.fromId(kind) == null) {
+      throw bad('kind「$kind」不是已知的渲染形态（可用：custom / '
           '${BottomNavStyle.values.map((BottomNavStyle s) => s.id).join(' / ')}）');
     }
     final String name = str('name');
@@ -1029,7 +1078,8 @@ class BottomNavPresetDef {
     final Map<dynamic, dynamic> sm =
         (rawSpec as Map<dynamic, dynamic>?) ?? const <dynamic, dynamic>{};
     final BottomNavStyleSpec base =
-        BottomNavStyle.fromId(kind)!.spec;
+        BottomNavStyle.fromId(kind)?.spec ??
+            BottomNavStyle.classic.spec;
     double numField(String key, double fallback, double lo, double hi) {
       final Object? v = sm[key];
       if (v == null) return fallback;
@@ -1060,6 +1110,7 @@ class BottomNavPresetDef {
     // Unknown keys ride along verbatim (see extraTop/extraSpec).
     const Set<String> knownTop = <String>{
       'id', 'kind', 'name', 'description', 'category', 'spec', 'params',
+      'draw',
     };
     const Set<String> knownSpec = <String>{
       'barHeight', 'iconSize', 'labelMode', 'pillMode', 'pillHeight',
@@ -1126,8 +1177,10 @@ class BottomNavPresetDef {
         shape: base.shape,
         widthFactor: numField('widthFactor', base.widthFactor, 0.4, 1),
         params: params,
+        drawProgram: draw,
       ),
       params: params,
+      draw: draw,
       extraTop: extraTop,
       extraSpec: extraSpec,
     );
@@ -1174,10 +1227,18 @@ final List<BottomNavPresetDef> builtinPresetDefs =
         name: s.displayName,
         description: s.description,
         category: '本体',
-        spec: s.spec.withParams(effectiveBottomNavParams(
-            s.id, null, (String m) => FormatException(m))),
+        spec: s.spec
+            .withParams(effectiveBottomNavParams(
+                s.id, null, (String m) => FormatException(m)))
+            .withDrawProgram(
+                bottomNavDrawProgramForKind(s.id, mode: 'legacy')),
         params: effectiveBottomNavParams(
             s.id, null, (String m) => FormatException(m)),
+        // Builtins ship their generated draw program as the
+        // editable starting point, mode legacy: the exact
+        // per-kind renderer draws until a copy flips to
+        // program / edits steps.
+        draw: bottomNavDrawProgramForKind(s.id, mode: 'legacy'),
       ),
 ];
 

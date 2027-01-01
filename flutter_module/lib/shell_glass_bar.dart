@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
+import 'bottom_nav_draw.dart';
 import 'bottom_nav_style.dart';
 import 'ui_glass.dart' show GuardedScope, StyleFloatingButton, uiConfig;
 import 'ui_style.dart';
@@ -761,6 +762,35 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           );
         }).toList(),
     );
+    // Draw-program presets （绘图指令）: the generic instruction
+    // renderer draws silhouette + adornment from the
+    // definition's steps; layout, drag, glass, skins and the
+    // icon row stay the shared bar systems. sideDock keeps its
+    // vertical layout path (its program still drives preview).
+    if (spec.drawProgram != null &&
+        spec.drawProgram!.isProgram &&
+        spec.shape != BottomNavShape.sideDock) {
+      Widget drawn = _buildDrawBar(items, buildRowContent, dark,
+          surface, accent, unselected, barHeight, glassRef, refBlue,
+          refPill);
+      if (spec.splitQuickAction) {
+        drawn = Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(child: drawn),
+            const SizedBox(width: 8),
+            _buildQuickAction(dark, surface, accent, barHeight),
+          ],
+        );
+      } else if (spec.widthFactor < 1) {
+        drawn = Align(
+          alignment: Alignment.bottomCenter,
+          child: FractionallySizedBox(
+              widthFactor: spec.widthFactor, child: drawn),
+        );
+      }
+      return drawn;
+    }
     if (spec.shape != BottomNavShape.capsule &&
         spec.shape != BottomNavShape.island) {
       Widget shaped = _buildShapedBar(items, buildRowContent, dark,
@@ -1416,6 +1446,165 @@ class GlassBottomBarState extends State<GlassBottomBar> {
   /// Shaped presets （选中凸起/凹口/波浪浮岛/层叠卡片）: own outline,
   /// selected adornment follows the same drag position as the pill
   /// in other presets; tap/long-press/drag all preserved.
+  /// Generic draw-program bar: under-layer steps, the shared
+  /// icon row, over-layer steps, all following the fractional
+  /// drag position. Glass blur is clipped to the program's
+  /// clip steps when it declares them.
+  Widget _buildDrawBar(
+    List<B11NavItem> items,
+    Widget Function(int?) buildRowContent,
+    bool dark,
+    Color surface,
+    Color accent,
+    Color unselected,
+    double barHeight,
+    bool glassRef,
+    Color refBlue,
+    Color refPill,
+  ) {
+    final BottomNavStyleSpec spec = bottomNavStyleController.effectiveSpec;
+    final BottomNavDrawProgram program = spec.drawProgram!;
+    final cfg = uiConfig.value;
+    final bool useGlass = cfg.glassEnabled || spec.forceGlass;
+    final int selected = _selectedIndex(items);
+    final double lift = spec.shape == BottomNavShape.dualClassic ? 0 : 24;
+    final double totalH = lift + barHeight + widget.bottomInset;
+    final double faceAlpha = _safeOpacity(
+        GlassParams.alphaAt(GlassParams.chromeFullAlpha,
+            cfg.glassTranslucency));
+    final Color face = useGlass
+        ? (dark
+                ? Color.lerp(surface, const Color(0xFF2C3E55), 0.55)!
+                : Color.lerp(surface, const Color(0xFFDCE9F7), 0.88)!)
+            .withValues(alpha: faceAlpha)
+        : (dark ? surface : Color.lerp(surface, Colors.white, 0.6)!);
+    final BottomNavDrawColors colors = BottomNavDrawColors(
+      surface: surface,
+      face: face,
+      accent: accent,
+      selected: glassRef ? refBlue : accent,
+      unselected: unselected,
+      rim: dark
+          ? Colors.white.withAlpha(36)
+          : Colors.black.withAlpha(22),
+      glassPill: refPill,
+      dark: dark,
+    );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double w = constraints.maxWidth;
+        if (!w.isFinite) return buildRowContent(null);
+        final double cellWidth = w / items.length;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (TapUpDetails d) {
+            if (d.localPosition.dy >= lift) return;
+            final int i = (d.localPosition.dx / cellWidth)
+                .floor()
+                .clamp(0, items.length - 1);
+            widget.onTap(items[i]);
+          },
+          onLongPressStart: (LongPressStartDetails d) {
+            if (d.localPosition.dy >= lift) return;
+            final int i = (d.localPosition.dx / cellWidth)
+                .floor()
+                .clamp(0, items.length - 1);
+            widget.onLongPress(items[i]);
+          },
+          onHorizontalDragStart: (DragStartDetails d) =>
+              _onBarDragStart(d,
+                  selected: selected,
+                  cellWidth: cellWidth,
+                  itemCount: items.length),
+          onHorizontalDragUpdate: (DragUpdateDetails d) =>
+              _onBarDragUpdate(d, cellWidth, items.length),
+          onHorizontalDragEnd: (_) => _onBarDragEnd(items, selected),
+          onHorizontalDragCancel: () => _onBarDragCancel(selected),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: _pillTarget),
+            duration: _dragging
+                ? Duration.zero
+                : const Duration(milliseconds: 300),
+            curve: Curves.easeOutBack,
+            builder: (BuildContext context, double pos, Widget? _) {
+              _pillCurrent = pos;
+              final double clampedPos =
+                  pos.clamp(0.0, (items.length - 1).toDouble()).toDouble();
+              BottomNavDrawPainter painterFor(String layer) =>
+                  BottomNavDrawPainter(
+                    program: program,
+                    layer: layer,
+                    params: spec.params,
+                    colors: colors,
+                    selectedPos: clampedPos,
+                    itemCount: items.length,
+                    lift: lift,
+                    barHeight: barHeight + widget.bottomInset,
+                  );
+              return SizedBox(
+                height: totalH,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (useGlass)
+                      Positioned.fill(
+                        child: ClipPath(
+                          clipper:
+                              BottomNavDrawClipper(painterFor('under')),
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(
+                              sigmaX: (cfg.glassBlur * 0.9)
+                                  .clamp(0.0, 100.0)
+                                  .toDouble(),
+                              sigmaY: (cfg.glassBlur * 0.9)
+                                  .clamp(0.0, 100.0)
+                                  .toDouble(),
+                            ),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+                    Positioned.fill(
+                      child: BottomNavDrawLayer(
+                        program: program,
+                        layer: 'under',
+                        params: spec.params,
+                        colors: colors,
+                        selectedPos: clampedPos,
+                        itemCount: items.length,
+                        lift: lift,
+                        barHeight: barHeight + widget.bottomInset,
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: lift,
+                      height: barHeight,
+                      child: buildRowContent(null),
+                    ),
+                    Positioned.fill(
+                      child: BottomNavDrawLayer(
+                        program: program,
+                        layer: 'over',
+                        params: spec.params,
+                        colors: colors,
+                        selectedPos: clampedPos,
+                        itemCount: items.length,
+                        lift: lift,
+                        barHeight: barHeight + widget.bottomInset,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildShapedBar(
     List<B11NavItem> items,
     Widget Function(int?) buildRowContent,

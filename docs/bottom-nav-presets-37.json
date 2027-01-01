@@ -1,7 +1,7 @@
 {
   "format": "maoyingshi-bottom-nav-presets",
-  "version": 1,
-  "说明": "陌奥影视底栏预设导入文件：本体只内置经典磨砂/液态玻璃/简洁通栏/分离按钮，其余37种在此文件。设置→主题界面→底部导航栏→导入预设。kind 为渲染形态种类，spec 为几何/标签/选中/材质参数，params 为该形态细参数（齿距/齿高、波幅/波长、倾斜、弧深、胶囊宽高、圆钮直径、圆角、间距等，均为默认值），都可在选择页代码编辑器里改，保存即生效、预览同步；细参数超出范围自动夹取，删项恢复默认，未知键原样保留。",
+  "version": 2,
+  "说明": "陌奥影视底栏预设 37 种（带绘图指令版）：每种含 draw 绘图程序（图形/位置/渐变/动效步骤），本体通用渲染器读指令现场画；在代码编辑器里改 draw.steps 即可改形态，kind=custom + draw 可做全新形态，纯导入不用发版。旧版无 draw 的 37 种文件仍可导入，按原形态渲染；本文件导入会覆盖同 id 旧定义。导入：设置→主题界面→底部导航栏→导入预设。",
   "presets": [
     {
       "id": "compact",
@@ -26,6 +26,75 @@
       "params": {
         "cornerRadius": 26,
         "labelGap": 2
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    44,
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    40,
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": 44,
+            "h": 40,
+            "r": 999,
+            "fill": "glassPill"
+          }
+        ]
       }
     },
     {
@@ -52,6 +121,85 @@
         "cornerRadius": 32,
         "labelGap": 2,
         "expandedPadding": 10
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "mul": [
+                        "$cellW",
+                        1.7
+                      ]
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    46,
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "mul": [
+                "$cellW",
+                1.7
+              ]
+            },
+            "h": 46,
+            "r": 999,
+            "fill": "glassPill"
+          }
+        ]
       }
     },
     {
@@ -78,6 +226,75 @@
         "cornerRadius": 32,
         "labelGap": 2,
         "quickActionSize": 56
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    52,
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    48,
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": 52,
+            "h": 48,
+            "r": 999,
+            "fill": "glassPill"
+          }
+        ]
       }
     },
     {
@@ -103,6 +320,75 @@
       "params": {
         "cornerRadius": 28,
         "labelGap": 2
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    46,
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    42,
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": 46,
+            "h": 42,
+            "r": 999,
+            "fill": "glassPill"
+          }
+        ]
       }
     },
     {
@@ -129,6 +415,59 @@
         "cornerRadius": 28,
         "labelGap": 2,
         "knobDiameter": 56
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "bumpBar",
+            "layer": "under",
+            "y": "$lift",
+            "h": "$barH",
+            "bumpW": {
+              "param": "knobDiameter"
+            },
+            "bumpH": 22,
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "add": [
+                "$lift",
+                6
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": "selected",
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          }
+        ]
       }
     },
     {
@@ -156,6 +495,66 @@
         "labelGap": 2,
         "knobDiameter": 42,
         "arcDepth": 28
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "notchBar",
+            "layer": "under",
+            "y": "$lift",
+            "h": "$barH",
+            "bumpW": {
+              "mul": [
+                {
+                  "param": "knobDiameter"
+                },
+                1.5
+              ]
+            },
+            "bumpH": {
+              "param": "arcDepth"
+            },
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "add": [
+                "$lift",
+                14
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": "selected",
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          }
+        ]
       }
     },
     {
@@ -185,6 +584,89 @@
         "waveLength": 72,
         "capsuleWidth": 88,
         "capsuleHeight": 38
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "waveBar",
+            "layer": "under",
+            "y": "$lift",
+            "h": "$barH",
+            "amplitude": {
+              "param": "waveAmplitude"
+            },
+            "wavelength": {
+              "param": "waveLength"
+            },
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "param": "capsuleWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "sub": [
+                    {
+                      "add": [
+                        "$lift",
+                        {
+                          "div": [
+                            "$barH",
+                            2
+                          ]
+                        }
+                      ]
+                    },
+                    4
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "capsuleHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "capsuleWidth"
+            },
+            "h": {
+              "param": "capsuleHeight"
+            },
+            "r": 999,
+            "fill": "glassPill"
+          }
+        ]
       }
     },
     {
@@ -213,6 +695,139 @@
         "cardWidth": 62,
         "cardHeight": 62,
         "tiltAngle": -2
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "repeat": "each",
+            "x": {
+              "sub": [
+                "$cellX",
+                {
+                  "div": [
+                    {
+                      "param": "cardWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "cardHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "cardWidth"
+            },
+            "h": {
+              "param": "cardHeight"
+            },
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            },
+            "tiltByDistance": {
+              "param": "tiltAngle"
+            },
+            "liftByDistance": 8
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "param": "cardWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "sub": [
+                    {
+                      "add": [
+                        "$lift",
+                        {
+                          "div": [
+                            "$barH",
+                            2
+                          ]
+                        }
+                      ]
+                    },
+                    8
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "cardHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "cardWidth"
+            },
+            "h": {
+              "param": "cardHeight"
+            },
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": {
+              "color": "selected",
+              "alpha": 0.16
+            },
+            "stroke": {
+              "color": "selected",
+              "width": 1.5
+            }
+          }
+        ]
       }
     },
     {
@@ -240,6 +855,83 @@
         "labelGap": 2,
         "capsuleWidth": 84,
         "capsuleHeight": 46
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "param": "capsuleWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "capsuleHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "capsuleWidth"
+            },
+            "h": {
+              "param": "capsuleHeight"
+            },
+            "r": 999,
+            "fill": "glassPill"
+          }
+        ]
       }
     },
     {
@@ -267,6 +959,66 @@
         "labelGap": 2,
         "knobDiameter": 52,
         "arcDepth": 25
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "notchBar",
+            "layer": "under",
+            "y": "$lift",
+            "h": "$barH",
+            "bumpW": {
+              "mul": [
+                {
+                  "param": "knobDiameter"
+                },
+                1.6
+              ]
+            },
+            "bumpH": {
+              "param": "arcDepth"
+            },
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "add": [
+                "$lift",
+                2
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": "selected",
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          }
+        ]
       }
     },
     {
@@ -294,6 +1046,97 @@
         "labelGap": 2,
         "lineThickness": 2.5,
         "dotSize": 7
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "line",
+            "layer": "over",
+            "x1": 14,
+            "y1": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                },
+                10
+              ]
+            },
+            "x2": {
+              "sub": [
+                "$barW",
+                14
+              ]
+            },
+            "y2": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                },
+                10
+              ]
+            },
+            "width": {
+              "param": "lineThickness"
+            },
+            "fill": "rim"
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                },
+                10
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "dotSize"
+                },
+                2
+              ]
+            },
+            "fill": "selected"
+          }
+        ]
       }
     },
     {
@@ -322,6 +1165,141 @@
         "tabWidth": 54,
         "tabHeight": 66,
         "tabRadius": 12
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "under",
+            "repeat": "each",
+            "x": {
+              "sub": [
+                "$cellX",
+                {
+                  "div": [
+                    {
+                      "param": "tabWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                },
+                {
+                  "param": "tabHeight"
+                }
+              ]
+            },
+            "w": {
+              "param": "tabWidth"
+            },
+            "h": {
+              "param": "tabHeight"
+            },
+            "r": {
+              "param": "tabRadius"
+            },
+            "fill": {
+              "color": {
+                "cycle": [
+                  "#F59E0B",
+                  "#38BDF8",
+                  "#A78BFA",
+                  "#34D399",
+                  "#FB7185",
+                  "#FACC15"
+                ]
+              },
+              "alpha": 0.35
+            },
+            "liftByDistance": 10
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "param": "tabWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "sub": [
+                    {
+                      "add": [
+                        "$lift",
+                        "$barH"
+                      ]
+                    },
+                    10
+                  ]
+                },
+                {
+                  "param": "tabHeight"
+                }
+              ]
+            },
+            "w": {
+              "param": "tabWidth"
+            },
+            "h": {
+              "param": "tabHeight"
+            },
+            "r": {
+              "param": "tabRadius"
+            },
+            "fill": {
+              "color": "selected",
+              "alpha": 0.2
+            },
+            "stroke": {
+              "color": "selected",
+              "width": 1.5
+            }
+          }
+        ]
       }
     },
     {
@@ -349,6 +1327,62 @@
         "labelGap": 2,
         "pageRadius": 10,
         "flipDurationMs": 700
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": 0,
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    "$cellW",
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": "$lift",
+            "w": "$cellW",
+            "h": "$barH",
+            "r": {
+              "param": "pageRadius"
+            },
+            "fill": {
+              "color": "selected",
+              "alpha": 0.14
+            },
+            "stroke": {
+              "color": "selected",
+              "width": 1
+            }
+          }
+        ]
       }
     },
     {
@@ -375,6 +1409,72 @@
         "cornerRadius": 28,
         "labelGap": 2,
         "knobDiameter": 42
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": {
+              "color": "selected",
+              "alpha": 0.2
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            },
+            "stroke": {
+              "color": "selected",
+              "width": 1.5
+            }
+          }
+        ]
       }
     },
     {
@@ -402,6 +1502,66 @@
         "labelGap": 2,
         "knobDiameter": 48,
         "gapHalf": 27
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "dualBar",
+            "layer": "under",
+            "y": "$lift",
+            "h": "$barH",
+            "gapHalf": {
+              "param": "gapHalf"
+            },
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": "selected",
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          }
+        ]
       }
     },
     {
@@ -428,6 +1588,75 @@
         "cornerRadius": 18,
         "labelGap": 2,
         "arcDepth": 30
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "bumpBar",
+            "layer": "under",
+            "y": {
+              "add": [
+                "$lift",
+                10
+              ]
+            },
+            "h": {
+              "sub": [
+                "$barH",
+                10
+              ]
+            },
+            "bumpW": "$barW",
+            "bumpH": {
+              "param": "arcDepth"
+            },
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                8
+              ]
+            },
+            "r": 21,
+            "fill": {
+              "color": "selected",
+              "alpha": 0.2
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          }
+        ]
       }
     },
     {
@@ -455,6 +1684,77 @@
         "labelGap": 2,
         "knobDiameter": 58,
         "lensBlur": 6
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                6
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": {
+              "color": "glassPill",
+              "alpha": 0.55
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            },
+            "stroke": {
+              "color": "white",
+              "width": 1.2
+            }
+          }
+        ]
       }
     },
     {
@@ -484,6 +1784,158 @@
         "holeWidth": 8,
         "holeHeight": 5,
         "frameHeight": 42
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "#111111",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "each",
+            "x": {
+              "sub": [
+                "$cellX",
+                {
+                  "div": [
+                    {
+                      "param": "holeWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "add": [
+                "$lift",
+                5
+              ]
+            },
+            "w": {
+              "param": "holeWidth"
+            },
+            "h": {
+              "param": "holeHeight"
+            },
+            "r": 1,
+            "fill": {
+              "color": "white",
+              "alpha": 0.75
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "each",
+            "x": {
+              "sub": [
+                "$cellX",
+                {
+                  "div": [
+                    {
+                      "param": "holeWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                },
+                10
+              ]
+            },
+            "w": {
+              "param": "holeWidth"
+            },
+            "h": {
+              "param": "holeHeight"
+            },
+            "r": 1,
+            "fill": {
+              "color": "white",
+              "alpha": 0.75
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    "$cellW",
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "frameHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": "$cellW",
+            "h": {
+              "param": "frameHeight"
+            },
+            "r": 4,
+            "fill": "transparent",
+            "stroke": {
+              "color": "#FFB300",
+              "width": 2
+            }
+          }
+        ]
       }
     },
     {
@@ -512,6 +1964,116 @@
         "knobDiameter": 54,
         "ringWidth": 2,
         "glowBlur": 14
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "#0B1020",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "each",
+            "cx": "$cellX",
+            "cy": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": "transparent",
+            "stroke": {
+              "color": {
+                "cycle": [
+                  "#22D3EE",
+                  "#F472B6",
+                  "#A3E635",
+                  "#FACC15",
+                  "#818CF8",
+                  "#FB7185",
+                  "#34D399"
+                ]
+              },
+              "width": {
+                "param": "ringWidth"
+              }
+            },
+            "opacityByDistance": 0.55
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": "transparent",
+            "stroke": {
+              "color": "selected",
+              "width": {
+                "param": "ringWidth"
+              }
+            },
+            "shadow": {
+              "color": "selected",
+              "blur": {
+                "param": "glowBlur"
+              },
+              "dy": 0
+            }
+          }
+        ]
       }
     },
     {
@@ -538,6 +2100,43 @@
         "cornerRadius": 28,
         "labelGap": 2,
         "dockWidth": 56
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": {
+              "sub": [
+                "$barW",
+                {
+                  "param": "dockWidth"
+                }
+              ]
+            },
+            "y": 0,
+            "w": {
+              "param": "dockWidth"
+            },
+            "h": "$totalH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          }
+        ]
       }
     },
     {
@@ -565,6 +2164,107 @@
         "labelGap": 2,
         "knobDiameter": 48,
         "grooveHeight": 14
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 16,
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "grooveHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "sub": [
+                "$barW",
+                32
+              ]
+            },
+            "h": {
+              "param": "grooveHeight"
+            },
+            "r": 999,
+            "fill": {
+              "color": "black",
+              "alpha": 0.18
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": "selected",
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          }
+        ]
       }
     },
     {
@@ -593,6 +2293,124 @@
         "capsuleWidth": 76,
         "capsuleHeight": 50,
         "capsuleGap": 12
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "repeat": "each",
+            "x": {
+              "sub": [
+                "$cellX",
+                {
+                  "div": [
+                    {
+                      "param": "capsuleWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "capsuleHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "capsuleWidth"
+            },
+            "h": {
+              "param": "capsuleHeight"
+            },
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "param": "capsuleWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "capsuleHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "capsuleWidth"
+            },
+            "h": {
+              "param": "capsuleHeight"
+            },
+            "r": 999,
+            "fill": {
+              "color": "selected",
+              "alpha": 0.18
+            }
+          }
+        ]
       }
     },
     {
@@ -621,6 +2439,141 @@
         "ribbonWidth": 54,
         "ribbonHeight": 80,
         "notchDepth": 10
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "polygon",
+            "layer": "over",
+            "repeat": "selected",
+            "points": [
+              [
+                {
+                  "sub": [
+                    "$selX",
+                    {
+                      "div": [
+                        {
+                          "param": "ribbonWidth"
+                        },
+                        2
+                      ]
+                    }
+                  ]
+                },
+                "$lift"
+              ],
+              [
+                {
+                  "add": [
+                    "$selX",
+                    {
+                      "div": [
+                        {
+                          "param": "ribbonWidth"
+                        },
+                        2
+                      ]
+                    }
+                  ]
+                },
+                "$lift"
+              ],
+              [
+                {
+                  "add": [
+                    "$selX",
+                    {
+                      "div": [
+                        {
+                          "param": "ribbonWidth"
+                        },
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "param": "ribbonHeight"
+                    }
+                  ]
+                }
+              ],
+              [
+                "$selX",
+                {
+                  "sub": [
+                    {
+                      "add": [
+                        "$lift",
+                        {
+                          "param": "ribbonHeight"
+                        }
+                      ]
+                    },
+                    {
+                      "param": "notchDepth"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "sub": [
+                    "$selX",
+                    {
+                      "div": [
+                        {
+                          "param": "ribbonWidth"
+                        },
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "param": "ribbonHeight"
+                    }
+                  ]
+                }
+              ]
+            ],
+            "fill": {
+              "color": "selected",
+              "alpha": 0.85
+            }
+          }
+        ]
       }
     },
     {
@@ -648,6 +2601,109 @@
         "labelGap": 2,
         "foldInset": 16,
         "capsuleHeight": 46
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "polygon",
+            "layer": "under",
+            "points": [
+              [
+                {
+                  "param": "foldInset"
+                },
+                "$lift"
+              ],
+              [
+                {
+                  "sub": [
+                    "$barW",
+                    {
+                      "param": "foldInset"
+                    }
+                  ]
+                },
+                "$lift"
+              ],
+              [
+                "$barW",
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                }
+              ],
+              [
+                0,
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                }
+              ]
+            ],
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    64,
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "capsuleHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": 64,
+            "h": {
+              "param": "capsuleHeight"
+            },
+            "r": 999,
+            "fill": "glassPill"
+          }
+        ]
       }
     },
     {
@@ -675,6 +2731,99 @@
         "labelGap": 2,
         "knobDiameter": 46,
         "dotSize": 6
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "circle",
+            "layer": "under",
+            "repeat": "each",
+            "cx": "$cellX",
+            "cy": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                6
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": "face",
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "each",
+            "cx": "$cellX",
+            "cy": {
+              "add": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                26
+              ]
+            },
+            "r": {
+              "mul": [
+                {
+                  "div": [
+                    {
+                      "param": "dotSize"
+                    },
+                    2
+                  ]
+                },
+                {
+                  "add": [
+                    0.7,
+                    {
+                      "mul": [
+                        0.6,
+                        "$near"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "fill": "selected",
+            "opacityByDistance": 0.65
+          }
+        ]
       }
     },
     {
@@ -703,6 +2852,217 @@
         "toothPitch": 10,
         "toothHeight": 7.6,
         "sliderWidth": 50
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "teeth",
+            "layer": "over",
+            "y": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "pitch": {
+              "param": "toothPitch"
+            },
+            "toothH": {
+              "param": "toothHeight"
+            },
+            "openWidth": {
+              "mul": [
+                {
+                  "param": "sliderWidth"
+                },
+                0.9
+              ]
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "param": "sliderWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                15
+              ]
+            },
+            "w": {
+              "param": "sliderWidth"
+            },
+            "h": 30,
+            "r": 9,
+            "fill": {
+              "gradient": {
+                "colors": [
+                  "#E8C98A",
+                  "#B98A4A",
+                  "#6E4F26"
+                ],
+                "stops": [
+                  0,
+                  0.5,
+                  1
+                ],
+                "angle": 90
+              }
+            },
+            "stroke": {
+              "color": "#4A3823",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 6,
+              "dy": 3
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                14
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                9
+              ]
+            },
+            "w": {
+              "sub": [
+                {
+                  "param": "sliderWidth"
+                },
+                30
+              ]
+            },
+            "h": 18,
+            "r": 5,
+            "fill": {
+              "gradient": {
+                "colors": [
+                  "#4A3823",
+                  "#654E31",
+                  "#3E2F1E"
+                ],
+                "angle": 90
+              }
+            },
+            "stroke": {
+              "color": "#C9A25F",
+              "width": 0.8
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": {
+              "add": [
+                "$selX",
+                {
+                  "sub": [
+                    {
+                      "div": [
+                        {
+                          "param": "sliderWidth"
+                        },
+                        2
+                      ]
+                    },
+                    7
+                  ]
+                }
+              ]
+            },
+            "cy": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "r": 5,
+            "fill": "transparent",
+            "stroke": {
+              "color": "#E8C98A",
+              "width": 2.4
+            }
+          }
+        ]
       }
     },
     {
@@ -731,6 +3091,117 @@
         "tileWidth": 46,
         "tileHeight": 54,
         "tiltAngle": -6.9
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "repeat": "each",
+            "x": {
+              "sub": [
+                "$cellX",
+                {
+                  "div": [
+                    {
+                      "param": "tileWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "tileHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "tileWidth"
+            },
+            "h": {
+              "param": "tileHeight"
+            },
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            },
+            "tiltByDistance": {
+              "param": "tiltAngle"
+            },
+            "liftByDistance": 7
+          },
+          {
+            "op": "line",
+            "layer": "over",
+            "repeat": "each",
+            "x1": {
+              "sub": [
+                "$cellX",
+                12
+              ]
+            },
+            "y1": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "x2": {
+              "add": [
+                "$cellX",
+                12
+              ]
+            },
+            "y2": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "width": 1,
+            "fill": "rim"
+          }
+        ]
       }
     },
     {
@@ -758,6 +3229,174 @@
         "labelGap": 2,
         "curtainWidth": 30,
         "spotWidth": 58
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "#2A0E14",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "polygon",
+            "layer": "over",
+            "points": [
+              [
+                0,
+                "$lift"
+              ],
+              [
+                {
+                  "param": "curtainWidth"
+                },
+                "$lift"
+              ],
+              [
+                {
+                  "mul": [
+                    {
+                      "param": "curtainWidth"
+                    },
+                    0.55
+                  ]
+                },
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                }
+              ],
+              [
+                0,
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                }
+              ]
+            ],
+            "fill": {
+              "gradient": {
+                "colors": [
+                  "#7F1D2D",
+                  "#4A0E1C"
+                ],
+                "angle": 0
+              }
+            }
+          },
+          {
+            "op": "polygon",
+            "layer": "over",
+            "points": [
+              [
+                "$barW",
+                "$lift"
+              ],
+              [
+                {
+                  "sub": [
+                    "$barW",
+                    {
+                      "param": "curtainWidth"
+                    }
+                  ]
+                },
+                "$lift"
+              ],
+              [
+                {
+                  "sub": [
+                    "$barW",
+                    {
+                      "mul": [
+                        {
+                          "param": "curtainWidth"
+                        },
+                        0.55
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                }
+              ],
+              [
+                "$barW",
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                }
+              ]
+            ],
+            "fill": {
+              "gradient": {
+                "colors": [
+                  "#4A0E1C",
+                  "#7F1D2D"
+                ],
+                "angle": 0
+              }
+            }
+          },
+          {
+            "op": "ellipse",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "spotWidth"
+            },
+            "h": {
+              "mul": [
+                "$barH",
+                0.92
+              ]
+            },
+            "fill": {
+              "color": "#FFD54F",
+              "alpha": 0.2
+            }
+          }
+        ]
       }
     },
     {
@@ -785,6 +3424,97 @@
         "labelGap": 2,
         "ribCount": 13,
         "knobDiameter": 38
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "ribs",
+            "layer": "under",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "add": [
+                "$lift",
+                "$barH"
+              ]
+            },
+            "r": {
+              "mul": [
+                "$barH",
+                1.05
+              ]
+            },
+            "count": {
+              "param": "ribCount"
+            },
+            "spread": 130,
+            "fill": "rim",
+            "width": 1.2
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                4
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": {
+              "color": "selected",
+              "alpha": 0.2
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          }
+        ]
       }
     },
     {
@@ -813,6 +3543,97 @@
         "capsuleWidth": 84,
         "capsuleHeight": 44,
         "sideInset": 16
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": {
+              "param": "sideInset"
+            },
+            "y": "$lift",
+            "w": {
+              "sub": [
+                "$barW",
+                {
+                  "mul": [
+                    {
+                      "param": "sideInset"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "param": "capsuleWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "capsuleHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "capsuleWidth"
+            },
+            "h": {
+              "param": "capsuleHeight"
+            },
+            "r": 999,
+            "fill": "glassPill"
+          }
+        ]
       }
     },
     {
@@ -840,6 +3661,86 @@
         "labelGap": 2,
         "upperHeight": 38,
         "dotSize": 6
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 0,
+            "y": "$lift",
+            "w": "$barW",
+            "h": "$barH",
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            },
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "under",
+            "x": 10,
+            "y": {
+              "add": [
+                "$lift",
+                4
+              ]
+            },
+            "w": {
+              "sub": [
+                "$barW",
+                20
+              ]
+            },
+            "h": {
+              "param": "upperHeight"
+            },
+            "r": 14,
+            "fill": {
+              "color": "selected",
+              "alpha": 0.12
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "each",
+            "cx": "$cellX",
+            "cy": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                },
+                9
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "dotSize"
+                },
+                2
+              ]
+            },
+            "fill": "selected",
+            "opacityByDistance": 0.6
+          }
+        ]
       }
     },
     {
@@ -867,6 +3768,82 @@
         "labelGap": 2,
         "arcDepth": 34,
         "knobDiameter": 42
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "bumpBar",
+            "layer": "under",
+            "y": {
+              "add": [
+                "$lift",
+                12
+              ]
+            },
+            "h": {
+              "sub": [
+                "$barH",
+                12
+              ]
+            },
+            "bumpW": "$barW",
+            "bumpH": {
+              "param": "arcDepth"
+            },
+            "fill": "face",
+            "clip": true,
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 10,
+              "dy": 4
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "selected",
+            "cx": "$selX",
+            "cy": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                10
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": {
+              "color": "selected",
+              "alpha": 0.22
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          }
+        ]
       }
     },
     {
@@ -895,6 +3872,109 @@
         "trackThickness": 3,
         "knobWidth": 46,
         "knobHeight": 44
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "line",
+            "layer": "under",
+            "x1": 16,
+            "y1": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "x2": {
+              "sub": [
+                "$barW",
+                16
+              ]
+            },
+            "y2": {
+              "add": [
+                "$lift",
+                {
+                  "div": [
+                    "$barH",
+                    2
+                  ]
+                }
+              ]
+            },
+            "width": {
+              "param": "trackThickness"
+            },
+            "fill": "rim"
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "param": "knobWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "knobHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "knobWidth"
+            },
+            "h": {
+              "param": "knobHeight"
+            },
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "stroke": {
+              "color": "selected",
+              "width": 1.5
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          }
+        ]
       }
     },
     {
@@ -923,6 +4003,77 @@
         "cardWidth": 52,
         "cardHeight": 54,
         "tiltAngle": 8
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "repeat": "each",
+            "x": {
+              "sub": [
+                "$cellX",
+                {
+                  "div": [
+                    {
+                      "param": "cardWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "cardHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "cardWidth"
+            },
+            "h": {
+              "param": "cardHeight"
+            },
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            },
+            "tiltByDistance": {
+              "param": "tiltAngle"
+            },
+            "liftByDistance": 10,
+            "scaleByDistance": 0.08
+          }
+        ]
       }
     },
     {
@@ -950,6 +4101,84 @@
         "waveAmplitude": 11,
         "waveLength": 214,
         "knobDiameter": 44
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "waveBar",
+            "layer": "under",
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                4
+              ]
+            },
+            "h": 10,
+            "amplitude": {
+              "param": "waveAmplitude"
+            },
+            "wavelength": {
+              "param": "waveLength"
+            },
+            "fill": {
+              "color": "selected",
+              "alpha": 0.35
+            }
+          },
+          {
+            "op": "circle",
+            "layer": "over",
+            "repeat": "each",
+            "cx": "$cellX",
+            "cy": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                8
+              ]
+            },
+            "r": {
+              "div": [
+                {
+                  "param": "knobDiameter"
+                },
+                2
+              ]
+            },
+            "fill": "face",
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            },
+            "liftByDistance": 8
+          }
+        ]
       }
     },
     {
@@ -977,6 +4206,63 @@
         "labelGap": 2,
         "tickLength": 26,
         "tickThickness": 4
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "ticks",
+            "layer": "under",
+            "repeat": "each",
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                },
+                8
+              ]
+            },
+            "len": {
+              "mul": [
+                {
+                  "param": "tickLength"
+                },
+                0.45
+              ]
+            },
+            "thickness": {
+              "param": "tickThickness"
+            },
+            "fill": "unselected"
+          },
+          {
+            "op": "ticks",
+            "layer": "over",
+            "repeat": "selected",
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    "$barH"
+                  ]
+                },
+                8
+              ]
+            },
+            "len": {
+              "param": "tickLength"
+            },
+            "thickness": {
+              "param": "tickThickness"
+            },
+            "fill": "selected"
+          }
+        ]
       }
     },
     {
@@ -1005,6 +4291,158 @@
         "capsuleWidth": 58,
         "capsuleHeight": 42,
         "staggerOffset": 5
+      },
+      "draw": {
+        "version": 1,
+        "mode": "program",
+        "steps": [
+          {
+            "op": "rrect",
+            "layer": "under",
+            "repeat": "each",
+            "x": {
+              "sub": [
+                "$cellX",
+                {
+                  "div": [
+                    {
+                      "param": "capsuleWidth"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "add": [
+                {
+                  "sub": [
+                    {
+                      "add": [
+                        "$lift",
+                        {
+                          "div": [
+                            "$barH",
+                            2
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "div": [
+                        {
+                          "param": "capsuleHeight"
+                        },
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "sub": [
+                    {
+                      "mul": [
+                        "$parity",
+                        {
+                          "param": "staggerOffset"
+                        }
+                      ]
+                    },
+                    {
+                      "div": [
+                        {
+                          "param": "staggerOffset"
+                        },
+                        2
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "param": "capsuleWidth"
+            },
+            "h": {
+              "param": "capsuleHeight"
+            },
+            "r": {
+              "param": "cornerRadius"
+            },
+            "fill": "face",
+            "stroke": {
+              "color": "rim",
+              "width": 1
+            },
+            "shadow": {
+              "color": "black",
+              "blur": 8,
+              "dy": 3
+            }
+          },
+          {
+            "op": "rrect",
+            "layer": "over",
+            "repeat": "selected",
+            "x": {
+              "sub": [
+                "$selX",
+                {
+                  "div": [
+                    {
+                      "mul": [
+                        {
+                          "param": "capsuleWidth"
+                        },
+                        1.25
+                      ]
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "y": {
+              "sub": [
+                {
+                  "add": [
+                    "$lift",
+                    {
+                      "div": [
+                        "$barH",
+                        2
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "div": [
+                    {
+                      "param": "capsuleHeight"
+                    },
+                    2
+                  ]
+                }
+              ]
+            },
+            "w": {
+              "mul": [
+                {
+                  "param": "capsuleWidth"
+                },
+                1.25
+              ]
+            },
+            "h": {
+              "param": "capsuleHeight"
+            },
+            "r": 999,
+            "fill": {
+              "color": "selected",
+              "alpha": 0.18
+            }
+          }
+        ]
       }
     }
   ]

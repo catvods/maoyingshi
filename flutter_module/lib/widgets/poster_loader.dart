@@ -883,8 +883,11 @@ class _PosterImageState extends State<PosterImage> {
                 const Duration(milliseconds: 60);
           });
         },
-        onError: (Object _) {
+        onError: (Object error) {
           if (!mounted || generation != _generation) return;
+          if (error is PosterLoadException) {
+            _failureReason = error.reason;
+          }
           if (!_triedFallback &&
               widget.fallbackUrl.isNotEmpty &&
               normalizePosterUrl(widget.fallbackUrl) !=

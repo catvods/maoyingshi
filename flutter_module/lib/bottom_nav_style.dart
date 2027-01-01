@@ -1058,9 +1058,33 @@ class BottomNavPresetDef {
     // one. Known kinds may also carry a program (mode program
     // renders through the generic renderer, legacy keeps the
     // per-kind renderer). No draw at all = old file, legacy.
-    final BottomNavDrawProgram? draw = m['draw'] == null
+    BottomNavDrawProgram? draw = m['draw'] == null
         ? null
         : parseBottomNavDraw(m['draw'], bad);
+    // Heal the simplified zipper shipped in 2027.01.01-4
+    // (gradient rrect plate + recess + ring, no仿真 pull):
+    // a stored zipper definition carrying that signature
+    // migrates to the current zipper program (teeth track +
+    // zipperPull op) on load, so the仿真 plate returns
+    // without re-importing the 37-preset file. A zipper
+    // program the user actually edited (no old signature,
+    // or already carrying zipperPull) is left alone.
+    if (kind == 'zipper' &&
+        draw != null &&
+        draw.isProgram &&
+        !draw.steps.any(
+            (Map<String, Object?> step) =>
+                step['op'] == 'zipperPull') &&
+        draw.steps.any((Map<String, Object?> step) {
+          final Object? fill = step['fill'];
+          if (fill is! Map) return false;
+          final Object? gradient = fill['gradient'];
+          if (gradient is! Map) return false;
+          final Object? colors = gradient['colors'];
+          return colors is List && colors.contains('#E8C98A');
+        })) {
+      draw = bottomNavDrawProgramForKind('zipper') ?? draw;
+    }
     if (kind == 'custom' && (draw == null || !draw.isProgram)) {
       throw bad('kind「custom」是纯绘图指令形态，必须带 '
           'draw {mode: "program", steps: [...]}');

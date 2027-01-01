@@ -20,7 +20,10 @@ import 'package:material_ui/material_ui.dart';
 /// bound per cell), `repeat: "selected"` anchors on the
 /// fractional selection position (so adornments follow the
 /// drag), `layer: "under"|"over"` picks below/above the
-/// icon+label row. Motion fields (tiltByDistance,
+/// silhouette; both layers stay below the icon+label row, so
+/// an opaque selected disc/pill can never bury its glyph
+/// (the 2027.01.01-4 bump/island regression). Motion fields
+/// (tiltByDistance,
 /// liftByDistance, scaleByDistance, opacityByDistance) derive
 /// per-cell transforms from the distance to the selection.
 ///
@@ -70,6 +73,7 @@ const Set<String> _ops = <String>{
   'notchBar',
   'dualBar',
   'teeth',
+  'zipperPull',
   'ribs',
   'ticks',
 };
@@ -240,6 +244,7 @@ Map<String, Object?> _parseStep(
     'notchBar': <String>['y', 'h'],
     'dualBar': <String>['y', 'h'],
     'teeth': <String>['y'],
+    'zipperPull': <String>['x', 'y', 'w', 'h'],
     'ribs': <String>['cx', 'cy', 'r'],
     'ticks': <String>['y'],
   };
@@ -401,7 +406,8 @@ class BottomNavDrawColors {
   final bool dark;
 }
 
-/// One draw layer (under or over the icon row) as a widget.
+/// One draw layer (under/over the silhouette, both below
+/// the icon+label row) as a widget.
 class BottomNavDrawLayer extends StatelessWidget {
   const BottomNavDrawLayer({
     super.key,
@@ -662,41 +668,215 @@ class BottomNavDrawPainter extends CustomPainter {
     if (stroke is! Map) return null;
     return Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = ctx.eval(stroke['width'], 1)
+      ..strokeWidth =
+          ctx.eval(stroke['width'], 1).clamp(0.0, 6.0).toDouble()
       ..color = _color(stroke['color'], ctx)
       ..strokeCap = StrokeCap.round;
   }
+
+  String _repeatOf(Map<String, Object?> step) =>
+      '${step['repeat'] ?? 'once'}';
+
+  double _anchorX(Map<String, Object?> step, _Ctx ctx) =>
+      _repeatOf(step) == 'each' ? ctx.cellX : ctx.selX;
+
+  /// Neighbour-safe width for a per-cell / selected adornment.
+  /// The shipped programs used absolute dp sizes (a 56dp disc,
+  /// an 88dp capsule, a 1.7-cell pill) with no cell/bar clamp:
+  /// at 7 cells, in the mini preview, or with a fine parameter
+  /// at its maximum they covered neighbouring glyphs. The
+  /// legacy renderer capped knobs at cell+8 and wide pills at
+  /// cell+18; the generic renderer now applies the same caps
+  /// to every program, including definitions already imported
+  /// with the old steps, so old files heal without re-import.
+  double _capAdornmentW(Map<String, Object?> step, _Ctx ctx, double raw) {
+    final String repeat = _repeatOf(step);
+    if (repeat == 'once' || !raw.isFinite) return math.max(0, raw);
+    final double cap =
+        repeat == 'selected' ? ctx.cellW + 18 : ctx.cellW + 4;
+    return raw.clamp(0.0, math.max(18.0, cap)).toDouble();
+  }
+
+  double _capAdornmentH(Map<String, Object?> step, _Ctx ctx, double raw) {
+    if (_repeatOf(step) == 'once' || !raw.isFinite) {
+      return math.max(0, raw);
+    }
+    // A disc/pill may protrude into the lift, but its height
+    // stays within the bar face (+2): the 56dp bump disc in
+    // the 46dp preview face, a 66dp drawer tab and a 62dp
+    // stack card all shrink instead of swallowing the row.
+    return raw.clamp(0.0, math.max(18.0, ctx.barHeight - 2)).toDouble();
+  }
+
+  /// Caps + neighbour-clamps a rect adornment around its
+  /// centre: first/last cells shrink toward the neighbour
+  /// label edge instead of shifting over it (the legacy
+  /// pillGeometry rule, with the 14dp label margin scaled
+  /// down for the mini preview's narrower cells).
+  Rect _fitAdornmentRect(
+      Map<String, Object?> step, _Ctx ctx, Rect raw) {
+    if (_repeatOf(step) == 'once') return raw;
+    final double w = _capAdornmentW(step, ctx, raw.width);
+    final double h = _capAdornmentH(step, ctx, raw.height);
+    double x = raw.center.dx - w / 2;
+    double y = raw.center.dy - h / 2;
+    double width = w;
+    final double anchor = _anchorX(step, ctx);
+    final double margin =
+        (14 * ctx.cellW / 60).clamp(4.0, 14.0).toDouble();
+    final double leftLimit = anchor - ctx.cellW + margin;
+    final double rightLimit = anchor + ctx.cellW - margin;
+    if (x < leftLimit) {
+      width -= leftLimit - x;
+      x = leftLimit;
+    }
+    if (x + width > rightLimit) width = rightLimit - x;
+    width = math.max(12.0, width);
+    x = x.clamp(2.0, math.max(2.0, ctx.size.width - width - 2)).toDouble();
+    y = y
+        .clamp(0.0,
+            math.max(0.0, ctx.lift + ctx.barHeight + 16 - h))
+        .toDouble();
+    return Rect.fromLTWH(x, y, width, h);
+  }
+
+  /// Caps a circle/ellipse centre + diameter: neighbour room,
+  /// bar height and the room to the bar ends all apply, so a
+  /// first/last disc shrinks in place instead of shearing on
+  /// the bar edge or pressing the neighbour.
+  (Offset, double, double) _fitAdornmentOval(
+      Map<String, Object?> step, _Ctx ctx, Offset center, double w,
+      double h) {
+    if (_repeatOf(step) == 'once') return (center, w, h);
+    double width = _capAdornmentW(step, ctx, w);
+    double height = _capAdornmentH(step, ctx, h);
+    if (w == h) {
+      // True circles stay circular under the caps.
+      final double d = math.min(width, height);
+      width = d;
+      height = d;
+    }
+    final double room =
+        2 * math.min(center.dx, ctx.size.width - center.dx) - 4;
+    if (room > 12 && width > room) {
+      final double scale = room / width;
+      width = room;
+      if (w == h) height = width;
+      else height *= scale;
+    }
+    // An offset selected circle (zipper pull ring) stays
+    // within its own cell's neighbour-safe span instead of
+    // drifting into the next cell in the mini preview.
+    final double anchor = _anchorX(step, ctx);
+    final double anchorRoom = ctx.cellW / 2 + 12;
+    final double cx = center.dx
+        .clamp(
+            math.max(width / 2 + 1, anchor - anchorRoom),
+            math.min(ctx.size.width - width / 2 - 1,
+                anchor + anchorRoom))
+        .toDouble();
+    final double cy = center.dy
+        .clamp(height / 2, ctx.lift + ctx.barHeight + 8)
+        .toDouble();
+    return (Offset(cx, cy), width, height);
+  }
+
+
+  Offset _clampLinePoint(_Ctx ctx, Object? x, Object? y) => Offset(
+        ctx
+            .eval(x)
+            .clamp(2.0, math.max(2.0, ctx.size.width - 2))
+            .toDouble(),
+        ctx.eval(y).clamp(0.0, ctx.lift + ctx.barHeight).toDouble(),
+      );
 
   Path _pathFor(Map<String, Object?> step, _Ctx ctx) {
     final String op = '${step['op']}';
     final Path path = Path();
     switch (op) {
       case 'rrect':
-        final Rect rect = Rect.fromLTWH(
-          ctx.eval(step['x']),
-          ctx.eval(step['y']),
+        final Rect rect = _fitAdornmentRect(
+          step,
+          ctx,
+          Rect.fromLTWH(
+            ctx.eval(step['x']),
+            ctx.eval(step['y']),
+            ctx.eval(step['w']),
+            ctx.eval(step['h']),
+          ),
+        );
+        path.addRRect(RRect.fromRectAndRadius(
+            rect,
+            Radius.circular(ctx
+                .eval(step['r'])
+                .clamp(0.0, math.min(rect.width, rect.height) / 2)
+                .toDouble())));
+      case 'circle':
+        final double diameter = ctx.eval(step['r']) * 2;
+        final (Offset center, double w, double h) = _fitAdornmentOval(
+          step,
+          ctx,
+          Offset(ctx.eval(step['cx']), ctx.eval(step['cy'])),
+          diameter,
+          diameter,
+        );
+        path.addOval(Rect.fromCenter(
+            center: center, width: w, height: h));
+      case 'ellipse':
+        final (Offset center, double w, double h) = _fitAdornmentOval(
+          step,
+          ctx,
+          Offset(ctx.eval(step['cx']), ctx.eval(step['cy'])),
           ctx.eval(step['w']),
           ctx.eval(step['h']),
         );
-        path.addRRect(RRect.fromRectAndRadius(
-            rect, Radius.circular(ctx.eval(step['r']))));
-      case 'circle':
-        path.addOval(Rect.fromCircle(
-          center: Offset(ctx.eval(step['cx']), ctx.eval(step['cy'])),
-          radius: ctx.eval(step['r']),
-        ));
-      case 'ellipse':
         path.addOval(Rect.fromCenter(
-          center: Offset(ctx.eval(step['cx']), ctx.eval(step['cy'])),
-          width: ctx.eval(step['w']),
-          height: ctx.eval(step['h']),
-        ));
+            center: center, width: w, height: h));
       case 'polygon':
         final List<dynamic> points = step['points'] as List;
-        for (int i = 0; i < points.length; i++) {
-          final List<dynamic> p = points[i] as List;
-          final double x = ctx.eval(p[0]);
-          final double y = ctx.eval(p[1]);
+        final List<Offset> raw = <Offset>[];
+        for (final Object? point in points) {
+          final List<dynamic> pair = point as List;
+          raw.add(Offset(ctx.eval(pair[0]), ctx.eval(pair[1])));
+        }
+        double minX = raw.first.dx;
+        double maxX = raw.first.dx;
+        double minY = raw.first.dy;
+        double maxY = raw.first.dy;
+        for (final Offset point in raw) {
+          minX = math.min(minX, point.dx);
+          maxX = math.max(maxX, point.dx);
+          minY = math.min(minY, point.dy);
+          maxY = math.max(maxY, point.dy);
+        }
+        // Selected/each polygons (ribbon bookmark) shrink
+        // around their anchor to the same neighbour-safe
+        // width as rects; once polygons (curtain/origami
+        // faces) only clamp inside the bar.
+        final bool adornment = _repeatOf(step) != 'once';
+        final double rawW = math.max(1.0, maxX - minX);
+        final double rawH = math.max(1.0, maxY - minY);
+        final double scaleX = adornment
+            ? math.min(1.0, _capAdornmentW(step, ctx, rawW) / rawW)
+            : 1.0;
+        final double scaleY = adornment
+            ? math.min(
+                1.0, (ctx.barHeight + 16) / rawH)
+            : 1.0;
+        final double anchor = _anchorX(step, ctx);
+        for (int i = 0; i < raw.length; i++) {
+          final double x = (anchor + (raw[i].dx - anchor) * scaleX)
+              .clamp(adornment ? 2.0 : 0.0,
+                  ctx.size.width - (adornment ? 2.0 : 0.0))
+              .toDouble();
+          final double y =
+              (minY + (raw[i].dy - minY) * scaleY)
+                  .clamp(
+                      0.0,
+                      ctx.lift +
+                          ctx.barHeight +
+                          (adornment ? 16.0 : 0.0))
+                  .toDouble();
           if (i == 0) {
             path.moveTo(x, y);
           } else {
@@ -707,7 +887,8 @@ class BottomNavDrawPainter extends CustomPainter {
       case 'waveBar':
         final double y = ctx.eval(step['y']);
         final double h = ctx.eval(step['h']);
-        final double amp = ctx.eval(step['amplitude'], 4.5);
+        final double amp =
+            ctx.eval(step['amplitude'], 4.5).clamp(0.0, 12.0).toDouble();
         final double len = math.max(10, ctx.eval(step['wavelength'], 72));
         final double w = ctx.size.width;
         path.moveTo(0, y + amp);
@@ -724,8 +905,17 @@ class BottomNavDrawPainter extends CustomPainter {
       case 'notchBar':
         final double y = ctx.eval(step['y']);
         final double h = ctx.eval(step['h']);
-        final double bumpW = ctx.eval(step['bumpW'], ctx.cellW);
-        final double bumpH = ctx.eval(step['bumpH'], 20);
+        final double rawBumpW = ctx.eval(step['bumpW'], ctx.cellW);
+        // Full-width arches (crescent/arcDock) keep their
+        // span; a per-selection bump/notch dip caps at the
+        // neighbour-safe pill width.
+        final double bumpW = rawBumpW >= ctx.size.width * 0.8
+            ? rawBumpW
+            : math.min(rawBumpW, ctx.cellW + 18);
+        final double bumpH = ctx
+            .eval(step['bumpH'], 20)
+            .clamp(0.0, ctx.lift + 12)
+            .toDouble();
         final double sign = op == 'bumpBar' ? -1 : 1;
         final double w = ctx.size.width;
         final double x0 = (ctx.selX - bumpW / 2).clamp(0.0, w);
@@ -742,9 +932,15 @@ class BottomNavDrawPainter extends CustomPainter {
       case 'dualBar':
         final double y = ctx.eval(step['y']);
         final double h = ctx.eval(step['h']);
-        final double gap = ctx.eval(step['gapHalf'], 27);
+        final double gap = ctx
+            .eval(step['gapHalf'], 27)
+            .clamp(0.0, (ctx.cellW + 8) / 2)
+            .toDouble();
         final double w = ctx.size.width;
-        final double r = ctx.eval(step['r'], 28);
+        final double r = ctx
+            .eval(step['r'], 28)
+            .clamp(0.0, ctx.barHeight / 2)
+            .toDouble();
         final double leftEnd = (ctx.selX - gap).clamp(0.0, w);
         final double rightStart = (ctx.selX + gap).clamp(0.0, w);
         if (leftEnd > 4) {
@@ -781,13 +977,19 @@ class BottomNavDrawPainter extends CustomPainter {
         : repeat == 'selected'
             ? Offset(ctx.selX, ctx.lift + ctx.barHeight / 2)
             : Offset(ctx.size.width / 2, ctx.lift + ctx.barHeight / 2);
-    final double tilt = ctx.eval(step['tiltByDistance']) *
-        (repeat == 'each' ? ctx.dist.clamp(-2.0, 2.0) : 0);
-    final double liftBy = ctx.eval(step['liftByDistance']) *
-        (repeat == 'each' ? ctx.near : 1);
-    final double scale = 1 +
-        ctx.eval(step['scaleByDistance']) *
-            (repeat == 'each' ? ctx.near : 0);
+    final double tilt = (ctx.eval(step['tiltByDistance']) *
+            (repeat == 'each' ? ctx.dist.clamp(-2.0, 2.0) : 0))
+        .clamp(-16.0, 16.0)
+        .toDouble();
+    final double liftBy = (ctx.eval(step['liftByDistance']) *
+            (repeat == 'each' ? ctx.near : 1))
+        .clamp(-16.0, 16.0)
+        .toDouble();
+    final double scale = (1 +
+            ctx.eval(step['scaleByDistance']) *
+                (repeat == 'each' ? ctx.near : 0))
+        .clamp(0.85, 1.15)
+        .toDouble();
     final double opacity = (1 -
             ctx.eval(step['opacityByDistance']) *
                 (repeat == 'each' ? (1 - ctx.near) : 0))
@@ -809,9 +1011,14 @@ class BottomNavDrawPainter extends CustomPainter {
       final Object? shadow = step['shadow'];
       if (shadow is Map) {
         canvas.drawShadow(
-          path.shift(Offset(0, ctx.eval(shadow['dy'], 3))),
+          path.shift(Offset(
+              0,
+              ctx
+                  .eval(shadow['dy'], 3)
+                  .clamp(-8.0, 8.0)
+                  .toDouble())),
           _color(shadow['color'] ?? 'black', ctx),
-          ctx.eval(shadow['blur'], 6),
+          ctx.eval(shadow['blur'], 6).clamp(0.0, 16.0).toDouble(),
           false,
         );
       }
@@ -830,8 +1037,8 @@ class BottomNavDrawPainter extends CustomPainter {
               ..strokeCap = StrokeCap.round
               ..color = _color(step['fill'] ?? 'accent', ctx));
         canvas.drawLine(
-          Offset(ctx.eval(step['x1']), ctx.eval(step['y1'])),
-          Offset(ctx.eval(step['x2']), ctx.eval(step['y2'])),
+          _clampLinePoint(ctx, step['x1'], step['y1']),
+          _clampLinePoint(ctx, step['x2'], step['y2']),
           paint,
         );
       case 'arc':
@@ -841,11 +1048,18 @@ class BottomNavDrawPainter extends CustomPainter {
               ..strokeWidth = ctx.eval(step['width'], 2)
               ..strokeCap = StrokeCap.round
               ..color = _color(step['fill'] ?? 'accent', ctx));
+        final double arcDiameter = ctx.eval(step['r']) * 2;
+        final (Offset arcCenter, double arcW, double arcH) =
+            _fitAdornmentOval(
+          step,
+          ctx,
+          Offset(ctx.eval(step['cx']), ctx.eval(step['cy'])),
+          arcDiameter,
+          arcDiameter,
+        );
         canvas.drawArc(
-          Rect.fromCircle(
-            center: Offset(ctx.eval(step['cx']), ctx.eval(step['cy'])),
-            radius: ctx.eval(step['r']),
-          ),
+          Rect.fromCenter(
+              center: arcCenter, width: arcW, height: arcH),
           ctx.eval(step['start'], -90) * math.pi / 180,
           ctx.eval(step['sweep'], 360) * math.pi / 180,
           false,
@@ -853,9 +1067,26 @@ class BottomNavDrawPainter extends CustomPainter {
         );
       case 'teeth':
         _drawTeeth(canvas, step, ctx);
+      case 'zipperPull':
+        _drawZipperPull(
+          canvas,
+          _fitAdornmentRect(
+            step,
+            ctx,
+            Rect.fromLTWH(
+              ctx.eval(step['x']),
+              ctx.eval(step['y']),
+              ctx.eval(step['w']),
+              ctx.eval(step['h']),
+            ),
+          ),
+        );
       case 'ribs':
         final Offset c = Offset(ctx.eval(step['cx']), ctx.eval(step['cy']));
-        final double r = ctx.eval(step['r']);
+        final double r = ctx
+            .eval(step['r'])
+            .clamp(0.0, ctx.barHeight + 6)
+            .toDouble();
         final int count = ctx.eval(step['count'], 13).round().clamp(1, 41);
         final double spread = ctx.eval(step['spread'], 120);
         final Paint paint = _strokePaint(step, ctx) ??
@@ -873,11 +1104,17 @@ class BottomNavDrawPainter extends CustomPainter {
         }
       case 'ticks':
         final double y = ctx.eval(step['y']);
-        final double len = ctx.eval(step['len'], 14);
+        final double len = ctx
+            .eval(step['len'], 14)
+            .clamp(0.0, math.max(8.0, ctx.cellW - 6))
+            .toDouble();
         final double x = repeat == 'each' ? ctx.cellX : ctx.selX;
         final Paint paint = Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = ctx.eval(step['thickness'], 3)
+          ..strokeWidth = ctx
+              .eval(step['thickness'], 3)
+              .clamp(0.0, 6.0)
+              .toDouble()
           ..strokeCap = StrokeCap.round
           ..color = _color(step['fill'] ?? 'unselected', ctx);
         canvas.drawLine(Offset(x - len / 2, y), Offset(x + len / 2, y), paint);
@@ -888,85 +1125,420 @@ class BottomNavDrawPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// Zipper teeth: two half-pitch-offset bronze rows over a dark
-  /// tape, opening around the selection (the slider itself is
-  /// composed from rrect/circle steps in the program).
+  /// Zipper track: black woven tapes with gold stitching,
+  /// two half-pitch-offset antique-bronze tooth rows
+  /// interlocking ahead of the slider (right) and splaying
+  /// open behind its jaw (left), riveted end stops. This is
+  /// the legacy face painter expressed as the `teeth` op so
+  /// program presets keep the仿真 track, not a simplified
+  /// tape. [openWidth] is the pull length: teeth part left
+  /// of the jaw mouth only.
   void _drawTeeth(Canvas canvas, Map<String, Object?> step, _Ctx ctx) {
-    final double y = ctx.eval(step['y']);
-    final double pitch = math.max(4, ctx.eval(step['pitch'], 10));
-    final double toothH = ctx.eval(step['toothH'], 7.6);
-    final double openW = ctx.eval(step['openWidth'], 46);
-    final double w = ctx.size.width;
+    final double midY = ctx
+        .eval(step['y'])
+        .clamp(ctx.lift + 8, ctx.lift + ctx.barHeight - 8)
+        .toDouble();
+    final double pitch = ctx
+        .eval(step['pitch'], 10)
+        .clamp(4.0, math.max(4.0, ctx.cellW / 2))
+        .toDouble();
+    final double toothH =
+        ctx.eval(step['toothH'], 7.6).clamp(0.0, 12.0).toDouble();
+    final double openW = ctx
+        .eval(step['openWidth'], 46)
+        .clamp(0.0, ctx.cellW + 24)
+        .toDouble();
+    final double scale = (ctx.barHeight / 64).clamp(0.55, 1.15).toDouble();
+    final double left = 10 * scale;
+    final double right = ctx.size.width - 10 * scale;
     double openAt(double x) {
-      final double d = (x - ctx.selX).abs();
-      if (d >= openW) return 0;
-      return (1 - d / openW) * toothH * 0.55;
+      final double jaw = ctx.selX - openW / 2 + 4;
+      return x < jaw
+          ? ((jaw - x) / 60).clamp(0.0, 1.0).toDouble() * 2 * scale
+          : 0;
     }
 
-    // Tape bands.
+    const Color bronzeEdge = Color(0xFF3A2C1B);
+    const Color bronzeDark = Color(0xFF5C4630);
+    const Color bronzeMid = Color(0xFF8C6F47);
+    const Color bronzeLight = Color(0xFFD9BC8A);
+    const Color bronzePale = Color(0xFFF0DDB4);
+    final Paint tapePaint = Paint()
+      ..color = const Color(0xFF17181C).withValues(
+          alpha: (0.72 + 0.20 * colors.glassPill.a).clamp(0.0, 1.0));
     for (final double sign in <double>[-1, 1]) {
       final Path tape = Path();
-      for (double x = 0; x <= w; x += 6) {
-        final double yy = y + sign * (toothH * 0.32 + openAt(x));
-        if (x == 0) {
-          tape.moveTo(x, yy);
+      for (double x = left; x <= right; x += 8) {
+        final double y = midY + sign * (4 + openAt(x)) * scale;
+        if (x == left) {
+          tape.moveTo(x, y);
         } else {
-          tape.lineTo(x, yy);
+          tape.lineTo(x, y);
         }
       }
-      for (double x = w; x >= 0; x -= 6) {
-        tape.lineTo(x, y + sign * (toothH * 0.85 + openAt(x)));
+      for (double x = right; x >= left; x -= 8) {
+        tape.lineTo(x, midY + sign * (8 + openAt(x)) * scale);
       }
       tape.close();
-      canvas.drawPath(
-          tape, Paint()..color = const Color(0xFF17181C).withAlpha(235));
+      canvas.drawPath(tape, tapePaint);
+      canvas.save();
+      canvas.clipPath(tape);
+      final Paint weave = Paint()
+        ..color = Colors.white.withAlpha(16)
+        ..strokeWidth = 1;
+      for (double x = left - 16; x < right + 16; x += 4) {
+        canvas.drawLine(Offset(x, midY + sign * 2 * scale),
+            Offset(x + 8, midY + sign * 10 * scale), weave);
+        canvas.drawLine(Offset(x + 8, midY + sign * 2 * scale),
+            Offset(x, midY + sign * 10 * scale), weave);
+      }
+      canvas.restore();
+      for (final double edge in <double>[4, 8]) {
+        final Paint piping = Paint()
+          ..color = Colors.black.withAlpha(130)
+          ..strokeWidth = 1;
+        for (double x = left; x < right - 8; x += 8) {
+          canvas.drawLine(
+              Offset(x, midY + sign * (edge + openAt(x)) * scale),
+              Offset(
+                  x + 8,
+                  midY +
+                      sign * (edge + openAt(x + 8)) * scale),
+              piping);
+        }
+      }
       final Paint stitch = Paint()
-        ..color = const Color(0xFFC9A25F).withAlpha(215)
-        ..strokeWidth = 1
+        ..color = const Color(0xFFC9A25F).withValues(
+            alpha: (0.60 + 0.25 * colors.glassPill.a)
+                .clamp(0.0, 1.0))
+        ..strokeWidth = 1.3
         ..strokeCap = StrokeCap.round;
-      for (double x = 2; x < w - 3; x += 6) {
+      for (double x = left + 3; x < right - 4; x += 9) {
         canvas.drawLine(
-          Offset(x, y + sign * (toothH * 0.62 + openAt(x))),
-          Offset(x + 3, y + sign * (toothH * 0.62 + openAt(x + 3))),
-          stitch,
-        );
+            Offset(x, midY + sign * (6 + openAt(x)) * scale),
+            Offset(
+                x + 4.5,
+                midY + sign * (6 + openAt(x + 4.5)) * scale),
+            stitch);
       }
     }
-    const List<Color> bronze = <Color>[
-      Color(0xFFE8C98A),
-      Color(0xFFB98A4A),
-      Color(0xFF6E4F26),
-    ];
-    void tooth(double xc, double sign) {
-      final double open = openAt(xc);
-      final double neckY = y - sign * toothH * 0.52 - sign * open;
-      final double headY = y + sign * toothH * 0.12 - sign * open;
-      final Path body = Path()
-        ..moveTo(xc - pitch * 0.16, neckY)
-        ..lineTo(xc + pitch * 0.16, neckY)
-        ..lineTo(xc + pitch * 0.26, headY - sign * toothH * 0.24)
-        ..quadraticBezierTo(
-            xc + pitch * 0.26, headY, xc + pitch * 0.12, headY)
-        ..lineTo(xc - pitch * 0.12, headY)
-        ..quadraticBezierTo(
-            xc - pitch * 0.26, headY, xc - pitch * 0.26,
-            headY - sign * toothH * 0.24)
+    final Paint toothShadow = Paint()
+      ..color = Colors.black.withAlpha(colors.dark ? 120 : 85);
+    final double hs = toothH / 7.6 * scale;
+    final double ws = pitch / 10;
+    void drawTooth(double xc, double sign, double open) {
+      final double neckY = midY - sign * 6.2 * hs - sign * open;
+      final double headY = midY + sign * 1.4 * hs - sign * open;
+      final double shoulderY = headY - sign * 2.8 * hs;
+      Path body(double dx, double dy) => Path()
+        ..moveTo(xc - 2.3 * ws + dx, neckY + dy)
+        ..lineTo(xc + 2.3 * ws + dx, neckY + dy)
+        ..lineTo(xc + 3.8 * ws + dx, shoulderY + dy)
+        ..quadraticBezierTo(xc + 3.8 * ws + dx, headY + dy,
+            xc + 1.8 * ws + dx, headY + dy)
+        ..lineTo(xc - 1.8 * ws + dx, headY + dy)
+        ..quadraticBezierTo(xc - 3.8 * ws + dx, headY + dy,
+            xc - 3.8 * ws + dx, shoulderY + dy)
         ..close();
-      canvas.drawPath(body.shift(const Offset(0, 0.7)),
-          Paint()..color = Colors.black.withAlpha(85));
+      canvas.drawPath(body(0, 1), toothShadow);
       canvas.drawPath(
-        body,
-        Paint()
-          ..shader = const LinearGradient(colors: bronze).createShader(
-              Rect.fromLTWH(xc - pitch * 0.26, y - toothH * 0.6,
-                  pitch * 0.52, toothH * 1.2)),
-      );
+          body(0, 0),
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [bronzeLight, bronzeMid, bronzeDark],
+              stops: [0, 0.45, 1],
+            ).createShader(Rect.fromLTWH(xc - 3.8 * ws,
+                math.min(neckY, headY), 7.6 * ws, toothH)));
+      canvas.drawPath(
+          Path()
+            ..moveTo(xc + 0.8 * ws, neckY)
+            ..lineTo(xc + 2.3 * ws, neckY)
+            ..lineTo(xc + 3.8 * ws, shoulderY)
+            ..quadraticBezierTo(
+                xc + 3.8 * ws, headY, xc + 1.8 * ws, headY)
+            ..lineTo(xc + 0.8 * ws, headY)
+            ..close(),
+          Paint()..color = bronzeEdge.withValues(alpha: 0.45));
+      canvas.drawLine(
+          Offset(xc, neckY + sign * 1.2 * hs),
+          Offset(xc, headY - sign * 1.6 * hs),
+          Paint()
+            ..color = bronzeEdge.withValues(alpha: 0.55)
+            ..strokeWidth = 1);
+      canvas.drawLine(
+          Offset(xc - 2.4 * ws, headY - sign * 1.1 * hs),
+          Offset(xc + 0.6 * ws, headY - sign * 1.1 * hs),
+          Paint()
+            ..color = bronzePale.withValues(alpha: 0.85)
+            ..strokeWidth = 1.3
+            ..strokeCap = StrokeCap.round);
     }
 
-    for (double x = pitch * 0.8; x < w - 3; x += pitch) {
-      tooth(x, 1);
-      if (x + pitch / 2 < w - 3) tooth(x + pitch / 2, -1);
+    for (double x = left + pitch * 0.75;
+        x < right - 4;
+        x += pitch) {
+      drawTooth(x, 1, openAt(x));
+      if (x + pitch / 2 < right - 4) {
+        drawTooth(x + pitch / 2, -1, openAt(x + pitch / 2));
+      }
     }
+    for (final double x in <double>[left, right - 7 * scale]) {
+      final double open = openAt(x + 3.5 * scale);
+      final RRect stop = RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, midY - (7 + open) * scale,
+              7 * scale, (14 + 2 * open) * scale),
+          Radius.circular(2 * scale));
+      canvas.drawRRect(
+          stop.shift(const Offset(0, 1)), toothShadow);
+      canvas.drawRRect(
+          stop,
+          Paint()
+            ..shader = const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [bronzeLight, bronzeMid, bronzeEdge],
+            ).createShader(stop.outerRect));
+      canvas.drawCircle(
+          Offset(x + 3.5 * scale, midY),
+          1.6 * scale,
+          Paint()..color = bronzeEdge.withValues(alpha: 0.8));
+      canvas.drawCircle(
+          Offset(x + 3 * scale, midY - 0.6 * scale),
+          0.7 * scale,
+          Paint()..color = bronzePale.withValues(alpha: 0.9));
+    }
+  }
+
+  /// The仿真 zipper pull (`zipperPull` op): horizontal
+  /// antique-bronze plate with stamped recess (icon+name
+  /// ride it, drawn by the host row above), jaw mouth at
+  /// the left end, narrow neck with punched frame slot and
+  /// torus pull ring at the right end, shoulder rivets,
+  /// brushed streaks and bevelled rims — the legacy
+  /// _ZipperSliderPainter geometry, scaled into [rect] so
+  /// the mini preview keeps every detail proportionally.
+  /// Metal alpha floors under liquid glass (glassPill alpha
+  /// is the host's translucency signal) so the ivory
+  /// foreground keeps its contrast pair.
+  void _drawZipperPull(Canvas canvas, Rect rect) {
+    final double w = rect.width;
+    final double h = rect.height;
+    if (w < 18 || h < 14) return;
+    final double alpha =
+        (0.80 + 0.20 * colors.glassPill.a).clamp(0.0, 1.0);
+    Color c(Color color, [double opacity = 1]) =>
+        color.withValues(alpha: (opacity * alpha).clamp(0.0, 1.0));
+    const Color bronzeEdge = Color(0xFF3A2C1B);
+    const Color bronzeDark = Color(0xFF5C4630);
+    const Color bronzeMid = Color(0xFF8C6F47);
+    const Color bronzeLight = Color(0xFFD9BC8A);
+    const Color bronzePale = Color(0xFFF0DDB4);
+    const Color gunmetal = Color(0xFF45413B);
+    final double sx = w / 88;
+    final double sy = h / 46;
+    final double s = math.min(sx, sy);
+    canvas.save();
+    canvas.translate(rect.left, rect.top);
+    final double cy = h / 2;
+    Path plate(double inset) {
+      final double left = (1 + inset) * sx;
+      final double top = (3 + inset) * sy;
+      final double bottom = h - (3 + inset) * sy;
+      final double shoulderX = w - (22 + inset) * sx;
+      final double neckX = w - (9 + inset) * sx;
+      final double neckTop = cy - (10 - inset * 0.6) * sy;
+      final double neckBottom = cy + (10 - inset * 0.6) * sy;
+      return Path()
+        ..moveTo(left + 9 * sx, top)
+        ..lineTo(shoulderX - 6 * sx, top)
+        ..cubicTo(shoulderX + 4 * sx, top, neckX - 4 * sx,
+            neckTop - 3 * sy, neckX, neckTop)
+        ..lineTo(neckX, neckBottom)
+        ..cubicTo(neckX - 4 * sx, neckBottom + 3 * sy,
+            shoulderX + 4 * sx, bottom, shoulderX - 6 * sx,
+            bottom)
+        ..lineTo(left + 9 * sx, bottom)
+        ..quadraticBezierTo(
+            left, bottom, left, bottom - 9 * sy)
+        ..lineTo(left, top + 9 * sy)
+        ..quadraticBezierTo(left, top, left + 9 * sx, top)
+        ..close();
+    }
+
+    final Path body = plate(0);
+    final RRect slot = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(w - 13.5 * sx, cy),
+            width: math.max(2.5, 5 * sx),
+            height: 15 * sy),
+        Radius.circular(2.5 * s));
+    final Path punched = Path.combine(
+        PathOperation.difference, body, Path()..addRRect(slot));
+    canvas.drawShadow(punched,
+        Colors.black.withAlpha(colors.dark ? 170 : 120), 7, false);
+    canvas.drawPath(
+        punched,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              c(bronzeLight),
+              c(bronzeMid),
+              c(bronzeDark),
+              c(gunmetal),
+            ],
+            stops: const [0, 0.34, 0.72, 1],
+          ).createShader(Rect.fromLTWH(0, 0, w, h)));
+    canvas.save();
+    canvas.clipPath(punched);
+    canvas.drawRect(
+        Rect.fromLTWH(0, 0, w, h),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [
+              Colors.black.withValues(alpha: 0.22 * alpha),
+              Colors.white.withValues(alpha: 0.16 * alpha),
+              Colors.white.withValues(alpha: 0),
+              Colors.black.withValues(alpha: 0.26 * alpha),
+            ],
+            stops: const [0, 0.3, 0.62, 1],
+          ).createShader(Rect.fromLTWH(0, 0, w, h)));
+    for (double y = 5 * sy; y < h - 3 * sy; y += 3 * sy) {
+      canvas.drawLine(
+          Offset(2 * sx, y),
+          Offset(w - 10 * sx, y),
+          Paint()
+            ..color = ((y / sy) % 6 < 3
+                    ? Colors.white
+                    : Colors.black)
+                .withValues(alpha: 0.05 * alpha)
+            ..strokeWidth = 1);
+    }
+    canvas.restore();
+    final RRect recess = RRect.fromRectAndRadius(
+        Rect.fromLTRB(
+            6 * sx, 7.5 * sy, w - 25 * sx, h - 7.5 * sy),
+        Radius.circular(8 * s));
+    canvas.drawRRect(
+        recess,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              c(const Color(0xFF4A3823)),
+              c(const Color(0xFF654E31)),
+              c(const Color(0xFF3E2F1E)),
+            ],
+          ).createShader(recess.outerRect));
+    canvas.drawRRect(
+        recess,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1
+          ..color = c(bronzeEdge, 0.85));
+    canvas.drawRRect(
+        recess.deflate(1.2 * s),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = c(bronzePale, 0.35));
+    for (final double dy in <double>[-1, 1]) {
+      final Offset rivet =
+          Offset(10.5 * sx, cy + dy * (h / 2 - 8 * sy));
+      canvas.drawCircle(
+          rivet, 2 * s, Paint()..color = c(bronzeDark));
+      canvas.drawCircle(
+          rivet + Offset(-0.6 * s, -0.6 * s),
+          0.8 * s,
+          Paint()..color = c(bronzePale, 0.9));
+    }
+    final RRect mouth = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(4.2 * sx, cy),
+            width: math.max(1.6, 3.2 * sx),
+            height: h * 0.52),
+        Radius.circular(1.6 * s));
+    canvas.drawRRect(mouth,
+        Paint()..color = c(const Color(0xFF1D150C), 0.95));
+    canvas.drawLine(
+        Offset(7 * sx, cy - h * 0.26),
+        Offset(7 * sx, cy + h * 0.26),
+        Paint()
+          ..color = c(bronzePale, 0.7)
+          ..strokeWidth = 1.1
+          ..strokeCap = StrokeCap.round);
+    canvas.drawPath(
+        body,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = c(bronzeEdge, 0.9));
+    canvas.drawPath(
+        plate(1.6),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = c(bronzePale, 0.45));
+    canvas.drawRRect(
+        slot,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = c(bronzeEdge, 0.9));
+    canvas.drawRRect(
+        slot.shift(Offset(0.9 * sx, 0)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = c(bronzePale, 0.5));
+    canvas.drawRect(
+        Rect.fromLTWH(
+            w - 15 * sx, cy - 3 * sy, 7 * sx, 6 * sy),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [c(bronzeLight), c(bronzeDark)],
+          ).createShader(Rect.fromLTWH(
+              w - 15 * sx, cy - 3 * sy, 7 * sx, 6 * sy)));
+    final Offset ringCentre = Offset(w - 7.5 * sx, cy);
+    canvas.drawCircle(
+        ringCentre + Offset(0, 1.5 * sy),
+        5.6 * s,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.4 * s
+          ..color =
+              Colors.black.withAlpha(colors.dark ? 110 : 70));
+    canvas.drawCircle(
+        ringCentre,
+        5.6 * s,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.4 * s
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [c(bronzePale), c(bronzeMid), c(bronzeEdge)],
+          ).createShader(Rect.fromCircle(
+              center: ringCentre, radius: 7.3 * s)));
+    canvas.drawArc(
+        Rect.fromCircle(center: ringCentre, radius: 5.6 * s),
+        -2.5,
+        1.5,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..strokeCap = StrokeCap.round
+          ..color = c(Colors.white, 0.75));
+    canvas.restore();
   }
 
   /// Silhouette path from steps marked clip:true (for the glass

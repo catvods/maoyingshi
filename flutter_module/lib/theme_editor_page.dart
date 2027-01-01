@@ -168,9 +168,8 @@ MergedThemeParams paramsFromMergedEntry(MergedThemeEntry entry) {
         metaFlag('glassNavigation', defaults.glassNavigation),
     navigationOpacity:
         metaNumber('navigationOpacity', defaults.navigationOpacity),
-    navigationStyle: BottomNavStyle.fromId(
-            metaText('navigationStyle', entry.homeEntry?.barStyle?.id ?? ''))
-        ?.id,
+    navigationStyle: BottomNavStyle.normalizeDeclaredId(
+        metaText('navigationStyle', entry.homeEntry?.declaredBarId ?? '')),
     customJson: metaJsonText('custom'),
     dualJson: metaJsonText('dual'),
     fineJson: metaJsonText('fine'),
@@ -494,12 +493,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
           (def.id, def.name),
         if (_navigationStyle != null &&
             _navigationStyle!.isNotEmpty &&
-            !bottomNavStyleController
-                .isAvailableId(_navigationStyle) &&
-            BottomNavStyle.fromId(_navigationStyle) != null)
+            !bottomNavStyleController.isAvailableId(_navigationStyle))
           (
             _navigationStyle!,
-            '${BottomNavStyle.fromId(_navigationStyle)!.displayName}（未导入）'
+            '${BottomNavStyle.fromId(_navigationStyle)?.displayName ?? _navigationStyle}（未导入）'
           ),
       ];
 
@@ -509,9 +506,11 @@ class _ThemeEditorPageState extends State<ThemeEditorPage>
     final BottomNavPresetDef? def =
         bottomNavStyleController.defById(id);
     if (def != null) return def.name;
+    if (id == null || id.isEmpty || BottomNavStyle.isRemovedId(id)) {
+      return '不声明（跟随当前底栏）';
+    }
     final BottomNavStyle? style = BottomNavStyle.fromId(id);
-    if (style == null) return '不声明（跟随当前底栏）';
-    return '${style.displayName}（未导入）';
+    return '${style?.displayName ?? id}（未导入）';
   }
 
   String _labelFor(List<(String, String)> options, String value) {

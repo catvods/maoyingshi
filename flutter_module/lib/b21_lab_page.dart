@@ -11,6 +11,7 @@ import 'pigeon/b21_lab_messages.g.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
+import 'widgets/poster_loader.dart';
 
 /// B8 B21: the mobile lab list + detail pages (native LabActivity,
 /// 940 lines, + LabDetailActivity, 435 lines) as the `/lab` family
@@ -1060,12 +1061,14 @@ class _B21LabListViewState extends State<_B21LabListView>
     if (iconUrl.isEmpty) return placeholder;
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.network(
-        iconUrl,
+      child: PosterImage(
+        url: iconUrl,
         width: 48,
         height: 48,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => placeholder,
+        placeholder: placeholder,
+        showRetryHint: false,
+        maxDecodeWidth: 192,
       ),
     );
   }
@@ -2052,12 +2055,14 @@ class _B21LabDetailViewState extends State<_B21LabDetailView>
     if (iconUrl.isEmpty) return placeholder;
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.network(
-        iconUrl,
+      child: PosterImage(
+        url: iconUrl,
         width: 56,
         height: 56,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => placeholder,
+        placeholder: placeholder,
+        showRetryHint: false,
+        maxDecodeWidth: 224,
       ),
     );
   }

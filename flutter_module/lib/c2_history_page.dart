@@ -1,10 +1,9 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 
 import 'pigeon/c1_messages.g.dart';
 import 'pigeon/c2_messages.g.dart';
 import 'ui_glass.dart';
+import 'widgets/pic_image.dart';
 
 /// B8 C2: Flutter version of the native mobile HistoryActivity.
 ///
@@ -474,84 +473,28 @@ class _HistoryCard extends StatelessWidget {
   }
 }
 
-/// Card image: Image.network with the host-resolved URL and headers.
-/// On failure it tries the host fallback URL once, then shows the
-/// first-character placeholder. The container background shows while the
-/// image loads (native shows the surface color meanwhile).
-class _HistoryImage extends StatefulWidget {
+/// Card image: the shared PicImage (PosterLoader disk/memory
+/// cache, priority concurrency, display-size decode, fallback
+/// URL, tap-to-retry). This page used to keep its own inline
+/// Image.network copy with none of that.
+class _HistoryImage extends StatelessWidget {
   const _HistoryImage({super.key, required this.item, required this.imageHeight});
 
   final C2HistoryItem item;
   final double imageHeight;
 
   @override
-  State<_HistoryImage> createState() => _HistoryImageState();
-}
-
-class _HistoryImageState extends State<_HistoryImage> {
-  bool _triedFallback = false;
-
-  Map<String, String> _headers() {
-    final Map<String, String> headers = <String, String>{};
-    final C2HistoryItem item = widget.item;
-    if (item.picExtraHeadersJson.isNotEmpty) {
-      try {
-        final Object? decoded = jsonDecode(item.picExtraHeadersJson);
-        if (decoded is Map<String, dynamic>) {
-          decoded.forEach((key, value) {
-            if (value != null) headers[key] = value.toString();
-          });
-        }
-      } catch (_) {
-        // Malformed extras are ignored; the named headers still apply.
-      }
-    }
-    if (item.picReferer.isNotEmpty) headers['Referer'] = item.picReferer;
-    if (item.picCookie.isNotEmpty) headers['Cookie'] = item.picCookie;
-    if (item.picUserAgent.isNotEmpty) {
-      headers['User-Agent'] = item.picUserAgent;
-    }
-    return headers;
-  }
-
-  Widget _placeholder() {
-    return Container(
-      width: double.infinity,
-      height: widget.imageHeight,
-      color: Color(widget.item.placeholderColor),
-      alignment: Alignment.center,
-      child: Text(
-        widget.item.placeholderText,
-        style: const TextStyle(color: Colors.white, fontSize: 32),
-      ),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final C2HistoryItem item = widget.item;
-    final String url = _triedFallback ? item.fallbackPicUrl : item.picUrl;
-    if (url.isEmpty) return _placeholder();
-    return Container(
-      color: Theme.of(context).colorScheme.surfaceContainer,
-      child: Image.network(
-        url,
-        headers: _headers(),
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: widget.imageHeight,
-        errorBuilder: (context, error, stackTrace) {
-          if (!_triedFallback && item.fallbackPicUrl.isNotEmpty) {
-            // setState during build is not allowed; retry with the
-            // fallback URL on the next frame.
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) setState(() => _triedFallback = true);
-            });
-          }
-          return _placeholder();
-        },
-      ),
+    return PicImage(
+      picUrl: item.picUrl,
+      picReferer: item.picReferer,
+      picCookie: item.picCookie,
+      picUserAgent: item.picUserAgent,
+      picExtraHeadersJson: item.picExtraHeadersJson,
+      fallbackPicUrl: item.fallbackPicUrl,
+      placeholderText: item.placeholderText,
+      placeholderColor: item.placeholderColor,
+      height: imageHeight,
     );
   }
 }
-

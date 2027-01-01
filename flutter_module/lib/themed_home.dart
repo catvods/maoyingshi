@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -12,6 +11,7 @@ import 'home_theme.dart';
 import 'live_theme.dart';
 import 'peek_home_library.dart';
 import 'theme_design.dart';
+import 'widgets/poster_loader.dart';
 import 'ui_glass.dart' show GuardedScope;
 import 'title_font_loader.dart';
 import 'ui_glass.dart' show uiConfig;
@@ -171,6 +171,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   int _immersiveBackground = _fallbackImmersivePalette[2];
   final Map<String, List<int>> _paletteCache = <String, List<int>>{};
   final Set<String> _palettePending = <String>{};
+  Timer? _paletteTimer;
 
   @override
   void initState() {
@@ -229,6 +230,7 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   @override
   void dispose() {
     _heroTimer?.cancel();
+    _paletteTimer?.cancel();
     _heroController.dispose();
     if (PeekHomeHooks.onGridEndReached == _loadMore) {
       PeekHomeHooks.onGridEndReached = null;
@@ -585,8 +587,24 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
       _applyImmersivePalette(_fallbackImmersivePalette);
       return;
     }
-    final B12BannerItem item =
-        _recommend[_immersiveIndex.clamp(0, _recommend.length - 1)];
+    final int index = _immersiveIndex.clamp(0, _recommend.length - 1);
+    final B12BannerItem item = _recommend[index];
+    // Prefetch the next hero poster at low priority so the
+    // carousel flip lands on a cached image; it never takes a
+    // download slot from the posters on screen.
+    if (_recommend.length > 1) {
+      final B12BannerItem next =
+          _recommend[(index + 1) % _recommend.length];
+      PosterLoader.instance.prefetch(
+        next.picUrl,
+        headers: posterHeaders(
+          referer: next.picReferer,
+          cookie: next.picCookie,
+          userAgent: next.picUserAgent,
+          extraHeadersJson: next.picExtraHeadersJson,
+        ),
+      );
+    }
     final String url = item.picUrl;
     if (url.isEmpty) {
       _applyImmersivePalette(_fallbackImmersivePalette);
@@ -594,20 +612,36 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
     }
     final List<int>? cached = _paletteCache[url];
     if (cached != null) {
+      _paletteTimer?.cancel();
       _applyImmersivePalette(cached);
       return;
     }
-    if (!_palettePending.add(url)) return;
-    unawaited(() async {
-      final List<int>? palette = await _extractPalette(url);
-      _palettePending.remove(url);
-      if (palette != null) _paletteCache[url] = palette;
+    // 取色不拖海报： sampling waits a beat and coalesces to the
+    // latest hero, then shares the poster's own download through
+    // PosterLoader at palette priority (de-duplicated with the
+    // visible hero, decoded at 48px — never a second full-size
+    // download like the old bare NetworkImage).
+    _paletteTimer?.cancel();
+    _paletteTimer = Timer(const Duration(milliseconds: 500), () {
       if (!mounted || _recommend.isEmpty) return;
       final B12BannerItem current =
           _recommend[_immersiveIndex.clamp(0, _recommend.length - 1)];
       if (current.picUrl != url) return;
-      _applyImmersivePalette(palette ?? _fallbackImmersivePalette);
-    }());
+      if (!_palettePending.add(url)) return;
+      unawaited(() async {
+        final List<int>? palette = await _extractPalette(current);
+        _palettePending.remove(url);
+        if (palette != null) {
+          if (_paletteCache.length > 64) _paletteCache.clear();
+          _paletteCache[url] = palette;
+        }
+        if (!mounted || _recommend.isEmpty) return;
+        final B12BannerItem now =
+            _recommend[_immersiveIndex.clamp(0, _recommend.length - 1)];
+        if (now.picUrl != url) return;
+        _applyImmersivePalette(palette ?? _fallbackImmersivePalette);
+      }());
+    });
   }
 
   void _applyImmersivePalette(List<int> palette) {
@@ -633,48 +667,43 @@ class _ThemedHomeViewState extends State<ThemedHomeView> {
   /// saturated populous bucket with a distinct hue, background
   /// the dominant colour darkened toward black. Pure dart:ui
   /// work; no palette package. Null on any failure.
-  Future<List<int>?> _extractPalette(String url) async {
-    final ui.Image? image = await _loadNetworkImage(url)
-        .timeout(const Duration(seconds: 15), onTimeout: () => null);
-    if (image == null) return null;
+  Future<List<int>?> _extractPalette(B12BannerItem item) async {
+    final PosterLoadHandle handle = PosterLoader.instance.load(
+      item.picUrl,
+      headers: posterHeaders(
+        referer: item.picReferer,
+        cookie: item.picCookie,
+        userAgent: item.picUserAgent,
+        extraHeadersJson: item.picExtraHeadersJson,
+      ),
+      priority: PosterPriority.palette,
+    );
     try {
+      final Uint8List bytes = await handle.future
+          .timeout(const Duration(seconds: 15));
+      final ui.Image? image = await decodePosterSmall(bytes);
+      if (image == null) return null;
       const int size = 24;
       final ui.PictureRecorder recorder = ui.PictureRecorder();
       final ui.Canvas canvas = ui.Canvas(recorder);
       canvas.drawImageRect(
         image,
-        ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        ui.Rect.fromLTWH(
+            0, 0, image.width.toDouble(), image.height.toDouble()),
         ui.Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
         ui.Paint()..filterQuality = ui.FilterQuality.low,
       );
       final ui.Image small = await recorder.endRecording().toImage(size, size);
-      final ByteData? bytes = await small.toByteData(
+      final ByteData? data = await small.toByteData(
         format: ui.ImageByteFormat.rawRgba,
       );
-      if (bytes == null) return null;
-      return _paletteFromPixels(bytes, size * size);
+      if (data == null) return null;
+      return _paletteFromPixels(data, size * size);
     } catch (_) {
       return null;
+    } finally {
+      handle.cancel();
     }
-  }
-
-  Future<ui.Image?> _loadNetworkImage(String url) {
-    final Completer<ui.Image?> completer = Completer<ui.Image?>();
-    final ImageStream stream = NetworkImage(url)
-        .resolve(const ImageConfiguration());
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (ImageInfo info, bool synchronousCall) {
-        stream.removeListener(listener);
-        if (!completer.isCompleted) completer.complete(info.image);
-      },
-      onError: (Object error, StackTrace? stackTrace) {
-        stream.removeListener(listener);
-        if (!completer.isCompleted) completer.complete(null);
-      },
-    );
-    stream.addListener(listener);
-    return completer.future;
   }
 
   List<int>? _paletteFromPixels(ByteData bytes, int pixelCount) {
@@ -2192,7 +2221,7 @@ class _HomeSection {
 /// everywhere else. Bare Image.network(picUrl) dropped the
 /// Referer/Cookie/UA many sites require, so hero and section
 /// posters failed into blank colour boxes.
-class _ImmersivePic extends StatefulWidget {
+class _ImmersivePic extends StatelessWidget {
   const _ImmersivePic({
     required this.picUrl,
     required this.fallbackPicUrl,
@@ -2214,68 +2243,30 @@ class _ImmersivePic extends StatefulWidget {
   final String placeholderText;
 
   @override
-  State<_ImmersivePic> createState() => _ImmersivePicState();
-}
-
-class _ImmersivePicState extends State<_ImmersivePic> {
-  bool _triedFallback = false;
-
-  @override
-  void didUpdateWidget(_ImmersivePic oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.picUrl != widget.picUrl) _triedFallback = false;
-  }
-
-  Map<String, String> _headers() {
-    final Map<String, String> headers = <String, String>{};
-    if (widget.picExtraHeadersJson.isNotEmpty) {
-      try {
-        final Object? decoded = jsonDecode(widget.picExtraHeadersJson);
-        if (decoded is Map<String, dynamic>) {
-          decoded.forEach((String key, dynamic value) {
-            if (value != null) headers[key] = value.toString();
-          });
-        }
-      } catch (_) {}
-    }
-    if (widget.picReferer.isNotEmpty) headers['Referer'] = widget.picReferer;
-    if (widget.picCookie.isNotEmpty) headers['Cookie'] = widget.picCookie;
-    if (widget.picUserAgent.isNotEmpty) {
-      headers['User-Agent'] = widget.picUserAgent;
-    }
-    return headers;
-  }
-
-  Widget _placeholder() {
-    return ColoredBox(
-      color: Color(widget.placeholderColor),
-      child: Center(
-        child: Text(
-          widget.placeholderText,
-          style: const TextStyle(color: Colors.white, fontSize: 32),
+  Widget build(BuildContext context) {
+    // Through PosterLoader like every other surface: disk/memory
+    // cache, priority concurrency, cancellation, and — the big
+    // one here — decode at display size. The old bare
+    // Image.network decoded every hero/section poster at its
+    // original resolution, thrashing ImageCache into re-downloads.
+    return PosterImage(
+      url: picUrl,
+      fallbackUrl: fallbackPicUrl,
+      headers: posterHeaders(
+        referer: picReferer,
+        cookie: picCookie,
+        userAgent: picUserAgent,
+        extraHeadersJson: picExtraHeadersJson,
+      ),
+      placeholder: ColoredBox(
+        color: Color(placeholderColor),
+        child: Center(
+          child: Text(
+            placeholderText,
+            style: const TextStyle(color: Colors.white, fontSize: 32),
+          ),
         ),
       ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final String url = _triedFallback ? widget.fallbackPicUrl : widget.picUrl;
-    if (url.isEmpty) return _placeholder();
-    return Image.network(
-      url,
-      headers: _headers(),
-      fit: BoxFit.cover,
-      width: double.infinity,
-      height: double.infinity,
-      errorBuilder: (BuildContext c, Object e, StackTrace? s) {
-        if (!_triedFallback && widget.fallbackPicUrl.isNotEmpty) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) setState(() => _triedFallback = true);
-          });
-        }
-        return _placeholder();
-      },
     );
   }
 }

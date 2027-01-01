@@ -8,6 +8,7 @@ import 'merged_theme.dart';
 import 'pigeon/b12_home_a_messages.g.dart';
 import 'poster_shape.dart';
 import 'widgets/pic_image.dart';
+import 'widgets/poster_loader.dart';
 import 'ui_glass.dart';
 
 /// The live 自定义结构 definition when it renders on the built-in
@@ -187,7 +188,17 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
           _page = 0;
         });
         if (screen.items.isNotEmpty) {
-          sampleLivePaletteFromUrl(screen.items.first.picUrl);
+          final B12BannerItem first = screen.items.first;
+          sampleLivePaletteFromUrl(
+            first.picUrl,
+            headers: posterHeaders(
+              referer: first.picReferer,
+              cookie: first.picCookie,
+              userAgent: first.picUserAgent,
+              extraHeadersJson: first.picExtraHeadersJson,
+            ),
+          );
+          _prefetchNextBanner(screen.items, 0);
         }
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _controller.hasClients) _controller.jumpToPage(0);
@@ -229,13 +240,40 @@ class _B12BannerWidgetState extends State<B12BannerWidget>
     _autoPlayTimer = null;
   }
 
+  /// Warms the next banner poster at low priority so the
+  /// auto-play flip lands on a cached image without ever taking
+  /// a download slot from the posters on screen.
+  void _prefetchNextBanner(List<B12BannerItem> items, int page) {
+    if (items.length < 2) return;
+    final B12BannerItem next = items[(page + 1) % items.length];
+    PosterLoader.instance.prefetch(
+      next.picUrl,
+      headers: posterHeaders(
+        referer: next.picReferer,
+        cookie: next.picCookie,
+        userAgent: next.picUserAgent,
+        extraHeadersJson: next.picExtraHeadersJson,
+      ),
+    );
+  }
+
   void _setPage(int page) {
     if (mounted) setState(() => _page = page);
     // 光影活主题： feed the live colour engine from the banner
     // poster (no-op while the flagship is off).
     final List<B12BannerItem>? items = _items;
     if (items != null && page >= 0 && page < items.length) {
-      sampleLivePaletteFromUrl(items[page].picUrl);
+      final B12BannerItem item = items[page];
+      sampleLivePaletteFromUrl(
+        item.picUrl,
+        headers: posterHeaders(
+          referer: item.picReferer,
+          cookie: item.picCookie,
+          userAgent: item.picUserAgent,
+          extraHeadersJson: item.picExtraHeadersJson,
+        ),
+      );
+      _prefetchNextBanner(items, page);
     }
   }
 

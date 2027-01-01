@@ -6,6 +6,7 @@ import 'package:rfw/rfw.dart';
 
 import 'theme_design.dart';
 import 'ui_glass.dart';
+import 'widgets/poster_loader.dart';
 
 /// The `peek.home` local widget library: the twenty-two custom widgets
 /// the ported PeekPro home themes import next to `core.widgets`. The
@@ -164,22 +165,16 @@ LocalWidgetLibrary createPeekHomeWidgets() =>
             ArgumentDecoders.color(source, <Object>['placeholderColor']) ??
                 const Color(0xFF37474F);
         if (url.isEmpty) return ColoredBox(color: placeholder);
-        return Image.network(
-          url,
+        // PosterLoader: disk cache + display-size decode instead
+        // of bare Image.network at original resolution.
+        return PosterImage(
+          url: url,
           fit: _fit(source.v<String>(<Object>['fit']), BoxFit.cover),
           alignment:
               ArgumentDecoders.alignment(source, <Object>['alignment']) ??
                   Alignment.center,
-          gaplessPlayback:
-              source.v<bool>(<Object>['useOldImageOnUrlChange']) ?? false,
-          errorBuilder: (BuildContext context, Object error,
-                  StackTrace? stackTrace) =>
-              ColoredBox(color: placeholder),
-          loadingBuilder: (BuildContext context, Widget child,
-              ImageChunkEvent? progress) {
-            if (progress == null) return child;
-            return ColoredBox(color: placeholder);
-          },
+          placeholder: ColoredBox(color: placeholder),
+          showRetryHint: false,
         );
       },
       'PeekGlass': (BuildContext context, DataSource source) {
@@ -282,13 +277,13 @@ LocalWidgetLibrary createPeekHomeWidgets() =>
             if (url.isNotEmpty)
               Opacity(
                 opacity: 0.55,
-                child: Image.network(
-                  url,
+                child: PosterImage(
+                  url: url,
                   fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  errorBuilder: (BuildContext context, Object error,
-                          StackTrace? stackTrace) =>
-                      const SizedBox.shrink(),
+                  placeholder: const SizedBox.shrink(),
+                  showRetryHint: false,
+                  // Blurred backdrop: a small decode is plenty.
+                  maxDecodeWidth: 540,
                 ),
               ),
             DecoratedBox(
@@ -340,16 +335,14 @@ LocalWidgetLibrary createPeekHomeWidgets() =>
               children: <Widget>[
                 ColoredBox(color: background),
                 if (url.isNotEmpty)
-                  Image.network(
-                    url,
+                  PosterImage(
+                    url: url,
                     fit: _fit(landscape ? landscapeFit : portraitFit,
                         BoxFit.cover),
                     alignment:
                         landscape ? landscapeAlignment : portraitAlignment,
-                    gaplessPlayback: true,
-                    errorBuilder: (BuildContext context, Object error,
-                            StackTrace? stackTrace) =>
-                        const SizedBox.shrink(),
+                    placeholder: const SizedBox.shrink(),
+                    showRetryHint: false,
                   ),
                 DecoratedBox(
                   decoration: BoxDecoration(
@@ -396,13 +389,12 @@ LocalWidgetLibrary createPeekHomeWidgets() =>
           children: <Widget>[
             ColoredBox(color: background),
             if (url.isNotEmpty)
-              Image.network(
-                url,
+              PosterImage(
+                url: url,
                 fit: BoxFit.cover,
-                gaplessPlayback: true,
-                errorBuilder: (BuildContext context, Object error,
-                        StackTrace? stackTrace) =>
-                    const SizedBox.shrink(),
+                placeholder: const SizedBox.shrink(),
+                showRetryHint: false,
+                maxDecodeWidth: 720,
               ),
             DecoratedBox(
               decoration: BoxDecoration(
@@ -5461,12 +5453,12 @@ class _RectPoster extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         child: pic.isEmpty
             ? ColoredBox(color: placeholder)
-            : Image.network(
-                pic,
+            : PosterImage(
+                url: pic,
                 fit: BoxFit.cover,
-                errorBuilder: (BuildContext context, Object error,
-                        StackTrace? stackTrace) =>
-                    ColoredBox(color: placeholder),
+                placeholder: ColoredBox(color: placeholder),
+                showRetryHint: false,
+                maxDecodeWidth: 720,
               ),
       ),
     );
@@ -5477,12 +5469,12 @@ class _RectPoster extends StatelessWidget {
 /// network image with the design surface as placeholder/error.
 Widget _sectionImage(String pic, Color placeholder) {
   if (pic.isEmpty) return ColoredBox(color: placeholder);
-  return Image.network(
-    pic,
+  return PosterImage(
+    url: pic,
     fit: BoxFit.cover,
-    errorBuilder: (BuildContext context, Object error,
-            StackTrace? stackTrace) =>
-        ColoredBox(color: placeholder),
+    placeholder: ColoredBox(color: placeholder),
+    showRetryHint: false,
+    maxDecodeWidth: 720,
   );
 }
 
@@ -6193,24 +6185,13 @@ class _PeekFadeImageState extends State<_PeekFadeImage>
 
   @override
   Widget build(BuildContext context) {
-    final Widget image = Image.network(
-      widget.url,
+    // PosterImage carries its own fade-in (skipped on cache hit).
+    final Widget image = PosterImage(
+      url: widget.url,
       fit: widget.fit,
-      frameBuilder: (BuildContext context, Widget child, int? frame,
-          bool wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded) return child;
-        return AnimatedOpacity(
-          opacity: frame == null ? 0 : 1,
-          duration: const Duration(milliseconds: 520),
-          child: child,
-        );
-      },
-      errorBuilder:
-          (BuildContext context, Object error, StackTrace? stack) =>
-              ColoredBox(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .surfaceContainerHighest),
+      placeholder: ColoredBox(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest),
+      showRetryHint: false,
     );
     if (!widget.kenBurns) return image;
     return ClipRect(

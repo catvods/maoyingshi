@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'pigeon/b17_person_messages.g.dart';
 import 'pigeon/c1_messages.g.dart';
 import 'widgets/pic_image.dart';
+import 'widgets/poster_loader.dart';
 import 'ui_glass.dart';
 
 /// B8 B17: the mobile TMDB person page (TmdbPersonActivity), as the
@@ -215,11 +216,12 @@ class _B17PersonPageState extends State<B17PersonPage>
     return SizedBox(
       width: 120,
       height: 170,
-      child: Image.network(
-        widget.profileUrl,
+      child: PosterImage(
+        url: widget.profileUrl,
         fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) =>
-            _placeholderBox(120, 170, _initialPlaceholder()),
+        placeholder: _placeholderBox(120, 170, _initialPlaceholder()),
+        showRetryHint: false,
+        maxDecodeWidth: 480,
       ),
     );
   }
@@ -807,32 +809,20 @@ class _PhotoViewerState extends State<_PhotoViewer> {
                   if (photo.fullPicUrl.isEmpty) {
                     return const SizedBox.shrink();
                   }
-                  return Image.network(
-                    photo.fullPicUrl,
+                  return PosterImage(
+                    url: photo.fullPicUrl,
                     headers: _headers(photo),
                     fit: BoxFit.contain,
-                    loadingBuilder: (BuildContext context, Widget child,
-                        ImageChunkEvent? loadingProgress) {
-                      if (loadingProgress == null) return child;
-                      return const Center(
-                        child: SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                          ),
+                    placeholder: const Center(
+                      child: SizedBox(
+                        width: 38,
+                        height: 38,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
                         ),
-                      );
-                    },
-                    errorBuilder: (context, error, stackTrace) {
-                      return const Center(
-                        child: Icon(
-                          Icons.image_not_supported,
-                          color: Colors.white54,
-                          size: 48,
-                        ),
-                      );
-                    },
+                      ),
+                    ),
+                    maxDecodeWidth: 1440,
                   );
                 },
               ),

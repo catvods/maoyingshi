@@ -13,6 +13,7 @@ import 'home_theme.dart';
 import 'merged_theme.dart';
 import 'ui_glass.dart';
 import 'ui_style.dart';
+import 'widgets/poster_loader.dart';
 
 /// 光影活主题 (flagship live theme): one switch turns on the whole
 /// flagship combination — the native immersive home （大图轮播 +
@@ -183,58 +184,69 @@ void publishLivePaletteArgb(List<int> palette) {
 final Map<String, LivePalette> _sampleCache = <String, LivePalette>{};
 final Set<String> _samplePending = <String>{};
 
-/// Samples [url]'s palette (24x24 downscale, dominant +
-/// saturated-distinct buckets — the same recipe the immersive
-/// home uses) and publishes it. Cached per URL (the same poster
-/// is never re-decoded), one in-flight sample per URL, failures
-/// keep the previous palette. Only samples while the flagship
-/// is on: with it off the stock home pays nothing.
-void sampleLivePaletteFromUrl(String url) {
+Timer? _sampleTimer;
+String? _pendingSampleUrl;
+
+/// Samples [url]'s palette and publishes it. 取色不拖海报：
+/// sampling is deferred briefly and coalesced to the latest
+/// poster (a fast carousel swipe samples once), then shares the
+/// visible poster's own download through PosterLoader at palette
+/// priority — de-duplicated, disk-cached, decoded at 48px. The
+/// old bare NetworkImage re-downloaded the poster at original
+/// size under a different cache key, competing with the cards.
+/// Cached per URL, one in-flight sample per URL, failures keep
+/// the previous palette. Only while the flagship is on.
+void sampleLivePaletteFromUrl(String url,
+    {Map<String, String> headers = const <String, String>{}}) {
   if (!liveThemeEnabled.value || url.isEmpty) return;
   final LivePalette? cached = _sampleCache[url];
   if (cached != null) {
+    _sampleTimer?.cancel();
+    _pendingSampleUrl = null;
     publishLivePalette(cached);
     return;
   }
-  if (!_samplePending.add(url)) return;
-  unawaited(() async {
-    try {
-      final LivePalette? palette = await _extractPalette(url)
-          .timeout(const Duration(seconds: 15), onTimeout: () => null);
-      if (palette != null) {
-        // Bounded cache: a long session flipping sites must not
-        // grow it without limit.
-        if (_sampleCache.length > 64) _sampleCache.clear();
-        _sampleCache[url] = palette;
-        publishLivePalette(palette);
+  _pendingSampleUrl = url;
+  _sampleTimer?.cancel();
+  // Already-downloaded poster: sample now. Otherwise wait a beat
+  // so visible posters claim the download slots first.
+  final bool ready =
+      PosterLoader.instance.isMemoryCached(url, headers: headers);
+  _sampleTimer = Timer(Duration(milliseconds: ready ? 0 : 700), () {
+    final String? target = _pendingSampleUrl;
+    _pendingSampleUrl = null;
+    if (target == null || !liveThemeEnabled.value) return;
+    if (!_samplePending.add(target)) return;
+    unawaited(() async {
+      try {
+        final LivePalette? palette = await _extractPalette(target, headers)
+            .timeout(const Duration(seconds: 15), onTimeout: () => null);
+        if (palette != null) {
+          if (_sampleCache.length > 64) _sampleCache.clear();
+          _sampleCache[target] = palette;
+          // Only publish if this poster is still the latest ask.
+          if (_pendingSampleUrl == null) publishLivePalette(palette);
+        }
+      } catch (_) {
+        // Keep the previous palette.
+      } finally {
+        _samplePending.remove(target);
       }
-    } catch (_) {
-      // Keep the previous palette.
-    } finally {
-      _samplePending.remove(url);
-    }
-  }());
+    }());
+  });
 }
 
-Future<LivePalette?> _extractPalette(String url) async {
-  final Completer<ui.Image?> completer = Completer<ui.Image?>();
-  final ImageStream stream =
-      NetworkImage(url).resolve(const ImageConfiguration());
-  late final ImageStreamListener listener;
-  listener = ImageStreamListener(
-    (ImageInfo info, bool synchronousCall) {
-      stream.removeListener(listener);
-      if (!completer.isCompleted) completer.complete(info.image);
-    },
-    onError: (Object error, StackTrace? stackTrace) {
-      stream.removeListener(listener);
-      if (!completer.isCompleted) completer.complete(null);
-    },
+Future<LivePalette?> _extractPalette(
+    String url, Map<String, String> headers) async {
+  final PosterLoadHandle handle = PosterLoader.instance.load(
+    url,
+    headers: headers,
+    priority: PosterPriority.palette,
   );
-  stream.addListener(listener);
-  final ui.Image? image = await completer.future;
-  if (image == null) return null;
   try {
+    final Uint8List bytes = await handle.future;
+    final ui.Image? image = await decodePosterSmall(bytes);
+    if (image == null) return null;
     const int size = 24;
     final ui.PictureRecorder recorder = ui.PictureRecorder();
     final ui.Canvas canvas = ui.Canvas(recorder);
@@ -246,12 +258,14 @@ Future<LivePalette?> _extractPalette(String url) async {
       ui.Paint()..filterQuality = ui.FilterQuality.low,
     );
     final ui.Image small = await recorder.endRecording().toImage(size, size);
-    final ByteData? bytes =
+    final ByteData? bytes2 =
         await small.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (bytes == null) return null;
-    return _paletteFromPixels(bytes, size * size);
+    if (bytes2 == null) return null;
+    return _paletteFromPixels(bytes2, size * size);
   } catch (_) {
     return null;
+  } finally {
+    handle.cancel();
   }
 }
 

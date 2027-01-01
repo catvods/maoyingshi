@@ -2118,6 +2118,14 @@ public class C1ScreenActivity extends AppCompatActivity {
                         .apply();
                 result.success(null);
             }
+            else if ("getPosterCacheDir".equals(call.method)) {
+                // Flutter 海报磁盘缓存目录（PosterLoader）：放 cacheDir 下，
+                // 系统清缓存/用户清缓存时一并回收；Dart 侧自己做
+                // 256MB 上限 + 30 天 TTL 的 LRU 清理。
+                File dir = new File(getCacheDir(), "poster_cache_flutter");
+                if (!dir.exists()) dir.mkdirs();
+                result.success(dir.getAbsolutePath());
+            }
             else if ("getFontFilePath".equals(call.method)) {
                 // 标题字体模块：返回模块目录内字体文件的绝对路径，供 Dart 经 FontLoader
                 // 运行时注册；未安装、开关关掉或名字未知返回 null，Dart 侧回落系统字体。

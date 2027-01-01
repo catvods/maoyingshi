@@ -222,6 +222,13 @@ WidgetBuilder? _generatedBuilder(RouteSettings settings) {
 /// unreachable placeholder below); the host re-asserts the real route.
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Decoded-poster cache: posters now decode at display size, so
+  // a larger budget keeps a few screens of cards resident instead
+  // of evicting (and re-decoding) them on every scroll back. The
+  // compressed bytes live in PosterLoader's own caches.
+  PaintingBinding.instance.imageCache.maximumSize = 400;
+  PaintingBinding.instance.imageCache.maximumSizeBytes =
+      160 * 1024 * 1024;
   // Crash containment. A single failing subtree (a custom home
   // structure section, a shaped poster card) must degrade to an
   // empty spot, not the framework's full-bleed grey/red error

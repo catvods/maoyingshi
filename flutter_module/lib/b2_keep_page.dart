@@ -7,9 +7,9 @@ import 'widgets/vod_card.dart';
 
 /// B8 B2: Flutter version of the native mobile KeepActivity.
 ///
-/// One grid of the shared Vod cards (image + site badge + one-line name,
-/// no remarks line, no playback badge, no progress bar — the native
-/// KeepAdapter binds remark/playback/progress to GONE), mirroring
+/// One grid of the shared Vod cards (image + site badge + one-line name;
+/// 有收藏续播数据的卡另显继续播放徽标 + 第X集/时间行 + 进度条，
+/// 无数据卡片原样不占位，整表无一续播时与旧版布局逐像素一致），mirroring
 /// adapter_vod.xml. All strings, computed values and grid geometry come
 /// from the host (B2HostApi.getKeep) so this page renders exactly what
 /// the native screen shows, in the current locale.
@@ -372,6 +372,12 @@ class _KeepGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final double imageHeight =
         screen.cardImageHeightPx / MediaQuery.devicePixelRatioOf(context);
+    // 任一卡有续播才给整表第二行/进度条高度（固定 extent 网格
+    // 对齐所需）；无续播卡该行留空。整表无续播 = 旧布局。
+    final bool anyResume =
+        screen.items.any((B2KeepItem item) => item.resumeText.isNotEmpty);
+    final bool anyProgress = screen.items
+        .any((B2KeepItem item) => item.resumePercent >= 0);
     return GridView.builder(
       padding: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -380,8 +386,8 @@ class _KeepGrid extends StatelessWidget {
         mainAxisSpacing: 16,
         mainAxisExtent: VodCard.totalHeight(
           imageHeight: imageHeight,
-          hasProgress: false,
-          twoLines: false,
+          hasProgress: anyProgress,
+          twoLines: anyResume,
         ),
       ),
       itemCount: screen.items.length,
@@ -399,15 +405,16 @@ class _KeepGrid extends StatelessWidget {
           placeholderColor: item.placeholderColor,
           imageHeight: imageHeight,
           vodName: item.vodName,
-          // Keep binds remark to GONE: no remarks line at all.
-          remarks: null,
-          remarksVisible: true,
+          // 续播行：第X集 · 已看/总时长；无数据留空对齐。
+          remarks: anyResume ? item.resumeText : null,
+          remarksVisible: item.resumeText.isNotEmpty,
           // Keep binds site to VISIBLE always.
           siteName: item.siteName,
           siteVisible: true,
-          // Keep binds playback and progress to GONE.
-          playbackText: null,
-          progress: null,
+          // 继续播放徽标 + 进度条，仅有续播数据的卡。
+          playbackText:
+              item.resumeLabel.isEmpty ? null : item.resumeLabel,
+          progress: item.resumePercent >= 0 ? item.resumePercent : null,
           deleteMode: deleteMode,
           onTap: () => onItemTap(item),
           onLongPress: onLongPress,

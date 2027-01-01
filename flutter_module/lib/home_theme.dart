@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'bottom_nav_style.dart';
+import 'theme_state_sync.dart';
 
 /// The home theme catalog: the ported PeekPro home themes plus the
 /// built-in default (id ''). The theme files themselves live in
@@ -664,6 +665,9 @@ Future<void> setHomeThemeId(String id) async {
   } catch (_) {
     // The notifier already applied the change for this session.
   }
+  // 宿主已按新结构对账合并标记；通知 merged 侧重读，库卡片
+  // 「当前」/细调/底栏声明跟上，不再指着旧主题。
+  bumpThemeStateRevision();
 }
 
 // ---------------------------------------------------------------------------
@@ -842,6 +846,7 @@ Future<HomeThemeEntry?> importUserThemeText(String text) async {
 Future<void> deleteUserTheme(String id) async {
   await _homeThemeChannel.invokeMethod<void>('deleteUserTheme', id);
   if (homeThemeId.value == id) await setHomeThemeId('');
+  bumpThemeStateRevision();
   await loadUserThemes();
 }
 

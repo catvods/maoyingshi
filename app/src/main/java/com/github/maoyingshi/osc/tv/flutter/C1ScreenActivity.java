@@ -1534,6 +1534,85 @@ public class C1ScreenActivity extends AppCompatActivity {
         return value == null ? null : String.valueOf(value);
     }
 
+    /**
+     * 主题状态统一对账：merged_theme_id（库卡片标记）、
+     * home_theme_id（首页结构）、theme_profile_v2_json（配色
+     * profile，GlobalThemes.currentId 派生）三份存储以实际
+     * 外观（结构 + profile）为准，合并标记只许如实反映它，
+     * 永不反向改外观——旧数据三份对不上时迁移的是标记，
+     * 用户当前看到的主题一点不动、不丢。
+     *
+     * <p>标记与外观严丝合缝才保留：用户记录（结构源 + 记录
+     * profile）、目录结构（结构 id + 该结构合并 profile）、
+     * 仅配色 palette:&lt;id&gt;（profile 正是该包，结构任意）、
+     * default（内置结构 + 默认配色）。对不上则按外观派生：
+     * 恰好是某记录/目录的完整搭配就标它，内置+默认标
+     * default，其余独立搭配标 ''（库页摘要卡分别显示结构
+     * 与配色，同样如实）。global_theme_id 记录顺带与
+     * profile 派生值对齐。返回对账后的 merged id。
+     */
+    private String reconcileThemeState(SharedPreferences prefs) {
+        String merged = prefs.getString("merged_theme_id", "");
+        if (merged == null) merged = "";
+        String home = prefs.getString("home_theme_id", "");
+        if (home == null) home = "";
+        ThemeProfile profile = ThemeProfileStore.load();
+        String profileId = profile == null || profile.id == null ? "" : profile.id;
+        String globalId = GlobalThemes.currentId();
+        boolean matches;
+        java.util.List<UserGlobalThemes.MergedEntry> records =
+                UserGlobalThemes.listMerged();
+        UserGlobalThemes.MergedEntry record = null;
+        for (UserGlobalThemes.MergedEntry entry : records) {
+            if (entry.id.equals(merged)) record = entry;
+        }
+        if (record != null) {
+            matches = home.equals(record.structureSourceId())
+                    && profileId.equals(UserGlobalThemes.mergedProfileIdFor(merged));
+        } else if (merged.startsWith("palette:")) {
+            matches = globalId.equals(merged.substring("palette:".length()));
+        } else if ("default".equals(merged)) {
+            matches = home.isEmpty() && globalId.isEmpty();
+        } else if (!merged.isEmpty()) {
+            matches = home.equals(merged) && profileId.equals(
+                    UserGlobalThemes.mergedProfileIdFor(
+                            merged.replaceAll("[^a-zA-Z0-9-]", "")));
+        } else {
+            matches = false;
+        }
+        String next = merged;
+        if (!matches) {
+            next = "";
+            for (UserGlobalThemes.MergedEntry entry : records) {
+                if (home.equals(entry.structureSourceId()) && profileId.equals(
+                        UserGlobalThemes.mergedProfileIdFor(entry.id))) {
+                    next = entry.id;
+                    break;
+                }
+            }
+            if (next.isEmpty() && !home.isEmpty() && profileId.equals(
+                    UserGlobalThemes.mergedProfileIdFor(
+                            home.replaceAll("[^a-zA-Z0-9-]", "")))) {
+                next = home;
+            }
+            if (next.isEmpty() && home.isEmpty() && globalId.isEmpty()) {
+                next = "default";
+            }
+        }
+        SharedPreferences.Editor editor = prefs.edit();
+        boolean changed = false;
+        if (!next.equals(merged)) {
+            editor.putString("merged_theme_id", next);
+            changed = true;
+        }
+        if (!globalId.equals(prefs.getString(GlobalThemes.PREF_KEY, ""))) {
+            editor.putString(GlobalThemes.PREF_KEY, globalId);
+            changed = true;
+        }
+        if (changed) editor.apply();
+        return next;
+    }
+
     private Map<String, Object> applyMergedTheme(Map<?, ?> args) throws Exception {
         if (args == null) throw new IllegalArgumentException("参数不正确");
         SharedPreferences prefs = getPreferences(MODE_PRIVATE);
@@ -1581,6 +1660,9 @@ public class C1ScreenActivity extends AppCompatActivity {
         prefs.edit().putString("merged_theme_id", mergedId).apply();
         Map<String, Object> out = new HashMap<>();
         out.put("structureId", prefs.getString("home_theme_id", ""));
+        // 对账后回传标记：合成入口（光影恢复的独立搭配）或包已
+        // 删除时的回落，Dart 不再盲信自己传的 entry.id。
+        out.put("mergedId", reconcileThemeState(prefs));
         return out;
     }
 
@@ -1707,6 +1789,7 @@ public class C1ScreenActivity extends AppCompatActivity {
         }
         Map<String, Object> out = new HashMap<>();
         out.put("structureId", prefs.getString("home_theme_id", ""));
+        out.put("mergedId", reconcileThemeState(prefs));
         return out;
     }
 
@@ -1766,9 +1849,16 @@ public class C1ScreenActivity extends AppCompatActivity {
             else if ("getAppearanceRestoreGeneration".equals(call.method))
                 result.success((int) getPreferences(MODE_PRIVATE)
                         .getLong("appearance_restore_generation", 0L));
-            else if ("getHomeThemeId".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("home_theme_id", ""));
+            else if ("getHomeThemeId".equals(call.method)) {
+                // 读即对账：旧数据/备份恢复后三份存储先统一再回。
+                reconcileThemeState(getPreferences(MODE_PRIVATE));
+                result.success(getPreferences(MODE_PRIVATE).getString("home_theme_id", ""));
+            }
             else if ("setHomeThemeId".equals(call.method)) {
-                getPreferences(MODE_PRIVATE).edit().putString("home_theme_id", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
+                SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+                prefs.edit().putString("home_theme_id", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
+                // 单独切结构：合并标记按新外观对账，不再陈旧。
+                reconcileThemeState(prefs);
                 result.success(null);
             }
             // Manually picked bottom-nav style (one of the seven
@@ -1849,15 +1939,21 @@ public class C1ScreenActivity extends AppCompatActivity {
                 getPreferences(MODE_PRIVATE).edit().putString("ui_style", call.arguments == null ? "" : String.valueOf(call.arguments)).apply();
                 result.success(null);
             }
-            else if ("getGlobalThemeId".equals(call.method)) result.success(GlobalThemes.currentId());
+            else if ("getGlobalThemeId".equals(call.method)) {
+                reconcileThemeState(getPreferences(MODE_PRIVATE));
+                result.success(GlobalThemes.currentId());
+            }
             else if ("setGlobalThemeId".equals(call.method)) {
                 // Applying a global theme writes its whole ThemeProfile
                 // through ThemeProfileStore (see GlobalThemes); the next
                 // getUiConfig — and every native screen on create — then
                 // resolves the new palette from the saved profile.
                 String id = call.arguments == null ? "" : String.valueOf(call.arguments);
-                if (GlobalThemes.apply(getPreferences(MODE_PRIVATE), id)) result.success(true);
-                else result.error("apply_failed", "全局主题应用失败", null);
+                if (GlobalThemes.apply(getPreferences(MODE_PRIVATE), id)) {
+                    // 单独切配色：合并标记按新外观对账，不再陈旧。
+                    reconcileThemeState(getPreferences(MODE_PRIVATE));
+                    result.success(true);
+                } else result.error("apply_failed", "全局主题应用失败", null);
             }
             else if ("listUserGlobalThemes".equals(call.method)) result.success(UserGlobalThemes.listMaps());
             else if ("getGlobalThemeEditorData".equals(call.method)) {
@@ -1882,9 +1978,11 @@ public class C1ScreenActivity extends AppCompatActivity {
             }
             else if ("deleteUserGlobalTheme".equals(call.method)) {
                 UserGlobalThemes.delete(call.arguments == null ? "" : String.valueOf(call.arguments));
+                reconcileThemeState(getPreferences(MODE_PRIVATE));
                 result.success(null);
             }
-            else if ("getMergedThemeId".equals(call.method)) result.success(getPreferences(MODE_PRIVATE).getString("merged_theme_id", ""));
+            else if ("getMergedThemeId".equals(call.method))
+                result.success(reconcileThemeState(getPreferences(MODE_PRIVATE)));
             else if ("applyMergedTheme".equals(call.method)) {
                 try {
                     result.success(applyMergedTheme(call.arguments instanceof Map ? (Map<?, ?>) call.arguments : null));
@@ -1936,6 +2034,7 @@ public class C1ScreenActivity extends AppCompatActivity {
             else if ("deleteUserTheme".equals(call.method)) {
                 String id = (call.arguments == null ? "" : String.valueOf(call.arguments)).replaceAll("[^a-zA-Z0-9-]", "");
                 new File(userThemeDir(), id + ".rfwtxt").delete();
+                reconcileThemeState(getPreferences(MODE_PRIVATE));
                 result.success(null);
             }
             else if ("exportThemeText".equals(call.method)) {

@@ -94,6 +94,9 @@ class B2KeepItem {
     required this.fallbackPicUrl,
     required this.placeholderText,
     required this.placeholderColor,
+    required this.resumeLabel,
+    required this.resumeText,
+    required this.resumePercent,
   });
 
   String key;
@@ -121,6 +124,15 @@ class B2KeepItem {
   /// its ColorGenerator.get400() ARGB color, for failed / missing images.
   String placeholderText;
   int placeholderColor;
+
+  /// 收藏续播（DB 52 Keep 快照与 History 取新者）：无续播数据
+  /// 时三者为空/空/-1，卡片不占位；有数据时 label=继续播放
+  /// 徽标、text=第X集 · 已看/总时长、percent=0..1 进度条
+  /// （总时长未知为 -1，只显文字不显条）。点卡仍走原详情链，
+  /// 详情按历史续播。
+  String resumeLabel;
+  String resumeText;
+  double resumePercent;
 }
 
 /// Outcome of opening one card (see B2HostApi.openKeepItem). `status` is

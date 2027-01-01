@@ -130,6 +130,15 @@ public class B12HostApiImpl implements B12Messages.B12HostApi {
         // 等 6s 再消失；快切时旧站横幅绝不冒充新站。
         String identity = B11HostApiImpl.homeIdentityKey();
         BannerEntry cached = BANNER_CACHE.get(identity);
+        if (cached == null) {
+            // 冷启动：落盘 shell 的 list 直接派生横幅，先显后刷
+            // （后台 shell 刷新完成会覆盖为新横幅）。
+            Result disk = B11HostApiImpl.cachedShellResult(identity);
+            if (disk != null) {
+                cacheBanner(identity, disk);
+                cached = BANNER_CACHE.get(identity);
+            }
+        }
         if (cached != null) {
             result.success(cached.screen);
             return;

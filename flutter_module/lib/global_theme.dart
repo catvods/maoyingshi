@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'theme_state_sync.dart';
 import 'ui_glass.dart';
 
 /// The global theme catalog: whole-app palette packages (the
@@ -173,6 +174,8 @@ Future<bool> setGlobalThemeId(String id) async {
     return false;
   }
   await loadUiConfig();
+  // 宿主已按新配色对账合并标记；通知 merged 侧重读。
+  bumpThemeStateRevision();
   return true;
 }
 
@@ -408,4 +411,5 @@ Future<void> deleteUserGlobalTheme(String id) async {
   await _globalThemeChannel.invokeMethod<void>('deleteUserGlobalTheme', id);
   await loadUserGlobalThemes();
   await loadGlobalThemeId();
+  bumpThemeStateRevision();
 }

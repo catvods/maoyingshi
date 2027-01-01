@@ -17,6 +17,8 @@ import com.github.maoyingshi.osc.tv.App;
 import com.github.maoyingshi.osc.tv.R;
 import com.github.maoyingshi.osc.tv.api.config.VodConfig;
 import com.github.maoyingshi.osc.tv.bean.Config;
+import com.github.maoyingshi.osc.tv.bean.Episode;
+import com.github.maoyingshi.osc.tv.bean.History;
 import com.github.maoyingshi.osc.tv.bean.Keep;
 import com.github.maoyingshi.osc.tv.bean.Style;
 import com.github.maoyingshi.osc.tv.impl.Callback;
@@ -264,10 +266,99 @@ public class B2HostApiImpl implements B2Messages.B2HostApi {
         return null;
     }
 
+    /** 收藏续播展示数据：Keep 快照（DB 52）与同条 History 取
+     *  新者——快照只有迁移回填、播放不持续写它，History 更新
+     *  时顺手自愈回写快照，同步/备份带走的也是最新进度。
+     *  无数据/已看完（>=95%）返回空，卡片不占位。 */
+    private static final class Resume {
+        String label = "";
+        String text = "";
+        double percent = -1;
+    }
+
+    private Resume resumeOf(Keep keep) {
+        Resume resume = new Resume();
+        try {
+            String remarks = text(keep.getEpisodeRemarks());
+            int episodeNumber = keep.getEpisodeNumber();
+            long position = keep.getPosition();
+            long duration = keep.getDuration();
+            long progressTime = keep.getProgressTime();
+            History history = History.find(keep.getCid(), keep.getKey());
+            if (history == null) {
+                String alternate = Keep.alternateKey(keep.getCid(), keep.getKey());
+                if (!alternate.equals(keep.getKey())) {
+                    history = History.find(keep.getCid(), alternate);
+                }
+            }
+            if (history != null && history.getCreateTime() > progressTime
+                    && (history.getPosition() > 0
+                    || !text(history.getVodRemarks()).isEmpty())) {
+                remarks = text(history.getVodRemarks());
+                episodeNumber = Episode.create(remarks,
+                        text(history.getEpisodeUrl())).getNumber();
+                position = history.getPosition();
+                duration = history.getDuration();
+                // 自愈回写：下次打开/同步/备份读到的快照即最新。
+                keep.setEpisodeRemarks(remarks);
+                keep.setEpisodeUrl(text(history.getEpisodeUrl()));
+                keep.setEpisodeNumber(Math.max(0, episodeNumber));
+                keep.setPosition(position);
+                keep.setDuration(duration);
+                keep.setVodFlag(text(history.getVodFlag()));
+                keep.setMediaType(text(history.getMediaType()));
+                keep.setTmdbId(history.getTmdbId());
+                keep.setProgressTime(history.getCreateTime());
+                keep.save();
+            }
+            boolean finished = duration > 0 && position >= duration * 0.95;
+            if (finished || (position <= 0 && episodeNumber <= 0
+                    && remarks.isEmpty())) {
+                return resume;
+            }
+            StringBuilder text = new StringBuilder();
+            if (episodeNumber > 0) {
+                text.append("第").append(episodeNumber).append("集");
+            } else if (!remarks.isEmpty()
+                    && !remarks.equals(text(keep.getVodName()))) {
+                text.append(remarks);
+            }
+            if (position > 0) {
+                if (text.length() > 0) text.append(" · ");
+                text.append(formatTime(position));
+                if (duration > 0) text.append("/").append(formatTime(duration));
+            }
+            if (text.length() == 0) return resume;
+            resume.text = text.toString();
+            resume.percent = duration > 0
+                    ? Math.max(0.0, Math.min(1.0, (double) position / duration))
+                    : -1;
+            String label = activity.getString(R.string.detail_play_resume, "")
+                    .replaceAll("\\s*-\\s*$", "").trim();
+            resume.label = label.isEmpty() ? "继续播放" : label;
+        } catch (Throwable ignored) {
+            // 续播展示失败只隐藏这一项，收藏列表照常。
+            return new Resume();
+        }
+        return resume;
+    }
+
+    private static String formatTime(long ms) {
+        long totalSeconds = Math.max(0, ms / 1000);
+        long hours = totalSeconds / 3600;
+        long minutes = (totalSeconds % 3600) / 60;
+        long seconds = totalSeconds % 60;
+        return hours > 0
+                ? String.format(java.util.Locale.US, "%d:%02d:%02d",
+                        hours, minutes, seconds)
+                : String.format(java.util.Locale.US, "%d:%02d", minutes, seconds);
+    }
+
     /** Flattens one Keep bean the way KeepAdapter binds it. Null-safe: Pigeon fields are non-null. */
-    private static B2Messages.B2KeepItem toItem(Keep keep) {
+    private B2Messages.B2KeepItem toItem(Keep keep) {
         String name = text(keep.getVodName());
         PicParts pic = resolvePic(name, keep.getVodPic());
+        Resume resume = resumeOf(keep);
         return new B2Messages.B2KeepItem.Builder()
                 .setKey(text(keep.getKey()))
                 .setCid((long) keep.getCid())
@@ -281,6 +372,9 @@ public class B2HostApiImpl implements B2Messages.B2HostApi {
                 .setFallbackPicUrl(pic.fallbackUrl)
                 .setPlaceholderText(pic.placeholderText)
                 .setPlaceholderColor((long) pic.placeholderColor)
+                .setResumeLabel(resume.label)
+                .setResumeText(resume.text)
+                .setResumePercent(resume.percent)
                 .build();
     }
 

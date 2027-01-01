@@ -7,6 +7,7 @@ import 'bottom_nav_style.dart';
 import 'global_theme.dart';
 import 'home_theme.dart';
 import 'poster_shape.dart';
+import 'theme_state_sync.dart';
 import 'ui_glass.dart';
 
 /// The merged theme library: one theme = a home structure (an RFW
@@ -892,7 +893,17 @@ void refreshThemeFineTune() {
   if (themeFineTune.value != next) themeFineTune.value = next;
 }
 
+bool _themeStateListenerBound = false;
+
 Future<void> loadMergedThemeId() async {
+  // 单独切结构/配色（home/global 入口）后宿主已对账标记，
+  // 这里跟读一次，库卡片与细调不陈旧。
+  if (!_themeStateListenerBound) {
+    _themeStateListenerBound = true;
+    themeStateRevision.addListener(() {
+      loadMergedThemeId();
+    });
+  }
   try {
     final String? id =
         await _mergedChannel.invokeMethod<String>('getMergedThemeId');
@@ -1016,7 +1027,10 @@ Future<bool> applyMergedTheme(MergedThemeEntry entry) async {
   try {
     final Map<dynamic, dynamic>? result = await _mergedChannel
         .invokeMethod<Map<dynamic, dynamic>>('applyMergedTheme', args);
-    mergedThemeId.value = entry.id;
+    // 以宿主对账回传为准（合成入口/包已删回落时与 entry.id
+    // 不同）；旧宿主无此字段才退回 entry.id。
+    final String? reconciled = result?['mergedId'] as String?;
+    mergedThemeId.value = reconciled ?? entry.id;
     refreshThemeFineTune();
     final String? structureId = result?['structureId'] as String?;
     if (structureId != null && structureId != homeThemeId.value) {

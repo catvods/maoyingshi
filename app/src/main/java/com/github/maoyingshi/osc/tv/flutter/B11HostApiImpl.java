@@ -205,8 +205,14 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
 
     private static final class TabCache {
         final B11Messages.B11TabVideos videos;
+        /** 原始 Result：落盘与断网回落重建（带原因）都吃它，不存 Pigeon 对象。 */
+        final Result result;
         final long time;
-        TabCache(B11Messages.B11TabVideos videos, long time) { this.videos = videos; this.time = time; }
+        TabCache(B11Messages.B11TabVideos videos, Result result, long time) {
+            this.videos = videos;
+            this.result = result;
+            this.time = time;
+        }
     }
 
     private static final Map<String, ShellCache> SHELL_CACHE = new ConcurrentHashMap<>();
@@ -421,6 +427,8 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
         boolean hasList = loaded.getList() != null && !loaded.getList().isEmpty();
         if (!hasTypes && !hasList) return;
         SHELL_CACHE.put(identity, new ShellCache(loaded, System.currentTimeMillis()));
+        // 落盘：分类 + 横幅源 list 一份，冷启动先显、后台刷新。
+        HomeCacheStore.put(HomeCacheStore.KIND_SHELL, identity, loaded);
         B12HostApiImpl.cacheBanner(identity, loaded);
     }
 
@@ -468,12 +476,31 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
         startShellLoad(result, identity, budgetMs);
     }
 
+    /** 进程内未命中时读落盘 shell 并回填进程内（冷启动秒显的来源）；
+     *  数据年龄保留落盘时刻，新鲜判定与后台刷新节奏不变。 */
+    private static ShellCache shellCache(String identity) {
+        ShellCache cached = SHELL_CACHE.get(identity);
+        if (cached != null) return cached;
+        HomeCacheStore.Entry disk = HomeCacheStore.load(
+                HomeCacheStore.KIND_SHELL, identity);
+        if (disk == null) return null;
+        cached = new ShellCache(disk.result, disk.time);
+        SHELL_CACHE.put(identity, cached);
+        return cached;
+    }
+
+    /** B12 横幅冷启动读落盘 shell 的 list，不等 shell 任务。 */
+    static Result cachedShellResult(String identity) {
+        ShellCache cached = shellCache(identity);
+        return cached == null ? null : cached.result;
+    }
+
     private void startShellLoad(B11Messages.Result<B11Messages.B11HomeScreen> result,
             String identity, long budgetMs) {
         Site site = VodConfig.get().getHome();
         String configName = text(VodConfig.get().getConfig() == null
                 ? "" : VodConfig.get().getConfig().getName());
-        ShellCache cachedShell = SHELL_CACHE.get(identity);
+        ShellCache cachedShell = shellCache(identity);
         long now = System.currentTimeMillis();
         if (cachedShell != null && now - cachedShell.time < HOME_CACHE_TTL_MS
                 && !VodConfig.get().getSites().isEmpty()) {
@@ -495,7 +522,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 budgetMs,
                 loaded -> {
                     if (!TextUtils.isEmpty(loaded.getMsg())) {
-                        ShellCache stale = SHELL_CACHE.get(identity);
+                        ShellCache stale = shellCache(identity);
                         if (stale != null) {
                             B12HostApiImpl.cacheBanner(identity, stale.result);
                             result.success(buildScreen(stale.result, loaded.getMsg(),
@@ -510,7 +537,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                     // 没有就显因可重试；底层任务后台继续写缓存，
                     // 下次切回秒显。快切时本屏按捕获身份标注，
                     // Dart serial 守卫丢弃旧站结果，不串站。
-                    ShellCache stale = SHELL_CACHE.get(identity);
+                    ShellCache stale = shellCache(identity);
                     if (stale != null) {
                         B12HostApiImpl.cacheBanner(identity, stale.result);
                         result.success(buildScreen(stale.result, TIMEOUT_TEXT,
@@ -834,7 +861,8 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 + fingerprintOf(text(typeJson)) + "|" + extendJson;
         long budgetMs = pageInt == 1 ? budgetForPageLoad(identity) : PAGE_BUDGET_MS;
         if (pageInt == 1) {
-            TabCache cachedTab = TAB_CACHE.get(tabCacheKey);
+            TabCache cachedTab = tabCache(tabCacheKey, clazz, baseStyle,
+                    extend, key, RECOMMEND_TAB_ID.equals(safeTypeId));
             long now = System.currentTimeMillis();
             if (cachedTab != null && now - cachedTab.time < HOME_CACHE_TTL_MS) {
                 result.success(cachedTab.videos);
@@ -860,8 +888,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                             baseStyle, extend, pageInt, key);
                     if (TextUtils.isEmpty(videos.getErrorMessage())
                             && !videos.getItems().isEmpty()) {
-                        TAB_CACHE.put(tabCacheKey,
-                                new TabCache(videos, System.currentTimeMillis()));
+                        cacheTabResult(tabCacheKey, videos, loaded);
                     }
                 },
                 budgetMs,
@@ -870,6 +897,11 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                     if (fresh != null && System.currentTimeMillis() - fresh.time < 5_000L
                             && TextUtils.isEmpty(loaded.getMsg())) {
                         result.success(fresh.videos);
+                    } else if (pageInt == 1 && !TextUtils.isEmpty(loaded.getMsg())
+                            && fresh != null && !fresh.videos.getItems().isEmpty()) {
+                        // 断网/站源报错：显旧网格（进程内或落盘）+ 原因，
+                        // 不白屏、不进错误页。
+                        result.success(staleVideos(fresh, loaded.getMsg()));
                     } else {
                         result.success(buildVideos(loaded, clazz, baseStyle,
                                 extend, pageInt, key));
@@ -878,11 +910,64 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                 () -> {
                     TabCache stale = pageInt == 1 ? TAB_CACHE.get(tabCacheKey) : null;
                     if (stale != null) {
-                        result.success(stale.videos);
+                        result.success(staleVideos(stale, TIMEOUT_TEXT));
                     } else {
                         result.success(errorVideos(key, extendJson, pageInt, TIMEOUT_TEXT));
                     }
                 });
+    }
+
+    /** 进程内未命中时读落盘网格并回填：原始 Result 按当前
+     *  样式/筛选重建快照，主题与列数不吃旧落盘几何。 */
+    private TabCache tabCache(String tabCacheKey, Class clazz, Style baseStyle,
+            LinkedHashMap<String, String> extend, String key, boolean recommend) {
+        TabCache cached = TAB_CACHE.get(tabCacheKey);
+        if (cached != null) return cached;
+        HomeCacheStore.Entry disk = HomeCacheStore.load(
+                HomeCacheStore.KIND_TAB, tabCacheKey);
+        if (disk == null) return null;
+        B11Messages.B11TabVideos videos = buildVideos(disk.result, clazz,
+                baseStyle, extend, 1, key, recommend);
+        if (!TextUtils.isEmpty(videos.getErrorMessage())
+                || videos.getItems().isEmpty()) return null;
+        cached = new TabCache(videos, disk.result, disk.time);
+        TAB_CACHE.put(tabCacheKey, cached);
+        return cached;
+    }
+
+    /** 断网/失败回落旧网格并带原因：Dart 见 items 非空 +
+     *  errorMessage 会显缓存列表并弹原因，不进错误页。 */
+    private B11Messages.B11TabVideos staleVideos(TabCache stale, String reason) {
+        B11Messages.B11TabVideos videos = stale.videos;
+        return new B11Messages.B11TabVideos.Builder()
+                .setSiteKey(videos.getSiteKey())
+                .setStyleType(videos.getStyleType())
+                .setStyleRatio(videos.getStyleRatio())
+                .setColumnCount(videos.getColumnCount())
+                .setCardImageWidthPx(videos.getCardImageWidthPx())
+                .setCardImageHeightPx(videos.getCardImageHeightPx())
+                .setItems(videos.getItems())
+                .setHasMore(videos.getHasMore())
+                .setPageCount(videos.getPageCount())
+                .setNextPage(videos.getNextPage())
+                .setExtendJson(videos.getExtendJson())
+                .setErrorTitle(videos.getErrorTitle())
+                .setErrorMessage(reason == null || reason.isEmpty()
+                        ? TIMEOUT_TEXT : reason)
+                .setRetryLabel(videos.getRetryLabel())
+                .build();
+    }
+
+    /** 写网格缓存（进程内 + 落盘同一份原始 Result）。 */
+    private void cacheTabResult(String tabCacheKey,
+            B11Messages.B11TabVideos videos, Result loaded) {
+        cacheTabResult(tabCacheKey, videos, loaded, System.currentTimeMillis());
+    }
+
+    private void cacheTabResult(String tabCacheKey,
+            B11Messages.B11TabVideos videos, Result loaded, long time) {
+        TAB_CACHE.put(tabCacheKey, new TabCache(videos, loaded, time));
+        HomeCacheStore.put(HomeCacheStore.KIND_TAB, tabCacheKey, loaded, time);
     }
 
     /** 合成推荐 tab：吃 shell 的 list；shell 缓存命中秒显，未命中与
@@ -891,12 +976,12 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
             String identity, Site site, Class clazz, Style baseStyle,
             LinkedHashMap<String, String> extend, String extendJson, String key,
             String tabCacheKey, long budgetMs) {
-        ShellCache cachedShell = SHELL_CACHE.get(identity);
+        ShellCache cachedShell = shellCache(identity);
         if (cachedShell != null && cachedShell.result.getList() != null
                 && !cachedShell.result.getList().isEmpty()) {
             B11Messages.B11TabVideos videos = buildVideos(cachedShell.result,
                     clazz, baseStyle, extend, 1, key, true);
-            TAB_CACHE.put(tabCacheKey, new TabCache(videos, System.currentTimeMillis()));
+            cacheTabResult(tabCacheKey, videos, cachedShell.result, cachedShell.time);
             result.success(videos);
             return;
         }
@@ -918,12 +1003,11 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                     }
                     B11Messages.B11TabVideos videos = buildVideos(loaded, clazz,
                             baseStyle, extend, 1, key, true);
-                    TAB_CACHE.put(tabCacheKey,
-                            new TabCache(videos, System.currentTimeMillis()));
+                    cacheTabResult(tabCacheKey, videos, loaded);
                     result.success(videos);
                 },
                 () -> {
-                    ShellCache stale = SHELL_CACHE.get(identity);
+                    ShellCache stale = shellCache(identity);
                     if (stale != null && stale.result.getList() != null
                             && !stale.result.getList().isEmpty()) {
                         result.success(buildVideos(stale.result, clazz, baseStyle,
@@ -952,8 +1036,7 @@ public class B11HostApiImpl implements B11Messages.B11HostApi {
                             baseStyle, extend, 1, key);
                     if (TextUtils.isEmpty(videos.getErrorMessage())
                             && !videos.getItems().isEmpty()) {
-                        TAB_CACHE.put(tabCacheKey,
-                                new TabCache(videos, System.currentTimeMillis()));
+                        cacheTabResult(tabCacheKey, videos, loaded);
                     }
                 },
                 0L, null, null);

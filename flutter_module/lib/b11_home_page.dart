@@ -1886,8 +1886,15 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
       final bool loadMoreFailed =
           loaded.errorMessage.isNotEmpty && page > 1;
       // 首屏刷新失败但已有列表：保留缓存列表并提示，不白屏。
-      final bool firstPageFailedKeep =
-          loaded.errorMessage.isNotEmpty && page == 1 && _items.isNotEmpty;
+      // 宿主断网回落的旧网格自带 items + 原因：照单全收显示
+      // 并弹原因（冷启动断网先显落盘缓存），不算刷新失败。
+      final bool firstPageFailedKeep = loaded.errorMessage.isNotEmpty &&
+          page == 1 &&
+          loaded.items.isEmpty &&
+          _items.isNotEmpty;
+      final bool staleWithReason = loaded.errorMessage.isNotEmpty &&
+          page == 1 &&
+          loaded.items.isNotEmpty;
       setState(() {
         _busy = false;
         _loadingMore = false;
@@ -1915,7 +1922,7 @@ class _TabVideoGridState extends State<_TabVideoGrid> {
           }
         }
       });
-      if (loadMoreFailed || firstPageFailedKeep) {
+      if (loadMoreFailed || firstPageFailedKeep || staleWithReason) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(loaded.errorMessage)),
         );

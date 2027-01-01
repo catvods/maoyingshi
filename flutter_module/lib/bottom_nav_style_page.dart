@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show ImageFilter;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart'
@@ -124,6 +125,67 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
     try {
       final List<BottomNavPresetDef> defs =
           parseBottomNavPresetFile(text);
+      // Same-id overwrite is never silent when it would
+      // replace a definition the user may have edited: list
+      // the conflicts and offer a backup export first.
+      // Re-importing identical definitions needs no prompt.
+      final List<BottomNavPresetDef> conflicts =
+          <BottomNavPresetDef>[
+        for (final BottomNavPresetDef d in defs)
+          if (!d.isBuiltin &&
+              bottomNavStyleController.defById(d.id) != null &&
+              jsonEncode(bottomNavStyleController
+                      .defById(d.id)!
+                      .toJson()) !=
+                  jsonEncode(d.toJson()))
+            d,
+      ];
+      if (conflicts.isNotEmpty) {
+        if (!mounted) return;
+        final String names = conflicts
+            .take(8)
+            .map((BottomNavPresetDef d) =>
+                '「${bottomNavStyleController.defById(d.id)!.name}」')
+            .join('、');
+        final String? choice = await showDialog<String>(
+          context: context,
+          builder: (BuildContext context) => AlertDialog(
+            title: const Text('覆盖已有预设？'),
+            content: Text('导入文件里有 ${conflicts.length} 个预设'
+                '与已导入的同 id 但内容不同：$names'
+                '${conflicts.length > 8 ? ' 等' : ''}。'
+                '覆盖后你改过的定义会被文件里的版本替换。'),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(context).pop('cancel'),
+                child: const Text('取消导入'),
+              ),
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(context).pop('backup'),
+                child: const Text('先导出备份再覆盖'),
+              ),
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(context).pop('overwrite'),
+                child: const Text('直接覆盖'),
+              ),
+            ],
+          ),
+        );
+        if (choice == null || choice == 'cancel') return;
+        if (choice == 'backup') {
+          final bool ok = await exportThemeText(
+              '陌奥影视底栏预设备份.json',
+              encodeBottomNavPresetFile(
+                  bottomNavStyleController.importedPresets.value));
+          if (!ok) {
+            _toast('已取消导出，导入也已取消');
+            return;
+          }
+        }
+      }
       final String? pendingBefore =
           bottomNavStyleController.pendingImportId.value;
       final (int, int, List<String>) r =
@@ -1047,7 +1109,8 @@ class _StylePreview extends StatelessWidget {
                         glyph(sel, selected: true, size: 11, color: textColor),
                         if (showLabels)
                           SizedBox(width: 1 + labelGapPv),
-                        if (showLabels)
+                        if (showLabels) SizedBox(height: labelGapPv * 0.5),
+                          if (showLabels)
                           Text(
                             labels[sel],
                           style: TextStyle(
@@ -1231,6 +1294,7 @@ class _StylePreview extends StatelessWidget {
                           fill: barSurface,
                           rim: rim,
                           dipDepth: pv('arcDepth', 28) * 16 / 28,
+                          cornerRadius: pv('cornerRadius', 28) * 0.5,
                         ),
                       ),
                     ),
@@ -1312,6 +1376,7 @@ class _StylePreview extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               glyph(sel, selected: true, size: 13, color: accent),
+                              if (showLabels) SizedBox(height: labelGapPv * 0.5),
                               if (showLabels)
                               Text(
                                 labels[sel],
@@ -1357,6 +1422,7 @@ class _StylePreview extends StatelessWidget {
                           fill: barSurface,
                           rim: rim,
                           dipDepth: pv('arcDepth', 25) * 14 / 25,
+                          cornerRadius: pv('cornerRadius', 28) * 0.5,
                         ),
                       ),
                     ),
@@ -1413,6 +1479,7 @@ class _StylePreview extends StatelessWidget {
                                 selected: true,
                                 size: 12,
                                 color: const Color(0xFF22252B)),
+                            if (showLabels) SizedBox(height: labelGapPv * 0.5),
                             if (showLabels)
                             Text(
                               labels[sel],
@@ -1438,7 +1505,33 @@ class _StylePreview extends StatelessWidget {
                       top: 28,
                       width: 32,
                       height: 32,
-                      child: Container(
+                      // flipDurationMs previews as the page
+                      // flip itself: keyed by the duration so
+                      // editing it replays at the new speed
+                      // (0 = instant).
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey<double>(
+                            pv('flipDurationMs', 700)),
+                        tween: Tween<double>(begin: 0, end: 1),
+                        duration: Duration(
+                            milliseconds:
+                                pv('flipDurationMs', 700).round()),
+                        curve: Curves.easeOutCubic,
+                        builder: (BuildContext c, double t,
+                                Widget? ch) =>
+                            Transform(
+                          alignment: Alignment.topCenter,
+                          transform: Matrix4.identity()
+                            ..setEntry(3, 2, 0.0035)
+                            ..rotateX(-1.45 * (1 - t)),
+                          child: Opacity(
+                            opacity: (0.25 + 0.75 * t)
+                                .clamp(0.0, 1.0)
+                                .toDouble(),
+                            child: ch,
+                          ),
+                        ),
+                        child: Container(
                         decoration: BoxDecoration(
                           color: scheme.secondaryContainer,
                           borderRadius: BorderRadius.circular(
@@ -1458,6 +1551,7 @@ class _StylePreview extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   glyph(sel, selected: true, size: 12),
+                                  if (showLabels) SizedBox(height: labelGapPv * 0.5),
                                   if (showLabels)
                                   Text(
                                     labels[sel],
@@ -1471,6 +1565,7 @@ class _StylePreview extends StatelessWidget {
                               ),
                             ),
                           ],
+                        ),
                         ),
                       ),
                     ),
@@ -1500,7 +1595,9 @@ class _StylePreview extends StatelessWidget {
                         painter: _PreviewCrescentPainter(
                             fill: barSurface,
                             rim: rim,
-                            arcDepth: pv('arcDepth', 30)),
+                            arcDepth: pv('arcDepth', 30),
+                            cornerRadius:
+                                pv('cornerRadius', 18) * 0.5),
                       ),
                     ),
                     rowIcons(top: 28, height: 30, hide: sel),
@@ -1547,10 +1644,32 @@ class _StylePreview extends StatelessWidget {
                             ),
                           ],
                         ),
-                        child: Column(
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            // lensBlur previews as a real
+                            // backdrop blur inside the lens
+                            // (glass on), foreground sharp
+                            // outside the filter like the bar.
+                            if (uiConfig.value.glassEnabled)
+                              Positioned.fill(
+                                child: ClipOval(
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX:
+                                          pv('lensBlur', 6) * 0.5,
+                                      sigmaY:
+                                          pv('lensBlur', 6) * 0.5,
+                                    ),
+                                    child: const SizedBox.expand(),
+                                  ),
+                                ),
+                              ),
+                            Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             glyph(sel, selected: true, size: 12, color: accent),
+                            if (showLabels) SizedBox(height: labelGapPv * 0.5),
                             if (showLabels)
                             Text(
                               labels[sel],
@@ -1559,6 +1678,8 @@ class _StylePreview extends StatelessWidget {
                                 fontWeight: FontWeight.w700,
                                 color: accent,
                               ),
+                            ),
+                          ],
                             ),
                           ],
                         ),
@@ -1621,6 +1742,7 @@ class _StylePreview extends StatelessWidget {
                                 selected: true,
                                 size: 10,
                                 color: const Color(0xFFFFB300)),
+                            if (showLabels) SizedBox(height: labelGapPv * 0.5),
                             if (showLabels)
                             Text(
                               labels[sel],
@@ -1767,18 +1889,29 @@ class _StylePreview extends StatelessWidget {
                   children = [
                     for (int i = 0; i < _previewTokens.length; i++)
                       Positioned(
+                        // Same width formula as the bar
+                        // (preview scale 0.5): capsuleGap and
+                        // capsuleWidth both move the width
+                        // across their whole ranges.
                         left: i * cell +
                             (cell -
-                                    (cell - 6) *
-                                        ratio('capsuleWidth')
-                                            .clamp(0.6, 1.15)
-                                            .toDouble()) /
+                                    (cell -
+                                            pv('capsuleGap', 12) *
+                                                0.5 *
+                                                76 /
+                                                pv('capsuleWidth',
+                                                    76))
+                                        .clamp(12.0, cell - 2)
+                                        .toDouble()) /
                                 2,
                         top: 40 - 18 * ratio('capsuleHeight'),
-                        width: (cell - 6) *
-                            ratio('capsuleWidth')
-                                .clamp(0.6, 1.15)
-                                .toDouble(),
+                        width: (cell -
+                                pv('capsuleGap', 12) *
+                                    0.5 *
+                                    76 /
+                                    pv('capsuleWidth', 76))
+                            .clamp(12.0, cell - 2)
+                            .toDouble(),
                         height: 36 * ratio('capsuleHeight'),
                         child: Container(
                           decoration: BoxDecoration(
@@ -1803,9 +1936,9 @@ class _StylePreview extends StatelessWidget {
                                           ? scheme.onPrimary
                                           : Colors.white)
                                       : null),
-                              if (i == sel
-                                  ? showLabels
-                                  : showUnselectedLabels)
+                              if (i == sel ? showLabels : showUnselectedLabels)
+                                SizedBox(height: labelGapPv * 0.5),
+                              if (i == sel ? showLabels : showUnselectedLabels)
                               Text(
                                 labels[i],
                                 maxLines: 1,
@@ -1856,6 +1989,7 @@ class _StylePreview extends StatelessWidget {
                               selected: true,
                               size: 11,
                               color: Colors.white),
+                          if (showLabels) SizedBox(height: labelGapPv * 0.5),
                           if (showLabels)
                           Text(
                             labels[sel],
@@ -1879,7 +2013,9 @@ class _StylePreview extends StatelessWidget {
                         painter: _PreviewOrigamiPainter(
                             fill: barSurface,
                             rim: rim,
-                            foldInset: pv('foldInset', 16)),
+                            foldInset: pv('foldInset', 16),
+                            cornerRadius:
+                                pv('cornerRadius', 23) * 0.5),
                       ),
                     ),
                     rowIcons(top: 26, height: 32, hide: sel),
@@ -1892,17 +2028,13 @@ class _StylePreview extends StatelessWidget {
                     ),
                   ];
                 case BottomNavStyle.zipper:
-                  // 仿真拉链 at the bar's own proportions
-                  // (preview scale 0.625 of the 64dp bar):
-                  // black woven tape + gold stitching,
-                  // bronze teeth splayed open left of the
-                  // slider, the antique-bronze pull plate
-                  // (frame slot, recessed face, jaw slot,
-                  // hanging ring) 31 wide at top 13 — the
-                  // bar's 50x72 envelope scaled — icons
-                  // above the track, EVERY cell's name
-                  // below it, icon + name ivory on the
-                  // plate's dark recess like the real bar.
+                  // 仿真拉链 lying horizontal like the bar:
+                  // black woven tape + gold stitching, bronze
+                  // teeth splayed open left of the pull,
+                  // closed right of it; the antique-bronze
+                  // plate (55x29 at top 28, centred on the
+                  // track) carries icon + name side by side,
+                  // frame slot + ring at its right end.
                   children = [
                     face(top: 20, height: 40, radius: 20),
                     Positioned.fill(
@@ -1944,31 +2076,47 @@ class _StylePreview extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      left: cx - 22,
-                      top: 23.5,
-                      width: 44,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          glyph(sel,
-                              selected: true,
-                              size: 11,
-                              color: const Color(0xFFFFF3DC)),
-                          if (showLabels)
-                          Text(labels[sel],
-                              maxLines: 1,
-                              style: const TextStyle(
-                                  fontSize: 6,
-                                  height: 1.0,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFFFFF3DC),
-                                  shadows: [
-                                    Shadow(
-                                        color: Color(0x99000000),
-                                        offset: Offset(0, 0.5),
-                                        blurRadius: 1),
-                                  ])),
-                        ],
+                      left: (cx - pv('sliderWidth', 50) * 0.55)
+                          .clamp(2.0,
+                              w - pv('sliderWidth', 50) * 1.1 - 2)
+                          .toDouble(),
+                      top: 28,
+                      width: pv('sliderWidth', 50) * 1.1,
+                      height: 29,
+                      child: Padding(
+                        // Right 15dp is the slot + ring zone.
+                        padding: const EdgeInsets.only(
+                            left: 4, right: 15),
+                        child: Row(
+                          mainAxisAlignment:
+                              MainAxisAlignment.center,
+                          children: [
+                            glyph(sel,
+                                selected: true,
+                                size: 11,
+                                color: const Color(0xFFFFF3DC)),
+                            if (showLabels) ...[
+                              SizedBox(width: 1 + labelGapPv),
+                              Flexible(
+                                child: Text(labels[sel],
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontSize: 7,
+                                        height: 1.0,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFFFF3DC),
+                                        shadows: [
+                                          Shadow(
+                                              color:
+                                                  Color(0x99000000),
+                                              offset: Offset(0, 0.5),
+                                              blurRadius: 1),
+                                        ])),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ];
@@ -2050,9 +2198,9 @@ class _StylePreview extends StatelessWidget {
                                         color: i == sel
                                             ? accent
                                             : null),
-                                    if (i == sel
-                                        ? showLabels
-                                        : showUnselectedLabels)
+                                    if (i == sel ? showLabels : showUnselectedLabels)
+                                      SizedBox(height: labelGapPv * 0.5),
+                                    if (i == sel ? showLabels : showUnselectedLabels)
                                     Text(labels[i],
                                         maxLines: 1,
                                         style: TextStyle(
@@ -2078,7 +2226,8 @@ class _StylePreview extends StatelessWidget {
                       child: Container(
                         decoration: BoxDecoration(
                           color: const Color(0xFF1A0E14),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(
+                              pv('cornerRadius', 28) * 0.5),
                         ),
                       ),
                     ),
@@ -2124,10 +2273,24 @@ class _StylePreview extends StatelessWidget {
                         hide: sel,
                         color: Colors.white.withAlpha(205)),
                     Positioned(
-                      left: cx - 12 * ratio('spotWidth'),
-                      top: 37 - 12 * ratio('spotWidth'),
-                      width: 24 * ratio('spotWidth'),
-                      height: 24 * ratio('spotWidth'),
+                      left: cx -
+                          (pv('spotWidth', 58) - 18)
+                                  .clamp(22.0, 44.0)
+                                  .toDouble() *
+                              0.3,
+                      top: 37 -
+                          (pv('spotWidth', 58) - 18)
+                                  .clamp(22.0, 44.0)
+                                  .toDouble() *
+                              0.3,
+                      width: (pv('spotWidth', 58) - 18)
+                              .clamp(22.0, 44.0)
+                              .toDouble() *
+                          0.6,
+                      height: (pv('spotWidth', 58) - 18)
+                              .clamp(22.0, 44.0)
+                              .toDouble() *
+                          0.6,
                       child: Container(
                         decoration: const BoxDecoration(
                           shape: BoxShape.circle,
@@ -2224,6 +2387,7 @@ class _StylePreview extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             glyph(sel, selected: true, size: 10),
+                            if (showLabels) SizedBox(height: labelGapPv * 0.5),
                             if (showLabels)
                             Text(
                               labels[sel],
@@ -2260,15 +2424,15 @@ class _StylePreview extends StatelessWidget {
                   // enlarged accent pill with its name.
                   children = [
                     face(
-                        left: pv('sideInset', 16) * 10 / 16,
+                        left: math.min(pv('sideInset', 16) * 10 / 16, math.max(2.0, cell / 2 - 3)),
                         top: 20,
-                        width: w - pv('sideInset', 16) * 20 / 16,
+                        width: w - math.min(pv('sideInset', 16) * 10 / 16, math.max(2.0, cell / 2 - 3)) * 2,
                         height: 28,
                         radius: 14),
                     rowIcons(
-                        left: pv('sideInset', 16) * 10 / 16,
+                        left: math.min(pv('sideInset', 16) * 10 / 16, math.max(2.0, cell / 2 - 3)),
                         top: 20,
-                        width: w - pv('sideInset', 16) * 20 / 16,
+                        width: w - math.min(pv('sideInset', 16) * 10 / 16, math.max(2.0, cell / 2 - 3)) * 2,
                         height: 28,
                         hide: sel),
                     widePill(top: 22, width: 46, height: 24, color: accent, textColor: scheme.onPrimary),
@@ -2292,7 +2456,8 @@ class _StylePreview extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             glyph(sel, selected: true, size: 14, color: accent),
-                            const SizedBox(width: 4),
+                            if (showLabels)
+                              SizedBox(width: 2 + labelGapPv),
                             if (showLabels)
                             Text(labels[sel],
                                 style: TextStyle(
@@ -2328,7 +2493,9 @@ class _StylePreview extends StatelessWidget {
                         painter: _PreviewArcDockPainter(
                             fill: barSurface,
                             rim: rim,
-                            arcDepth: pv('arcDepth', 34)),
+                            arcDepth: pv('arcDepth', 34),
+                            cornerRadius:
+                                pv('cornerRadius', 24) * 0.5),
                       ),
                     ),
                     rowIcons(top: 30, height: 30, hide: sel),
@@ -2433,6 +2600,7 @@ class _StylePreview extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 glyph(sel, selected: true, size: 13, color: accent),
+                                if (showLabels) SizedBox(height: labelGapPv * 0.5),
                                 if (showLabels)
                                 Text(labels[sel],
                                     style: TextStyle(
@@ -2582,10 +2750,14 @@ class _StylePreview extends StatelessWidget {
 /// 弧形码头 preview: one big arc top edge.
 class _PreviewArcDockPainter extends CustomPainter {
   const _PreviewArcDockPainter(
-      {required this.fill, required this.rim, this.arcDepth = 34});
+      {required this.fill,
+      required this.rim,
+      this.arcDepth = 34,
+      this.cornerRadius = 12});
   final Color fill;
   final Color rim;
   final double arcDepth;
+  final double cornerRadius;
   @override
   void paint(Canvas canvas, Size size) {
     final double w = size.width;
@@ -2595,10 +2767,10 @@ class _PreviewArcDockPainter extends CustomPainter {
       ..quadraticBezierTo(
           w / 2, 27 - 25 * arcDepth / 34, w - 10, 27)
       ..quadraticBezierTo(w, 28, w, 40)
-      ..lineTo(w, 52)
-      ..quadraticBezierTo(w, 60, w - 12, 60)
-      ..lineTo(12, 60)
-      ..quadraticBezierTo(0, 60, 0, 52)
+      ..lineTo(w, 60 - cornerRadius)
+      ..quadraticBezierTo(w, 60, w - cornerRadius, 60)
+      ..lineTo(cornerRadius, 60)
+      ..quadraticBezierTo(0, 60, 0, 60 - cornerRadius)
       ..close();
     canvas.drawPath(p, Paint()..color = fill);
     canvas.drawPath(
@@ -2611,7 +2783,10 @@ class _PreviewArcDockPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PreviewArcDockPainter old) =>
-      old.fill != fill || old.rim != rim || old.arcDepth != arcDepth;
+      old.fill != fill ||
+      old.rim != rim ||
+      old.arcDepth != arcDepth ||
+      old.cornerRadius != cornerRadius;
 }
 
 /// 波浪浮标 preview: wave line with a crest at the selection.
@@ -2661,11 +2836,15 @@ class _PreviewWaveBuoyPainter extends CustomPainter {
 /// 圆弧桥 preview: arched deck, concave arch underside.
 class _PreviewCrescentPainter extends CustomPainter {
   const _PreviewCrescentPainter(
-      {required this.fill, required this.rim, this.arcDepth = 30});
+      {required this.fill,
+      required this.rim,
+      this.arcDepth = 30,
+      this.cornerRadius = 9});
 
   final Color fill;
   final Color rim;
   final double arcDepth;
+  final double cornerRadius;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2680,11 +2859,12 @@ class _PreviewCrescentPainter extends CustomPainter {
       ..quadraticBezierTo(
           w / 2, top + 7 - 21 * arcDepth / 30, w - 10, top + 7)
       ..quadraticBezierTo(w, top + 8, w, top + 16)
-      ..lineTo(w, bottom - 8)
-      ..quadraticBezierTo(w, bottom - 2, w - 9, bottom - 1)
+      ..lineTo(w, bottom - cornerRadius)
       ..quadraticBezierTo(
-          w / 2, bottom - 1 - 15 * arcDepth / 30, 9, bottom - 1)
-      ..quadraticBezierTo(0, bottom - 2, 0, bottom - 8)
+          w, bottom, w - cornerRadius, bottom)
+      ..quadraticBezierTo(w / 2,
+          bottom - 1 - 15 * arcDepth / 30, cornerRadius, bottom)
+      ..quadraticBezierTo(0, bottom, 0, bottom - cornerRadius)
       ..close();
     canvas.drawPath(p, Paint()..color = fill);
     canvas.drawPath(
@@ -2698,7 +2878,10 @@ class _PreviewCrescentPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PreviewCrescentPainter old) =>
-      old.fill != fill || old.rim != rim || old.arcDepth != arcDepth;
+      old.fill != fill ||
+      old.rim != rim ||
+      old.arcDepth != arcDepth ||
+      old.cornerRadius != cornerRadius;
 }
 
 /// 折扇 preview: ribs radiating from the bottom-centre
@@ -2766,10 +2949,14 @@ class _PreviewRibbonPainter extends CustomPainter {
 /// 折纸底栏 preview: trapezoid deck with shaded fold ends.
 class _PreviewOrigamiPainter extends CustomPainter {
   const _PreviewOrigamiPainter(
-      {required this.fill, required this.rim, this.foldInset = 16});
+      {required this.fill,
+      required this.rim,
+      this.foldInset = 16,
+      this.cornerRadius = 11.5});
   final Color fill;
   final Color rim;
   final double foldInset;
+  final double cornerRadius;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2780,8 +2967,14 @@ class _PreviewOrigamiPainter extends CustomPainter {
       ..moveTo(foldInset * 0.75, top + 2)
       ..lineTo(w - foldInset * 0.75, top + 2)
       ..lineTo(w, top + 14)
-      ..lineTo(w - foldInset * 0.375, bottom)
-      ..lineTo(foldInset * 0.375, bottom)
+      ..lineTo(w - foldInset * 0.375 + cornerRadius * 0.4,
+          bottom - cornerRadius * 0.55)
+      ..quadraticBezierTo(w - foldInset * 0.375, bottom,
+          w - foldInset * 0.375 - cornerRadius, bottom)
+      ..lineTo(foldInset * 0.375 + cornerRadius, bottom)
+      ..quadraticBezierTo(foldInset * 0.375, bottom,
+          foldInset * 0.375 - cornerRadius * 0.4,
+          bottom - cornerRadius * 0.55)
       ..lineTo(0, top + 14)
       ..close();
     canvas.drawPath(deck, Paint()..color = fill);
@@ -2812,7 +3005,8 @@ class _PreviewOrigamiPainter extends CustomPainter {
   bool shouldRepaint(_PreviewOrigamiPainter old) =>
       old.fill != fill ||
       old.rim != rim ||
-      old.foldInset != foldInset;
+      old.foldInset != foldInset ||
+      old.cornerRadius != cornerRadius;
 }
 
 /// Mini bar outline for the shaped previews: a rounded bar
@@ -2999,8 +3193,12 @@ class _PreviewZipperPainter extends CustomPainter {
     const double midY = 42.5; // face top 20 + 36*0.625
     final double left = 6;
     final double right = size.width - 6;
-    double openAt(double x) =>
-        x < cx - 16 ? ((cx - 16 - x) / 40).clamp(0.0, 1.0) * 1.25 : 0;
+    final double pw = sliderWidth * 1.1;
+    final double plateLeft =
+        (cx - pw / 2).clamp(2.0, size.width - pw - 2).toDouble();
+    double openAt(double x) => x < plateLeft + 3
+        ? ((plateLeft + 3 - x) / 40).clamp(0.0, 1.0) * 1.25
+        : 0;
     // Tape + stitching (half-height 5 = 8*0.625; lower
     // outer edge peaks at 48.75, above the 49.5 labels).
     for (final double sign in <double>[-1, 1]) {
@@ -3098,42 +3296,42 @@ class _PreviewZipperPainter extends CustomPainter {
               colors: [_light, _mid, _edge],
             ).createShader(stop.outerRect));
     }
-    // Pull plate: 31.25 wide (50*0.625), top 13, foot at
-    // 13+60.5*0.625≈50.8, ring below inside the face.
-    final double pw = sliderWidth * 0.625;
-    Path plate(double inset, double top, double bottom) {
-      final double neck = pw * 0.30 - inset;
-      final double shoulder = pw / 2 - 0.6 - inset;
-      final double waist = pw * 0.46 - inset;
-      final double foot = pw * 0.42 - inset;
-      final double shoulderY = top + (bottom - top) * 0.32;
-      final double waistY = top + (bottom - top) * 0.72;
+    // Pull plate lying horizontal: pw wide (sliderWidth
+    // scaled like the bar's length), 29 tall at top 28,
+    // centred on the track (midY 42.5); neck + frame slot
+    // + ring at the right end, jaw mouth at the left.
+    const double plateTop = 28;
+    const double plateH = 29;
+    Path plate(double inset) {
+      final double left = plateLeft + 0.6 + inset;
+      final double top = plateTop + 1.9 + inset;
+      final double bottom = plateTop + plateH - 1.9 - inset;
+      final double shoulderX = plateLeft + pw - 13.8 - inset;
+      final double neckX = plateLeft + pw - 5.6 - inset;
+      final double neckTop = midY - 6.3 + inset * 0.6;
+      final double neckBottom = midY + 6.3 - inset * 0.6;
       return Path()
-        ..moveTo(cx - neck + 3, top)
-        ..lineTo(cx + neck - 3, top)
-        ..quadraticBezierTo(cx + neck, top, cx + neck + 0.6, top + 4)
-        ..cubicTo(cx + neck + 2, top + 7.5, cx + shoulder,
-            shoulderY - 4.5, cx + shoulder, shoulderY)
-        ..cubicTo(cx + shoulder, waistY - 5, cx + waist,
-            waistY - 4, cx + waist, waistY)
-        ..lineTo(cx + foot, bottom - 5)
-        ..quadraticBezierTo(cx + foot, bottom, cx + foot - 4.5, bottom)
-        ..lineTo(cx - foot + 4.5, bottom)
-        ..quadraticBezierTo(cx - foot, bottom, cx - foot, bottom - 5)
-        ..lineTo(cx - waist, waistY)
-        ..cubicTo(cx - waist, waistY - 4, cx - shoulder,
-            waistY - 5, cx - shoulder, shoulderY)
-        ..cubicTo(cx - shoulder, shoulderY - 4.5, cx - neck - 2,
-            top + 7.5, cx - neck - 0.6, top + 4)
-        ..quadraticBezierTo(cx - neck, top, cx - neck + 3, top)
+        ..moveTo(left + 5.6, top)
+        ..lineTo(shoulderX - 3.8, top)
+        ..cubicTo(shoulderX + 2.5, top, neckX - 2.5,
+            neckTop - 1.9, neckX, neckTop)
+        ..lineTo(neckX, neckBottom)
+        ..cubicTo(neckX - 2.5, neckBottom + 1.9,
+            shoulderX + 2.5, bottom, shoulderX - 3.8, bottom)
+        ..lineTo(left + 5.6, bottom)
+        ..quadraticBezierTo(left, bottom, left, bottom - 5.6)
+        ..lineTo(left, top + 5.6)
+        ..quadraticBezierTo(left, top, left + 5.6, top)
         ..close();
     }
 
-    final Path body = plate(0, 13.9, 50.8);
+    final Path body = plate(0);
     final RRect slot = RRect.fromRectAndRadius(
         Rect.fromCenter(
-            center: Offset(cx, 19.1), width: pw * 0.36, height: 4.7),
-        const Radius.circular(2.35));
+            center: Offset(plateLeft + pw - 8.4, midY),
+            width: 3.1,
+            height: 9.4),
+        const Radius.circular(1.55));
     final Path punched = Path.combine(
         PathOperation.difference, body, Path()..addRRect(slot));
     canvas.drawShadow(punched, Colors.black.withAlpha(110), 5, false);
@@ -3141,29 +3339,35 @@ class _PreviewZipperPainter extends CustomPainter {
         punched,
         Paint()
           ..shader = const LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [_gun, _dark, _light, _mid, _dark, _gun],
-            stops: [0, 0.18, 0.38, 0.58, 0.82, 1],
-          ).createShader(Rect.fromLTWH(cx - pw / 2, 13, pw, 39)));
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [_light, _mid, _dark, _gun],
+            stops: [0, 0.34, 0.72, 1],
+          ).createShader(
+              Rect.fromLTWH(plateLeft, plateTop, pw, plateH)));
     canvas.save();
     canvas.clipPath(punched);
     canvas.drawRect(
-        Rect.fromLTWH(cx - pw / 2, 13, pw, 39),
+        Rect.fromLTWH(plateLeft, plateTop, pw, plateH),
         Paint()
           ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
             colors: [
-              Colors.white.withAlpha(51),
+              Colors.black.withAlpha(56),
+              Colors.white.withAlpha(41),
               Colors.white.withAlpha(0),
-              Colors.black.withAlpha(76),
+              Colors.black.withAlpha(66),
             ],
-            stops: const [0, 0.42, 1],
-          ).createShader(Rect.fromLTWH(cx - pw / 2, 13, pw, 39)));
+            stops: const [0, 0.3, 0.62, 1],
+          ).createShader(
+              Rect.fromLTWH(plateLeft, plateTop, pw, plateH)));
     canvas.restore();
-    final Path recess = plate(3.1, 23.3, 45.5);
-    canvas.drawPath(
+    final RRect recess = RRect.fromRectAndRadius(
+        Rect.fromLTRB(plateLeft + 3.8, plateTop + 4.7,
+            plateLeft + pw - 15.6, plateTop + plateH - 4.7),
+        const Radius.circular(5));
+    canvas.drawRRect(
         recess,
         Paint()
           ..shader = const LinearGradient(
@@ -3174,26 +3378,28 @@ class _PreviewZipperPainter extends CustomPainter {
               Color(0xFF654E31),
               Color(0xFF3E2F1E),
             ],
-          ).createShader(Rect.fromLTWH(cx - pw / 2, 23, pw, 23)));
-    canvas.drawPath(
+          ).createShader(recess.outerRect));
+    canvas.drawRRect(
         recess,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.8
           ..color = _edge.withAlpha(215));
-    // Jaw mouth + lips.
+    // Jaw mouth at the left end + pale lip.
     canvas.drawRRect(
         RRect.fromRectAndRadius(
             Rect.fromCenter(
-                center: Offset(cx, 48.4), width: pw * 0.66, height: 2.1),
-            const Radius.circular(1.05)),
+                center: Offset(plateLeft + 2.6, midY),
+                width: 2,
+                height: plateH * 0.52),
+            const Radius.circular(1)),
         Paint()..color = const Color(0xFF1D150C));
     canvas.drawLine(
-        Offset(cx - pw * 0.33, 47),
-        Offset(cx + pw * 0.33, 47),
+        Offset(plateLeft + 4.4, midY - plateH * 0.26),
+        Offset(plateLeft + 4.4, midY + plateH * 0.26),
         Paint()
-          ..color = _pale.withAlpha(190)
-          ..strokeWidth = 0.9
+          ..color = _pale.withAlpha(180)
+          ..strokeWidth = 0.8
           ..strokeCap = StrokeCap.round);
     canvas.drawPath(
         body,
@@ -3207,20 +3413,22 @@ class _PreviewZipperPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.9
           ..color = _edge.withAlpha(230));
-    // Connector + ring (bottom ≈56.9, face bottom 60).
-    canvas.drawRect(Rect.fromLTWH(cx - 1.9, 49.2, 3.8, 3.8),
+    // Connector + ring on the right, inside the plate
+    // envelope (right edge plateLeft+pw-0.3).
+    canvas.drawRect(
+        Rect.fromLTWH(plateLeft + pw - 9.4, midY - 1.9, 4.4, 3.8),
         Paint()..color = _dark);
-    final Offset ringCentre = Offset(cx, 52.7);
+    final Offset ringCentre = Offset(plateLeft + pw - 4.7, midY);
     canvas.drawCircle(
-        ringCentre + const Offset(0, 1),
-        3.6,
+        ringCentre + const Offset(0, 0.9),
+        3.5,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.1
           ..color = Colors.black.withAlpha(70));
     canvas.drawCircle(
         ringCentre,
-        3.6,
+        3.5,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.1
@@ -3228,7 +3436,8 @@ class _PreviewZipperPainter extends CustomPainter {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [_pale, _mid, _edge],
-          ).createShader(Rect.fromCircle(center: ringCentre, radius: 4.7)));
+          ).createShader(
+              Rect.fromCircle(center: ringCentre, radius: 4.6)));
   }
 
   @override
@@ -3339,9 +3548,9 @@ class _SummaryRow extends StatelessWidget {
                   const Divider(height: 1),
                   const SizedBox(height: 8),
                   Text(
-                    themeEntry.barStyle == null
+                    themeEntry.declaredBarId == null
                         ? '当前主题：${themeEntry.name}（未声明导航样式）'
-                        : '当前主题：${themeEntry.name}（自带${themeEntry.barStyle!.displayName}）',
+                        : '当前主题：${themeEntry.name}（自带${bottomNavStyleController.defById(themeEntry.declaredBarId)?.name ?? themeEntry.barStyle?.displayName ?? themeEntry.declaredBarId}）',
                     style: TextStyle(
                       color: scheme.onSurfaceVariant,
                       fontSize: 13,
@@ -3458,6 +3667,33 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
     // manually would silently demote a declaring theme.
     // Only the 新建/复制 entry points select on save.
     final bool idChanged = def.id != widget.initial.id;
+    if (idChanged &&
+        bottomNavStyleController.defById(def.id) != null) {
+      final BottomNavPresetDef existing =
+          bottomNavStyleController.defById(def.id)!;
+      final bool? overwrite = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: const Text('覆盖已有预设？'),
+          content: Text('id「${def.id}」已被「${existing.name}」占用，'
+              '保存会覆盖它的定义。'),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('覆盖保存'),
+            ),
+          ],
+        ),
+      );
+      if (overwrite != true) {
+        if (mounted) setState(() => _saving = false);
+        return;
+      }
+    }
     final bool ok = await bottomNavStyleController.savePreset(def);
     if (!mounted) return;
     if (ok && widget.selectOnSave) {
@@ -3466,7 +3702,8 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(!ok
-            ? '保存失败：本体预设不可覆盖'
+            ? '保存失败：本体预设不可覆盖，或已达预设上限 '
+                '$maxBottomNavPresets 个（先删除一些副本）'
             : idChanged && !widget.selectOnSave
                 ? '已保存副本「${def.name}」，未自动选中，点卡片可切换'
                 : '已保存「${def.name}」')));
@@ -3535,6 +3772,19 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
                             color: scheme.onSurfaceVariant,
                             fontSize: 12),
                       ),
+                      // Saturation is stated, never silent: values
+                      // past the geometry clamp say so here.
+                      for (final String note
+                          in bottomNavParamSaturationNotes(
+                              draft.kind, draft.params)) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          note,
+                          style: TextStyle(
+                              color: scheme.onSurfaceVariant,
+                              fontSize: 12),
+                        ),
+                      ],
                       if (_clampNotes.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(

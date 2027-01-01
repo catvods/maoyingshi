@@ -1196,6 +1196,9 @@ HomeThemeEntry? activeDefaultStructureEntry() {
       barOpacity: p.glassNavigation ? p.navigationOpacity : 1.0,
       barFloating: p.floatingNavigation ? null : false,
       barStyle: BottomNavStyle.fromId(p.navigationStyle),
+      barStyleId: BottomNavStyle.fromId(p.navigationStyle) == null
+          ? BottomNavStyle.normalizeDeclaredId(p.navigationStyle)
+          : null,
     );
   }
   return null;
@@ -1743,11 +1746,14 @@ class _ThemeCodeParser {
         // instead of rejecting the whole code document. A typo
         // still fails below.
         navigationStyle = null;
-      } else if (BottomNavStyle.fromId(style) == null) {
+      } else if (BottomNavStyle.normalizeDeclaredId(style) == null) {
+        // Well-formed custom-copy ids are accepted (the copy
+        // resolves against imported definitions at apply
+        // time); only malformed ids fail here.
         _failAt(
-            '底栏样式 navigationStyle 只能是 null（不声明）或 '
-            '${BottomNavStyle.values.map((BottomNavStyle s) => s.id).join(' / ')}'
-            '（现在是「$style」）',
+            '底栏样式 navigationStyle 只能是 null（不声明）、'
+            '底栏形态 id（${BottomNavStyle.values.map((BottomNavStyle s) => s.id).join(' / ')}）'
+            '或已导入副本的 id（现在是「$style」）',
             const <String>['components', 'navigationStyle']);
       } else {
         navigationStyle = style;

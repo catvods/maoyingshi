@@ -226,7 +226,10 @@ BottomNavSceneLayout bottomNavSceneLayout({
       w = ringW;
       h = 52 * scale;
       centerY = 21 * scale;
-      labelDy = 40 * scale;
+      // 35, not 40: at 40 the label centre sat at
+      // lift+61 and its text probed ~3dp below the
+      // 64dp bar bottom (preview: below the 64dp box).
+      labelDy = 35 * scale;
     case BottomNavShape.piano:
       // Pressed white key, group centred on the key face.
       w = fitWidth(54 * scale, margin: 3);
@@ -282,6 +285,40 @@ BottomNavSceneLayout bottomNavSceneLayout({
     labelCenter: labelCenter,
     contentCenter: contentCenter,
     horizontal: horizontal,
+  );
+}
+
+/// Ferris spoke angle at settle progress [anim]: the
+/// wheel turns 0.5 rad (rim arc ~22dp at radius 44)
+/// while the cabin rises; settled angle unchanged.
+double bottomNavFerrisSpokeAngle(int index, double anim) =>
+    index * math.pi / 4 + anim.clamp(0.0, 1.0).toDouble() * 0.5;
+
+/// Vinyl needle tip at settle progress [anim]: raised
+/// up-right of the groove while the record spins up,
+/// then drops onto the settled groove point in the
+/// last 65% of the settle (smoothstep). At anim == 1
+/// this is exactly the historical tip, so previews
+/// (anim defaults to 1) do not move.
+Offset bottomNavVinylNeedleTip({
+  required BottomNavSceneLayout layout,
+  required double barWidth,
+  required double anim,
+  double scale = 1,
+}) {
+  final Rect r = layout.adornment;
+  final Offset settled = Offset(
+      r.center.dx + r.width * 0.32, r.center.dy - r.height * 0.3);
+  final double t =
+      ((anim.clamp(0.0, 1.0).toDouble() - 0.35) / 0.65)
+          .clamp(0.0, 1.0)
+          .toDouble();
+  final double q = t * t * (3 - 2 * t);
+  final double raisedX =
+      math.min(settled.dx + 12 * scale, barWidth - 6 * scale);
+  return Offset(
+    raisedX + (settled.dx - raisedX) * q,
+    settled.dy - 8 * scale * (1 - q),
   );
 }
 
@@ -432,16 +469,10 @@ class BottomNavScenePainter extends CustomPainter {
           canvas.drawPath(drop, _fill(_a(sel, 0.35)));
         }
       case BottomNavShape.vinyl:
-        // Tonearm pivot at the bar's right end + resting
-        // groove arcs hinted behind unselected cells.
-        final Offset pivot =
-            Offset(size.width - 16 * scale, top + 12 * scale);
-        canvas.drawCircle(pivot, 5 * scale, _fill(_a(ink, 0.5)));
-        canvas.drawLine(
-            pivot,
-            Offset(cx + layout.adornment.width * 0.32,
-                layout.adornment.center.dy - layout.adornment.height * 0.3),
-            _stroke(_a(ink, 0.55), 2.4 * scale));
+        // Tonearm is drawn in the over layer: in the
+        // under layer the disc covered the needle tip
+        // and the bar-face clip cut the raised arm.
+        break;
       case BottomNavShape.trampoline:
         // Elastic mat + springs + legs under the ball.
         final double matW = math.min(
@@ -536,7 +567,7 @@ class BottomNavScenePainter extends CustomPainter {
             hub, radius * 0.82, _stroke(_a(sel, 0.3), 1.4 * scale));
         final Paint spoke = _stroke(_a(sel, 0.4), 1.6 * scale);
         for (int i = 0; i < 8; i++) {
-          final double a = i * math.pi / 4 + anim * 0.5;
+          final double a = bottomNavFerrisSpokeAngle(i, anim);
           final Offset rim =
               hub + Offset(math.cos(a) * radius, math.sin(a) * radius);
           canvas.drawLine(hub, rim, spoke);
@@ -680,6 +711,26 @@ class BottomNavScenePainter extends CustomPainter {
             2.4 * scale,
             _fill(Colors.white.withValues(alpha: 0.85)));
         canvas.drawCircle(c, 2.6 * scale, _fill(_a(face, 1)));
+        // Tonearm + cartridge over the disc: the needle
+        // drops onto the groove as the settle ends
+        // (bottomNavVinylNeedleTip); pivot at the bar's
+        // right end, arm above the row glyphs.
+        final Offset pivot =
+            Offset(size.width - 16 * scale, lift + 12 * scale);
+        final Offset tip = bottomNavVinylNeedleTip(
+            layout: layout,
+            barWidth: size.width,
+            anim: anim,
+            scale: scale);
+        canvas.drawLine(
+            pivot, tip, _stroke(_a(ink, 0.55), 2.4 * scale));
+        canvas.drawCircle(tip, 3.4 * scale, _fill(_a(sel, 1)));
+        canvas.drawCircle(
+            tip,
+            3.4 * scale,
+            _stroke(Colors.white.withValues(alpha: 0.8 * glassAlpha),
+                1.2 * scale));
+        canvas.drawCircle(pivot, 5 * scale, _fill(_a(ink, 0.5)));
       case BottomNavShape.trampoline:
         // Ball with a stripe; squash on landing (anim ends).
         final double squash =

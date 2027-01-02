@@ -14,8 +14,9 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyingshi_flutter/bottom_nav_draw.dart';
+import 'package:moyingshi_flutter/bottom_nav_scene.dart';
 import 'package:moyingshi_flutter/bottom_nav_style.dart';
-import 'package:material_ui/material_ui.dart' show Color, Colors;
+import 'package:material_ui/material_ui.dart' show Color, Colors, Offset;
 
 void main() {
   test('53 kinds: adornment bounds + centre at first/mid/last, '
@@ -146,6 +147,52 @@ void main() {
         }
       }
     }
+  });
+
+  test('scene motion anchors: ferris spokes turn, vinyl '
+      'needle lands, orbit label inside the bar', () {
+    expect(
+        bottomNavFerrisSpokeAngle(0, 1) -
+            bottomNavFerrisSpokeAngle(0, 0),
+        closeTo(0.5, 1e-9));
+    final BottomNavSceneLayout vinyl = bottomNavSceneLayout(
+      shape: BottomNavShape.vinyl,
+      params: effectiveBottomNavParams(
+          'vinyl', null, (String m) => FormatException(m)),
+      cx: 180,
+      lift: 24,
+      cellWidth: 60,
+      barWidth: 360,
+    );
+    final Offset raised = bottomNavVinylNeedleTip(
+        layout: vinyl, barWidth: 360, anim: 0);
+    final Offset landed = bottomNavVinylNeedleTip(
+        layout: vinyl, barWidth: 360, anim: 1);
+    expect((raised - landed).distance, greaterThan(10));
+    expect(landed.dx, closeTo(180 + 54 * 0.32, 0.01));
+    expect(landed.dy, closeTo(24 + 17 - 54 * 0.3, 0.01));
+    final Map<String, Object?> orbitParams =
+        effectiveBottomNavParams(
+            'orbit', null, (String m) => FormatException(m));
+    final BottomNavSceneLayout orbit = bottomNavSceneLayout(
+      shape: BottomNavShape.orbit,
+      params: orbitParams,
+      cx: 180,
+      lift: 24,
+      cellWidth: 60,
+      barWidth: 360,
+    );
+    expect(orbit.labelCenter!.dy + 6, lessThanOrEqualTo(24 + 64));
+    final BottomNavSceneLayout orbitPv = bottomNavSceneLayout(
+      shape: BottomNavShape.orbit,
+      params: orbitParams,
+      cx: 57.5,
+      lift: 18,
+      cellWidth: 23,
+      barWidth: 138,
+      scale: 46 / 64,
+    );
+    expect(orbitPv.labelCenter!.dy + 4, lessThanOrEqualTo(64));
   });
 
   test('bump disc centre is the cell centre, label below', () {

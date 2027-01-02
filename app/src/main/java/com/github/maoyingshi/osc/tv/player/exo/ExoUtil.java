@@ -495,9 +495,6 @@ public class ExoUtil {
                 && !com.github.maoyingshi.osc.tv.api.SiteApi.PREPARED_TRANSPORT.equals(key) && extras.getString(key) != null).collect(Collectors.toMap(key -> key, extras::getString));
     }
 
-    /** nextlib 模块预载成功后置真；失败不缓存，装好模块后下一次建渲染器重新尝试。 */
-    private static volatile boolean nextlibLoaded;
-
     /**
      * 确保 Exo 软解（nextlib/FFmpeg）原生库已从模块目录预载。
      * 必须在任何 FFmpeg 渲染器加入渲染器表之前调用：渲染器的 supportsFormat 会调
@@ -508,14 +505,12 @@ public class ExoUtil {
     private static boolean ensureNextlibLoaded() {
         App app = App.get();
         if (app == null) return false;
-        ModuleManager manager = ModuleManager.getInstance(app);
-        // 开关检查在已加载缓存之前：运行中关掉组件后新播放不再加 FFmpeg 渲染器
-        // （.so 无法卸载，当前播放不受影响）；删/损坏同理走 ensureLoaded 的状态判定。
-        if (!manager.isEnabled(ModuleDefinition.NEXTLIB.id)) return false;
-        if (nextlibLoaded) return true;
-        if (!manager.ensureLoaded(ModuleDefinition.NEXTLIB)) return false;
-        nextlibLoaded = true;
-        return true;
+        // 不另设已加载缓存：ensureLoaded 先按当前状态（未安装/已关闭/已损坏/
+        // 已过期）判定、再查进程内 loaded 集，运行中删/关/损坏后新播放立即
+        // 不再加 FFmpeg 渲染器（.so 无法卸载，当前播放不受影响）。此前自有
+        // nextlibLoaded 只置真不清，删组件后绕过状态判定仍加渲染器，与手动
+        // 切软解弹「未安装」自相矛盾；失败不缓存，装好后下一次建渲染器重试。
+        return ModuleManager.getInstance(app).ensureLoaded(ModuleDefinition.NEXTLIB);
     }
 
     /**

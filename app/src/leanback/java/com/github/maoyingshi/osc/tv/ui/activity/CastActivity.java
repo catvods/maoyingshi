@@ -258,6 +258,12 @@ public class CastActivity extends PlaybackActivity implements CustomKeyDownVod.L
     private void onDecode() {
         cancelKeySeek();
         if (player().isEmpty()) return;
+        // 与点播页同门控：Exo 切软解靠 nextlib 模块，没装先弹下载提示不假软解。
+        if (player().getPlayerType() == PlayerSetting.EXO && player().isHardDecode()
+                && !PlayerSetting.isNextlibAvailable()) {
+            ModulePrompt.showMissingModule(this, ModuleDefinition.NEXTLIB);
+            return;
+        }
         position = player().getPosition();
         player().toggleDecode();
         setDecode();

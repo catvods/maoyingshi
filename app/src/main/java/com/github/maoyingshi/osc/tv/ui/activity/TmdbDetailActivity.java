@@ -148,6 +148,8 @@ import com.github.maoyingshi.osc.tv.setting.DanmakuSetting;
 import com.github.maoyingshi.osc.tv.setting.PlayerButtonSetting;
 import com.github.maoyingshi.osc.tv.setting.SiteHealthStore;
 import com.github.maoyingshi.osc.tv.setting.MultiThreadProxySetting;
+import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
+import com.github.maoyingshi.osc.tv.module.ModulePrompt;
 import com.github.maoyingshi.osc.tv.setting.PlayerSetting;
 import com.github.maoyingshi.osc.tv.setting.Setting;
 import com.github.maoyingshi.osc.tv.setting.TmdbSitePolicy;
@@ -9768,6 +9770,12 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
 
     private void toggleInlineDecode() {
         if (service() == null || player().isEmpty()) return;
+        // 与点播页同门控：Exo 切软解靠 nextlib 模块，没装先弹下载提示不假软解。
+        if (player().getPlayerType() == PlayerSetting.EXO && player().isHardDecode()
+                && !PlayerSetting.isNextlibAvailable()) {
+            ModulePrompt.showMissingModule(this, ModuleDefinition.NEXTLIB);
+            return;
+        }
         player().toggleDecode();
         setInlineDecodeText(inlineDecodeText(true));
     }

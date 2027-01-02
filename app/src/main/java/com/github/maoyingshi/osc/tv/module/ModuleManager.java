@@ -1050,6 +1050,25 @@ public final class ModuleManager {
         }
         List<ModuleInstaller.InstallResult> results = installZip(target);
         target.delete();
+        // 旧总包（镜像喂回 nextlib 拆分前的 10 组件总包）清单里根本没有该
+        // 组件：installZip 只遍历清单条目、不产生失败结果，此前其余组件装
+        // 成功就报「安装成功」，缺的组件无提示。把「总包未含且本地也未完好
+        // 安装」的组件补成失败结果，并入下方绕镜像直连单独重下；本地已装
+        // 好的不补，旧总包没带它也不影响现有组件。
+        results = new ArrayList<>(results);
+        for (ModuleDefinition definition : ModuleDefinition.ALL) {
+            boolean present = false;
+            for (ModuleInstaller.InstallResult result : results) {
+                if (definition.id.equals(result.moduleId)) {
+                    present = true;
+                    break;
+                }
+            }
+            if (!present && getStatus(definition.id) != ModuleStatus.INSTALLED) {
+                results.add(ModuleInstaller.InstallResult.fail(definition.id,
+                        "总包里缺少该组件（旧版总包）"));
+            }
+        }
         // 总包里只有个别分包是旧包被拒收时，只把那几个分包绕镜像
         // 直连单独重下并合并结果，不再把整个总包（约 140MB）直连
         // 重下一遍、其余已装好的也不重装。双旧包（Python+杜比）
@@ -1058,7 +1077,8 @@ public final class ModuleManager {
         for (ModuleInstaller.InstallResult result : results) {
             if (!result.success && result.error != null
                     && (result.error.contains("缺 SONAME")
-                    || result.error.contains("旧版组件包（内容版本"))) {
+                    || result.error.contains("旧版组件包（内容版本")
+                    || result.error.contains("总包里缺少该组件"))) {
                 ModuleDefinition definition =
                         ModuleDefinition.byId(result.moduleId);
                 if (definition != null && !stale.contains(definition)) {

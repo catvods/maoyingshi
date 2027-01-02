@@ -18,7 +18,7 @@ nextlib 是 Exo/Media3 的 FFmpeg 扩展（`io.github.anilbeesetti:nextlib-media
 
 - Exo 硬解基本播放不受影响（平台 MediaCodec）。
 - 丢 FFmpeg 视频软解：手动切软解时弹缺组件提示（请到设置→组件下载 Exo 软解）
-  （手机/电视点播与直播四处 onDecode 入口），不切过去。
+  （手机/电视点播与直播、投屏页、TMDB 内嵌播放六处入口），不切过去。
 - 丢硬解兜底：AVS2/AVS3、部分 HEVC profile 等平台无解码器的编码
   无视频轨（「解码器兜底」开着也兜不住），可能只有声音或报错。
 - 丢 FFmpeg 音频兜底：DTS/DTS-HD、TrueHD、ALAC、AV3A、APE 等

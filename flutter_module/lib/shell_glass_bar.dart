@@ -588,6 +588,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
               child: content,
             );
           }
+          if (spec.shape == BottomNavShape.conveyor) {
+            // Unselected icon+name ride above the belt:
+            // centred in the 64dp bar the label bottom
+            // (49.5) crossed the dark belt top (46), so
+            // light-mode near-black text vanished into
+            // the belt. -6 puts the label bottom at 43.5,
+            // clear of the belt; taller belts lift more.
+            final double beltH = spec.param('beltHeight', 14);
+            content = Transform.translate(
+              offset: Offset(
+                  0, -6 - (beltH - 14).clamp(0, 8).toDouble()),
+              child: content,
+            );
+          }
           if (spec.shape == BottomNavShape.capsuleString) {
             // Each capsule is narrower than its cell at 6-7
             // items; scale icon+label down together instead of
@@ -2421,21 +2435,42 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                     // as the preview (bottom_nav_scene.dart).
                     if (bottomNavIsSceneShape(spec.shape))
                       Positioned.fill(
-                        child: CustomPaint(
-                          painter: BottomNavScenePainter(
-                            shape: spec.shape,
-                            params: spec.params,
-                            selectedPos: clampedPos,
-                            itemCount: items.length,
-                            lift: lift,
-                            barHeight: barHeight,
-                            layer: 'under',
-                            sel: sel,
-                            face: face,
-                            dark: dark,
-                            glassAlpha: useGlass
-                                ? 1 - 0.35 * (t / 100).clamp(0.0, 1.0)
-                                : 1,
+                        // Same settle tween as the over layer
+                        // in _shapedAdornment (keyed by the
+                        // selected token, 650ms easeOutCubic,
+                        // forced settled while dragging):
+                        // without it this painter's anim
+                        // defaulted to 1 and the ferris wheel
+                        // never turned in the live bar.
+                        child: TweenAnimationBuilder<double>(
+                          key: ValueKey<String>(_dragging
+                              ? 'scene-drag'
+                              : 'scene-${item.token}-$showAdornment'),
+                          tween: Tween<double>(begin: 0, end: 1),
+                          duration: Duration(
+                              milliseconds: _dragging ? 0 : 650),
+                          curve: Curves.easeOutCubic,
+                          builder: (BuildContext context,
+                                  double anim, Widget? _) =>
+                              CustomPaint(
+                            painter: BottomNavScenePainter(
+                              shape: spec.shape,
+                              params: spec.params,
+                              selectedPos: clampedPos,
+                              itemCount: items.length,
+                              lift: lift,
+                              barHeight: barHeight,
+                              layer: 'under',
+                              sel: sel,
+                              face: face,
+                              dark: dark,
+                              glassAlpha: useGlass
+                                  ? 1 -
+                                      0.35 *
+                                          (t / 100).clamp(0.0, 1.0)
+                                  : 1,
+                              anim: _dragging ? 1 : anim,
+                            ),
                           ),
                         ),
                       ),

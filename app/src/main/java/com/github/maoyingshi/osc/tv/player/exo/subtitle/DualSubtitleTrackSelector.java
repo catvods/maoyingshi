@@ -120,6 +120,13 @@ public final class DualSubtitleTrackSelector extends TrackSelector {
     }
 
     @Override
+    public void onParametersActivated(@Nullable TrackSelectionParameters parameters) {
+        // RC02：setParameters 经 invalidate(parameters) 回到播放线程后，播放器只对
+        // 外层选择器调本回调；不转发内层，播放中切音轨/字幕/清晰度上限永不生效。
+        delegate.onParametersActivated(parameters);
+    }
+
+    @Override
     public boolean isSetParametersSupported() {
         return delegate.isSetParametersSupported();
     }

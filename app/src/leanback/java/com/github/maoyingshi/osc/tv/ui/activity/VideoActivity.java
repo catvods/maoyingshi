@@ -8328,11 +8328,15 @@ private boolean runtimeHasSourceBundle;
                 break;
             case Player.STATE_READY:
                 mClock.setCallback(this);
+                // 残留超时提示在 READY 即清（与手机端一致）：下方 guard 是防
+                // 旧会话 READY 被当新集起播，hideError 不依赖该判定。此前
+                // 放在 guard 后，READY 先到而未真正播放（暂停在 READY）时
+                // 提示残留到 onPlayingChanged(true) 才清。
+                hideError();
                 if (mPlaybackRequestActive && !mPlaybackPlayerStarted) break;
                 mPlaybackRequestActive = false;
                 mPlaybackPlayerStarted = false;
                 mKaraokeResultShown = false;
-                hideError();
                 // seek 窗口未关时不能因为一次 READY 读数就收圈：引擎在 seek 真正生效前
                 // 仍可能宣称 READY，那正是「拖拽后先卡画面」的那一帧。圈已由 onSeekStarted
                 // 本轮 seek 由共享控制器屏障确认恢复，网速采样不决定收圈时机。

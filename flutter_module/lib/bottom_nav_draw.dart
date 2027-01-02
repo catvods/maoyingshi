@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 /// fallback for kind "custom" only — a morphology with no
 /// dedicated renderer yet draws from the `draw` steps the
 /// generic renderer in this file interprets on the spot,
-/// until a release adds a dedicated kind for it. The 41
+/// until a release adds a dedicated kind for it. The 53
 /// known kinds always draw with their dedicated per-kind
 /// renderer (2027.01.01-3 drawing; the instruction
 /// rendering of -4/-5 was reverted by user verdict
@@ -388,6 +388,68 @@ void _validateExpr(
     throw bad('$where 未知运算「$key」（add/sub/mul/div/min/max/abs/clamp/param）');
   }
   throw bad('$where 不是合法表达式');
+}
+
+/// Foreground colour for the selected glyph+label when a
+/// custom program paints an opaque selected adornment
+/// under them: a disc/pill filled `selected`/`accent`
+/// (or a saturated hex) used to bury the glyph in its own
+/// colour (selected glyph = selected fill). Returns the
+/// paired on-colour (white on a dark/saturated fill, dark
+/// ink on a pale fill), or null when the adornment fill
+/// is a pale face token and the selected colour already
+/// contrasts. Contrast is clamped by luminance, never
+/// left to chance.
+Color? bottomNavDrawSelectedForeground(
+    BottomNavDrawProgram program, Color selected) {
+  Color? fillColor(Object? fill) {
+    if (fill is String) {
+      switch (fill) {
+        case 'selected':
+        case 'accent':
+          return selected;
+        case 'white':
+          return Colors.white;
+        case 'black':
+          return Colors.black;
+        default:
+          if (fill.startsWith('#') && fill.length >= 7) {
+            final int? v =
+                int.tryParse(fill.substring(1), radix: 16);
+            if (v != null) {
+              return Color(fill.length == 9 ? v : 0xFF000000 | v);
+            }
+          }
+          return null; // face/surface/glassPill/rim: pale
+      }
+    }
+    if (fill is Map) {
+      if (fill['color'] != null) return fillColor(fill['color']);
+      final Object? gradient = fill['gradient'];
+      if (gradient is Map && gradient['colors'] is List) {
+        final List<dynamic> colors = gradient['colors'] as List<dynamic>;
+        if (colors.isNotEmpty) return fillColor(colors.first);
+      }
+      final Object? cycle = fill['cycle'];
+      if (cycle is List && cycle.isNotEmpty) {
+        return fillColor(cycle.first);
+      }
+    }
+    return null;
+  }
+
+  for (final Map<String, Object?> step in program.steps.reversed) {
+    if (step['repeat'] != 'selected') continue;
+    if (step['layer'] == 'under') continue;
+    final Color? fill = fillColor(step['fill']);
+    if (fill == null) continue;
+    final Object? alpha = step['alpha'];
+    if (alpha is num && alpha < 0.45) continue;
+    return fill.computeLuminance() > 0.55
+        ? const Color(0xFF22252B)
+        : Colors.white;
+  }
+  return null;
 }
 
 /// Colours the host bar hands the generic renderer.

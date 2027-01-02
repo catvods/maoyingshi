@@ -1,4 +1,4 @@
-// Anti-regression audit for the 41 dedicated bottom-nav
+// Anti-regression audit for the 53 dedicated bottom-nav
 // morphologies (2027-01-01, back to the 2027.01.01-3
 // drawing): every kind's selected adornment is geometry-
 // checked at first/middle/last selection, 7 cells and mini
@@ -15,11 +15,12 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moyingshi_flutter/bottom_nav_draw.dart';
 import 'package:moyingshi_flutter/bottom_nav_style.dart';
+import 'package:material_ui/material_ui.dart' show Color, Colors;
 
 void main() {
-  test('41 kinds: adornment bounds + centre at first/mid/last, '
+  test('53 kinds: adornment bounds + centre at first/mid/last, '
       '7 cells, preview', () {
-    expect(BottomNavStyle.values.length, 41);
+    expect(BottomNavStyle.values.length, 53);
     for (final BottomNavStyle style in BottomNavStyle.values) {
       final Map<String, Object?> params = effectiveBottomNavParams(
           style.id, null, (String m) => FormatException(m));
@@ -75,25 +76,21 @@ void main() {
             lessThanOrEqualTo(
                 g.lift + g.barHeight + 16.5 * scale),
             reason: '$where 下溢出');
-        // Content centre coincides with the adornment centre
-        // (zipper: the stamped recess centre, left of the
-        // ring zone) within 1dp, first/middle/last and while
-        // dragging.
+        // Centre anchors are asserted against the CELL
+        // centre from the renderer's own layout formulas,
+        // not against the adornment rect (constructing
+        // contentCenter from adornment.center made the old
+        // check a tautology). Disc kinds （凸起/分岛圆钮/
+        // 分岛/凹口/霓虹/唱片/蹦床/星轨）: glyph alone in
+        // the disc, glyph centre == disc centre == cell
+        // centre within 1dp. Group kinds （透镜/凹槽/幕布/
+        // 折扇/弧形码头/传送带/水滴/卷轴/钢琴/摩天轮/屏风
+        // ...): icon+name group centred on the cell, glyph
+        // above the group centre by design. Horizontal
+        // pills may shift a few dp at the ends
+        // (pillGeometry neighbour protection) — bounded.
         final double recess =
             style.id == 'zipper' ? 9 * scale : 0;
-        expect(
-            (g.contentCenter.dx -
-                    (g.adornment.center.dx - recess))
-                .abs(),
-            lessThanOrEqualTo(1),
-            reason: '$where 图文组中心偏离饰件中心');
-        expect(
-            (g.contentCenter.dy - g.adornment.center.dy).abs(),
-            lessThanOrEqualTo(1),
-            reason: '$where 图文组纵向偏离饰件中心');
-        // Disc kinds: the glyph itself is the disc content,
-        // so icon centre == disc centre within 1dp (bump
-        // 凸起圆钮 gear-in-the-blue-disc, user screenshot).
         if (bottomNavDiscKinds.contains(style.id)) {
           expect(
               (g.glyphCenter.dx - g.adornment.center.dx).abs(),
@@ -103,15 +100,42 @@ void main() {
               (g.glyphCenter.dy - g.adornment.center.dy).abs(),
               lessThanOrEqualTo(1),
               reason: '$where 图标不在圆钮圆心（纵向）');
-          // At real bar scale the disc also stays centred on
-          // its cell (fitWidth shrinks at the ends instead of
-          // shifting sideways), drag position included.
           if (scale == 1) {
+            expect(
+                (g.glyphCenter.dx - g.cellCenterX).abs(),
+                lessThanOrEqualTo(1),
+                reason: '$where 圆钮图标偏离格中心');
             expect(
                 (g.adornment.center.dx - g.cellCenterX).abs(),
                 lessThanOrEqualTo(1),
                 reason: '$where 圆钮偏离格中心');
           }
+        } else if (bottomNavGroupKinds.contains(style.id)) {
+          // Group centred on the cell (ends shrink the
+          // adornment instead of shifting it); preview
+          // scale allows the mini-scene floor shift.
+          expect(
+              (g.contentCenter.dx - g.cellCenterX).abs(),
+              lessThanOrEqualTo(scale == 1 ? 1.5 : 6),
+              reason: '$where 图文组中心偏离格中心');
+          expect(
+              (g.glyphCenter.dx - g.cellCenterX).abs(),
+              lessThanOrEqualTo(scale == 1 ? 1.5 : 6),
+              reason: '$where 图标横向偏离格中心');
+          // Glyph rides above the group centre (column
+          // group), never below it.
+          expect(g.glyphCenter.dy,
+              lessThanOrEqualTo(g.contentCenter.dy + 1),
+              reason: '$where 图标应在图文组中心上方');
+        } else {
+          // Horizontal pills / capsule row: group centre
+          // stays near the cell centre (bounded end shift),
+          // recess-adjusted for zipper.
+          expect(
+              (g.contentCenter.dx + recess - g.cellCenterX)
+                  .abs(),
+              lessThanOrEqualTo(14 * scale + 1),
+              reason: '$where 图文组中心偏离格中心过远');
         }
       }
     }
@@ -324,5 +348,160 @@ void main() {
     expect(loaded.single.id, 'island');
     expect(loaded.single.spec.shape, BottomNavShape.island);
     expect(loaded.single.spec.drawProgram!.isProgram, isFalse);
+  });
+
+  test('12 scene kinds parse with params, bad known draw '
+      'repaired, custom bad draw rejected', () {
+    const List<String> sceneKinds = <String>[
+      'conveyor', 'paperPlane', 'droplet', 'vinyl',
+      'trampoline', 'maglev', 'scroll', 'orbit', 'piano',
+      'ferris', 'lighthouse', 'foldScreen',
+    ];
+    for (final String kind in sceneKinds) {
+      final BottomNavPresetDef def = BottomNavPresetDef.parse(
+        <String, Object?>{
+          'id': kind,
+          'kind': kind,
+          'name': kind,
+          'category': '动态场景',
+        },
+        where: 'test',
+      );
+      expect(def.category, '动态场景');
+      expect(def.params.length, greaterThanOrEqualTo(4),
+          reason: '$kind 细参数表不全');
+      expect(def.spec.shape.name, kind);
+    }
+    // Broken draw on a known kind: preset survives,
+    // renders dedicated, repair is flagged + noted.
+    final BottomNavPresetDef repaired = BottomNavPresetDef.parse(
+      <String, Object?>{
+        'id': 'vinyl',
+        'kind': 'vinyl',
+        'name': '旋转唱片',
+        'draw': <String, Object?>{
+          'mode': 'program',
+          'steps': <Object?>[
+            <String, Object?>{'op': 'nope'},
+          ],
+        },
+      },
+      where: 'test',
+    );
+    expect(repaired.drawIgnoredBad, isTrue);
+    expect(repaired.draw, isNull);
+    expect(repaired.spec.shape, BottomNavShape.vinyl);
+    expect(repaired.toJson().containsKey('draw'), isFalse);
+    final List<String> notes = bottomNavPresetNormalizationNotes(
+        <String, Object?>{
+          'id': 'vinyl',
+          'kind': 'vinyl',
+          'spec': <String, Object?>{},
+          'draw': <String, Object?>{
+            'mode': 'legacy',
+            'steps': <Object?>[
+              <String, Object?>{
+                'op': 'circle',
+                'cx': 0,
+                'cy': 0,
+                'r': 9,
+              },
+            ],
+          },
+        });
+    expect(notes.join(), contains('会被忽略'));
+    // Whole-file import with one broken known draw does
+    // not fail the batch.
+    final List<BottomNavPresetDef> batch =
+        parseBottomNavPresetFile(
+            '{"presets":[{"id":"orbit","kind":"orbit",'
+            '"name":"星轨环绕","draw":{"steps":[{"op":"x"}]}},'
+            '{"id":"piano","kind":"piano","name":"钢琴键"}]}');
+    expect(batch.length, 2);
+    // Custom broken draw still rejects with a reason.
+    expect(
+        () => BottomNavPresetDef.parse(
+              <String, Object?>{
+                'id': 'mybar3',
+                'kind': 'custom',
+                'name': '坏指令',
+                'draw': <String, Object?>{
+                  'steps': <Object?>[
+                    <String, Object?>{'op': 'x'},
+                  ],
+                },
+              },
+              where: 'test',
+            ),
+        throwsFormatException);
+    // Custom separate/sideDock limit is stated.
+    final List<String> limitNotes =
+        bottomNavPresetNormalizationNotes(<String, Object?>{
+      'id': 'mybar4',
+      'kind': 'custom',
+      'spec': <String, Object?>{'separateButtons': true},
+      'draw': <String, Object?>{
+        'mode': 'program',
+        'steps': <Object?>[
+          <String, Object?>{
+            'op': 'rrect',
+            'x': 0,
+            'y': 24,
+            'w': 360,
+            'h': 64,
+          },
+        ],
+      },
+    });
+    expect(limitNotes.join(), contains('做不了'));
+  });
+
+  test('custom opaque selected disc gets paired foreground',
+      () {
+    final BottomNavDrawProgram program = parseBottomNavDraw(
+      <String, Object?>{
+        'mode': 'program',
+        'steps': <Object?>[
+          <String, Object?>{
+            'op': 'circle',
+            'layer': 'over',
+            'repeat': 'selected',
+            'cx': r'$selX',
+            'cy': 40,
+            'r': 26,
+            'fill': 'selected',
+          },
+        ],
+      },
+      (String m) => FormatException(m),
+    );
+    // Saturated blue disc -> white glyph (not blue-on-blue).
+    expect(
+        bottomNavDrawSelectedForeground(
+            program, const Color(0xFF0A84FF)),
+        Colors.white);
+    // Pale fill -> dark ink.
+    final BottomNavDrawProgram pale = parseBottomNavDraw(
+      <String, Object?>{
+        'mode': 'program',
+        'steps': <Object?>[
+          <String, Object?>{
+            'op': 'rrect',
+            'layer': 'over',
+            'repeat': 'selected',
+            'x': 0,
+            'y': 24,
+            'w': 60,
+            'h': 44,
+            'fill': '#FFF3B0',
+          },
+        ],
+      },
+      (String m) => FormatException(m),
+    );
+    expect(
+        bottomNavDrawSelectedForeground(
+            pale, const Color(0xFF0A84FF)),
+        const Color(0xFF22252B));
   });
 }

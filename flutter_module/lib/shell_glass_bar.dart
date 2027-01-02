@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Vector3;
 
 import 'bottom_nav_draw.dart';
+import 'bottom_nav_scene.dart';
 import 'bottom_nav_style.dart';
 import 'ui_glass.dart' show GuardedScope, StyleFloatingButton, uiConfig;
 import 'ui_style.dart';
@@ -408,7 +409,20 @@ class GlassBottomBarState extends State<GlassBottomBar> {
           // 胶片/霓虹 faces are dark in light and dark mode alike,
           // so their glyphs/labels never take the light-mode
           // near-black unselected colour.
-          final Color color = spec.shape == BottomNavShape.film
+          // Custom instruction adornment: glyph/label take
+          // the paired on-colour of its opaque selected
+          // fill instead of vanishing into the same colour.
+          final Color? drawFg = selected &&
+                  (spec.drawProgram?.isProgram ?? false)
+              ? bottomNavDrawSelectedForeground(spec.drawProgram!,
+                  glassRef ? refBlue : accent)
+              : null;
+          final Color color = drawFg ??
+              (spec.shape == BottomNavShape.piano
+              // White keys in light and dark alike: unselected
+              // glyphs/labels are dark ink on the key face.
+              ? const Color(0xFF2A2C30)
+              : spec.shape == BottomNavShape.film
               ? (selected
                   ? const Color(0xFFFFB300)
                   : Colors.white.withAlpha(200))
@@ -427,7 +441,7 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       ? (selected ? refBlue : refUnselected)
                       : selected
                           ? accent
-                          : unselected;
+                          : unselected);
           final Widget label = Text(
             item.label,
             style: TextStyle(
@@ -2399,6 +2413,32 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                             ),
                           ),
                         ),
+                    // Dynamic scene morphologies: under-layer
+                    // motifs (belt/keys/wheel/beam/track...)
+                    // over the face, below the row; the
+                    // adornment body is the over layer in
+                    // _shapedAdornment. Same painter/layout
+                    // as the preview (bottom_nav_scene.dart).
+                    if (bottomNavIsSceneShape(spec.shape))
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: BottomNavScenePainter(
+                            shape: spec.shape,
+                            params: spec.params,
+                            selectedPos: clampedPos,
+                            itemCount: items.length,
+                            lift: lift,
+                            barHeight: barHeight,
+                            layer: 'under',
+                            sel: sel,
+                            face: face,
+                            dark: dark,
+                            glassAlpha: useGlass
+                                ? 1 - 0.35 * (t / 100).clamp(0.0, 1.0)
+                                : 1,
+                          ),
+                        ),
+                      ),
                     Positioned(
                         // 圆点指示 icons centre in their 48dp
                         // circles (centre lift+26), 8dp above
@@ -4341,6 +4381,147 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                       ),
                     ),
                   ]),
+            ),
+          ),
+        );
+      case BottomNavShape.conveyor:
+      case BottomNavShape.paperPlane:
+      case BottomNavShape.droplet:
+      case BottomNavShape.vinyl:
+      case BottomNavShape.trampoline:
+      case BottomNavShape.maglev:
+      case BottomNavShape.scroll:
+      case BottomNavShape.orbit:
+      case BottomNavShape.piano:
+      case BottomNavShape.ferris:
+      case BottomNavShape.lighthouse:
+      case BottomNavShape.foldScreen:
+        // Dynamic scene morphologies: shared layout/painter
+        // (bottom_nav_scene.dart) — glyph and label are
+        // placed at the layout's exact centres (disc kinds
+        // glyph == disc centre; group kinds group centred),
+        // settle animation keyed by the selected item so
+        // the plane flies / record spins / ball bounces /
+        // cabin rises / beam sweeps on every switch, and
+        // cx follows the drag between cells.
+        final int count =
+            cellWidth > 0 ? (barWidth / cellWidth).round() : 1;
+        final double selPos =
+            cellWidth > 0 ? cx / cellWidth - 0.5 : itemIndex.toDouble();
+        final Color sceneGlyph = switch (shape) {
+          BottomNavShape.paperPlane => selFg,
+          BottomNavShape.scroll => const Color(0xFF6B4E2E),
+          BottomNavShape.lighthouse => const Color(0xFF22252B),
+          _ => onSel,
+        };
+        final Color sceneLabel = switch (shape) {
+          BottomNavShape.paperPlane ||
+          BottomNavShape.vinyl ||
+          BottomNavShape.trampoline ||
+          BottomNavShape.orbit =>
+            sel,
+          BottomNavShape.scroll => const Color(0xFF6B4E2E),
+          BottomNavShape.lighthouse => const Color(0xFF22252B),
+          _ => onSel,
+        };
+        return Positioned.fill(
+          child: IgnorePointer(
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey<String>(
+                  _dragging ? 'scene-drag' : 'scene-${item.token}'),
+              tween: Tween<double>(begin: 0, end: 1),
+              duration: Duration(
+                  milliseconds: _dragging ? 0 : 650),
+              curve: Curves.easeOutCubic,
+              builder: (BuildContext context, double anim, Widget? _) {
+                final BottomNavSceneLayout layout =
+                    bottomNavSceneLayout(
+                  shape: shape,
+                  params: spec.params,
+                  cx: cx,
+                  lift: lift,
+                  cellWidth: cellWidth,
+                  barWidth: barWidth,
+                  anim: _dragging ? 1 : anim,
+                );
+                Widget centred(Offset centre, Widget child,
+                        {double width = 72}) =>
+                    Positioned(
+                      left: centre.dx - width / 2,
+                      top: centre.dy - 16,
+                      width: width,
+                      height: 32,
+                      child: Center(child: child),
+                    );
+                return Stack(clipBehavior: Clip.none, children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: BottomNavScenePainter(
+                        shape: shape,
+                        params: spec.params,
+                        selectedPos: selPos,
+                        itemCount: count,
+                        lift: lift,
+                        barHeight: spec.barHeight,
+                        layer: 'over',
+                        sel: sel,
+                        face: refPill,
+                        dark: dark,
+                        glassAlpha: useGlass
+                            ? 1 -
+                                0.35 *
+                                    (uiConfig.value.glassTranslucency /
+                                            100)
+                                        .clamp(0.0, 1.0)
+                            : 1,
+                        anim: _dragging ? 1 : anim,
+                      ),
+                    ),
+                  ),
+                  if (layout.horizontal)
+                    centred(
+                      layout.contentCenter,
+                      Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            badgedIcon(23 + iconDelta, sceneGlyph),
+                            SizedBox(
+                                width: showLabel ? labelGap + 3 : 0),
+                            if (showLabel)
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(item.label,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: sceneLabel)),
+                                ),
+                              ),
+                          ]),
+                      width: layout.adornment.width,
+                    )
+                  else ...[
+                    centred(layout.glyphCenter,
+                        badgedIcon(23 + iconDelta, sceneGlyph)),
+                    if (showLabel && layout.labelCenter != null)
+                      centred(
+                        layout.labelCenter!,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(item.label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: sceneLabel)),
+                        ),
+                        width: 64,
+                      ),
+                  ],
+                ]);
+              },
             ),
           ),
         );

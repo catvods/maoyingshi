@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'bottom_nav_draw.dart';
+import 'bottom_nav_scene.dart';
 
 /// The bottom-navigation styles: the presets of the
 /// 「底部导航栏」 settings page (see bottom_nav_style_page.dart).
@@ -59,7 +60,19 @@ enum BottomNavStyle {
   cardFan('cardFan', '卡片扇', '小卡片牌扇展开，选中抽出升高倾斜'),
   waveBuoy('waveBuoy', '波浪浮标', '图标浮在波浪线，选中波峰托起'),
   minimalTicks('minimalTicks', '极简刻度', '无栏面透壁纸，选中刻度变长带名称'),
-  capsuleStagger('capsuleStagger', '错落胶囊串', '胶囊高低错落，选中拉长显名称');
+  capsuleStagger('capsuleStagger', '错落胶囊串', '胶囊高低错落，选中拉长显名称'),
+  conveyor('conveyor', '传送带轨道', '传送带滚轮转动，选中格被带走'),
+  paperPlane('paperPlane', '纸飞机', '选中格乘纸飞机飞起，虚线航迹'),
+  droplet('droplet', '液态水滴', '选中格被水滴包裹融合'),
+  vinyl('vinyl', '旋转唱片', '选中格唱片转动，唱针落下'),
+  trampoline('trampoline', '蹦床弹跳', '选中格在蹦床上弹起落下'),
+  maglev('maglev', '磁悬浮列车', '选中格悬浮滑行，轨道发光'),
+  scroll('scroll', '卷轴展开', '选中格卷轴展开，纸面显图文'),
+  orbit('orbit', '星轨环绕', '选中格行星环绕，卫星绕行'),
+  piano('piano', '钢琴键', '选中键按下发光，黑白键排布'),
+  ferris('ferris', '摩天轮', '选中舱升到轮顶，轮盘转动'),
+  lighthouse('lighthouse', '灯塔光束', '选中格灯塔光束扫过'),
+  foldScreen('foldScreen', '折叠屏风', '选中格屏风三扇展开');
 
   const BottomNavStyle(this.id, this.displayName, this.description);
 
@@ -388,6 +401,70 @@ enum BottomNavStyle {
             labelMode: BottomNavLabelMode.selectedOnly,
             pillMode: BottomNavPillMode.none,
             shape: BottomNavShape.capsuleStagger),
+        // 12 dynamic scene morphologies (2027-01-02): the
+        // dedicated scene renderer (bottom_nav_scene.dart)
+        // draws each silhouette/motion; definitions ship in
+        // the external preset file like the other 37.
+        BottomNavStyle.conveyor => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.conveyor),
+        BottomNavStyle.paperPlane => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.paperPlane),
+        BottomNavStyle.droplet => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.droplet),
+        BottomNavStyle.vinyl => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.vinyl),
+        BottomNavStyle.trampoline => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.trampoline),
+        BottomNavStyle.maglev => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.maglev),
+        BottomNavStyle.scroll => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.scroll),
+        BottomNavStyle.orbit => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.orbit),
+        BottomNavStyle.piano => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.piano),
+        BottomNavStyle.ferris => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.ferris),
+        BottomNavStyle.lighthouse => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.lighthouse),
+        BottomNavStyle.foldScreen => const BottomNavStyleSpec(
+            barHeight: 64, iconSize: 22,
+            labelMode: BottomNavLabelMode.all,
+            pillMode: BottomNavPillMode.none,
+            shape: BottomNavShape.foldScreen),
       };
 }
 
@@ -405,7 +482,7 @@ enum BottomNavLabelMode {
 
 /// Bar silhouette family. Shaped presets draw their own outline
 /// and a selected adornment that follows the drag position.
-enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic, crescent, lens, film, neon, sideDock, groove, capsuleString, ribbon, origami, dots, zipper, domino, curtain, fan, pillCabin, doubleDrawer, arcDock, magnetTrack, cardFan, waveBuoy, minimalTicks, capsuleStagger }
+enum BottomNavShape { capsule, island, bump, notch, wave, stack, stretch, floatYield, elastic, drawer, dual, dualClassic, crescent, lens, film, neon, sideDock, groove, capsuleString, ribbon, origami, dots, zipper, domino, curtain, fan, pillCabin, doubleDrawer, arcDock, magnetTrack, cardFan, waveBuoy, minimalTicks, capsuleStagger, conveyor, paperPlane, droplet, vinyl, trampoline, maglev, scroll, orbit, piano, ferris, lighthouse, foldScreen }
 
 /// How the selection is drawn.
 enum BottomNavPillMode {
@@ -828,6 +905,93 @@ List<BottomNavParamDef> bottomNavParamsForKind(String kind) =>
           const BottomNavParamDef(
               'staggerOffset', '错落高低差', 5, 0, 12),
         ],
+      'conveyor' => <BottomNavParamDef>[
+          _corner(24),
+          _labelGap,
+          const BottomNavParamDef('beltHeight', '传送带高', 14, 8, 22),
+          const BottomNavParamDef('rollerSize', '滚轮直径', 7, 4, 12),
+          const BottomNavParamDef('crateWidth', '货箱宽', 58, 42, 76),
+        ],
+      'paperPlane' => <BottomNavParamDef>[
+          _corner(24),
+          _labelGap,
+          const BottomNavParamDef('planeSize', '纸飞机大小', 54, 40, 72),
+          const BottomNavParamDef('flightLift', '飞行升起', 14, 0, 28),
+          const BottomNavParamDef('dotSize', '航迹点直径', 3, 1, 6),
+        ],
+      'droplet' => <BottomNavParamDef>[
+          _corner(24),
+          _labelGap,
+          _knob(52),
+          const BottomNavParamDef(
+              'dropletStretch', '水滴拉伸', 1.08, 0.8, 1.4),
+        ],
+      'vinyl' => <BottomNavParamDef>[
+          _corner(24),
+          _labelGap,
+          _knob(54),
+          const BottomNavParamDef('grooveCount', '唱片纹路数', 4, 1, 8),
+          const BottomNavParamDef('centerLabel', '中心标贴直径', 18, 10, 30),
+        ],
+      'trampoline' => <BottomNavParamDef>[
+          _corner(24),
+          _labelGap,
+          _knob(44),
+          const BottomNavParamDef('bounceHeight', '弹跳高度', 16, 4, 30),
+          const BottomNavParamDef('matWidth', '蹦床面宽', 56, 40, 76),
+        ],
+      'maglev' => <BottomNavParamDef>[
+          _corner(20),
+          _labelGap,
+          _capW(76),
+          _capH(40),
+          const BottomNavParamDef(
+              'levitationGap', '悬浮间隙', 6, 2, 14),
+        ],
+      'scroll' => <BottomNavParamDef>[
+          _corner(16),
+          _labelGap,
+          const BottomNavParamDef('scrollWidth', '卷轴宽', 72, 52, 96),
+          const BottomNavParamDef('rollRadius', '卷轴杆半径', 9, 5, 14),
+          const BottomNavParamDef('paperHeight', '纸面高', 44, 32, 56),
+        ],
+      'orbit' => <BottomNavParamDef>[
+          _corner(24),
+          _labelGap,
+          _knob(44),
+          const BottomNavParamDef('ringWidth', '星轨环宽', 64, 48, 92),
+          const BottomNavParamDef('ringTilt', '星轨倾斜角度', 18, 0, 40),
+        ],
+      'piano' => <BottomNavParamDef>[
+          _corner(14),
+          _labelGap,
+          const BottomNavParamDef(
+              'keyPressDepth', '琴键按下深度', 5, 0, 10),
+          const BottomNavParamDef('glowBlur', '琴键辉光半径', 14, 0, 32),
+          const BottomNavParamDef(
+              'blackKeyWidth', '黑键宽', 10, 6, 16),
+        ],
+      'ferris' => <BottomNavParamDef>[
+          _corner(20),
+          _labelGap,
+          const BottomNavParamDef('wheelRadius', '摩天轮半径', 44, 30, 60),
+          const BottomNavParamDef('cabinWidth', '座舱宽', 52, 40, 68),
+          const BottomNavParamDef('cabinHeight', '座舱高', 40, 30, 52),
+        ],
+      'lighthouse' => <BottomNavParamDef>[
+          _corner(18),
+          _labelGap,
+          const BottomNavParamDef('beamLength', '光束长', 90, 40, 150),
+          const BottomNavParamDef('beamSpread', '光束张角宽', 26, 10, 48),
+          const BottomNavParamDef('towerWidth', '灯塔宽', 40, 30, 54),
+        ],
+      'foldScreen' => <BottomNavParamDef>[
+          _corner(14),
+          _labelGap,
+          const BottomNavParamDef('panelWidth', '屏风单扇宽', 24, 16, 36),
+          const BottomNavParamDef('panelHeight', '屏风高', 48, 36, 60),
+          const BottomNavParamDef('foldAngle', '折叠角度', 28, 0, 60),
+        ],
       'custom' => <BottomNavParamDef>[_corner(28), _labelGap],
       _ => <BottomNavParamDef>[_corner(28), _labelGap],
     };
@@ -912,7 +1076,7 @@ List<String> bottomNavParamSaturationNotes(
     notes.add('circleDiameterMax（圆钮直径上限）超过栏高 64 后不再变大，'
         '且每格宽度更窄时按格宽夹取（有效上限 = 栏高与格宽的较小值）');
   }
-  if (const <String>{'wave', 'stretch', 'pillCabin'}.contains(kind) &&
+  if (const <String>{'wave', 'stretch', 'pillCabin', 'maglev'}.contains(kind) &&
       v('capsuleWidth', 84) > 84) {
     notes.add('capsuleWidth（胶囊宽）超过约一格宽+18 后受邻格保护'
         '不再变宽（不压邻格图标名称），改小则立即生效');
@@ -966,6 +1130,7 @@ class BottomNavPresetDef {
     required this.spec,
     this.params = const <String, Object?>{},
     this.draw,
+    this.drawIgnoredBad = false,
     this.extraTop = const <String, Object?>{},
     this.extraSpec = const <String, Object?>{},
   });
@@ -995,6 +1160,15 @@ class BottomNavPresetDef {
   /// draws from it, as the fallback for a morphology that
   /// has no dedicated renderer yet.
   final BottomNavDrawProgram? draw;
+
+  /// True when this known-kind definition carried a broken
+  /// draw that parse dropped instead of failing the whole
+  /// definition (2027-01-02): the preset imports/loads and
+  /// renders dedicated, the broken draw is not round-tripped
+  /// (export writes the repaired definition), and import /
+  /// editor surface the repair. kind "custom" never sets
+  /// this — its broken draw still rejects with the reason.
+  final bool drawIgnoredBad;
 
   /// Unknown top-level / spec keys from the definition file,
   /// preserved verbatim (like unknown params keys) so a newer
@@ -1071,9 +1245,23 @@ class BottomNavPresetDef {
     // normalised to mode "legacy" here, so it round-trips
     // verbatim but can never restyle the kind, and the
     // stored pick keeps working without re-importing.
-    BottomNavDrawProgram? draw = m['draw'] == null
-        ? null
-        : parseBottomNavDraw(m['draw'], bad);
+    BottomNavDrawProgram? draw;
+    bool drawIgnoredBad = false;
+    if (m['draw'] != null) {
+      try {
+        draw = parseBottomNavDraw(m['draw'], bad);
+      } on FormatException {
+        // A known kind's broken draw must not sink the
+        // preset (whole import batch / stored pick falling
+        // back to classic): drop the draw, render dedicated,
+        // report the repair. Custom has no dedicated
+        // renderer to fall back to, so its broken draw
+        // still rejects below with the reason.
+        if (kind == 'custom') rethrow;
+        draw = null;
+        drawIgnoredBad = true;
+      }
+    }
     if (kind == 'custom' && (draw == null || !draw.isProgram)) {
       throw bad('kind「custom」是纯绘图指令形态，必须带 '
           'draw {mode: "program", steps: [...]}');
@@ -1197,6 +1385,7 @@ class BottomNavPresetDef {
       ),
       params: params,
       draw: draw,
+      drawIgnoredBad: drawIgnoredBad,
       extraTop: extraTop,
       extraSpec: extraSpec,
     );
@@ -1239,13 +1428,37 @@ List<String> bottomNavPresetNormalizationNotes(Object? raw) {
   // renderer draws it and the draw is ignored (see parse);
   // say so at import / code-editor save instead of letting
   // the edit silently do nothing.
-  if (kind != 'custom' && raw['draw'] is Map) {
-    final Object? mode = (raw['draw'] as Map)['mode'];
-    if (mode == null || mode == 'program') {
-      notes.add('「$kind」是已知形态，按专用画法渲染，'
-          'draw 绘图指令会被忽略（改细参数/spec 才生效；'
-          '全新形态请用 kind=custom）');
+  if (kind != 'custom' && raw['draw'] != null) {
+    // Any draw on a known kind — program, legacy, or
+    // broken — is ignored for drawing; say so at import /
+    // code-editor preview + save instead of letting the
+    // edit silently do nothing (2027-01-02: the legacy
+    // mode used to pass without a word).
+    bool broken = false;
+    try {
+      parseBottomNavDraw(
+          raw['draw'], (String m) => FormatException(m));
+    } on FormatException {
+      broken = true;
     }
+    notes.add(broken
+        ? '「$kind」的 draw 绘图指令已损坏，已忽略并按专用画法'
+            '渲染（预设本身保留、不回落经典磨砂；保存/导出后'
+            '坏 draw 不再带回）'
+        : '「$kind」是已知形态，按专用画法渲染，'
+            'draw 绘图指令会被忽略（改细参数/spec 才生效；'
+            '全新形态请用 kind=custom）');
+  }
+  if (kind == 'custom' &&
+      (rawSpec['separateButtons'] == true ||
+          rawSpec['shape'] == 'sideDock' ||
+          rawSpec['shape'] == 'separate')) {
+    // Honest limit of the instruction fallback: it draws
+    // one horizontal bar; separate circles / the vertical
+    // side dock are dedicated-renderer morphologies.
+    notes.add('kind=custom 绘图指令兜底只画横栏，做不了'
+        '分离按钮/侧边竖坞（已按横栏绘制）；需要这两种形态'
+        '请用已知 kind，或等发版加专用画法');
   }
   // Geometry clamp notes (custom instruction fallback
   // only): an adornment sized past the neighbour-safe
@@ -1876,22 +2089,53 @@ class BottomNavAdornmentGeometry {
   final double barHeight;
 }
 
-/// Kinds whose glyph alone sits in a disc/knob: glyph centre
-/// must equal adornment centre (<=1dp, asserted in CI).
+/// Kinds whose glyph ALONE sits in a disc/knob/ball/planet
+/// (label on its own baseline below, never pushing the
+/// glyph): glyph centre must equal adornment centre AND
+/// the cell centre (<=1dp, asserted in CI). 凸起/分岛圆钮/
+/// 分岛/凹口/浮岛让位/霓虹 + 旋转唱片/蹦床弹跳/星轨环绕.
 const Set<String> bottomNavDiscKinds = <String>{
   'bump',
   'dualClassic',
   'notch',
   'float',
   'dual',
-  'groove',
-  'lens',
   'neon',
+  'vinyl',
+  'trampoline',
+  'orbit',
+};
+
+/// Kinds whose icon+name GROUP rides centred in/on the
+/// adornment (透镜/凹槽/幕布/折扇/弧形码头/弹线/波浪浮标/
+/// 圆弧桥/极简刻度 + 传送带/液态水滴/卷轴/钢琴键/摩天轮/
+/// 折叠屏风/纸飞机/灯塔）: the group centre coincides with
+/// the adornment centre horizontally and the glyph sits
+/// above the group centre by design — asserting glyph ==
+/// adornment centre for these (the pre-2027-01-02 mirror
+/// did, by constructing contentCenter from the adornment
+/// rect) was a tautology, not a centre check. CI now
+/// asserts group/glyph centres against the CELL centre
+/// from the renderer's own anchors, so a clamp that
+/// shifts an adornment sideways actually fails.
+const Set<String> bottomNavGroupKinds = <String>{
+  'lens',
+  'groove',
   'elastic',
   'curtain',
   'fan',
   'arcDock',
   'waveBuoy',
+  'crescent',
+  'minimalTicks',
+  'conveyor',
+  'paperPlane',
+  'droplet',
+  'scroll',
+  'piano',
+  'ferris',
+  'lighthouse',
+  'foldScreen',
 };
 
 BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
@@ -1904,6 +2148,31 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
 }) {
   final BottomNavStyleSpec spec = style.spec.withParams(params);
   final BottomNavShape shape = spec.shape;
+  // Scene morphologies: layout comes from the shared
+  // scene renderer itself (bottom_nav_scene.dart), the
+  // same code the live bar and preview draw with — no
+  // mirror table to drift.
+  if (bottomNavIsSceneShape(shape)) {
+    final double sceneLift = 24 * scale;
+    final double sceneCell = barWidth / itemCount;
+    final BottomNavSceneLayout layout = bottomNavSceneLayout(
+      shape: shape,
+      params: params,
+      cx: (selectedPos + 0.5) * sceneCell,
+      lift: sceneLift,
+      cellWidth: sceneCell,
+      barWidth: barWidth,
+      scale: scale,
+    );
+    return BottomNavAdornmentGeometry(
+      adornment: layout.adornment,
+      contentCenter: layout.contentCenter,
+      glyphCenter: layout.glyphCenter,
+      cellCenterX: (selectedPos + 0.5) * sceneCell,
+      lift: sceneLift,
+      barHeight: spec.barHeight * scale,
+    );
+  }
   final bool capsulePath =
       shape == BottomNavShape.capsule || shape == BottomNavShape.island;
   final double lift =
@@ -1965,6 +2234,11 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
   late final double h;
   late final double centerY;
   double? pillLeft;
+  // Glyph / group centre offsets from the adornment
+  // centre, from the renderer's layout anchors (column
+  // group: glyph above centre; disc kinds: both zero).
+  double glyphDy = 0;
+  double contentDy = 0;
   switch (shape) {
     case BottomNavShape.capsule:
     case BottomNavShape.island:
@@ -2002,6 +2276,7 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
       w = fitWidth(p('cardWidth', 62) * scale, margin: 4);
       h = p('cardHeight', 62) * scale;
       centerY = 18 * scale;
+      glyphDy = -8 * scale;
     case BottomNavShape.stretch:
       final (double left, double width) =
           pillGeometry(p('capsuleWidth', 84) * scale);
@@ -2022,6 +2297,8 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
       w = fitWidth(60 * scale);
       h = 44 * scale;
       centerY = 20 * scale;
+      glyphDy = -10.5 * scale;
+      contentDy = 8.5 * scale;
     case BottomNavShape.drawer:
       w = fitWidth(p('tabWidth', 54) * scale, margin: 4);
       h = p('tabHeight', 66) * scale;
@@ -2033,13 +2310,16 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
       w = fitWidth(60 * scale);
       h = 52 * scale;
       centerY = 30 * scale;
+      glyphDy = -8 * scale;
     case BottomNavShape.lens:
       w = h = fitWidth(knobCap(p('knobDiameter', 58) * scale, 64));
       centerY = 7 * scale;
+      glyphDy = -8 * scale;
     case BottomNavShape.film:
       w = fitWidth(p('frameWidth', 54) * scale, margin: 4);
       h = p('frameHeight', 42) * scale;
       centerY = 32 * scale;
+      glyphDy = -8 * scale;
     case BottomNavShape.neon:
       w = h = fitWidth(knobCap(p('knobDiameter', 54) * scale, 56));
       centerY = 17 * scale;
@@ -2051,6 +2331,7 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
     case BottomNavShape.groove:
       w = h = knobCap(p('knobDiameter', 48) * scale, 52);
       centerY = 38 * scale;
+      glyphDy = -8 * scale;
     case BottomNavShape.capsuleString:
       // Shell: width = cell - gap*76/capsuleWidth, clamped
       // inside the cell, centred on cx.
@@ -2094,14 +2375,18 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
           : cellWidth - 14 * scale;
       h = p('tileHeight', 54) * scale;
       centerY = 30 * scale;
+      glyphDy = -14 * scale;
+      contentDy = -6 * scale;
     case BottomNavShape.curtain:
       w = fitWidth(p('spotWidth', 58) * scale);
       h = 58 * scale;
       centerY = 32 * scale;
+      glyphDy = -8 * scale;
     case BottomNavShape.fan:
       w = fitWidth(58 * scale);
       h = 54 * scale;
       centerY = 32 * scale;
+      glyphDy = -8 * scale;
     case BottomNavShape.pillCabin:
       final (double left, double width) =
           pillGeometry(p('capsuleWidth', 84) * scale);
@@ -2120,6 +2405,7 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
       w = fitWidth(60 * scale);
       h = 52 * scale;
       centerY = 30 * scale;
+      glyphDy = -8 * scale;
     case BottomNavShape.magnetTrack:
       w = fitWidth(p('knobWidth', 46) * scale, margin: 4);
       h = p('knobHeight', 44) * scale;
@@ -2132,10 +2418,13 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
       w = fitWidth(60 * scale);
       h = 52 * scale;
       centerY = 22 * scale;
+      glyphDy = -4 * scale;
+      contentDy = 8 * scale;
     case BottomNavShape.minimalTicks:
       w = fitWidth(60 * scale);
       h = 48 * scale;
       centerY = 30 * scale;
+      glyphDy = -8 * scale;
     case BottomNavShape.capsuleStagger:
       final (double left, double width) =
           pillGeometry(p('capsuleWidth', 58) * scale);
@@ -2143,17 +2432,28 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
       w = width;
       h = (p('capsuleHeight', 42) + 8) * scale;
       centerY = 32 * scale;
+    default:
+      // Scene shapes return above; unreachable, kept so
+      // the switch stays exhaustive as kinds are added.
+      w = fitWidth(56 * scale);
+      h = 48 * scale;
+      centerY = 28 * scale;
   }
   final double left = pillLeft ?? clampLeft(w, shape == BottomNavShape.bump || shape == BottomNavShape.dualClassic ? 4 : 2);
   final Rect adornment =
       Rect.fromLTWH(left, lift + centerY - h / 2, w, h);
-  // Content rides centred inside the adornment (Center / Row
-  // centre / Column centre in the renderer); zipper's group
+  // Content/glyph centres from the renderer's anchors,
+  // NOT copied from the adornment rect: horizontally the
+  // renderer centres the group on the adornment's own
+  // left+width (clampLeft/fitWidth/pillGeometry above),
+  // so comparing against the cell centre (cx) in CI
+  // catches a sideways clamp shift; zipper's group
   // centres on the recess, left of the ring zone.
+  // Vertically the group/glyph sit at centerY+offset.
   final double recessShift =
       shape == BottomNavShape.zipper ? 9 * scale : 0;
   final Offset contentCenter = Offset(
-      adornment.center.dx - recessShift, adornment.center.dy);
+      left + w / 2 - recessShift, lift + centerY + contentDy);
   // Horizontal icon+name pills: glyph left of group centre.
   final bool horizontal = shape == BottomNavShape.wave ||
       shape == BottomNavShape.stretch ||
@@ -2163,7 +2463,7 @@ BottomNavAdornmentGeometry bottomNavDedicatedGeometry({
       shape == BottomNavShape.doubleDrawer;
   final Offset glyphCenter = horizontal
       ? Offset(contentCenter.dx - 14 * scale, contentCenter.dy)
-      : contentCenter;
+      : Offset(contentCenter.dx, lift + centerY + glyphDy);
   return BottomNavAdornmentGeometry(
     adornment: adornment,
     contentCenter: contentCenter,

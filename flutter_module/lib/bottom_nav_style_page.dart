@@ -8,6 +8,7 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 
 import 'bottom_nav_draw.dart';
+import 'bottom_nav_scene.dart';
 import 'bottom_nav_style.dart';
 import 'home_theme.dart';
 import 'merged_theme.dart';
@@ -216,6 +217,19 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
       if (geometryNotes.isNotEmpty) {
         msg.write('；${geometryNotes.length} 处饰件尺寸超界已夹取'
             '（${geometryNotes.first}）');
+      }
+      final int badDraw = defs.where((BottomNavPresetDef d) => d.drawIgnoredBad).length;
+      if (badDraw > 0) {
+        msg.write('；$badDraw 个预设的 draw 已损坏，已忽略并按'
+            '专用画法渲染（预设保留、不回落经典磨砂）');
+      }
+      final int legacyDraw = defs
+          .where((BottomNavPresetDef d) =>
+              d.kind != 'custom' && d.draw != null)
+          .length;
+      if (legacyDraw > 0) {
+        msg.write('；$legacyDraw 个已知形态的 draw 绘图指令会被'
+            '忽略，按 kind 专用画法渲染（改细参数/spec 才生效）');
       }
       _toast(msg.toString());
     } on FormatException catch (e) {
@@ -486,10 +500,10 @@ class _BottomNavStylePageState extends State<BottomNavStylePage> {
                   padding: const EdgeInsets.only(top: 16),
                   child: Text(
                     '本体只内置经典磨砂、液态玻璃、简洁通栏、分离按钮；'
-                    '其余预设在导入文件里，导入后按分类出现在这里。'
+                    '其余 49 种预设在导入文件里（bottom-nav-presets-49.json，含 12 种动态场景），导入后按分类出现在这里；旧 37 种文件照常可导入。'
                     '导出只含已导入的预设，本体 4 种不在导出文件里。'
                     '长按或点卡片右上角可看/改定义代码、复制、导出、删除。'
-                    '41 种已知形态按专用画法渲染（改 spec/细参数生效，'
+                    '53 种已知形态按专用画法渲染（改 spec/细参数生效，'
                     '定义里的 draw 绘图指令会被忽略，不用重新导入）；'
                     '只有 kind=custom 的全新形态才按 draw 指令兜底绘制，'
                     '新形态以后发版加专用画法。',
@@ -580,6 +594,7 @@ const List<String> _knownCategories = <String>[
   '栏面变形',
   '独立单元',
   '场景主题',
+  '动态场景',
   '自定义',
 ];
 
@@ -797,6 +812,7 @@ const List<String> _previewTokens = <String>[
   'following',
   'local_source',
   'setting',
+  'search',
 ];
 
 
@@ -822,9 +838,21 @@ const List<String> _previewTokens = <String>[
 /// layout stays hand-drawn; every dimension in it is driven
 /// by the definition through the helpers below.
 class _StylePreview extends StatelessWidget {
-  const _StylePreview({required this.def, required this.dark});
+  const _StylePreview({
+    required this.def,
+    required this.dark,
+    this.selectedIndex,
+    this.itemCount = 6,
+  });
 
   final BottomNavPresetDef def;
+
+  /// Preview scene selection/count (code editor switches
+  /// 首/中/末 + 6/7格 so end shrinkage and 7-cell crowding
+  /// are visible before saving; picker cards keep the
+  /// middle-of-6 scene). Null = middle.
+  final int? selectedIndex;
+  final int itemCount;
 
   BottomNavStyle get style => def.kindStyle;
 
@@ -863,9 +891,11 @@ class _StylePreview extends StatelessWidget {
         final Color iconColor = scheme.onSurfaceVariant;
         final Color rim = scheme.outlineVariant;
         const List<String> labels = <String>[
-          '首页', '直播', '短剧', '追更', '实验室', '设置',
+          '首页', '直播', '短剧', '追更', '实验室', '设置', '搜索',
         ];
-        const int sel = 2;
+        final int count = itemCount.clamp(4, 7);
+        final int sel =
+            (selectedIndex ?? (count == 7 ? 3 : 2)).clamp(0, count - 1);
         // No backing plate: the mini bar sits directly on the
         // card face. The old surfaceContainerLow rectangle read
         // as a spare pale/white block inside every preview card
@@ -901,7 +931,7 @@ class _StylePreview extends StatelessWidget {
                   (quickReserve ? 34 : 0);
               final double w = avail * widthRatio;
               final double xOffset = (avail - w) / 2;
-              final double cell = w / _previewTokens.length;
+              final double cell = w / count;
               final double cx = (sel + 0.5) * cell;
               // Kind "custom" preview: the instruction fallback
               // draws the scene (known kinds preview through
@@ -935,7 +965,7 @@ class _StylePreview extends StatelessWidget {
                             params: spec.params,
                             colors: drawColors,
                             selectedPos: sel.toDouble(),
-                            itemCount: _previewTokens.length,
+                            itemCount: count,
                             lift: 18,
                             barHeight: 46,
                           ),
@@ -947,7 +977,7 @@ class _StylePreview extends StatelessWidget {
                             params: spec.params,
                             colors: drawColors,
                             selectedPos: sel.toDouble(),
-                            itemCount: _previewTokens.length,
+                            itemCount: count,
                             lift: 18,
                             barHeight: 46,
                           ),
@@ -960,7 +990,7 @@ class _StylePreview extends StatelessWidget {
                           child: Row(
                             children: [
                               for (int i = 0;
-                                  i < _previewTokens.length;
+                                  i < count;
                                   i++)
                                 Expanded(
                                   child: Center(
@@ -1063,7 +1093,7 @@ class _StylePreview extends StatelessWidget {
                   height: height,
                   child: Row(
                     children: [
-                      for (int i = 0; i < _previewTokens.length; i++)
+                      for (int i = 0; i < count; i++)
                         Expanded(
                           child: i == hide
                               ? const SizedBox.shrink()
@@ -1262,6 +1292,148 @@ class _StylePreview extends StatelessWidget {
                 );
               }
 
+              // Dynamic scene morphologies preview through
+              // the shared scene layout/painter at preview
+              // scale — same source as the live bar, so
+              // params/首末/7格 preview exactly.
+              if (bottomNavIsSceneShape(spec.shape) &&
+                  !spec.separateButtons) {
+                const double sceneLift = 18;
+                const double sceneBarH = 46;
+                const double sceneScale = sceneBarH / 64;
+                final BottomNavSceneLayout layout =
+                    bottomNavSceneLayout(
+                  shape: spec.shape,
+                  params: spec.params,
+                  cx: cx,
+                  lift: sceneLift,
+                  cellWidth: cell,
+                  barWidth: w,
+                  scale: sceneScale,
+                );
+                BottomNavScenePainter scenePainter(String layer) =>
+                    BottomNavScenePainter(
+                      shape: spec.shape,
+                      params: spec.params,
+                      selectedPos: sel.toDouble(),
+                      itemCount: count,
+                      lift: sceneLift,
+                      barHeight: sceneBarH,
+                      layer: layer,
+                      sel: accent,
+                      face: barSurface,
+                      dark: scheme.brightness == Brightness.dark,
+                      glassAlpha: 1,
+                      scale: sceneScale,
+                    );
+                final Color sceneGlyph =
+                    switch (spec.shape) {
+                  BottomNavShape.paperPlane => accent,
+                  BottomNavShape.scroll =>
+                    const Color(0xFF6B4E2E),
+                  BottomNavShape.lighthouse =>
+                    const Color(0xFF22252B),
+                  _ => scheme.onPrimary,
+                };
+                final Color sceneLabel =
+                    switch (spec.shape) {
+                  BottomNavShape.paperPlane ||
+                  BottomNavShape.vinyl ||
+                  BottomNavShape.trampoline ||
+                  BottomNavShape.orbit =>
+                    accent,
+                  BottomNavShape.scroll =>
+                    const Color(0xFF6B4E2E),
+                  BottomNavShape.lighthouse =>
+                    const Color(0xFF22252B),
+                  _ => scheme.onPrimary,
+                };
+                Widget centredPv(Offset centre, Widget child,
+                        {double width = 52}) =>
+                    Positioned(
+                      left: centre.dx - width / 2,
+                      top: centre.dy - 12,
+                      width: width,
+                      height: 24,
+                      child: Center(child: child),
+                    );
+                return Transform.translate(
+                  offset: Offset(xOffset, 0),
+                  child: SizedBox(
+                    width: w,
+                    height: 64,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        face(
+                            top: sceneLift,
+                            height: sceneBarH,
+                            radius: 16),
+                        Positioned.fill(
+                          child: CustomPaint(
+                              painter: scenePainter('under')),
+                        ),
+                        rowIcons(
+                          top: sceneLift,
+                          height: sceneBarH,
+                          hide: sel,
+                          color: spec.shape ==
+                                  BottomNavShape.piano
+                              ? const Color(0xFF2A2C30)
+                              : null,
+                        ),
+                        Positioned.fill(
+                          child: CustomPaint(
+                              painter: scenePainter('over')),
+                        ),
+                        if (layout.horizontal)
+                          centredPv(
+                            layout.contentCenter,
+                            Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  glyph(sel,
+                                      selected: true,
+                                      size: 12,
+                                      color: sceneGlyph),
+                                  if (showLabels) ...[
+                                    SizedBox(
+                                        width: 2 + labelGapPv),
+                                    Text(labels[sel],
+                                        style: TextStyle(
+                                            fontSize: 8,
+                                            fontWeight:
+                                                FontWeight.w700,
+                                            color: sceneLabel)),
+                                  ],
+                                ]),
+                            width: layout.adornment.width,
+                          )
+                        else ...[
+                          centredPv(
+                              layout.glyphCenter,
+                              glyph(sel,
+                                  selected: true,
+                                  size: 13,
+                                  color: sceneGlyph)),
+                          if (showLabels &&
+                              layout.labelCenter != null)
+                            centredPv(
+                              layout.labelCenter!,
+                              Text(labels[sel],
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                      fontSize: 8,
+                                      fontWeight: FontWeight.w600,
+                                      color: sceneLabel)),
+                              width: 44,
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }
               final List<Widget> children;
               // separateButtons renders as separate circles
               // whatever the kind (live bar checks it first);
@@ -1355,7 +1527,7 @@ class _StylePreview extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           for (int i = 0;
-                              i < _previewTokens.length;
+                              i < count;
                               i++) ...[
                             if (i > 0) SizedBox(width: gap),
                             Container(
@@ -1985,7 +2157,7 @@ class _StylePreview extends StatelessWidget {
                       child: Column(
                         children: [
                           for (int i = 0;
-                              i < _previewTokens.length;
+                              i < count;
                               i++)
                             Expanded(
                               child: Center(
@@ -2024,7 +2196,7 @@ class _StylePreview extends StatelessWidget {
                   // 独立胶囊串: one capsule per cell, selected
                   // dark (light) / accent (dark).
                   children = [
-                    for (int i = 0; i < _previewTokens.length; i++)
+                    for (int i = 0; i < count; i++)
                       Positioned(
                         // Same width formula as the bar
                         // (preview scale 0.5): capsuleGap and
@@ -2191,7 +2363,7 @@ class _StylePreview extends StatelessWidget {
                       child: Row(
                         children: [
                           for (int i = 0;
-                              i < _previewTokens.length;
+                              i < count;
                               i++)
                             Expanded(
                               child: i == sel ||
@@ -2259,7 +2431,7 @@ class _StylePreview extends StatelessWidget {
                   ];
                 case BottomNavStyle.domino:
                   children = [
-                    for (int i = 0; i < _previewTokens.length; i++)
+                    for (int i = 0; i < count; i++)
                       Positioned(
                         left: (i + 0.5) * cell -
                             11 * ratio('tileWidth'),
@@ -2491,7 +2663,7 @@ class _StylePreview extends StatelessWidget {
                   // 圆点指示: bare circles, selected widened
                   // into a pill, dot row underneath.
                   children = [
-                    for (int i = 0; i < _previewTokens.length; i++)
+                    for (int i = 0; i < count; i++)
                       if (i != sel)
                         Positioned(
                           left: (i + 0.5) * cell -
@@ -2539,7 +2711,7 @@ class _StylePreview extends StatelessWidget {
                         ),
                       ),
                     ),
-                    for (int i = 0; i < _previewTokens.length; i++)
+                    for (int i = 0; i < count; i++)
                       Positioned(
                         left: (i + 0.5) * cell -
                             pv('dotSize', 6) * 5 / 12,
@@ -2605,7 +2777,7 @@ class _StylePreview extends StatelessWidget {
                     ),
                     face(top: 34, height: 26, radius: 13),
                     rowIcons(top: 32, height: 22),
-                    for (int i = 0; i < _previewTokens.length; i++)
+                    for (int i = 0; i < count; i++)
                       Positioned(
                         left: (i + 0.5) * cell -
                             pv('dotSize', 6) / 3,
@@ -2685,7 +2857,7 @@ class _StylePreview extends StatelessWidget {
                   // 卡片扇: fanned mini cards, selected drawn
                   // out raised and tilted.
                   children = [
-                    for (int i = 0; i < _previewTokens.length; i++)
+                    for (int i = 0; i < count; i++)
                       if (i != sel)
                         Positioned(
                           left: (i + 0.5) * cell -
@@ -2780,7 +2952,7 @@ class _StylePreview extends StatelessWidget {
                               selected: true, size: 14, color: accent)),
                     ),
                     selLabel(top: 42),
-                    for (int i = 0; i < _previewTokens.length; i++)
+                    for (int i = 0; i < count; i++)
                       Positioned(
                         left: (i + 0.5) * cell -
                             (i == sel
@@ -2807,11 +2979,31 @@ class _StylePreview extends StatelessWidget {
                         ),
                       ),
                   ];
+                case BottomNavStyle.conveyor:
+                case BottomNavStyle.paperPlane:
+                case BottomNavStyle.droplet:
+                case BottomNavStyle.vinyl:
+                case BottomNavStyle.trampoline:
+                case BottomNavStyle.maglev:
+                case BottomNavStyle.scroll:
+                case BottomNavStyle.orbit:
+                case BottomNavStyle.piano:
+                case BottomNavStyle.ferris:
+                case BottomNavStyle.lighthouse:
+                case BottomNavStyle.foldScreen:
+                  // Scene morphologies return through the
+                  // shared scene preview above; this only
+                  // covers separateButtons=true definitions.
+                  children = [
+                    face(top: 18, height: 46, radius: 16),
+                    rowIcons(
+                        top: 18, height: 46, selectedIndex: sel),
+                  ];
                 case BottomNavStyle.capsuleStagger:
                   // 错落胶囊串: staggered capsules, selected
                   // stretched with its name.
                   children = [
-                    for (int i = 0; i < _previewTokens.length; i++)
+                    for (int i = 0; i < count; i++)
                       if (i != sel)
                         Positioned(
                           left: (i + 0.5) * cell -
@@ -3738,6 +3930,11 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
   List<String> _clampNotes = const <String>[];
   bool _saving = false;
 
+  /// Preview scene: 首/中/末 selection + 6/7 cells, so end
+  /// shrinkage and 7-cell crowding show before saving.
+  int _previewSel = 2;
+  int _previewCount = 6;
+
   @override
   void initState() {
     super.initState();
@@ -3751,6 +3948,10 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
     _error = widget.initial.isBuiltin
         ? '这是本体预设 id，保存前请把 id 改成新名字（存为副本）'
         : null;
+    // Known-kind draw / custom limits are stated from the
+    // first frame, not only after an edit reparses.
+    _clampNotes = bottomNavPresetNormalizationNotes(
+        widget.initial.toJson());
     _text.addListener(_reparse);
   }
 
@@ -3837,13 +4038,19 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
       await bottomNavStyleController.pickManualDef(def);
     }
     if (!mounted) return;
+    final String drawNote = def.drawIgnoredBad
+        ? '；draw 已损坏已忽略，按专用画法渲染'
+        : def.kind != 'custom' && def.draw != null
+            ? '；draw 绘图指令已被忽略，按 kind 专用画法渲染'
+                '（改细参数/spec 才生效）'
+            : '';
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(!ok
             ? '保存失败：本体预设不可覆盖，或已达预设上限 '
                 '$maxBottomNavPresets 个（先删除一些副本）'
             : idChanged && !widget.selectOnSave
-                ? '已保存副本「${def.name}」，未自动选中，点卡片可切换'
-                : '已保存「${def.name}」')));
+                ? '已保存副本「${def.name}」，未自动选中，点卡片可切换$drawNote'
+                : '已保存「${def.name}」$drawNote')));
     Navigator.of(context).pop();
   }
 
@@ -3885,7 +4092,38 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
                     children: [
                       _StylePreview(
                           def: draft,
-                          dark: uiConfig.value.darkMode),
+                          dark: uiConfig.value.darkMode,
+                          selectedIndex: _previewSel,
+                          itemCount: _previewCount),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final (String, int) option
+                              in <(String, int)>[
+                            ('首格', 0),
+                            ('中格', _previewCount == 7 ? 3 : 2),
+                            ('末格', _previewCount - 1),
+                          ])
+                            ChoiceChip(
+                              label: Text(option.$1),
+                              selected: _previewSel == option.$2,
+                              onSelected: (_) => setState(
+                                  () => _previewSel = option.$2),
+                            ),
+                          for (final int n in <int>[6, 7])
+                            ChoiceChip(
+                              label: Text('$n 格'),
+                              selected: _previewCount == n,
+                              onSelected: (_) => setState(() {
+                                _previewCount = n;
+                                if (_previewSel >= n) {
+                                  _previewSel = n - 1;
+                                }
+                              }),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       Text(
                         '${draft.name} · kind=${draft.kind} · '
@@ -3968,6 +4206,8 @@ class _PresetCodeEditorPageState extends State<_PresetCodeEditorPage> {
               '恢复默认值，未知键（顶层/spec/params）原样保留。'
               'shape 与 kind 不一致时按 kind 归一（改形态请改 kind）；'
               'labelMode=none 时饰件与预览都不显名称。'
+              '已知形态改 draw 不会变样（专用画法以 kind+细参数为准，保存时会提示）；'
+              'kind=custom 绘图指令兜底只画横栏，做不了分离按钮/侧边竖坞。'
               '同 id 保存会覆盖已导入的同名预设，保存不改变'
               '手动选择与主题声明的优先级；改 id 存为副本、'
               '不自动选中。',

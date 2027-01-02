@@ -127,6 +127,13 @@ void main() {
           expect(g.glyphCenter.dy,
               lessThanOrEqualTo(g.contentCenter.dy + 1),
               reason: '$where 图标应在图文组中心上方');
+        } else if (style.id == 'doubleDrawer') {
+          // Upper drawer spans the bar by design: the
+          // icon+name group centres in the drawer (bar
+          // centre), not on the selected cell.
+          expect((g.contentCenter.dx - width / 2).abs(),
+              lessThanOrEqualTo(1),
+              reason: '$where 双层抽屉图文组不在栏中心');
         } else {
           // Horizontal pills / capsule row: group centre
           // stays near the cell centre (bounded end shift),

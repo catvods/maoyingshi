@@ -169,8 +169,8 @@ void main() {
     final Offset landed = bottomNavVinylNeedleTip(
         layout: vinyl, barWidth: 360, anim: 1);
     expect((raised - landed).distance, greaterThan(10));
-    expect(landed.dx, closeTo(180 + 54 * 0.32, 0.01));
-    expect(landed.dy, closeTo(24 + 17 - 54 * 0.3, 0.01));
+    expect(landed.dx, closeTo(180 + 27 * 0.64, 0.01));
+    expect(landed.dy, closeTo(24 + 17 - 27 * 0.6, 0.01));
     final Map<String, Object?> orbitParams =
         effectiveBottomNavParams(
             'orbit', null, (String m) => FormatException(m));
@@ -193,6 +193,149 @@ void main() {
       scale: 46 / 64,
     );
     expect(orbitPv.labelCenter!.dy + 4, lessThanOrEqualTo(64));
+  });
+
+  test('vinyl tonearm complete at first/mid/last, 6 and 7 '
+      'cells, preview and mid-drag', () {
+    final Map<String, Object?> params = effectiveBottomNavParams(
+        'vinyl', null, (String m) => FormatException(m));
+    for (final (double pos, double width, int count, double scale)
+        in <(double, double, int, double)>[
+      (0, 360, 6, 1),
+      (2, 360, 6, 1),
+      (5, 360, 6, 1),
+      (0, 360, 7, 1),
+      (3, 360, 7, 1),
+      (6, 360, 7, 1),
+      // Fractional drag into the last cell: the arm swings
+      // over the top, never snapping or leaving the bar.
+      (5.5, 360, 7, 1),
+      (4.7, 360, 6, 1),
+      // Mini preview scale, first/middle/last.
+      (0, 138, 6, 46 / 64),
+      (2, 138, 6, 46 / 64),
+      (5, 138, 6, 46 / 64),
+    ]) {
+      final double cellW = width / count;
+      final BottomNavSceneLayout layout = bottomNavSceneLayout(
+        shape: BottomNavShape.vinyl,
+        params: params,
+        cx: (pos + 0.5) * cellW,
+        lift: 24 * scale,
+        cellWidth: cellW,
+        barWidth: width,
+        scale: scale,
+      );
+      final ({Offset pivot, Offset tip, double side}) arm =
+          bottomNavVinylTonearm(
+              layout: layout, barWidth: width, anim: 1, scale: scale);
+      final Offset c = layout.adornment.center;
+      final double rad = layout.adornment.width / 2;
+      final String where = 'vinyl pos$pos n$count s$scale';
+      // Pivot base wholly inside the bar horizontally and
+      // clear of the disc face (not pressing the record)
+      // and of the selected glyph at the spindle.
+      expect(arm.pivot.dx, greaterThanOrEqualTo(6.5 * scale),
+          reason: '$where 唱臂轴心左溢出');
+      expect(arm.pivot.dx, lessThanOrEqualTo(width - 6.5 * scale),
+          reason: '$where 唱臂轴心右溢出');
+      expect(arm.pivot.dy - 6.5 * scale, greaterThanOrEqualTo(0),
+          reason: '$where 唱臂轴心上溢出');
+      expect((arm.pivot - c).distance,
+          greaterThanOrEqualTo(rad + 6.5 * scale),
+          reason: '$where 轴心压盘');
+      expect((arm.pivot - layout.glyphCenter).distance,
+          greaterThan(18 * scale),
+          reason: '$where 轴心蹭选中图标');
+      // Needle lands on the groove ring, clear of the glyph,
+      // and never overshoots past the pivot on its side.
+      final double tipR = (arm.tip - c).distance;
+      expect(tipR, greaterThan(rad * 0.7),
+          reason: '$where 唱针不在唱纹上（太靠中心）');
+      expect(tipR, lessThan(rad * 0.95),
+          reason: '$where 唱针不在唱纹上（出盘）');
+      expect((arm.tip - layout.glyphCenter).distance,
+          greaterThan(14 * scale),
+          reason: '$where 唱针蹭选中图标');
+      final double outward = arm.pivot.dx >= c.dx ? 1 : -1;
+      expect((arm.tip.dx - arm.pivot.dx) * outward,
+          lessThanOrEqualTo(1),
+          reason: '$where 针尖越轴心');
+      // Arm has real length at every position (the old
+      // fixed-pivot arm collapsed to a stub at the end).
+      expect((arm.tip - arm.pivot).distance,
+          greaterThan(16 * scale),
+          reason: '$where 唱臂形态不完整');
+      // Raised needle (settle start) also stays in the bar
+      // and short of the pivot.
+      final ({Offset pivot, Offset tip, double side}) raised =
+          bottomNavVinylTonearm(
+              layout: layout, barWidth: width, anim: 0, scale: scale);
+      expect(raised.tip.dx, greaterThanOrEqualTo(0),
+          reason: '$where 抬起针尖左溢出');
+      expect(raised.tip.dx, lessThanOrEqualTo(width),
+          reason: '$where 抬起针尖右溢出');
+      expect((raised.tip.dx - raised.pivot.dx) * outward,
+          lessThanOrEqualTo(1),
+          reason: '$where 抬起针尖越轴心');
+    }
+    // Last cell is fully mirrored: pivot left of the disc.
+    final BottomNavSceneLayout last = bottomNavSceneLayout(
+      shape: BottomNavShape.vinyl,
+      params: params,
+      cx: 6.5 * 360 / 7,
+      lift: 24,
+      cellWidth: 360 / 7,
+      barWidth: 360,
+    );
+    final ({Offset pivot, Offset tip, double side}) lastArm =
+        bottomNavVinylTonearm(layout: last, barWidth: 360, anim: 1);
+    expect(lastArm.side, closeTo(-1, 0.01));
+    expect(lastArm.pivot.dx, lessThan(last.adornment.left));
+    expect(lastArm.tip.dx, lessThan(last.adornment.center.dx));
+  });
+
+  test('orbit/conveyor fine-param extremes stay in their cell',
+      () {
+    // 星轨极值：环宽 92 + 倾斜 40 + 行星 72；传送带极值：
+    // 货箱 76。饰件宽不得吞掉两边邻格（格宽 + 小外溢）。
+    for (final (BottomNavShape shape, Map<String, Object?> params)
+        in <(BottomNavShape, Map<String, Object?>)>[
+      (
+        BottomNavShape.orbit,
+        <String, Object?>{
+          'ringWidth': 92,
+          'ringTilt': 40,
+          'knobDiameter': 72,
+        }
+      ),
+      (
+        BottomNavShape.conveyor,
+        <String, Object?>{
+          'crateWidth': 76,
+          'beltHeight': 22,
+          'rollerSize': 12,
+        }
+      ),
+    ]) {
+      for (final double pos in <double>[0, 3, 6]) {
+        final BottomNavSceneLayout layout = bottomNavSceneLayout(
+          shape: shape,
+          params: params,
+          cx: (pos + 0.5) * 360 / 7,
+          lift: 24,
+          cellWidth: 360 / 7,
+          barWidth: 360,
+        );
+        expect(layout.adornment.width,
+            lessThanOrEqualTo(360 / 7 + 16.5),
+            reason: '$shape pos$pos 极值饰件压邻格');
+        expect(layout.adornment.left, greaterThanOrEqualTo(-0.5),
+            reason: '$shape pos$pos 极值左溢出');
+        expect(layout.adornment.right, lessThanOrEqualTo(360.5),
+            reason: '$shape pos$pos 极值右溢出');
+      }
+    }
   });
 
   test('bump disc centre is the cell centre, label below', () {

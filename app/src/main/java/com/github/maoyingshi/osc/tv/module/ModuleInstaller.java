@@ -151,8 +151,10 @@ public final class ModuleInstaller {
             return;
         }
         File staging = stagingDir(modulesRoot);
+        java.util.Set<String> listed = new java.util.HashSet<>();
         try {
             for (TotalManifest.TotalEntry entry : total.modules) {
+                if (entry.module != null) listed.add(entry.module);
                 String moduleId = entry.module;
                 if (entry.file == null || entry.file.isEmpty()
                         || entry.file.contains("..") || entry.file.contains("/")) {
@@ -178,6 +180,19 @@ public final class ModuleInstaller {
                     continue;
                 }
                 results.addAll(installZip(innerZip, modulesRoot, abi, appVersionCode));
+            }
+            // 旧版总包（清单里还没有后来新增的组件，如 Exo 软解
+            // nextlib）此前只装清单里的几件就报「安装成功」，
+            // 缺的组件静默消失、用户以为全装好了。总包按定义
+            // 应含全部现行组件：清单未列的逐个点名报缺项，
+            // 组件页据此弹明缺哪件、请单独下载或换新版总包；
+            // 已列但安装失败的上面已各自报原因，不重复。
+            for (ModuleDefinition definition : ModuleDefinition.ALL) {
+                if (!listed.contains(definition.id)) {
+                    results.add(InstallResult.fail(definition.id,
+                            "总包里缺少该组件（旧版总包清单未包含），"
+                                    + "请单独下载或导入新版总包"));
+                }
             }
         } finally {
             deleteRecursive(staging);

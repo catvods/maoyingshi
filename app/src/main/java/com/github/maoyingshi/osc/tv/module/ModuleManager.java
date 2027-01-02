@@ -1056,6 +1056,14 @@ public final class ModuleManager {
         // 安装」的组件补成失败结果，并入下方绕镜像直连单独重下；本地已装
         // 好的不补，旧总包没带它也不影响现有组件。
         results = new ArrayList<>(results);
+        // 安装器现对本地导入也报总包缺项；在线路径本地已完好
+        // 安装的缺项不算失败（旧总包没带它不影响现有组件），
+        // 剔除后再走下方补报/直连重下，避免无谓重下或误报。
+        results.removeIf(result -> !result.success
+                && result.error != null
+                && result.error.contains("总包里缺少该组件")
+                && result.moduleId != null
+                && getStatus(result.moduleId) == ModuleStatus.INSTALLED);
         for (ModuleDefinition definition : ModuleDefinition.ALL) {
             boolean present = false;
             for (ModuleInstaller.InstallResult result : results) {

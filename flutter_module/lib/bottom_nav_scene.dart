@@ -162,7 +162,11 @@ BottomNavSceneLayout bottomNavSceneLayout({
   switch (shape) {
     case BottomNavShape.conveyor:
       // Crate riding the belt; icon+name group centred in it.
-      w = fitWidth(p('crateWidth', 58), margin: 4);
+      // Extreme crateWidth (76) is capped to the cell plus a
+      // small overhang so it cannot swallow both neighbours
+      // at 7 cells; the ends still shrink via fitWidth.
+      w = math.min(fitWidth(p('crateWidth', 58), margin: 4),
+          cellWidth + 14 * scale);
       h = 40 * scale;
       centerY = 25 * scale;
       glyphDy = -(7 + gap) * scale;
@@ -170,7 +174,8 @@ BottomNavSceneLayout bottomNavSceneLayout({
     case BottomNavShape.paperPlane:
       // Plane body above, label on the baseline below it;
       // the group centre is the midpoint of the two.
-      w = fitWidth(p('planeSize', 54) + 8 * scale, margin: 4);
+      w = math.min(fitWidth(p('planeSize', 54) + 8 * scale, margin: 4),
+          cellWidth + 16 * scale);
       h = 40 * scale;
       centerY = (20 - p('flightLift', 14) * 0.35 * rise) * scale;
       glyphDy = 0;
@@ -181,9 +186,14 @@ BottomNavSceneLayout bottomNavSceneLayout({
           knobCap(p('knobDiameter', 52), 58),
           margin: 4);
       w = d;
-      h = d * (params['dropletStretch'] is num
-          ? (params['dropletStretch']! as num).toDouble()
-          : 1.08);
+      // Stretch extreme (1.4 on a 58 knob = 81 tall) capped
+      // so the blob stays inside lift+bar instead of
+      // swallowing the label baseline and the page above.
+      h = math.min(
+          d * (params['dropletStretch'] is num
+              ? (params['dropletStretch']! as num).toDouble()
+              : 1.08),
+          62 * scale);
       centerY = 24 * scale;
       glyphDy = -(7 + gap) * scale;
       labelDy = (11 + gap) * scale;
@@ -205,7 +215,7 @@ BottomNavSceneLayout bottomNavSceneLayout({
           pillGeometry(p('capsuleWidth', 76));
       pillLeft = left;
       w = width;
-      h = p('capsuleHeight', 40);
+      h = math.min(p('capsuleHeight', 40), 48 * scale);
       centerY = 25 * scale;
       horizontal = true;
     case BottomNavShape.scroll:
@@ -215,14 +225,35 @@ BottomNavSceneLayout bottomNavSceneLayout({
       w = fitWidth(
           math.min(p('scrollWidth', 72), cellWidth + 18 * scale),
           margin: 3);
-      h = p('paperHeight', 44);
+      h = math.min(p('paperHeight', 44), 52 * scale);
       centerY = 30 * scale;
       glyphDy = -(7 + gap) * scale;
       labelDy = (10 + gap) * scale;
     case BottomNavShape.orbit:
       // Planet disc + tilted ring; glyph at planet centre,
-      // which is the ring bbox centre.
-      final double ringW = fitWidth(p('ringWidth', 68), margin: 2);
+      // which is the ring bbox centre. Ring width/tilt
+      // extremes (92 wide at 40 degrees) are capped by the
+      // rotated bounding box, not the raw width: the tilted
+      // ellipse must stay within the cell plus a small
+      // overhang and inside the bar vertically, otherwise
+      // it clipped at the bar ends and covered both
+      // neighbours' glyphs and its own label.
+      final double tiltRad =
+          ((params['ringTilt'] is num
+                      ? (params['ringTilt']! as num).toDouble()
+                      : 18)
+                  .clamp(0.0, 40.0)
+                  .toDouble()) *
+              math.pi /
+              180;
+      final double ringH = 52 * scale * 0.52;
+      final double byCell = (cellWidth +
+              16 * scale -
+              ringH * math.sin(tiltRad)) /
+          math.max(0.5, math.cos(tiltRad));
+      final double ringW = math.min(
+          fitWidth(p('ringWidth', 64), margin: 2),
+          math.max(40 * scale, byCell));
       w = ringW;
       h = 52 * scale;
       centerY = 21 * scale;
@@ -253,8 +284,9 @@ BottomNavSceneLayout bottomNavSceneLayout({
       labelDy = 24 * scale;
     case BottomNavShape.foldScreen:
       // Three-panel screen; group on the centre panel.
-      w = fitWidth(p('panelWidth', 24) * 2.25, margin: 3);
-      h = p('panelHeight', 48);
+      w = math.min(fitWidth(p('panelWidth', 24) * 2.25, margin: 3),
+          cellWidth + 16 * scale);
+      h = math.min(p('panelHeight', 48), 56 * scale);
       centerY = 30 * scale;
       glyphDy = -(7 + gap) * scale;
       labelDy = (10 + gap) * scale;
@@ -294,33 +326,88 @@ BottomNavSceneLayout bottomNavSceneLayout({
 double bottomNavFerrisSpokeAngle(int index, double anim) =>
     index * math.pi / 4 + anim.clamp(0.0, 1.0).toDouble() * 0.5;
 
-/// Vinyl needle tip at settle progress [anim]: raised
-/// up-right of the groove while the record spins up,
-/// then drops onto the settled groove point in the
-/// last 65% of the settle (smoothstep). At anim == 1
-/// this is exactly the historical tip, so previews
-/// (anim defaults to 1) do not move.
-Offset bottomNavVinylNeedleTip({
+/// Vinyl tonearm geometry: pivot (arm base) + needle tip
+/// for the record in [layout]. The arm rides with the disc
+/// (drag and preview use the same anchors, so they cannot
+/// drift): the pivot sits up-and-outside the disc on the
+/// side with room, never on the disc face and never over
+/// the selected glyph, and the settled needle lands on the
+/// groove ring (0.88 of the radius, outside the centre
+/// label). The old arm pivoted on a fixed point at the
+/// bar's right end, so at the last cell the tip overshot
+/// past the pivot and the pivot disc sat on the record.
+/// Near the right edge the whole arm swings smoothly over
+/// the top to the mirrored left side (swing completes
+/// before the pivot base would leave the bar), so first /
+/// middle / last cells at 6 and 7 items all show a
+/// complete arm and the tip never crosses the pivot.
+({Offset pivot, Offset tip, double side}) bottomNavVinylTonearm({
   required BottomNavSceneLayout layout,
   required double barWidth,
   required double anim,
   double scale = 1,
 }) {
   final Rect r = layout.adornment;
-  final Offset settled = Offset(
-      r.center.dx + r.width * 0.32, r.center.dy - r.height * 0.3);
+  final Offset c = r.center;
+  final double rad = r.width / 2;
+  // Pivot offset from the spindle: outside the disc by
+  // more than the base radius (6.5), up at tonearm height.
+  final double pivotDx = rad + 14 * scale;
+  final double pivotDy = -(rad * 0.78 + 2 * scale);
+  // Swing factor: 0 = arm on the right, 1 = mirrored left.
+  // Starts when the pivot base would reach the bar edge
+  // and completes 18dp of travel later, so the last cell
+  // (6 or 7 items, preview scale included) is fully
+  // mirrored and a drag swings the arm over the top
+  // instead of snapping it.
+  final double needed = pivotDx + 7 * scale;
+  final double avail = barWidth - 2 * scale - c.dx;
   final double t =
+      ((needed - avail) / (18 * scale)).clamp(0.0, 1.0).toDouble();
+  final double swing = t * t * (3 - 2 * t);
+  final double side = 1 - 2 * swing;
+  final double overTop = math.sin(math.pi * swing);
+  final Offset pivot = Offset(
+    c.dx + pivotDx * side,
+    c.dy + pivotDy - 3 * scale * overTop,
+  );
+  // Settled needle on the groove ring, mirrored with the
+  // arm; mid-swing it rides a little higher so the
+  // cartridge clears the selected glyph at the top.
+  final Offset settled = Offset(
+    c.dx + rad * 0.64 * side,
+    c.dy - rad * 0.6 - 3 * scale * overTop,
+  );
+  // Settle motion: raised up-and-outward (toward the
+  // pivot side, never past it) while the record spins
+  // up, dropping onto the groove in the last 65%.
+  final double dropT =
       ((anim.clamp(0.0, 1.0).toDouble() - 0.35) / 0.65)
           .clamp(0.0, 1.0)
           .toDouble();
-  final double q = t * t * (3 - 2 * t);
-  final double raisedX =
-      math.min(settled.dx + 12 * scale, barWidth - 6 * scale);
-  return Offset(
-    raisedX + (settled.dx - raisedX) * q,
-    settled.dy - 8 * scale * (1 - q),
+  final double q = dropT * dropT * (3 - 2 * dropT);
+  final Offset raised = Offset(
+    settled.dx + 8 * scale * side,
+    settled.dy - 8 * scale,
   );
+  final Offset tip = Offset(
+    raised.dx + (settled.dx - raised.dx) * q,
+    raised.dy + (settled.dy - raised.dy) * q,
+  );
+  return (pivot: pivot, tip: tip, side: side);
 }
+
+/// Vinyl needle tip at settle progress [anim] (see
+/// [bottomNavVinylTonearm] for the full arm geometry).
+Offset bottomNavVinylNeedleTip({
+  required BottomNavSceneLayout layout,
+  required double barWidth,
+  required double anim,
+  double scale = 1,
+}) =>
+    bottomNavVinylTonearm(
+            layout: layout, barWidth: barWidth, anim: anim, scale: scale)
+        .tip;
 
 /// Paints one scene layer. `under` = scene motifs across
 /// the whole bar face (belt/keys/wheel/beam/track...);
@@ -410,8 +497,13 @@ class BottomNavScenePainter extends CustomPainter {
         // Belt: dark track, rollers, chevrons that travel
         // with the fractional selection (the belt carries
         // the crate), side rails.
-        final double beltH = _p('beltHeight', 14);
-        final double beltTop = bottom - beltH - 4 * scale;
+        // Belt height extreme (22) capped so the belt top
+        // stays below the crate's label baseline instead of
+        // sliding under the label text; rollers capped to
+        // fit inside the belt they ride in.
+        final double beltH =
+            math.min(_p('beltHeight', 14), 18 * scale);
+        final double beltTop = bottom - beltH - 2 * scale;
         final RRect belt = RRect.fromRectAndRadius(
           Rect.fromLTRB(8 * scale, beltTop, size.width - 8 * scale,
               beltTop + beltH),
@@ -419,7 +511,8 @@ class BottomNavScenePainter extends CustomPainter {
         );
         canvas.drawRRect(
             belt, _fill(_a(dark ? const Color(0xFF2A2E36) : const Color(0xFF3A3F47), 0.92)));
-        final double roller = _p('rollerSize', 7);
+        final double roller =
+            math.min(_p('rollerSize', 7), beltH - 2 * scale);
         final double pitch = cellW / 2;
         final double offset = (selectedPos * pitch) % pitch;
         for (double x = 14 * scale - offset;
@@ -704,33 +797,59 @@ class BottomNavScenePainter extends CustomPainter {
             false,
             _stroke(Colors.white.withValues(alpha: 0.4 * glassAlpha),
                 3 * scale));
-        canvas.drawCircle(c, _p('centerLabel', 18) / 2 + 6 * scale,
+        // Centre label extreme (30) capped to the disc so
+        // it cannot swallow the grooves / needle landing
+        // ring on the shrunken end-cell record.
+        canvas.drawCircle(
+            c,
+            math.min(_p('centerLabel', 18) / 2 + 6 * scale, rad * 0.55),
             _fill(_a(sel, 0.95)));
         canvas.drawCircle(
             c + Offset(math.cos(a) * rad * 0.3, math.sin(a) * rad * 0.3),
             2.4 * scale,
             _fill(Colors.white.withValues(alpha: 0.85)));
         canvas.drawCircle(c, 2.6 * scale, _fill(_a(face, 1)));
-        // Tonearm + cartridge over the disc: the needle
-        // drops onto the groove as the settle ends
-        // (bottomNavVinylNeedleTip); pivot at the bar's
-        // right end, arm above the row glyphs.
-        final Offset pivot =
-            Offset(size.width - 16 * scale, lift + 12 * scale);
-        final Offset tip = bottomNavVinylNeedleTip(
-            layout: layout,
-            barWidth: size.width,
-            anim: anim,
-            scale: scale);
+        // Tonearm + cartridge over the disc: pivot, arm,
+        // counterweight stub and needle all come from
+        // bottomNavVinylTonearm, the same anchors the CI
+        // geometry assertions check (arm rides with the
+        // disc, swings to the left at the last cell).
+        final ({Offset pivot, Offset tip, double side}) arm =
+            bottomNavVinylTonearm(
+                layout: layout,
+                barWidth: size.width,
+                anim: anim,
+                scale: scale);
+        final Offset pivot = arm.pivot;
+        final Offset tip = arm.tip;
+        final Offset armDir = tip - pivot;
+        final double armLen = armDir.distance;
+        final Offset unit =
+            armLen > 0 ? armDir / armLen : const Offset(-1, 0);
+        // Counterweight stub behind the pivot.
+        canvas.drawLine(pivot, pivot - unit * 8 * scale,
+            _stroke(_a(ink, 0.55), 3 * scale));
+        canvas.drawCircle(pivot - unit * 9 * scale, 4 * scale,
+            _fill(_a(ink, 0.6)));
         canvas.drawLine(
-            pivot, tip, _stroke(_a(ink, 0.55), 2.4 * scale));
+            pivot, tip, _stroke(_a(ink, 0.6), 2.6 * scale));
+        // Cartridge head along the arm at the needle.
+        canvas.drawLine(tip - unit * 7 * scale, tip + unit * 2 * scale,
+            _stroke(_a(sel, 0.95), 4.4 * scale));
         canvas.drawCircle(tip, 3.4 * scale, _fill(_a(sel, 1)));
         canvas.drawCircle(
             tip,
             3.4 * scale,
             _stroke(Colors.white.withValues(alpha: 0.8 * glassAlpha),
                 1.2 * scale));
-        canvas.drawCircle(pivot, 5 * scale, _fill(_a(ink, 0.5)));
+        // Pivot base: ring + hub, wholly outside the disc.
+        canvas.drawCircle(pivot, 6.5 * scale, _fill(_a(ink, 0.35)));
+        canvas.drawCircle(
+            pivot,
+            6.5 * scale,
+            _stroke(Colors.white.withValues(alpha: 0.55 * glassAlpha),
+                1.2 * scale));
+        canvas.drawCircle(pivot, 2.6 * scale, _fill(_a(sel, 0.95)));
       case BottomNavShape.trampoline:
         // Ball with a stripe; squash on landing (anim ends).
         final double squash =
@@ -815,8 +934,13 @@ class BottomNavScenePainter extends CustomPainter {
         // Planet + tilted elliptical ring + satellite whose
         // angle sweeps with the settle.
         final Offset c = r.center;
-        final double planetR =
-            math.min(_p('knobDiameter', 44), cellW + 8 * scale) / 2;
+        // Planet extreme (knob 72) capped so the planet
+        // cannot cover its own label or spill past the
+        // ring it rides in.
+        final double planetR = math.min(
+                math.min(_p('knobDiameter', 44), cellW + 8 * scale),
+                math.min(48 * scale, r.width * 0.72)) /
+            2;
         final double tilt =
             _p('ringTilt', 18) / scale * math.pi / 180;
         canvas.save();

@@ -333,7 +333,12 @@ public class ModuleInstallerTest {
                 new InnerSpec("sherpa", badInner)));
         List<ModuleInstaller.InstallResult> results =
                 ModuleInstaller.installZip(total, modulesRoot, "arm64-v8a", 560);
-        assertEquals(2, results.size());
+        // 清单只列 2 件的旧总包：其余现行组件逐个报缺项
+        // （含 Exo 软解 nextlib），不再静默报成功。
+        assertEquals(ModuleDefinition.ALL.size(), results.size());
+        ModuleInstaller.InstallResult nextlib = find(results, "nextlib");
+        assertFalse(nextlib.success);
+        assertTrue(nextlib.error.contains("总包里缺少该组件"));
         ModuleInstaller.InstallResult mpv = find(results, "mpv");
         ModuleInstaller.InstallResult sherpa = find(results, "sherpa");
         assertTrue(mpv.success);

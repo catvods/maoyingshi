@@ -764,7 +764,8 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                               // the flip always replays (a plain
                               // token key could be reused when
                               // the row rebuilds in place).
-                              key: ValueKey<String>('flat-$effToken'),
+                              key: ValueKey<String>('flat-$effToken-'
+                                  '${bottomNavStyleController.effectiveDef.value.id}'),
                               tween: Tween<double>(begin: 0, end: 1),
                               duration: Duration(
                                   milliseconds: spec
@@ -2443,9 +2444,15 @@ class GlassBottomBarState extends State<GlassBottomBar> {
                         // defaulted to 1 and the ferris wheel
                         // never turned in the live bar.
                         child: TweenAnimationBuilder<double>(
+                          // Key carries the preset id too:
+                          // switching preset on the same
+                          // selected cell must replay the
+                          // settle animation, not inherit
+                          // the finished one.
                           key: ValueKey<String>(_dragging
                               ? 'scene-drag'
-                              : 'scene-${item.token}-$showAdornment'),
+                              : 'scene-${item.token}-$showAdornment-'
+                                  '${bottomNavStyleController.effectiveDef.value.id}'),
                           tween: Tween<double>(begin: 0, end: 1),
                           duration: Duration(
                               milliseconds: _dragging ? 0 : 650),
@@ -4462,8 +4469,13 @@ class GlassBottomBarState extends State<GlassBottomBar> {
         return Positioned.fill(
           child: IgnorePointer(
             child: TweenAnimationBuilder<double>(
-              key: ValueKey<String>(
-                  _dragging ? 'scene-drag' : 'scene-${item.token}'),
+              // Preset id in the key (same as the under
+              // layer): a same-cell preset switch replays
+              // the settle instead of showing it finished.
+              key: ValueKey<String>(_dragging
+                  ? 'scene-drag'
+                  : 'scene-${item.token}-'
+                      '${bottomNavStyleController.effectiveDef.value.id}'),
               tween: Tween<double>(begin: 0, end: 1),
               duration: Duration(
                   milliseconds: _dragging ? 0 : 650),

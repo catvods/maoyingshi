@@ -632,9 +632,9 @@ class BottomNavScenePainter extends CustomPainter {
             height: r.height * stretch);
         final Path drop = Path()
           ..moveTo(blob.center.dx, blob.top)
-          ..bezierTo(blob.right, blob.top + blob.height * 0.42,
+          ..cubicTo(blob.right, blob.top + blob.height * 0.42,
               blob.right, blob.bottom, blob.center.dx, blob.bottom)
-          ..bezierTo(blob.left, blob.bottom, blob.left,
+          ..cubicTo(blob.left, blob.bottom, blob.left,
               blob.top + blob.height * 0.42, blob.center.dx, blob.top);
         canvas.drawShadow(drop, sel.withValues(alpha: 0.45), 10, false);
         canvas.drawPath(

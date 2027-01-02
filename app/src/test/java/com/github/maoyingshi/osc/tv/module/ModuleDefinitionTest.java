@@ -13,11 +13,12 @@ import static org.junit.Assert.assertTrue;
 public class ModuleDefinitionTest {
 
     @Test
-    public void allTenModulesDefined() {
+    public void allElevenModulesDefined() {
         // Python 运行时与扩展已合并成一个组件，旧 python_ext 不在表内。
-        assertEquals(10, ModuleDefinition.ALL.size());
+        assertEquals(11, ModuleDefinition.ALL.size());
         assertNull(ModuleDefinition.byId("python_ext"));
         assertNotNull(ModuleDefinition.byId("python"));
+        assertNotNull(ModuleDefinition.byId("nextlib"));
         Set<String> ids = new HashSet<>();
         for (ModuleDefinition definition : ModuleDefinition.ALL) {
             assertTrue("duplicate id: " + definition.id, ids.add(definition.id));
@@ -48,6 +49,10 @@ public class ModuleDefinitionTest {
         assertTrue(ModuleDefinition.PYTHON.loadOrder.size() == 9);
         assertTrue(ModuleDefinition.NODE.loadOrder.size() == 2);
         assertTrue(ModuleDefinition.PYTHON.files.contains("chaquopy-assets.zip"));
+        assertTrue(ModuleDefinition.NEXTLIB.loadOrder.size() == 7);
+        // media3ext 依赖其余全部，必须最后预载。
+        assertEquals("libmedia3ext.so",
+                ModuleDefinition.NEXTLIB.loadOrder.get(ModuleDefinition.NEXTLIB.loadOrder.size() - 1));
     }
 
     @Test

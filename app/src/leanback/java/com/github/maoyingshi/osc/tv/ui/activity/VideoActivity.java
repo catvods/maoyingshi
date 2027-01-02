@@ -6949,6 +6949,12 @@ private boolean runtimeHasSourceBundle;
 
     private void onDecode() {
         if (retryMissingDetail()) return;
+        // Exo 切软解靠 nextlib 模块的 FFmpeg；没装先弹下载提示，不切过去空转平台软解。
+        if (player().getPlayerType() == PlayerSetting.EXO && player().isHardDecode()
+                && !PlayerSetting.isNextlibAvailable()) {
+            ModulePrompt.showMissingModule(this, ModuleDefinition.NEXTLIB);
+            return;
+        }
         invalidateShortDramaQueue("decode");
         cancelKeySeek();
         mClock.setCallback(null);
@@ -8326,6 +8332,7 @@ private boolean runtimeHasSourceBundle;
                 mPlaybackRequestActive = false;
                 mPlaybackPlayerStarted = false;
                 mKaraokeResultShown = false;
+                hideError();
                 // seek 窗口未关时不能因为一次 READY 读数就收圈：引擎在 seek 真正生效前
                 // 仍可能宣称 READY，那正是「拖拽后先卡画面」的那一帧。圈已由 onSeekStarted
                 // 本轮 seek 由共享控制器屏障确认恢复，网速采样不决定收圈时机。
@@ -8381,6 +8388,7 @@ private boolean runtimeHasSourceBundle;
         syncKaraokePosition();
         checkAudioPlayImg(isPlaying);
         if (isPlaying) {
+            hideError();
             hideCenter();
         } else if (isPaused()) {
             if (isFullscreen()) showInfo();

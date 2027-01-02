@@ -2,7 +2,7 @@ name: 陌奥影视构建
 
 # 陌奥影视构建：手动触发（push 分支 b8-flutter-rewrite 已停用，仅保留触发配置）。
 # 构建 4 个风味 release APK（含 Flutter module），上传 artifact 并记录包体积，
-# 再把 4 个 APK + 22 个模块 zip（10 模块 × 2 ABI + 2 总包，packageModules 产出）
+# 再把 4 个 APK + 24 个模块 zip（11 模块 × 2 ABI + 2 总包，packageModules 产出）
 # + sizes.txt 发布为 prerelease。发版命名为日期版：tag = 构建当天日期
 # YYYY.MM.DD（Asia/Shanghai），同一天多次构建加序号后缀 -2、-3……
 # 每个 APK 单独一个附件、可直接下载。不碰 update-channel 清单与正式版 tag。
@@ -77,6 +77,14 @@ jobs:
 
       - name: Verify bundled MPV native assets
         run: bash scripts/verify_mpv_native_assets.sh --require-elf
+
+      # nextlib 第十一模块守卫（同步上游 4c0b9e7b）：模块定义与 ExoUtil 预载门
+      # 不能在后续同步中丢失——没装时先试加载会毒化 LibraryLoader 进程缓存，
+      # 装好组件后本进程内软解仍不可用（docs/nextlib-module.md）。
+      - name: Verify nextlib module gate
+        run: |
+          grep -q 'ModuleDefinition NEXTLIB' app/src/main/java/com/github/maoyingshi/osc/tv/module/ModuleDefinition.java
+          grep -q 'ensureNextlibLoaded' app/src/main/java/com/github/maoyingshi/osc/tv/player/exo/ExoUtil.java
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3

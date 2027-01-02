@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 十个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
+ * 十一个可选模块的静态定义（与 {@code docs/app-modularization.md} 模块总表一致；
  * 该文档尚未落盘，见 P6 瘦身报告 ~/workspace/slim40/REPORT.md）。
  *
  * <p>体积为 release 分包 zip 的实际字节数（2026.12.31-2，versionCode 560，
@@ -176,8 +176,30 @@ public final class ModuleDefinition {
             Arrays.asList("libc++_shared.so", "libnode.so"),
             Arrays.asList("libc++_shared.so", "libnode.so"));
 
+    /**
+     * Exo 软解（nextlib-media3ext 的 FFmpeg 原生库）：7 个 .so。
+     * 没装时 Exo 硬解基本播放不受影响，丢的是 FFmpeg 软解视频、硬解兜底
+     * （AVS2/AVS3 等平台无解码器的编码）与 FFmpeg 音频兜底（DTS/TrueHD/ALAC/AV3A 等）。
+     * 2027-01-02 同步上游 4c0b9e7b 拆为可选模块（上游第八个，fork 第十一个），
+     * 基础包不再内置 nextlib 原生库；升级前靠基础包软解的用户需到设置→组件
+     * 下载本组件后才恢复软解/兜底（硬解与其他内核不受影响）。
+     * 大小为估算兜底（arm64 未压缩约 17.2MB、APK 内压缩约 7.9MB 口径，
+     * 运行时以 release asset 实际大小覆盖）。
+     */
+    public static final ModuleDefinition NEXTLIB = new ModuleDefinition(
+            "nextlib", "Exo 软解",
+            8_300_000L, 7_700_000L,
+            Arrays.asList("libavutil.so", "libswresample.so", "libswscale.so",
+                    "libavcodec.so", "libavformat.so", "libass.so", "libmedia3ext.so"),
+            // DT_NEEDED 顺序（上游 readelf 核对，全部带 SONAME=文件名）：avcodec 需
+            // swresample+avutil，avformat 需 avcodec+avutil，media3ext 需其余全部。
+            // 必须在 FfmpegLibrary.isAvailable() 首次调用前预载完：Media3 的
+            // LibraryLoader 把加载失败缓存整个进程，先试加载失败后装好模块也不恢复。
+            Arrays.asList("libavutil.so", "libswresample.so", "libswscale.so",
+                    "libavcodec.so", "libavformat.so", "libass.so", "libmedia3ext.so"));
+
     public static final List<ModuleDefinition> ALL = Collections.unmodifiableList(
-            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON, NODE));
+            Arrays.asList(MPV, VLC, SHERPA, DOVI, IJK, LUT, THUNDER, FONTS, PYTHON, NODE, NEXTLIB));
 
     /** 模块 id：zip 文件名与私有目录名都用它（module-&lt;id&gt;-&lt;abi&gt;-&lt;versionCode&gt;.zip）。 */
     public final String id;

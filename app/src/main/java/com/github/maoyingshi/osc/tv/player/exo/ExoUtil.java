@@ -64,6 +64,7 @@ import com.github.maoyingshi.osc.tv.bean.Drm;
 import com.github.maoyingshi.osc.tv.bean.Sub;
 import com.github.maoyingshi.osc.tv.api.config.HlsRuleConfig;
 import com.github.maoyingshi.osc.tv.module.ModuleDefinition;
+import com.github.maoyingshi.osc.tv.module.ModuleManager;
 import com.github.maoyingshi.osc.tv.module.ModulePrompt;
 import com.github.maoyingshi.osc.tv.player.PlayerHelper;
 import com.github.maoyingshi.osc.tv.player.PlaybackAutoContext;
@@ -379,9 +380,7 @@ public class ExoUtil {
                 .setLoadControl(loadControl)
                 .setBandwidthMeter(bandwidthMeter)
                 .setVideoChangeFrameRateStrategy(ExoPerformanceSetting.getFrameRateStrategy());
-        if (schedulingSettings.dynamicSchedulingEnabled()) {
-            builder.experimentalSetDynamicSchedulingEnabled(true);
-        }
+        builder.experimentalSetDynamicSchedulingEnabled(schedulingSettings.dynamicSchedulingEnabled());
         ExoPlayer player = builder.build();
         player.addListener(shortTailListener);
         diagnostics.attach(player);
@@ -494,6 +493,29 @@ public class ExoUtil {
         if (extras == null) return new HashMap<>();
         return extras.keySet().stream().filter(key -> !NextEpisodePreload.STARTUP_CACHE_EXTRA.equals(key)
                 && !com.github.maoyingshi.osc.tv.api.SiteApi.PREPARED_TRANSPORT.equals(key) && extras.getString(key) != null).collect(Collectors.toMap(key -> key, extras::getString));
+    }
+
+    /** nextlib 模块预载成功后置真；失败不缓存，装好模块后下一次建渲染器重新尝试。 */
+    private static volatile boolean nextlibLoaded;
+
+    /**
+     * 确保 Exo 软解（nextlib/FFmpeg）原生库已从模块目录预载。
+     * 必须在任何 FFmpeg 渲染器加入渲染器表之前调用：渲染器的 supportsFormat 会调
+     * FfmpegLibrary.isAvailable()，而 Media3 的 LibraryLoader 把首次加载失败缓存
+     * 整个进程——没装模块时若先让它试加载，用户装好模块后本进程内软解仍不可用。
+     * 故没装/开关关/加载失败时直接不加 FFmpeg 渲染器，Exo 只走平台解码器。
+     */
+    private static boolean ensureNextlibLoaded() {
+        App app = App.get();
+        if (app == null) return false;
+        ModuleManager manager = ModuleManager.getInstance(app);
+        // 开关检查在已加载缓存之前：运行中关掉组件后新播放不再加 FFmpeg 渲染器
+        // （.so 无法卸载，当前播放不受影响）；删/损坏同理走 ensureLoaded 的状态判定。
+        if (!manager.isEnabled(ModuleDefinition.NEXTLIB.id)) return false;
+        if (nextlibLoaded) return true;
+        if (!manager.ensureLoaded(ModuleDefinition.NEXTLIB)) return false;
+        nextlibLoaded = true;
+        return true;
     }
 
     /**
@@ -1408,6 +1430,7 @@ public class ExoUtil {
                 }
             }
             if (audioRenderMode == EXTENSION_RENDERER_MODE_OFF) return;
+            if (!ensureNextlibLoaded()) return;
             try {
                 out.add(getExtensionRendererIndex(audioRenderMode, audioPrefer, out), new CompatFfmpegAudioRenderer(context, eventHandler, eventListener, audioSink, softVideoTune));
             } catch (Throwable ignored) {
@@ -1499,6 +1522,7 @@ public class ExoUtil {
             // getVideoCodecSelector narrows the MediaCodec list in hard mode, so the two must stay
             // consistent. Audio has its own policy.
             if (videoRenderMode == EXTENSION_RENDERER_MODE_OFF) return;
+            if (!ensureNextlibLoaded()) return;
             try {
                 int index = videoRenderMode == EXTENSION_RENDERER_MODE_PREFER || videoPrefer
                         ? platformRendererIndex : out.size();
